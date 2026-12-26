@@ -11,6 +11,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from compared import GUIDES
 from test_symbols import variants
 
 from ferrule.symbols import ANSI
@@ -80,9 +81,13 @@ def test_the_overlay_draws_the_commit_in_red_and_this_tree_in_green(
     for rule in rules:
         scope = rule.split(" ", 1)[0].lstrip(".")
         assert scope in colors, rule
-        if rule.split(" ", 2)[1].startswith(specimen.GUIDES):
+        if rule.split(" ", 2)[1].startswith(GUIDES):
             # The guides draw once, in this tree's copy, in their own colors.
             assert (scope == "before") == ("display:none" in rule), rule
+            continue
+        if ".same" in rule:
+            # A shape that is in both copies draws once, in gray.
+            assert "display:none" in rule if scope == "before" else "#a0a0a0" in rule, rule
             continue
         found = set(re.findall(r"#[0-9a-fA-F]{6}|black", rule.split("{", 1)[1]))
         assert found <= {colors[scope]}, rule

@@ -18,7 +18,7 @@
 PYTEST_WORKERS ?= 6
 PYTEST_PARALLEL = -n $(PYTEST_WORKERS) --dist=worksteal --max-worker-restart=0
 
-.PHONY: default install lint test test-hypothesis specimen upgrade build
+.PHONY: default install lint test test-hypothesis specimen pages upgrade build
 
 default: install lint test
 
@@ -41,6 +41,11 @@ test-hypothesis:
 # draws the set at main and writes dist/specimen/compare.html. See docs/symbols.md.
 specimen:
 	uv run python devtools/specimen.py $(SPECIMEN_ARGS)
+
+# Show each page of the pinned drawings that differs from main, in dist/pages/compare.html.
+# PAGES_ARGS="--ref REF" compares with another commit. See docs/symbols.md.
+pages:
+	uv run python devtools/pages.py $(PAGES_ARGS)
 
 upgrade:
 	uv lock --upgrade

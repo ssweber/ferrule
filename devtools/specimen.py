@@ -15,9 +15,10 @@ line.
 The script writes `symbols.svg`, the whole set on one page, and one SVG for
 each drawing in `cells/`. With `--ref`, it also draws the set with the code
 of that commit, and writes `compare.html`. The page shows each drawing that
-differs: the commit's, this tree's, and both on top of each other, the
-commit's in red and this tree's in green. The output goes to `dist/specimen`,
-which git ignores.
+differs: the commit's, this tree's, and both on top of each other. A shape
+that only the commit has is red, a shape that only this tree has is green,
+and a shape that both have is gray. The output goes to `dist/specimen`,
+which git ignores. `devtools/pages.py` compares whole pages.
 """
 
 from __future__ import annotations
@@ -25,21 +26,18 @@ from __future__ import annotations
 import argparse
 import html
 import inspect
-import io
 import json
-import re
 import subprocess
 import sys
-import tarfile
 import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent.parent
+from compared import ROOT, SVG_NS, overlay, unpack
+
 OUT = ROOT / "dist" / "specimen"
-SVG_NS = "http://www.w3.org/2000/svg"
 
 # The size of one drawing, and the place of pin "in" of line 0 in it, in grid units. An
 # upright drawing leaves more room on the left, for the texts that stack there.
@@ -60,9 +58,6 @@ MARKS_CSS = """
 .specimen-anchor line{stroke:#0050d0;stroke-width:0.4}
 .specimen-caption text{fill:#606060}
 """
-
-# The marks that an overlay draws once, in their own colors.
-GUIDES = (".specimen-grid", ".specimen-anchor", ".specimen-caption")
 
 
 @dataclass(frozen=True)
@@ -364,29 +359,13 @@ def page(cells: list[Cell]) -> str:
 
 def draw_at(ref: str) -> list[Cell] | None:
     """Return the cells that the code of commit *ref* draws, or None if that code cannot draw them."""
-    commit = subprocess.run(
-        ["git", "-C", str(ROOT), "rev-parse", "--verify", "--quiet", "--end-of-options"]
-        + [f"{ref}^{{commit}}"],
-        capture_output=True,
-        text=True,
-    )
-    if commit.returncode != 0:
-        print(f"git does not know the commit {ref}.", file=sys.stderr)
-        return None
-    found = subprocess.run(
-        ["git", "-C", str(ROOT), "archive", "--format=tar", commit.stdout.strip(), "src/ferrule"],
-        capture_output=True,
-    )
-    if found.returncode != 0:
-        print(f"git could not read src/ferrule at {ref}:", file=sys.stderr)
-        print(found.stderr.decode(errors="replace"), file=sys.stderr)
-        return None
     with tempfile.TemporaryDirectory() as folder:
         src = Path(folder).resolve() / "src"
-        with tarfile.open(fileobj=io.BytesIO(found.stdout)) as tar:
-            tar.extractall(folder, filter="data")
+        if not unpack(ref, ("src/ferrule",), Path(folder)):
+            return None
+        # The option -I would keep Python from finding compared.py beside this script.
         drawn = subprocess.run(
-            [sys.executable, "-I", __file__, "--src", str(src)],
+            [sys.executable, "-E", "-s", __file__, "--src", str(src)],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -401,50 +380,6 @@ def draw_at(ref: str) -> list[Cell] | None:
         print(f"The drawing of {ref} imported {report['file']}.", file=sys.stderr)
         return None
     return [Cell(**cell) for cell in report["cells"]]
-
-
-def scoped(css: str, scope: str, color: str) -> str:
-    """Return the rules of *css* for the group of class *scope* only, with each color *color*.
-
-    Every `<style>` block of an SVG applies to the whole file. So each copy
-    in an overlay keeps its rules inside its own group.
-    """
-    rules = []
-    for rule in css.split("\n"):
-        if "{" not in rule:
-            continue
-        selectors, body = rule.split("{", 1)
-        if selectors.startswith(GUIDES):
-            # The grid, the anchor crosses and the caption are the same in both
-            # copies: the copy of the commit hides them, and this tree's keeps its colors.
-            body = "display:none}" if scope == "before" else body
-        else:
-            body = re.sub(r"#[0-9a-fA-F]{6}|black", color, body)
-        rules.append(",".join(f".{scope} {s.strip()}" for s in selectors.split(",")) + "{" + body)
-    return "\n" + "\n".join(rules) + "\n"
-
-
-def overlay(before: str, after: str) -> str:
-    """Return one SVG that draws *before* in red and *after* in green, each at half opacity."""
-    ET.register_namespace("", SVG_NS)
-    new = ET.fromstring(after)
-    keep = ("width", "height", "viewBox")
-    root = ET.Element(f"{{{SVG_NS}}}svg", {k: new.attrib[k] for k in keep})
-    ET.SubElement(root, f"{{{SVG_NS}}}rect", {"width": "100%", "height": "100%", "fill": "white"})
-    css = ET.SubElement(root, f"{{{SVG_NS}}}style")
-    css.text = ""
-    for text, scope, color in ((before, "before", "#d00000"), (after, "after", "#008000")):
-        svg = ET.fromstring(text)
-        attrs = {k: v for k, v in svg.attrib.items() if k not in (*keep, "data-row")}
-        attrs.update({"class": scope, "stroke": color, "opacity": "0.5"})
-        group = ET.SubElement(root, f"{{{SVG_NS}}}g", attrs)
-        for child in svg:
-            if child.tag == f"{{{SVG_NS}}}style":
-                css.text += scoped(child.text or "", scope, color)
-            elif child.get("fill") != "white":
-                # Each copy leaves out its white sheet, so that the copy under it shows.
-                group.append(child)
-    return ET.tostring(root, encoding="unicode") + "\n"
 
 
 def compare(before: list[Cell], after: list[Cell], ref: str, out: Path) -> int:
