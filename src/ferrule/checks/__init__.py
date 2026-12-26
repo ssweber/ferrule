@@ -22,7 +22,7 @@ from ferrule.checks.contacts import contacts_unused
 from ferrule.checks.data import data_file
 from ferrule.checks.details import two_details
 from ferrule.checks.devices import device_rules, stack_depth, unguarded
-from ferrule.checks.headers import branch_twice, or_always_closed
+from ferrule.checks.headers import branch_twice, or_always_closed, or_jumpered
 from ferrule.checks.inrush import coil_inrush
 from ferrule.checks.lock import lock_chains, lock_layout, lock_terminals
 from ferrule.checks.motors import contactor_hp, overload_range
@@ -106,6 +106,7 @@ CHECKS: tuple[Check, ...] = (
     row_twice,
     branch_twice,
     or_always_closed,
+    or_jumpered,
     rows_joined,
     kept_live,
     output_fed,

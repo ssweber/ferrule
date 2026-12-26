@@ -722,6 +722,20 @@ with Sheet("S"):
 """,
     ),
     (
+        "or-jumpered",
+        "two switches and a bank",
+        """\
+with MAIN:
+    TB = Strip("TB", A=Bank(6))
+    CR1 = ControlRelay("CR1").spare("contact")
+with FIELD:
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+with Sheet("S"):
+    with power(L1, ret=N), wire(Or(LS1, LS2), TB.A): load(CR1)
+""",
+    ),
+    (
         "screw-full",
         "return",
         """\
