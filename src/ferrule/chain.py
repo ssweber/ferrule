@@ -535,15 +535,15 @@ def _meeting(hub: int, groups: list[_Group], nodes: list[Node], moved: set[int])
 
     *moved* holds the screws of the poles and the contacts that can meet at *hub*.
     """
-    home = _location(nodes[hub])
-    if home is None:
+    home = nodes[hub].location
+    if not home:
         return []
     away: dict[str, list[_Group]] = {}
     for group in groups:
         ends = [nodes[far] for _, far in group.ends]
-        places = {_location(end) for end in ends}
+        places = {end.location for end in ends}
         place = places.pop()
-        if places or place is None or place == home or any(map(_is_lead, ends)):
+        if places or place in ("", home) or any(map(_is_lead, ends)):
             continue
         away.setdefault(place, []).append(group)
     found: list[_Group] = []
@@ -562,15 +562,10 @@ def _within(
     group: _Group, nodes: list[Node], on: dict[int, list[ModelWire]], barred: set[int]
 ) -> _Group:
     """Return *group* with only its screws in the location of its ends, and without leads."""
-    place = _location(nodes[group.ends[0][1]])
-    inside = {n for n in group.nodes if _location(nodes[n]) == place and not _is_lead(nodes[n])}
+    place = nodes[group.ends[0][1]].location
+    inside = {n for n in group.nodes if nodes[n].location == place and not _is_lead(nodes[n])}
     walks = [_walk(far, inside, on, barred) for _, far in group.ends]
     return _Group(inside, group.ends, group.windows, walks)
-
-
-def _location(node: Node) -> str | None:
-    """Return the name of the location of the device of *node*, or None when it has none."""
-    return None if node.device is None else node.device.location_name or None
 
 
 def _is_lead(node: Node) -> bool:

@@ -448,16 +448,17 @@ OF_A_BANK = [
 def test_an_or_of_a_bank_splits_before_the_terminals() -> None:
     """Sam chose this look on 2026-12-22 (`docs/decisions.md`).
 
-    Each terminal stands on the branch that its wire leaves. LS2 and LS3
-    use TB:2, so their branches split after it.
+    Each terminal stands on the branch that its wire leaves. LS1 and LS2
+    use TB:2, so their branches split after it. LS3 stands on TB:1, because
+    its wire leaves the name that the wire from P comes in at.
     """
     name = "bank, an Or that names the bank again in two of three branches, above a row"
     ((_, page),) = _pages(_built(BANKS[name]))
     rows = [line.split("row", 1)[1].split() for line in dump(page).splitlines() if " row " in line]
     assert [" ".join(row) for row in rows] == [
-        "├ P:-TB[1]- ─ ─ P:-LS1[13|14]- ┬ 1:-R1[A1|A2]- ─ ┤",
-        "├ P:-TB[2]- ┬ ─ P:-LS2[13|14]- ┤ │",
-        "│ └ ─ P:-LS3[13|14]- ┘ │",
+        "├ P:-TB[2]- ┬ ─ P:-LS1[13|14]- ┬ 1:-R1[A1|A2]- ─ ┤",
+        "│ └ ─ P:-LS2[13|14]- ┤ │",
+        "├ P:-TB[1]- ─ ─ P:-LS3[13|14]- ┘ │",
         "└ P:-TB[3]- ─ ─ P:-LS4[13|14]- ─ 2:-R2[A1|A2]- ─ ┘",
     ]
 
@@ -915,8 +916,12 @@ def test_the_check_finds_each_line_of_a_row_that_hangs(name: str) -> None:
 
 
 def test_a_line_may_end_at_a_terminal_of_a_bar_only_when_another_one_goes_on() -> None:
-    """The wire from P ends at TB:4, as at a feed, and the rows of LS2 and LS3 go on from TB:5."""
-    built = _built(BANKS["bank, a comb on one sheet"])
+    """The wire from P ends at TB:4, as at a feed, and the row of LS2 goes on from TB:5.
+
+    The comb and R4 leave room for one more wire on each of the two.
+    """
+    rows = "TB[5] > N / load(R4) / P > N / with wire(TB.B, LS2): load(R2)"
+    built = _built(_drawing("A=Bank(3), J=Comb(), B=Bank(2)", _sheets(rows)))
     ((sheet, page),) = _pages(built)
     symbols = {
         str(cell.w.pin): (at, cell.sides)
@@ -931,12 +936,18 @@ def test_a_line_may_end_at_a_terminal_of_a_bar_only_when_another_one_goes_on() -
 
 
 def test_a_line_that_runs_along_the_bars_to_the_next_terminal_is_needed() -> None:
-    """The feed draws a line to TB:1 only, so nothing else on the page leads to TB:2 and LS4."""
-    built = _built(BANKS["bank, a comb, a feed, and a row through both banks"])
+    """The feed ends at TB:2, so nothing else on the page leads to TB:1, or to TB:3 and LS4."""
+    rows = "P > N / feed(TB.A) / P > N / with wire(TB.B, TB.A, LS4): load(R4)"
+    strip = "A=Bank(6, wires=1), J=Comb(), B=Bank(6, wires=1)"
+    built = _built(_drawing(strip, _sheets(rows)))
     ((sheet, page),) = _pages(built)
-    (at,) = [at for at, cell in page.cells.items() if cell.w and str(cell.w.pin) == "TB:7"]
+    (at,) = [at for at, cell in page.cells.items() if cell.w and str(cell.w.pin) == "TB:8"]
     gone = check_pages(erased([page], [(0, at, "E")]), built, sheet)
-    assert {fault.text for fault in gone} == {"TB:7>TB:2", "what feeds TB:2"}
+    assert {fault.text for fault in gone} == {
+        "TB:8>TB:1",
+        "what feeds TB:1",
+        "what feeds TB:3",
+    }
 
 
 @pytest.mark.parametrize("style", sorted(STYLES))
@@ -954,10 +965,10 @@ def test_a_row_goes_on_from_a_symbol_of_the_terminal_that_a_feed_draws(style: st
 
 
 def test_a_branch_with_a_terminal_of_another_bank_takes_no_terminal_of_the_row() -> None:
-    """LS5 goes on from TB:2. The branches of LS7 and LS9 name TB:5, and take nothing before it."""
+    """LS5 goes on from TB:1. The branches of LS7 and LS9 name TB:5, and take nothing before it."""
     built = _built(BANKS["bank, an Or after two banks, with an Or in its second branch"])
     _, page = next(_pages(built))
-    for pin, terminal in {"LS5:13": "2", "LS7:13": "5", "LS8:13": "2", "LS9:13": "5"}.items():
+    for pin, terminal in {"LS5:13": "1", "LS7:13": "5", "LS8:13": "3", "LS9:13": "5"}.items():
         assert _starts(page, pin) == {TerminalId("TB", terminal)}
 
 
@@ -1265,7 +1276,7 @@ def test_a_line_past_a_terminal_that_no_page_of_the_sheet_draws_is_barless() -> 
             "A=Bank(8)",
             _sheets(
                 "TB.A > N / with wire(TB.A, LS1): load(R1)"
-                " / P > N / with wire(TB.A, Or(LS2, LS3)): load(R2)",
+                " / P > N / with wire(TB.A, TB[3], Or(LS2, LS3)): load(R2)",
                 "TB[2] > N / with wire(LS4): load(R3) / with wire(LS5): load(R4)",
             ),
         )

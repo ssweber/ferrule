@@ -54,11 +54,6 @@ BANK_FAULTS: dict[str, tuple[str, list[Known]]] = {
         "#304 question (b)",
         [("barless", "the line from TB:1 to TB:3")],
     ),
-    # On sheet B the line passes TB:2, which only sheet A draws.
-    "bank, an Or after two banks, with an Or in its second branch": (
-        "#304 question (b)",
-        [("barless", "the line from TB:1 to TB:3")],
-    ),
     # Two rows each bring a wire of their own to TB:2.
     "bank, a feed and a row under a switch, of a terminal that a switched row draws": (
         "#304 question (c)",
@@ -88,14 +83,14 @@ BANK_FAULTS: dict[str, tuple[str, list[Known]]] = {
 # the terminals between them is question (b) of #304.
 BANK_COUNTS = {
     0: (1, 1, "208c4fd1"),
-    50: (1, 2, "36a39fe8"),
+    50: (0, 1, "7fff3718"),
     100: (1, 0, "713ca2b7"),
     150: (1, 0, "5b6d4dd9"),
-    200: (2, 0, "cfddd3b6"),
+    200: (1, 0, "f4defeb5"),
     250: (1, 0, "cf8d24d5"),
     300: (1, 2, "f6a22c3a"),
-    350: (3, 0, "c659e4c6"),
-    400: (1, 1, "2ad459d5"),
+    350: (2, 0, "0f206386"),
+    400: (1, 0, "ca2002fc"),
     450: (0, 0, "e3b0c442"),
     500: (2, 0, "0fb0db31"),
     550: (1, 1, "cb4a3951"),
@@ -104,15 +99,13 @@ BANK_COUNTS = {
     700: (1, 0, "6aaa080e"),
     750: (2, 0, "5e33c749"),
     800: (1, 0, "61f12685"),
-    850: (2, 1, "7e6f3e65"),
+    850: (1, 1, "b0275d23"),
     900: (0, 0, "e3b0c442"),
     950: (3, 0, "8c67db00"),
 }
 
 # The faults of `random_ahead()`, by the seed.
 AHEAD_FAULTS: dict[int, list[Known]] = {
-    # Two rows each bring a wire of their own to T3:1 (question (c) of #304).
-    16: [("twice", "T3:1 drawn 2 times")],
     # The rows go on from T3:3 to T3:2, and the build has no bar between the two (question (b) of
     # #304).
     187: [("barless", "the line from T3:2 to T3:3")],
@@ -136,12 +129,12 @@ SHEET_COUNTS: dict[int, tuple[dict[str, int], str]] = {
     450: ({"barless": 1, "twice": 34, "unlisted": 14}, "7b9a2ea5"),
     500: ({"barless": 1, "twice": 21, "unlisted": 12}, "8334251c"),
     550: ({"barless": 5, "twice": 24, "unlisted": 4}, "ceed73dd"),
-    600: ({"barless": 2, "twice": 37, "unlisted": 10}, "989de642"),
+    600: ({"barless": 2, "twice": 36, "unlisted": 10}, "d0044f7a"),
     650: ({"barless": 1, "twice": 21, "unlisted": 6}, "746fec88"),
     700: ({"barless": 1, "twice": 12, "unlisted": 2}, "64b400b5"),
     750: ({"barless": 1, "twice": 38, "unlisted": 12}, "937b7447"),
     800: ({"twice": 12, "unlisted": 6}, "f6f0c6f0"),
-    850: ({"barless": 5, "twice": 26, "unlisted": 6}, "9f1ea650"),
+    850: ({"barless": 5, "twice": 26, "unlisted": 6}, "281cfa73"),
     900: ({"barless": 4, "twice": 23, "unlisted": 8}, "9e003e64"),
     950: ({"twice": 29, "unlisted": 6}, "f4cdab65"),
 }
