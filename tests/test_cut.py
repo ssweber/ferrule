@@ -1382,6 +1382,213 @@ def test_every_sheet_from_a_bank_cuts_to_small_pages_that_check_clean(text: str)
         cut_clean(built, sheet, SMALL)
 
 
+def _long(rails: str, strips: str, relays: int, switches: int, rows: str) -> str:
+    """Return a drawing with relays R1 up and switches LS1 up, whose sheets are *rows*."""
+    return (
+        "from ferrule import *\n"
+        "from ferrule.hardware.automationdirect import *\n"
+        "from ferrule.hardware.generic import *\n"
+        f'{rails}\nwith Location("Main"):\n{strips}'
+        '    PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n'
+        + "".join(
+            f'    R{n} = ControlRelay("R{n}").spare("contact")\n' for n in range(1, relays + 1)
+        )
+        + "".join(f'    LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, switches + 1))
+        + rows
+    )
+
+
+# Sheets that Hypothesis runs of the test over every sheet from a bank found (#205). `cut_clean()`
+# said that a page of each could run on by one track. In three of them, that longer page would
+# split a piece that fits on one page, so the page has to end where it does (`rulings()`).
+LONG_SHEETS = {
+    "a nested bank with another nested in it": _long(
+        'P, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")',
+        """\
+    TB = Strip("TB", P=Bank(1), N=Bank(1))
+    TC = Strip("TC", P=Bank(1))
+""",
+        19,
+        32,
+        """\
+with Sheet("S"):
+    with power(P): feed(TB.P)
+    with power(P): feed(TC.P)
+    with power(N1): feed(TB.N)
+    with power(TB.P, ret=TB.N):
+        with wire(LS7):
+            load(R1)
+            load(R2)
+            with wire(LS6):
+                load(R3)
+                load(R4)
+                load(R5)
+                with wire(LS1, LS2, LS3, LS4, LS5): load(R6)
+        load(R7)
+        with power(TC.P):
+            with wire(LS18):
+                load(R8)
+                with wire(Or(And(LS8, LS9), LS10, LS11, And(LS12, LS13))): load(R9)
+                with wire(LS14): sense(PLC1.x[1])
+                with wire(Or(And(LS15, LS16), LS17)): load(R10)
+            with power(TB.P, ret=N2):
+                with power(TB.P):
+                    sense(PLC1.x[2])
+                    sense(PLC1.x[3])
+                    load(R11)
+                    with wire(LS19): load(R12)
+                with wire(LS21):
+                    load(R13)
+                    with wire(LS20): load(R14)
+        with wire(LS22, LS23, LS24): load(R15)
+        with wire(LS27):
+            load(R16)
+            with wire(LS25): sense(PLC1.x[4])
+            with wire(LS26): sense(PLC1.x[5])
+        with wire(LS28, LS29, LS30, LS31): load(R17)
+        with wire(LS32): load(R18)
+with Sheet("S2"):
+    with power(TB.P, ret=TB.N):
+        load(R19)
+""",
+    ),
+    "one strip and a block for each of two returns": """\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+P, N2, N1 = Rail.supply("P", "N2", neutral="N1", volts="24vdc")
+with Location("Main"):
+    TB = Strip("TB", P=Bank(1), N=Bank(1))
+    PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()
+    R = [ControlRelay(f"R{n}").spare("contact") for n in range(14)]
+    LS = [LimitSwitch(f"LS{n}") for n in range(39)]
+with Sheet("S"):
+    with power(TB.P, ret=N1):
+        with wire(LS[7]):
+            load(R[1])
+            with wire(LS[1], LS[2]): load(R[2])
+            with wire(Or(And(LS[3], LS[4]), And(LS[5], LS[6]))): load(R[3])
+        with wire(LS[8]): load(R[4])
+    with power(TB.P, ret=N1):
+        with wire(LS[9]): load(R[5])
+        with wire(LS[10]): load(R[6])
+        with wire(LS[12]):
+            with wire(LS[11]): load(R[7])
+        with wire(LS[13]): sense(PLC1.x[3])
+        with wire(LS[22]):
+            with wire(LS[21]):
+                with wire(Or(And(LS[14], LS[15]), LS[16], LS[17], LS[18], And(LS[19], LS[20]))): load(R[8])
+                sense(PLC1.x[4])
+            sense(PLC1.x[5])
+        with wire(LS[27]):
+            with wire(LS[23]): sense(PLC1.x[6])
+            with wire(LS[24], LS[25], LS[26]): load(R[9])
+        with power(TB.P, ret=N2):
+            with wire(LS[36]):
+                with wire(LS[28], LS[29], LS[30], LS[31], LS[32]): load(R[10])
+                with wire(LS[33]): sense(PLC1.x[7])
+                with wire(LS[34], LS[35]): load(R[11])
+        with wire(LS[37]): load(R[12])
+        with wire(LS[38]): load(R[13])
+""",
+    "two strips, each fed first": _long(
+        """\
+P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
+P2, N2 = Rail.supply("P2", neutral="N2", volts="24vdc")""",
+        """\
+    TB = Strip("TB", P=Bank(1), N=Bank(1))
+    TC = Strip("TC", P=Bank(1))
+""",
+        18,
+        28,
+        """\
+with Sheet("S"):
+    with power(P): feed(TB.P)
+    with power(P): feed(TC.P)
+    with power(TC.P, ret=N1):
+        load(R1)
+        load(R2)
+        with power(TC.P):
+            with power(TB.P):
+                load(R3)
+                with wire(Or(And(LS1, LS2), And(LS3, LS4), And(LS5, LS6))): load(R4)
+                with wire(Or(LS7, LS8)): load(R5)
+                with wire(Or(And(LS9, LS10), LS11)): load(R6)
+            with wire(LS12):
+                load(R7)
+                sense(PLC1.x[1])
+                sense(PLC1.x[2])
+            with wire(LS13): sense(PLC1.x[3])
+        with wire(LS14, LS15): load(R8)
+        with wire(LS19):
+            load(R9)
+            load(R10)
+            with wire(LS16, LS17, LS18): load(R11)
+        with wire(LS23):
+            load(R12)
+            load(R13)
+            with wire(LS20): load(R14)
+            with wire(LS22):
+                load(R15)
+                with wire(LS21): sense(PLC1.x[4])
+                sense(PLC1.x[5])
+        with wire(LS24, LS25, LS26): load(R16)
+        with wire(LS27): load(R17)
+    with power(TB.P, ret=N1):
+        with wire(LS28): load(R18)
+""",
+    ),
+    "five blocks from one strip": _long(
+        """\
+P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
+P2, N2 = Rail.supply("P2", neutral="N2", volts="24vdc")""",
+        """\
+    TB = Strip("TB", P=Bank(1), N=Bank(1))
+""",
+        17,
+        41,
+        """\
+with Sheet("S"):
+    with power(P): feed(TB.P)
+    with power(TB.P, ret=N1):
+        with wire(LS1, LS2): load(R1)
+        with wire(LS3): sense(PLC1.x[1])
+        with wire(Or(And(LS4, LS5), LS6, LS7, LS8, And(LS9, LS10))): load(R2)
+        with wire(LS11):
+            load(R3)
+            load(R4)
+        load(R5)
+        with wire(Or(And(LS12, LS13), LS14, LS15, And(LS16, LS17))): load(R6)
+    with power(TB.P, ret=N1):
+        with wire(Or(LS18, LS19, And(LS20, LS21))): load(R7)
+        sense(PLC1.x[2])
+        load(R8)
+        with wire(LS22, LS23): load(R9)
+    with power(TB.P, ret=N1):
+        with wire(LS24): load(R10)
+        with wire(LS25): load(R11)
+    with power(TB.P, ret=N1):
+        with wire(PLC1.y[1]): load(R12)
+        with wire(LS26, LS27, LS28, LS29, LS30): load(R13)
+        with wire(LS31): load(R14)
+        sense(PLC1.x[3])
+        with wire(LS32):
+            load(R15)
+            sense(PLC1.x[4])
+            sense(PLC1.x[5])
+        with wire(LS33, LS34, LS35, LS36, LS37): load(R16)
+        with wire(Or(And(LS38, LS39), And(LS40, LS41))): load(R17)
+""",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", LONG_SHEETS)
+def test_a_long_sheet_from_a_bank_cuts_to_small_pages_that_check_clean(name: str) -> None:
+    for built, sheet in _each(LONG_SHEETS[name]):
+        cut_clean(built, sheet, SMALL)
+
+
 @pytest.mark.parametrize("name", sweep(SHAPES, USUAL))
 def test_the_shape_cuts_to_pages_that_check_clean(name: str) -> None:
     for built, sheet in _each(SHAPES[name]):
