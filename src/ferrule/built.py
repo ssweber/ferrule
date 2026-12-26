@@ -1253,7 +1253,9 @@ class BuiltCurrent:
     reaches, or else loads whose current returns through the output,
     whichever sum is larger. `counted` leaves out a load that the output
     never carries. The text of a load that only another sum counts ends with
-    "the build can't tell how much of its current adds to this sum".
+    "the build can't tell how much of its current adds to this sum". The text
+    of a load that is never on together with all the counted ones ends with "no
+    position of the contacts turns it on together with all the loads in this sum".
 
     For a pole, `amps` is the sum by phase of the loads in `counted`,
     whichever way their rows run. The only pole that `uncounted` lists is
@@ -1281,8 +1283,8 @@ class BuiltGroup:
     too when the build can't give it in amps. The build then reports a
     `rating-value` finding. `currents` has one
     entry for each output, in the order of `parts`, and `common` is the sum
-    for the group. Every load counts as on at once. An input group has no
-    ratings and no currents.
+    for the group. Loads that need two positions of one relay or switch never
+    add up. An input group has no ratings and no currents.
     """
 
     device: str
@@ -1302,8 +1304,8 @@ class BuiltSupply:
 
     `device` is the supply's tag, and `parts` the two parts of the pair,
     such as ("pos", "neg") or ("x1", "x2"). `volts` is the voltage between
-    them. `unit` is "A" on DC and "VA" on AC. Every load counts as on at
-    once.
+    them. `unit` is "A" on DC and "VA" on AC. Loads that need two
+    positions of one relay or switch never add up.
 
     `total` is in `unit`. It counts each load whose voltage comes from this
     pair alone. On DC, a load adds its current, and watts give W ÷ V. On
@@ -1349,9 +1351,9 @@ class BuiltProtection:
     `poles` has the current through each pole, in the order that the type
     lists them. A load counts on each pole that may carry its current to it
     or back from it. The current is an upper limit. It may count two loads
-    that are never on together. The build adds the currents by phase
-    when it knows the angles between them, and in full when it doesn't. In a
-    neutral, the loads of one line may be on while the others are off.
+    that only two devices together keep apart. The build adds the currents by
+    phase when it knows the angles between them, and in full when it doesn't.
+    In a neutral, the loads of one line may be on while the others are off.
     `points` lists the id of each point that the part protects, in the order
     of `BuiltProject.points`.
 

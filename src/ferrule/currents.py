@@ -21,7 +21,7 @@ movers.py lists what moves each kind of contact, and the kinds whose contacts
 count as separate.
 
 The *most* current counts each load behind the pole once, in full. It is
-lower for three reasons only:
+lower for four reasons only:
 
 - No path needs a state of the contacts that is a short. Two lines on one
   place are a short when the build knows a voltage between them. So are two
@@ -36,12 +36,13 @@ lower for three reasons only:
   its frame.
 - Loads that are not in phase add up as phasors (phasors.py). A load that
   contacts can put on several lines takes the way that gives the most.
+- Loads that need two positions of one mover never add up. The sum is the
+  largest that one position gives (`together()`).
 
-The build finds a state of the contacts for each load alone, so some sums are
-too high, and their finding is a warning. The loads on the two throws of one
-contact both count, although they are never on together. So do two loads that
-need two positions of one selector switch, and two loads that are each on
-only while a contact beside the other one is open. A motor that two
+Some sums are still too high, and their finding is a warning. Two loads both
+count when only the contacts of two devices together keep them apart, such as
+a lamp behind K1 or K2 and a lamp behind the NC contacts of both. All loads
+count when the movers have more than `POSITIONS` positions. A motor that two
 contactors can put on one line may count as in phase with a load on two
 lines. The sum of the two is then up to 3.6% too high.
 
@@ -125,9 +126,9 @@ from collections.abc import (
     Set,
 )
 from copy import copy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cached_property, reduce
-from itertools import combinations, permutations, product
+from itertools import chain, combinations, compress, permutations, product
 from operator import and_, or_
 from typing import Literal
 
@@ -192,6 +193,12 @@ the block. The time doubles with each contactor more. A star-delta starter
 counts two of them, the star and the delta contactor.
 """
 
+POSITIONS = 2**6
+"""In how many positions of the contacts the build adds up the loads, at most (`together()`).
+
+The time doubles with each relay. Six relays with loads on both throws take about 0.3 s.
+"""
+
 OPEN = -1
 """The position of a mover in which all its poles in a block are open."""
 
@@ -239,6 +246,11 @@ class Carries:
     @property
     def doubtful(self) -> tuple[LoadVolts, ...]:
         return self._why[1]
+
+    def apart(self, load: LoadVolts) -> bool:
+        """Say whether *load* is never on together with all the loads of `most`, by the contacts."""
+        feeds = [] if self.top is None else [self.top]
+        return not any(map(all, together([load, *self.most.loads], feeds)))
 
     @cached_property
     def alone(self) -> tuple[LoadVolts, ...]:
@@ -894,7 +906,9 @@ class _Feed:
 
     `starts` holds the far side of the pole, or the points of the line. `near`
     is the other side of the pole. The poles of `sides` are closed while
-    current flows. A line has no `pole` and no `near`.
+    current flows. A line has no `pole` and no `near`. `needs` holds what
+    surely holds while a load is on, by its `_key()`. `_ways()` fills it, so
+    it is complete only after `takers` was read.
     """
 
     net: Net
@@ -903,6 +917,7 @@ class _Feed:
     sides: Sides
     pole: Link | None = None
     near: int | None = None
+    needs: dict[tuple[int, str], Sides] = field(default_factory=dict)
 
     @cached_property
     def past(self) -> dict[int, Sides]:
@@ -1016,14 +1031,17 @@ class _Feed:
         when the load draws nothing through the pole.
         """
         if len(taker.leads) == 1:
+            self.needs[_key(taker.load)] = self.past[taker.leads[0]]
             return {self._on(taker, ())}
         found: set[frozenset[Source]] = set()
+        needs: list[Sides] = []
         for lead in (x for x in dict.fromkeys(taker.leads) if x in behind):
             need = self.past[lead]
             places = self.net.places(need)
             others = {places.at(x): x for x in taker.leads}
+            own = {*others}
             del others[places.at(lead)]
-            ways, draws = {frozenset[Source]()}, False
+            ways, draws, back = {frozenset[Source]()}, False, list[Sides]()
             for other in others.values():
                 if (sure := self._surely(other, places)) == {self.source}:
                     continue
@@ -1034,6 +1052,11 @@ class _Feed:
                 past = _needs(steps)
                 on = {x: self._surely(x, self.net.places(each)) for x, each in past.items()}
                 sources = {x for each in on.values() for x in each}
+                # The current can also return through a load that leads on to another place.
+                for at, each in past.items():
+                    beside = (x for y in self.net.takers_at.get(at, ()) for x in y.leads if x != at)
+                    if on[at] - {self.source} or not on[at] and {*map(places.at, beside)} - own:
+                        back.append(each)
                 more = {way | {x} for way in ways for x in self._on(taker, sources)}
                 ways = more if more and sure else ways | more
                 # A lead draws nothing when contacts join it only to the source itself. It draws
@@ -1042,6 +1065,9 @@ class _Feed:
                 idle = sources <= {self.source} and near == {taker.whole or taker}
                 draws |= not (idle and (sources or self.net.has_source(other)))
             found |= ways if draws else set()
+            needs += (back or [need]) if draws else []
+        if needs:
+            self.needs[_key(taker.load)] = reduce(either, needs)
         return found
 
     def _way(self, taker: Taker, on: frozenset[Source]) -> Way | None:
@@ -1062,7 +1088,8 @@ class _Feed:
                 ways = {self._way(taker, on) for on in each if on}
                 known = frozenset(x for x in ways if x and None not in ways)
                 shares.append(Share(taker.load, taker.amps, known))
-        return most(shares)
+        groups = together([x.load for x in shares], [self])
+        return largest(most([*compress(shares, on)]) for on in groups)
 
     def _phase(self, taker: Taker, on: frozenset[Source]) -> Hashable:
         """Return a key that is equal for loads whose currents are in phase."""
@@ -1275,6 +1302,48 @@ class _Feed:
         return "voltages" if len(on) == 1 and many and not line else "together", total.loads
 
 
+def _key(load: LoadVolts) -> tuple[int, str]:
+    """Return a key that is the same for a motor and for one winding of it."""
+    return id(load.rec), load.part
+
+
+def together(loads: Sequence[LoadVolts], feeds: Iterable[_Feed]) -> list[list[bool]]:
+    """Return, for each position of the contacts, which of *loads* are on when *feeds* feed them.
+
+    A load is off in a position only when each way to turn it on needs
+    another position of one mover. So the result never leaves out a load that
+    is on. With more than `POSITIONS` positions, all loads count as on.
+    """
+    needs: dict[tuple[int, str], Sides] = {}
+    for feed in feeds if len(loads) > 1 else ():
+        for key in (_key(x.load) for x, ways in feed.takers.items() if ways):
+            needs[key] = either(needs.get(key, feed.needs[key]), feed.needs[key])
+    each = [needs.get(_key(x), Sides()) for x in loads]
+    spots: dict[int, list[frozenset[int]]] = {}
+    for mover, left in chain(*each):
+        spots.setdefault(mover, []).append(left)
+    apart = {x: {*chain(*spots[x])} for x in sorted(spots) if not frozenset.intersection(*spots[x])}
+    if math.prod(map(len, apart.values())) > POSITIONS:
+        return [[True] * len(loads)]
+    states = [dict(zip(apart, x, strict=True)) for x in product(*map(sorted, apart.values()))]
+    return [[all(at.get(x, min(y)) in y for x, y in need) for need in each] for at in states]
+
+
+def most_at_once(
+    model: Model, shares: Mapping[LoadVolts, float], poles: Iterable[Pole] = (), point: int = -1
+) -> list[LoadVolts]:
+    """Return the loads of *shares* with the largest sum in one position of the contacts.
+
+    The *poles* carry the loads, or the source on *point* feeds them.
+    """
+    net = net_in(model)
+    links = [net.links.get((id(rec), name, number)) for rec, name, number in poles]
+    feeds = [feed for link in links if link is not None for feed in net.feeds_of(link)[0]]
+    feeds += [_Feed(net, x, [*net.points_on[x]], Sides()) for x in net.sources.get(point, ())]
+    each = ([*compress(shares, on)] for on in together([*shares], feeds))
+    return max(each, key=lambda on: sum(shares[x] for x in on))
+
+
 def pole_current(model: Model, pole: Pole) -> Carries:
     """Return what *pole* may carry."""
     rec, name, number = pole
@@ -1382,8 +1451,8 @@ def _carries(feeds: Sequence[_Feed]) -> Carries:
     # One feed may count a winding of a motor and another the whole motor, so name each part once.
     once: dict[tuple[int, str], LoadVolts] = {}
     for x in (*best.loads, *sorted(loads, key=lambda x: x.winding)):
-        once.setdefault((id(x.rec), x.part), x)
-    idle = [x for x in idle if (id(x.rec), x.part) not in once]
+        once.setdefault(_key(x), x)
+    idle = [x for x in idle if _key(x) not in once]
     return Carries(best, by_name(once.values()), by_name(idle), False, tuple(feeds), top)
 
 

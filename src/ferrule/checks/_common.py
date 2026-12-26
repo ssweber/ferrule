@@ -214,7 +214,7 @@ def left_texts(left: Collection[LeftOut], effect: str = "") -> list[str]:
     higher". Each text ends with it, unless it is empty.
     """
     by_reason: dict[str, list[str]] = {}
-    for x in sorted(left, key=lambda x: name_order(x.text)):
+    for x in sorted((x for x in left if x.why != "apart"), key=lambda x: name_order(x.text)):
         by_reason.setdefault(x.reason, []).append(x.name if x.load is None else x.load.text)
     none = {x.reason for x in left if x.why == "no draw"}
     said = []

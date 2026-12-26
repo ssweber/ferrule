@@ -185,8 +185,7 @@ def _current(pin: str, carries: Carries, unseen: Iterable[LeftOut]) -> Current:
             case Unusable(reason=reason):
                 left.append(left_out(load, "unusable draw", reason))
             case int() | float():
-                why = "the build can't tell how much of its current adds to this sum"
-                left.append(left_out(load, "not added", why))
+                left.append(left_out(load, "apart" if carries.apart(load) else "not added"))
             case other:
                 assert_never(other)
     # A part with no pin to count its draw through is in no sum.

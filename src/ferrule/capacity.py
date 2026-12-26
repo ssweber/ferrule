@@ -9,13 +9,13 @@ only from the side where a row enters it to the side where the row leaves
 it, so it goes downstream only. It crosses an output of a group from its
 common pin to its far pin. The walk never crosses a pole that no row
 passes, and never enters a point that a rail or a supply output is on.
-Every load counts as on at once, so nothing here
-guesses a contact's state. The common carries the sum of the loads that
-any output of the group feeds, each load once.
+The common carries the sum of the loads that any output of the group feeds,
+each load once.
 
-`current_of()` in opened.py then corrects the sum. It leaves out a load
-that the output never carries, and it counts the loads whose current surely
-returns through the output, such as a sinking one.
+`current_of()` in opened.py then corrects the sum. It takes the largest sum
+that one position of the contacts gives. It leaves out a load that the output
+never carries, and it counts the loads whose current surely returns through
+the output, such as a sinking one.
 
 A load that states no current the build can use is listed as not counted.
 So is each pole that no row passes on a point that the walk reaches,
@@ -49,6 +49,7 @@ Why = Literal[
     "other source",
     "not told",
     "not added",
+    "apart",
 ]
 """Why a total leaves a load out.
 
@@ -61,7 +62,16 @@ Why = Literal[
 - "not told": the build can't tell that the load draws from here.
 - "not added": the load's current passes here, but the build can't tell how
   much of it adds to the sum.
+- "apart": the load is never on together with all the loads of the sum, such
+  as one on the other throw of a contact.
 """
+
+REASONS: dict[Why, str] = {
+    "no draw": "states no draw",
+    "not added": "the build can't tell how much of its current adds to this sum",
+    "apart": "no position of the contacts turns it on together with all the loads in this sum",
+}
+"""What `left_out()` writes when its caller gives no text of its own."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -168,9 +178,9 @@ def in_order(left: Iterable[LeftOut]) -> list[LeftOut]:
     return [x for _, x in sorted({x.text: x for x in left}.items())]
 
 
-def left_out(load: LoadVolts, why: Why, reason: str = "states no draw") -> LeftOut:
+def left_out(load: LoadVolts, why: Why, reason: str = "") -> LeftOut:
     """Return the listing of *load*, which a total leaves out."""
-    return LeftOut(load.rec, load.part, why, reason, load)
+    return LeftOut(load.rec, load.part, why, reason or REASONS[why], load)
 
 
 def carried(name: str | None, loads: list[LoadVolts], unseen: list[LeftOut]) -> Current:
