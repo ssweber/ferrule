@@ -63,6 +63,13 @@ EARTHED = {
         "H1",
         "H1:FG",
     ),
+    "transformer case": (
+        'with MAIN: T1 = Transformer("T1", primary="480vac", secondary="120vac"); '
+        'LT1 = PilotLight("LT1")',
+        "with power(T1.x1, ret=T1.x2): load(LT1)\nwith power(L1, L2): load(T1)",
+        "T1",
+        "T1:PE",
+    ),
 }
 
 # The header of the row to each device, and the header of the row that goes on from it.

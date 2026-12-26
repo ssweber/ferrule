@@ -245,7 +245,7 @@ def test_a_generic_type_carries_the_standard_markings(
 
 def test_only_the_labels_of_a_standard_are_confirmed(tmp_path: Path) -> None:
     # No source in the repo shows the labels that Sam chose: those of Breaker, Fuse, the
-    # single-phase supply and Transformer, and the earth of Motor. None shows those of HMI and
+    # single-phase supply and Transformer, and the earth of Motor and Transformer. None shows those of HMI and
     # Thermocouple either, which follow maker practice. The Tumbler PDF prints L1, L2 and L3 on
     # its three-phase supply.
     path = tmp_path / "panel.py"
@@ -266,7 +266,7 @@ def test_only_the_labels_of_a_standard_are_confirmed(tmp_path: Path) -> None:
         "MTR1": ["PE"],
         "PS1": ["L", "N", "PE"],
         "PS3": ["PE"],
-        "T1": ["H1", "H2", "X1", "X2"],
+        "T1": ["H1", "H2", "PE", "X1", "X2"],
     }
 
 

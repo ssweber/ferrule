@@ -410,7 +410,8 @@ def test_unconfirmed_labels_are_marked(tumbler: ferrule.RecordedProject) -> None
     # The aux block keeps its own pins. Fuji's catalog confirms 53-54.
     assert tumbler.device("AUX1").pins["54"].confirmed
     spares = [n for n, p in tumbler.device("T1").pins.items() if p.spare]
-    assert spares == ["240v-7", "2", "115v-4"]
+    # The taps that no voltage uses, and the earth pin, which a drawing may leave out.
+    assert spares == ["240v-7", "2", "115v-4", "PE"]
 
 
 def test_as_names_on_shared_and_split_with_statements(tmp_path: Path) -> None:

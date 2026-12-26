@@ -277,11 +277,22 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
         if rec.lender is not None:
             fitted.setdefault(id(rec.lender), []).append(rec)
 
+    # An optional earth pin with no wire is on no list.
+    left_out = {
+        model.id(node)
+        for rec in project.devices
+        for name, pin in rec.pins.items()
+        if pin.spare and pin.function == "Earth"
+        for node in (col.pin(rec, name),)
+        if node not in model.point_of
+    }
+
     def device(rec: DeviceRec) -> BuiltDevice:
         on = {
             name: model.points[model.point_of[node]].id if node in model.point_of else None
             for name in rec.pins
             for node in (col.pin(rec, name),)
+            if model.id(node) not in left_out
         }
         # A part of a device shown on another prints its pins beside the host's symbols.
         shown = (rec.shown_on or rec).tag
@@ -427,7 +438,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             )
             for m in motors(model)
         ],
-        spares=model.spares,
+        spares=[pin for pin in model.spares if pin not in left_out],
         notes=_notes(model, landed, drawing.mounted.users),
         terminals=terminals,
         chains=[

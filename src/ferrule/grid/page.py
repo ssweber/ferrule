@@ -946,8 +946,9 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
     device. A device counts when a sheet draws one of its parts, none of
     those symbols has an earth pin, and no row draws a pin of the entry. The
     symbol of a transformer draws its outputs with no ground, so an output
-    there doesn't count as drawn. The hint for a pin of a supply gives the
-    row that draws the wire.
+    there doesn't count as drawn. Its stub grounds the case, so an entry that
+    bonds an output counts too (`earth_ends`). The hint for a pin of a supply
+    gives the row that draws the wire.
     """
     sources = source_pins(built)
     bonded = {bond.point for bond in built.bonds}
@@ -970,10 +971,13 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
             }
     found: list[tuple[str, Finding]] = []
     for device in built.devices:
-        if device.drawn_as == "block" or device.tag not in shown or device.tag in stubbed:
+        if device.drawn_as == "block" or device.tag not in shown:
             continue
         for entry in device.pinned:
             if not isinstance(entry.target, BuiltRailRef) or entry.target.name not in earth:
+                continue
+            bonds = any(device.points.get(pin) in bonded for pin in entry.pins)
+            if device.tag in stubbed and not bonds:
                 continue
             if any(PinId(device.tag, pin) in drawn for pin in entry.pins):
                 continue
@@ -990,10 +994,8 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
             warning = finding(
                 "earth-not-drawn",
                 Where(entry.file, entry.line),
-                problem=(
-                    f"no symbol of {device.tag} has an earth pin, so no sheet draws the"
-                    f" wire from {pins} to {entry.target.name}"
-                ),
+                problem=("" if bonds else f"no symbol of {device.tag} has an earth pin, so ")
+                + f"no sheet draws the wire from {pins} to {entry.target.name}",
                 hint=row_hint(PinId(device.tag, supply), entry.target.name)
                 if supply is not None
                 else (

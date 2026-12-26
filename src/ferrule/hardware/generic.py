@@ -397,6 +397,13 @@ class Transformer(Device):
     is an `option-value` error too. The pins of the other taps, and the pins
     in `terminals` that no tap names, are spare. `PH50MLI` in
     `ferrule.hardware.automationdirect` lists its taps this way.
+
+    The earth of the core and the case is optional. Write `T1.pin(Earth, PE)`
+    to ground it, or end a row on it: `with power(PE), wire(X1.PE):
+    feed(T1.earth)`. A drawing that doesn't connect it gets no finding. The
+    label PE is unconfirmed, as on `Motor`. A part class that declares an
+    earth pin of its own has only that one. This earth never grounds the
+    secondary. For that, write a row from X2: `with power(T1.x2): feed(PE)`.
     """
 
     groundable = True
@@ -410,6 +417,7 @@ class Transformer(Device):
     secondary: str
     primaries: ClassVar[Mapping[float, Tap]] = {}
     secondaries: ClassVar[Mapping[float, Tap]] = {}
+    earth = Pin("PE", function="Earth", confirmed=False, spare=True)
 
     def define(self) -> dict[str, Decl]:
         high, low = self._tap("primary", self.primaries), self._tap("secondary", self.secondaries)

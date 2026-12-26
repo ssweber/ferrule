@@ -1003,7 +1003,8 @@ class BuiltDevice:
     the name that it is shown with under the device's tag, such as "53".
 
     `points` maps each pin name to the id of its point, or to None for a pin
-    that no connection reaches. `hosts` are the tags of the devices whose
+    that no connection reaches. An optional earth pin that no connection
+    reaches is not in it. `hosts` are the tags of the devices whose
     sockets take this one's plugs, in the order of its faces. In a stack,
     that is the block below, not the device at the bottom. A device whose
     mounting has a mistake has none. `host` is the tag of the only device
@@ -1731,7 +1732,10 @@ def earth_ends(built: BuiltProject) -> dict[str, list[tuple[BuiltPin, BuiltPinAt
 
     The stub ends at the earth rail that the entry names. It ends at a pin when
     the entry names a pin on an earth rail that the figure of a block draws.
+    An entry that bonds an output to earth, such as `.pin("X2", PE)` on a
+    transformer, has no stub, because it doesn't ground the case.
     """
+    bonded = {bond.point for bond in built.bonds}
     earths = {rail.name for rail in built.rails if rail.earth}
     points = {rail.name: p.id for p in reversed(built.points) for rail in p.rails}
     grounded = {points[name] for name in earths if name in points}
@@ -1739,6 +1743,8 @@ def earth_ends(built: BuiltProject) -> dict[str, list[tuple[BuiltPin, BuiltPinAt
     found: dict[str, list[tuple[BuiltPin, BuiltPinAt]]] = {}
     for device in built.devices:
         for entry in device.pinned:
+            if any(device.points.get(pin) in bonded for pin in entry.pins):
+                continue
             match entry.target:
                 case BuiltRailRef(name) if name in earths:
                     end = BuiltPinAt(RailId(name), points.get(name))

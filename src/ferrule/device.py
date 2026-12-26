@@ -4360,7 +4360,19 @@ def _defined(device: Device) -> dict[str, Decl]:
     _check_own(device, "terminals")
     _check_calls(cls, [*made.values(), *_pins_in(device.terminals), *cls._families.values()])
     _check_mixins(cls, made)
-    return dict(made)
+    pins = _pins_in(device.terminals)
+    for name, item in made.items():
+        if name != "earth":
+            pins += item.pins if isinstance(item, Part) else [item] if isinstance(item, Pin) else []
+    # An optional `earth`, with spare=True, gives way to an earth pin that the class adds, and to
+    # any pin of the class with its name.
+    usual = made.get("earth")
+    given = (
+        isinstance(usual, Pin)
+        and usual.spare
+        and any(p.function == "Earth" or p.name == usual.name for p in pins)
+    )
+    return {name: item for name, item in made.items() if not (given and name == "earth")}
 
 
 def _class_terminals(cls: type[Device]) -> Sequence[PinLike]:
@@ -5586,7 +5598,9 @@ def _assemble(
             buses[name] = item
     if terminals:
         order = [t if isinstance(t, Pin) else Pin(t) for t in terminals]
-        names = [t.name for t in order]
+        # `terminals` need not list the optional earth pin of the type. That pin comes last.
+        order += [p for p in pins.values() if p.function == "Earth" and p.spare]
+        names = list(dict.fromkeys(t.name for t in order))
         extra = [n for n in pins if n not in names]
         if extra:
             raise _in_body(

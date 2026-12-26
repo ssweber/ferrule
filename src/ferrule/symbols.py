@@ -247,6 +247,19 @@ class Symbol:
             tuple(moved(slot) for slot in self.slots), stub(self.earth), stub(self.ret)
         )
 
+    def grounded(self, style: Style) -> Symbol:
+        """Return the symbol for a ground row that ends at its earth pin.
+
+        The line of the row runs on through the place of the earth mark. So
+        a text that is centered under the mark ends left of the line instead.
+        """
+        if self.earth is None or self.earth.refs.anchor != "middle":
+            return self
+        found = [slot for slot in (self.earth.description, self.earth.refs) if slot is not None]
+        moved = {s.name: replace(s, x=s.x - style.label_gap, anchor="end") for s in found}
+        earth = replace(self.earth, description=moved.get("description"), refs=moved["refs"])
+        return self.reslotted(self.slots, earth, self.ret)
+
     def reslotted(self, slots: tuple[Slot, ...], earth: Stub | None, ret: Stub | None) -> Symbol:
         """Return the symbol with *slots*, and with *earth* and *ret* as its stubs.
 
@@ -390,7 +403,8 @@ def _without_leads(drawing: Drawing, terminals: Terminals, style: Style) -> Draw
         return False
 
     shapes = [shape for shape in drawing.shapes if not leads(shape)]
-    return finish(shapes, drawing.width, kept, style, drawing.names)
+    found = finish(shapes, drawing.width, kept, style, drawing.names)
+    return replace(found, leads=drawing.leads)
 
 
 @cache
@@ -1803,7 +1817,11 @@ def _transformer(lines: int, nc: bool, style: Style) -> Drawing:
 
     The box on one line is not a module, so its pin names go outside it.
     """
-    return _spans(_windings if lines > 1 else _rect)(lines, nc, style)
+    found = _spans(_windings if lines > 1 else _rect)(lines, nc, style)
+    # The stub leaves the core, or the box. Each reaches the bottom of the ink.
+    k, low = style.sizes, found.box.y + found.box.h
+    core = k.winding_lead + k.core_gap + k.core_width / 2 if lines > 1 else None
+    return stubbed(found, "earth", low, style, middle=core)
 
 
 def _thermocouple(ys: list[float], w: float, style: Style) -> list[Shape]:
@@ -2163,7 +2181,11 @@ def _iec_transformer(lines: int, nc: bool, style: Style) -> Drawing:
             Polyline(((w, y), (w - pad, y), (right, meet)), "symbol"),
         ]
     shapes += [Circle(c - d, cy, r), Circle(c + d, cy, r)]
-    return finish(shapes, w, line_pins(ys, w), style)
+    # The earth stub starts where the two rings cross, under the middle. A style can draw rings
+    # too small to cross, and the stub then starts at the height of their middles.
+    low = cy + math.sqrt(max(0.0, r * r - d * d))
+    found = finish(shapes, w, line_pins(ys, w), style)
+    return stubbed(found, "earth", low, style, max(cy + r, ys[-1] + k.round_margin))
 
 
 # ── The table ──────────────────────────────────────────────────────────

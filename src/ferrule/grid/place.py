@@ -1132,6 +1132,8 @@ class _Placer:
         self.close = close_tracks(grid)
         self.gap = [st.line_gap] * tracks
         self.looks = [style] * len(grid.glyphs)
+        # The glyphs whose earth pin a ground row runs up to, by their indices.
+        self.joined = {glyph.joins for glyph in grid.glyphs}
         self.syms = [self._symbol(index) for index in range(len(grid.glyphs))]
         for entry in entries:
             if entry.layer == "stubs" and isinstance(entry.at, AtPort):
@@ -1508,7 +1510,8 @@ class _Placer:
                 raise LookupError(f"{glyph.text}: the symbol set has no symbol {glyph.symbol!r}")
             if glyph.parts:
                 return spread(glyph, self._ys(index), self.looks[index])
-            return symbol(glyph, self.looks[index])
+            found = symbol(glyph, self.looks[index])
+            return found.grounded(st) if index in self.joined else found
         if offsets is None:
             if glyph.across:
                 offsets = tuple((i * st.lane, 0.0) for i in range(glyph.lines))

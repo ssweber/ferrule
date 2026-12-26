@@ -2997,6 +2997,9 @@
    "5029318b36c40194",
    "78e56699ab73d24c"
   ],
+  "transformer case, its ground row through a terminal and a core": [
+   "a9cf14f0f3bd38d9"
+  ],
   "transformer, its ground row through a terminal and a core": [
    "f9d7e1a44084b465"
   ],
@@ -5808,6 +5811,9 @@
   "three phases to a motor": [
    "6336f31974a1e3a8"
   ],
+  "transformer case, its ground row through a terminal and a core": [
+   "4a7251c8e9c2ee1f"
+  ],
   "transformer, its ground row through a terminal and a core": [
    "477797da47e58a76"
   ],
@@ -8618,6 +8624,9 @@
   ],
   "three phases to a motor": [
    "307395c872399184"
+  ],
+  "transformer case, its ground row through a terminal and a core": [
+   "0ea0c72be5dae9be"
   ],
   "transformer, its ground row through a terminal and a core": [
    "73ea5899ddf003a4"

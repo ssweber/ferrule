@@ -158,6 +158,14 @@ def stub_of(sym: Symbol, pin: Pin) -> Stub | None:
     return sym.earth if pin.name == "earth" else sym.ret
 
 
+def off_middle(symbol_set: SymbolSet, name: str, lines: int) -> bool:
+    """Say whether the earth stub of the symbol leaves the core of a US transformer.
+
+    The core stands left of the middle of the width, so the pin is off the grid along the lines.
+    """
+    return (symbol_set, name) == ("ansi", "transformer") and lines > 1
+
+
 def on_segment(x: float, y: float, a: tuple[float, float], b: tuple[float, float]) -> bool:
     (ax, ay), (bx, by) = a, b
     dx, dy = bx - ax, by - ay
@@ -292,14 +300,16 @@ def test_a_pin_on_the_bottom_stands_under_the_middle_below_every_line(
     sym = symbols.symbol(name, lines, nc, styled(symbol_set))
     for pin in bottom_pins(sym):
         assert (pin.name, pin.line) in (("earth", 0), ("return", 0)), pin
-        assert pin.x == sym.width / 2
-        assert pin.y + 1e-9 >= sym.box.y + sym.box.h > (lines - 1) * STYLE.line_gap
+        assert off_middle(symbol_set, name, lines) or pin.x == sym.width / 2
+        assert pin.y + 1e-9 >= sym.box.y + sym.box.h
+        assert pin.y > (lines - 1) * STYLE.line_gap
 
 
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
 def test_every_pin_is_on_the_grid(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> None:
     for pin in symbols.symbol(name, lines, nc, styled(symbol_set)).pins:
-        assert whole_units(pin.x) and whole_units(pin.y), pin
+        off = pin.name == "earth" and off_middle(symbol_set, name, lines)
+        assert (off or whole_units(pin.x)) and whole_units(pin.y), pin
 
 
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
@@ -345,7 +355,9 @@ def test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it(
         assert stub is not None, pin
         lead = stub.lead
         bottom = sym.box.y + sym.box.h
-        assert same((lead.x1, lead.y1, lead.x2, lead.y2), (pin.x, bottom, pin.x, pin.y))
+        # The stub of an IEC transformer starts higher, where its two rings cross.
+        start = lead.y1 if (symbol_set, name) == ("iec", "transformer") else bottom
+        assert same((lead.x1, lead.y1, lead.x2, lead.y2), (pin.x, start, pin.x, pin.y))
         assert -1e-9 <= pin.y - bottom < style.grid
         # The description moves out of the way of the stub. Beside the ink, when an
         # earth mark ends the stub and no pin is there. Under the mark, or under the
@@ -1950,10 +1962,28 @@ def test_an_iec_transformer_is_two_rings_that_overlap_and_keep_their_size() -> N
         assert same(2 * a.r - (b.cx - a.cx), k.transformer_overlap)
         # As wide as the ANSI transformer, and a lead from each pin ends on a ring.
         assert sym.width == symbols.symbol("transformer", lines).width
+        # The earth stub starts at the lower crossing of the rings.
+        assert sym.earth is not None
+        lead = sym.earth.lead
+        assert lead.y1 > a.cy
+        assert all(same(math.hypot(lead.x1 - r.cx, lead.y1 - r.cy), r.r) for r in (a, b))
         for pin in sym.pins:
+            if pin.name == "earth":
+                continue
             ring = a if pin.step == WAY["left"] else b
             (end,) = [far_end(shape, (pin.x, pin.y)) for shape in sym.shapes if starts(shape, pin)]
             assert same(math.hypot(end[0] - ring.cx, end[1] - ring.cy), ring.r), pin
+
+
+@pytest.mark.parametrize("lines", [2, 3, 4])
+def test_the_earth_stub_of_a_us_transformer_leaves_the_middle_of_its_core(lines: int) -> None:
+    sym = symbols.symbol("transformer", lines)
+    assert sym.earth is not None
+    lead = sym.earth.lead
+    core = [s for s in sym.shapes if isinstance(s, Line) and s.x1 == s.x2]
+    assert len(core) == 2
+    assert same(lead.x1, (core[0].x1 + core[1].x1) / 2)
+    assert same([line.y2 for line in core], [lead.y1, lead.y1])
 
 
 def ends(shape: Shape) -> list[tuple[float, float]]:
@@ -2025,7 +2055,8 @@ def test_with_the_look_every_pin_is_on_the_grid_where_its_line_meets_the_symbol(
     unit = 2 * style.grid if bottom_pins(sym) else style.grid
     assert whole_units(sym.width, unit), sym.width
     for pin in sym.pins:
-        assert whole_units(pin.x) and whole_units(pin.y), pin
+        off = pin.name == "earth" and off_middle(symbol_set, name, lines)
+        assert (off or whole_units(pin.x)) and whole_units(pin.y), pin
     side = [p for p in sym.pins if p.step != WAY["bottom"]]
     expected = [symbols.Pin("in", i, 0, i * style.line_gap, WAY["left"]) for i in range(lines)]
     if name != "motor":

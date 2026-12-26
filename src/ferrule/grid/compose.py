@@ -3874,11 +3874,14 @@ class _Composer:
         None when another row or a tail of a `.pin()` has that place, also
         for another earth pin of the device.
         """
+        # The symbol has no tail for a `.pin()` that bonds an output (`earth_ends`).
+        bonded = {bond.point for bond in self.built.bonds}
         mine = {
             PinId(tag, name)
             for each in self.built.devices
             if each.tag == tag
-            for name in each.points
+            for name, point in each.points.items()
+            if point not in bonded
         }
         if self._tail(mine, pin.wire) or any(
             glyph.device == tag and glyph.joins is not None for glyph in self.glyphs
