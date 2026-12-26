@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import math
 import xml.etree.ElementTree as ET
-from collections.abc import Mapping
+from collections.abc import Mapping, Set
 from urllib.parse import quote
 
 from ferrule.scene import Arc, Circle, Group, Item, Line, Polygon, Polyline, Rect, Scene, Text
@@ -63,7 +63,7 @@ def svg(scene: Scene, style: Style = STYLE, files: Mapping[str, str] | None = No
             "font-family": FONT,
         },
     )
-    ET.SubElement(root, "style").text = _css(style)
+    rules = ET.SubElement(root, "style")
     # A white sheet, so that the drawing reads the same on a dark page.
     ET.SubElement(
         root,
@@ -79,12 +79,17 @@ def svg(scene: Scene, style: Style = STYLE, files: Mapping[str, str] | None = No
     )
     for item in scene.items:
         _add(root, item, style if scene.fit_dashes else None, files or {})
+    rules.text = _css(style, {text.get("class") for text in root.iter("text")})
     ET.indent(root, space=" ")
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
 
 
-def _css(style: Style) -> str:
-    """Return the rules of the `<style>` block: one for each stroke role and each text role."""
+def _css(style: Style, drawn: Set[str | None]) -> str:
+    """Return the rules of the `<style>` block: one for each stroke role and each text role.
+
+    *drawn* holds the roles of the texts of the page. Only the cover has a
+    text of the role "package", so the other pages have no rule for it.
+    """
     rules = ["text{fill:black;stroke:none}", ".fill{fill:black}"]
     for role, pen in style.pens.items():
         rule = [] if pen.dash is None else [pen.dash, *pen.between]
@@ -93,6 +98,8 @@ def _css(style: Style) -> str:
             dash = f";stroke-linecap:{own}"
         rules.append(f".{role}{{stroke-width:{num(pen.width)}{dash}}}")
     for role, kind in style.types.items():
+        if role == "package" and role not in drawn:
+            continue
         bold = ";font-weight:bold" if kind.bold else ""
         rules.append(f"text.{role}{{font-size:{num(kind.size)}px{bold}}}")
     return "\n" + "\n".join(rules) + "\n"

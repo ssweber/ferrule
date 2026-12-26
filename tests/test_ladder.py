@@ -551,7 +551,9 @@ def test_one_style_block_sizes_every_role_from_the_style() -> None:
     assert ".link{stroke-width:0.25;stroke-dasharray:3}" in rules
     assert "text.tag{font-size:9px;font-weight:bold}" in rules
     assert ".line{stroke-width:0.8}" in rules
-    assert len([r for r in rules if r.startswith("text.")]) == len(STYLE.types.items())
+    # A page with no text of the role "package" has no rule for it (`test_cover.py`).
+    sized = [r.partition("{")[0] for r in rules if r.startswith("text.")]
+    assert sized == [f"text.{role}" for role, _ in STYLE.types.items() if role != "package"]
     assert len([r for r in rules if r.startswith(".") and "stroke" in r]) == len(STYLE.pens.items())
 
 

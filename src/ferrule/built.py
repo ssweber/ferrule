@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
-from ferrule.findings import Finding, Frame, count
+from ferrule.findings import Finding, Frame, Where, count
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 
 if TYPE_CHECKING:
@@ -1445,6 +1445,9 @@ class BuiltProject:
     such as "job", to its text, in the order of the fields of
     `ferrule.project.TitleBlock`.
 
+    `declared_at` is the line of the `Project(...)` declaration, or None when
+    the drawing has none. Then the package has no cover (`ferrule.cover`).
+
     `panels` holds the name of each location that is this panel: a location with
     both a supply and a device (`ferrule.another_panel.panels`). A page draws a box
     around the devices of every other location. When `panels` is empty, the drawing
@@ -1461,6 +1464,7 @@ class BuiltProject:
     project: str
     file: str | None
     title_block: dict[str, str] = field(default_factory=dict)
+    declared_at: Where | None = None
     points: list[BuiltPoint] = field(default_factory=list)
     wires: list[BuiltWire] = field(default_factory=list)
     bonds: list[BuiltBond] = field(default_factory=list)

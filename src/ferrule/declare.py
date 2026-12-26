@@ -69,6 +69,8 @@ from ferrule.quantities import Voltage, accepted, shown, supply_voltage
 
 # The example in the hint of a `text-value` finding on each title-block keyword of `Project`.
 _TITLE_EXAMPLES = {
+    "description": "Bottling line, main panel",
+    "company": "Smith Controls",
     "customer": "Acme Foods",
     "job": "1042",
     "drawing": "E-100",
@@ -86,11 +88,13 @@ class Project:
     the drawing file's stem.
 
     The keywords are the title-block data:
-    the customer, the job number, the drawing number, who drew the
-    drawing, its date, and who checked or approved it. Each is text, and
-    the title band of every page prints it as written. A keyword that you
+    a description of the panel, the company that made the drawing, the
+    customer, the job number, the drawing number, who drew the
+    drawing, its date, and who checked or approved it. Each is text. The
+    cover prints all of them as written, and the title band of every other
+    page prints all but the description and the company. A keyword that you
     leave out prints nothing. A value that is not text is a `text-value`
-    finding, and the title band leaves that keyword out.
+    finding, and the pages leave that keyword out.
     """
 
     def __init__(
@@ -98,6 +102,8 @@ class Project:
         name: str,
         /,
         *,
+        description: str | None = None,
+        company: str | None = None,
         customer: str | None = None,
         job: str | None = None,
         drawing: str | None = None,
@@ -121,6 +127,8 @@ class Project:
         project.declared_at = self.where
         project.name = self.name
         given = {
+            "description": description,
+            "company": company,
             "customer": customer,
             "job": job,
             "drawing": drawing,

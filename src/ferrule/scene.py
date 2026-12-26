@@ -51,6 +51,7 @@ Font: TypeAlias = Literal[
     "note",
     "zone",
     "title",
+    "package",
     "caption",
     "xref",
 ]
@@ -64,10 +65,11 @@ Font: TypeAlias = Literal[
 - "number": a wire number, or a rail's name on a wire.
 - "rail": the name at the top of a rail, or at the end of a line that leaves the sheet.
 - "mark": a letter inside a symbol, such as the "M" of a motor.
-- "note": a row's comment.
+- "note": a row's comment, or a line of the cover.
 - "zone": a zone label of the border.
-- "title": the text of the title band.
-- "caption": a caption of the title band, such as "PROJECT".
+- "title": the text of the title band, or the description on the cover.
+- "package": the name of the package on the cover.
+- "caption": a caption of the title band or the cover, such as "PROJECT".
 - "xref": a cross-reference to a place on a sheet, such as "(8-E-2)".
 """
 

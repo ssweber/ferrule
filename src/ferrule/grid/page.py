@@ -103,7 +103,7 @@ from ferrule.built import (
 from ferrule.coils import Moved
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
-from ferrule.frame import Frame, border, page_title, title_cells, title_overflow
+from ferrule.frame import Frame, border, page_note, page_title, title_cells, title_overflow
 from ferrule.grid.boxed import boxed
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
@@ -175,7 +175,10 @@ class Page:
 
 @dataclass(frozen=True)
 class Package:
-    """Every page of a project, in order, and the findings of the pages."""
+    """Every page of a project that has rows or figures, in order, and the findings of the pages.
+
+    The cover is not one of them (`ferrule.cover`).
+    """
 
     pages: tuple[Page, ...]
     findings: tuple[Finding, ...] = ()
@@ -350,9 +353,7 @@ def draw(built: BuiltProject, page: Page) -> Scene:
     items += draw_rows(page.placed, built).items
     items += [figures.draw(figure, style) for figure in page.figures]
     items += _links(page)
-    if page.note:
-        baseline = style.margin / 2 + style.types["title"].size / 3
-        items.append(Text(style.page_width / 2, baseline, page.note, "title", "middle"))
+    items += page_note(page.note, style)
     return Scene(
         style.page_width, style.page_height, tuple(items), fit_dashes=True, page=page.label
     )

@@ -16,7 +16,8 @@ with the title band. Both `ferrule.ladder`
 and `ferrule.grid.page` draw the border of a page with it. `title_cells()`
 returns the cells of the title band, with the title-block fields that
 `Project(...)` states. `title_overflow()` returns each
-cell whose text is wider than the cell.
+cell whose text is wider than the cell. `page_note()` returns the note above
+the border.
 """
 
 from __future__ import annotations
@@ -101,7 +102,7 @@ def border(
     label: str,
     continued: bool,
     cited: Collection[int],
-    span: tuple[int, int],
+    span: tuple[int, int] | None,
     style: Style = STYLE,
     fields: Mapping[str, str] | None = None,
 ) -> list[Shape]:
@@ -111,6 +112,7 @@ def border(
     *continued* says that the page goes on from the page before it.
     *cited* holds the number of each line of the page that a reference
     names, and *span* the first and the last line that the page numbers.
+    With None, the page has no line numbers.
     *fields* holds the title-block fields that the title band prints
     (`title_cells`).
     """
@@ -146,7 +148,7 @@ def border(
             Text(m + st.zone_band / 2, cy, letter, "zone", "middle"),
             Text(w - m - st.zone_band / 2, cy, letter, "zone", "middle"),
         ]
-    if st.has_lines:
+    if st.has_lines and span is not None:
         # A column of line numbers inside the frame, left of the left rail.
         edge = inner + _column(label, span, st)
         shapes.append(Line(edge, inner, edge, h - inner - st.title_height, "grid"))
@@ -258,6 +260,12 @@ def title_cells(
         *stated,
         TitleCell(split2, right - split2, "SHEET", f"Sheet {label}"),
     ]
+
+
+def page_note(note: str, style: Style = STYLE) -> list[Text]:
+    """Return *note* in the margin above the border, or nothing when it is empty."""
+    baseline = style.margin / 2 + style.types["title"].size / 3
+    return [Text(style.page_width / 2, baseline, note, "title", "middle")] if note else []
 
 
 def title_overflow(cells: Sequence[TitleCell], style: Style = STYLE) -> list[TitleCell]:
