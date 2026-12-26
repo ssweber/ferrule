@@ -2986,7 +2986,8 @@ class _Composer:
         line runs down the column of the upper one, and turns off only right above
         the lower one (`ferrule.grid.links`). To get the mark, the user writes the
         two interlocked rows one after the other. Two contactors in one row, in
-        series or in an `Or`, get no mark.
+        series or in an `Or`, get no mark. An `interlock-not-drawn` info then says
+        so (`ferrule.grid.page`).
         """
         for above, under in pairwise(branches):
             for one, two in product(above, under):
@@ -2996,7 +2997,7 @@ class _Composer:
                     continue
                 tracks = range(upper.track + n, lower.track)
                 others = (self.glyphs[index] for index in (*above, *under))
-                if any(tags <= {*held} for held in self.built.interlocks) and not any(
+                if any(tags <= {*held.hosts} for held in self.built.interlocks) and not any(
                     other.device is not None
                     and other.track in tracks
                     and other.column == upper.column

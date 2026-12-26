@@ -61,6 +61,7 @@ from ferrule.built import (
     BuiltFreePin,
     BuiltFreePins,
     BuiltGroup,
+    BuiltInterlock,
     BuiltLimit,
     BuiltLink,
     BuiltLoad,
@@ -390,7 +391,10 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
         wires=wires,
         bonds=[BuiltBond(model.points[b.other].id, model.points[b.earth].id) for b in model.bonds],
         links=[BuiltLink(link.device, link.pins, link.fitted) for link in model.links],
-        interlocks=[tuple(host.tag for host in hosts) for hosts in interlocks(model)],
+        interlocks=[
+            BuiltInterlock(rec.called, tuple(host.tag for host in rec.hosts), rec.where)
+            for rec in interlocks(model)
+        ],
         devices=devices,
         rails=rails,
         loads=drawn,

@@ -73,7 +73,9 @@ on its page, an `earth-not-drawn` warning for
 each earth `.pin()` of a device whose symbols have no earth pin and for
 each ground wire on a pin of a supply that no row and no figure draws, a `show-item`
 warning for each device in a `show=` that has no figure on the sheet, a
-`comment-not-drawn` warning for each comment on a row that no page draws, a
+`comment-not-drawn` warning for each comment on a row that no page draws, an
+`interlock-not-drawn` info for each two devices of a mechanical interlock that
+no page draws a mark between, a
 `look-principle` warning for each principle of the look that a size of
 the style breaks (`ferrule.principles`), a `title-crowded` warning for
 each page whose title band has a text wider than its cell, and the error
@@ -87,6 +89,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from itertools import combinations
 from typing import NamedTuple, TypeAlias
 
 from ferrule import figures, fonts, principles, symbols, xref
@@ -289,6 +292,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     findings += _notes_left(built, pages)
     findings += _comments_left(built, grids)
     findings += _marks_left(built, pages)
+    findings += _interlocks_left(built, pages)
     findings += _principles(built, style)
     findings += _titles(built, pages, style)
     if not settled:
@@ -936,6 +940,32 @@ def _marks_left(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
         )
         for wire in wanted
         if wire.id not in printed
+    ]
+
+
+def _interlocks_left(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
+    """Return an info for each two devices of a mechanical interlock that no page draws a mark between.
+
+    A mark with no room has its `page-crowded` warning, so it counts as drawn here.
+    """
+    marked = {
+        frozenset((glyph.device, glyphs[other].device))
+        for glyphs in (page.placed.grid.glyphs for page in pages)
+        for glyph in glyphs
+        for other in glyph.interlocked
+    }
+    return [
+        finding(
+            "interlock-not-drawn",
+            held.where,
+            problem=f"no page shows that {held.name} interlocks {one} and {two}",
+            hint=f"to print the mark, write the row of {one} and the row of {two} one after the "
+            "other, to the same motor or terminals. If they stand apart on purpose, change nothing",
+            level="info",
+        )
+        for held in built.interlocks
+        for one, two in combinations(held.hosts, 2)
+        if frozenset((one, two)) not in marked
     ]
 
 

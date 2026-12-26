@@ -24,6 +24,7 @@ from ways import WAYS
 import ferrule
 from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
+from ferrule.findings import Finding
 from ferrule.flow import UPRIGHT
 from ferrule.grid.cells import Glyph
 from ferrule.grid.layers import AtCell, AtSlot
@@ -292,6 +293,22 @@ def test_the_line_goes_straight_on_from_link_to_link(way: str) -> None:
     assert places == pytest.approx([places[0]] * len(places))
 
 
+# The two contactors of `PANEL`, each with a sheet of its own.
+SHEETS = PANEL.replace(
+    "    with power(L3, L2, L1), wire(MR)",
+    'with Sheet("Power 2"):\n    with power(L3, L2, L1), wire(MR)',
+    1,
+)
+
+
+def check_not_shown(findings: tuple[Finding, ...], name: str, one: str, two: str) -> None:
+    """Assert that *findings* say once that no page shows the interlock *name* of *one* and *two*."""
+    (said,) = (f for f in findings if f.code == "interlock-not-drawn")
+    assert said.level == "info"
+    assert f"no page shows that {name} interlocks {one} and {two}" in said.message
+    assert f"write the row of {one} and the row of {two} one after the other" in (said.hint or "")
+
+
 # Two contactors in joined rows that get no mark.
 UNMARKED = {
     "a row between them": ("three contactors, the second turned", ("M1", "M3")),
@@ -307,10 +324,12 @@ def test_contactors_that_do_not_stand_next_to_each_other_have_no_mark(name: str,
     rows, pair = UNMARKED[name]
     built, found = pages(interlocked(drawing(JOIN[rows]), *pair), way)
     plain, others = pages(interlocked(drawing(JOIN[rows]), *pair, mounted=False), way)
-    assert built.interlocks == [pair]
+    assert [held.hosts for held in built.interlocks] == [pair]
     for page, other in zip(found, others, strict=True):
         assert svg(draw(built, page)) == svg(draw(plain, other))
-    assert [f.concise() for f in package(built, WAYS[way]).findings] == [
+    findings = package(built, WAYS[way]).findings
+    check_not_shown(findings, "MI1", *pair)
+    assert [f.concise() for f in findings if f.code != "interlock-not-drawn"] == [
         f.concise() for f in package(plain, WAYS[way]).findings
     ]
 
@@ -337,15 +356,59 @@ def test_the_line_between_two_columns_has_one_step(way: str) -> None:
 )
 def test_contactors_whose_rows_stay_apart_have_no_mark(name: str, way: str) -> None:
     built, found = pages(interlocked(drawing(APART[name]), "M1", "M2"), way)
-    assert built.interlocks == [("M1", "M2")]
+    assert [held.hosts for held in built.interlocks] == [("M1", "M2")]
     assert [put for page in found for put in marks(page.placed)] == []
+    check_not_shown(package(built, WAYS[way]).findings, "MI1", "M1", "M2")
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_contactors_on_two_sheets_have_no_mark(way: str) -> None:
+    built, found = pages(SHEETS, way)
+    assert [put for page in found for put in marks(page.placed)] == []
+    check_not_shown(package(built, WAYS[way]).findings, "MI1", "M1", "M2")
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("name", INTERLOCKED)
+def test_a_mark_that_a_page_shows_gets_no_info(name: str, way: str) -> None:
+    built, _ = pages(INTERLOCKED[name], way)
+    codes = {f.code for f in package(built, WAYS[way]).findings}
+    assert "interlock-not-drawn" not in codes
+
+
+def test_each_interlock_gets_an_info_of_its_own() -> None:
+    # MI1 is on M1 and M2, whose mark the page draws. The other two are on contactors that stand apart.
+    more = "".join(
+        f'    M{n} = Contactor("M{n}", "Slow", aux="NC")\n'
+        f'    M{n + 1} = Contactor("M{n + 1}", "Fast", aux="NC")\n'
+        f'    MI{n} = MechInterlock("MI{n}").mount(M{n}, M{n + 1})\n'
+        f'    M{n}.spare("coil", "aux")\n    M{n + 1}.spare("coil", "aux")\n'
+        for n in (3, 5)
+    )
+    text = PANEL.replace('with Location("Field"):\n', f'{more}with Location("Field"):\n', 1)
+    text = text.replace(
+        'with Sheet("Power"):\n',
+        "".join(f'    MTR{n} = Motor("MTR{n}").pin(Earth, PE)\n' for n in range(3, 7))
+        + 'with Sheet("Power"):\n',
+        1,
+    )
+    text += 'with Sheet("Apart"):\n' + "".join(
+        f"    with power(L1, L2, L3), wire(M{n}): load(MTR{n})\n" for n in range(3, 7)
+    )
+    built, found = pages(text, "us")
+    assert len([put for page in found for put in marks(page.placed)]) == 1
+    infos = [f for f in package(built, WAYS["us"]).findings if f.code == "interlock-not-drawn"]
+    assert len(infos) == 2
+    check_not_shown((infos[0],), "MI3", "M3", "M4")
+    check_not_shown((infos[1],), "MI5", "M5", "M6")
 
 
 def test_a_sheet_whose_rows_a_cut_parts_has_no_mark() -> None:
     text = drawing(PARTED["a pair with a header too long for a page"])
-    _, found = pages(interlocked(text, "M1", "M2"), "iec")
+    built, found = pages(interlocked(text, "M1", "M2"), "iec")
     assert any(page.placed.grid.apart for page in found)
     assert [put for page in found for put in marks(page.placed)] == []
+    check_not_shown(package(built, WAYS["iec"]).findings, "MI1", "M1", "M2")
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -361,7 +424,7 @@ def test_the_sheet_of_the_coils_has_no_mark(way: str) -> None:
 @pytest.mark.parametrize("way", WAYS)
 def test_types_that_a_user_writes_get_the_mark(way: str) -> None:
     built, found = pages(OWN_TYPES, way)
-    assert built.interlocks == [("C1", "C2")]
+    assert [held.hosts for held in built.interlocks] == [("C1", "C2")]
     placed, put = the_mark(found)
     one, _, two, _ = ends(placed, put)
     assert (one.device, two.device) == ("C1", "C2")
@@ -375,6 +438,7 @@ def check_left_out(built: BuiltProject, style: Style, hint: str) -> None:
     (said,) = (f for f in found.findings if "interlock" in f.message)
     assert "the mechanical interlock of M1 and M2 is not shown" in said.message
     assert said.hint == hint
+    assert "interlock-not-drawn" not in {f.code for f in found.findings}
 
 
 SHORTEN = "shorten the description of {}, or leave it out. The page draws either way"
@@ -433,7 +497,7 @@ def test_the_class_says_that_a_device_is_an_interlock(name: str) -> None:
         'MechInterlock("MI1").mount(MF, MR)', f'Lock("MI1").mount(MF, MR){spare}'
     )
     built, found = pages(text, "us")
-    assert built.interlocks == ([("M1", "M2")] if held else [])
+    assert [each.hosts for each in built.interlocks] == ([("M1", "M2")] if held else [])
     assert len([put for page in found for put in marks(page.placed)]) == held
 
 
