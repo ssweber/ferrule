@@ -139,6 +139,8 @@ import-not-found = "ignore"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The scripts in devtools/ import each other, and tests import them.
+pythonpath = ["devtools"]
 # The usual run leaves out the long Hypothesis run and the cases that a sample of a cross
 # product leaves out (tests/crossed.py). `make test-hypothesis` runs them.
 addopts = "-m 'not hypothesis'"

@@ -57,7 +57,9 @@ make specimen SPECIMEN_ARGS="--ref main"
 
 The first command writes `dist/specimen/symbols.svg`. It draws each symbol on one to four lines, in each of its forms and with each of its stubs, on a level page and on an upright one. A red dot marks each pin. A blue cross marks the anchor of each text slot, and the slot's text names it.
 
-The second command also writes `dist/specimen/compare.html`. For each drawing that differs, the page shows the drawing at `main`, the drawing in your tree, and both on top of each other. The one at `main` is red and yours is green. You can pass any commit that git knows.
+The second command also writes `dist/specimen/compare.html`. For each drawing that differs, the page shows the drawing at `main`, the drawing in your tree, and both on top of each other. A shape that only `main` has is red, one that only your tree has is green, and one that both have is gray. You can pass any commit that git knows.
+
+To see how whole pages change, run `make pages`, or `make pages PAGES_ARGS="--ref 1d252e8"` for a commit other than `main`. It compares Tumbler, the pump and the drawings of `tests/test_shapes.py`, and writes each page that differs to `dist/pages/compare.html`. It draws every page with both versions, so a run takes a few minutes. It shows at most 40 pages, and `--all` shows the rest. The output holds pages of Tumbler, so never commit it.
 
 After a change that is on purpose, write the hashes of the pinned pages again with `uv run python tests/test_unbroken.py`.
 
