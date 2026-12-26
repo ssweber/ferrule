@@ -623,11 +623,15 @@ def test_the_branches_of_one_or_get_no_warning(tmp_path: Path, name: str) -> Non
 
 @pytest.mark.parametrize("name", ONE_OR_BRANCHES)
 def test_the_order_of_the_branches_changes_nothing(tmp_path: Path, name: str) -> None:
-    # Only the derived wire numbers may change, so the wires are compared by their ends.
+    # Only the derived wire numbers may change, so the wires are compared by their ends. The build
+    # picks the terminals of a bank in the order of the branches. When both branches name the
+    # whole bank, each terminal that it picked is compared as the bank.
     branches, more = ONE_OR_BRANCHES[name]
     results = []
     for order in (branches, branches[::-1]):
         _, built = build_text(tmp_path, or_starter(*order, more=more), "panel.py")
-        results.append(({w[:2] for w in wires(built)}, steady(built)))
+        picked = {f"TB1:{t.number}": "TB1:A" for t in built.terminals} if name == "a bank" else {}
+        ends = {tuple(picked.get(end, end) for end in w[:2]) for w in wires(built)}
+        results.append((ends, steady(built)))
     assert results[0] == results[1]
     assert [f.split()[0] for f in results[0][1]] == ["chained"] * len(CHAINED.get(name, []))

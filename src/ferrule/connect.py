@@ -130,6 +130,11 @@ class Node:
     pin it names is one. `supply_of` is that pin's node. `where` is the
     rail's declaration, or the first place in the files that names the supply.
 
+    `location` is the name of the location of a pin's device, of a terminal's strip, of the
+    `Location` block that declares a rail, or of the device whose output a supply names. It is
+    empty for a core, which runs from one end of its cable to the other, and for a rail outside
+    every block. `Ends.location()` (ends.py) looks at the Source pins of such a rail.
+
     `index` is the node's place in `Collected.nodes`. The pins come first,
     by device tag and then in the order of the device type's pins. The rails
     follow by name, then the terminals of the strips and the cores of the
@@ -148,6 +153,7 @@ class Node:
     minus: bool = False
     supply_of: int | None = None
     where: Where | None = None
+    location: str = ""
 
     @cached_property
     def text(self) -> str:
@@ -682,12 +688,18 @@ class _Collector:
                     pin=name,
                     source=name in sources,
                     minus=name in minus,
+                    location=rec.location_name,
                 )
                 out.pins[(id(rec), name)] = node
         self.rails: dict[int, int] = {}
         for rail in sorted(project.rails, key=lambda rail: name_order(rail.name)):
             self.rails[id(rail)] = self._node(
-                "rail", RailId(rail.name), rail=rail, source=True, where=rail.where
+                "rail",
+                RailId(rail.name),
+                rail=rail,
+                source=True,
+                where=rail.where,
+                location=rail.location.name if rail.location is not None else "",
             )
             if rail.is_earth:
                 out.earth.add(self.rails[id(rail)])
@@ -698,7 +710,9 @@ class _Collector:
             terminals = {n: part for n, part in rec.parts.items() if isinstance(part, Terminal)}
             for name, part in terminals.items():
                 made = BankId if part.bank else TerminalId
-                node = self._node("terminal", made(rec.tag, part.pins[0].text))
+                node = self._node(
+                    "terminal", made(rec.tag, part.pins[0].text), location=rec.location_name
+                )
                 out.pins[(id(rec), name)] = node
                 out.terminals.add(node)
             out.bars |= {
@@ -891,7 +905,13 @@ class _Collector:
         """Return the supply node that names the output *pin* as *text*."""
         key = (pin, text)
         if key not in self.supplies:
-            self.supplies[key] = self._node("supply", SupplyId(text), supply_of=pin, where=where)
+            self.supplies[key] = self._node(
+                "supply",
+                SupplyId(text),
+                supply_of=pin,
+                where=where,
+                location=self.out.nodes[pin].location,
+            )
         node = self.out.nodes[self.supplies[key]]
         if node.where is None or (where.file, where.line) < (node.where.file, node.where.line):
             # The first place in the files, so that the order of the rows does not matter.
