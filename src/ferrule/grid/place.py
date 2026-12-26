@@ -1894,6 +1894,12 @@ class _Placer:
         self._fit_numbers(laid)
         self._wrap_comments()
         self._stretch()
+        # The longer runs can give the name more room between its symbols.
+        # Bring the last side in without changing the space already sized
+        # for the wire numbers.
+        for box in self.boxes:
+            start, end = self.along[box.entry]
+            self.along[box.entry] = start, min(end, self._last_along(box, laid, start))
 
     def _size_tracks(self, laid: dict[int, list[_Laid]]) -> None:
         """Grow the tracks until everything that stands in them fits."""
@@ -2011,22 +2017,29 @@ class _Placer:
 
         There is `Style.line_clear` before the first side and nothing past
         the last one. So two boxes side by side stand that far apart. The
-        sides stay where this method puts them. On a level page the texts wrap
-        later, and `_room` keeps them inside.
+        last side can move in when a longer run fits the name of the box.
+        On a level page the texts wrap later, and `_room` keeps them inside.
         """
         clear = self.st.line_clear
         for box in self.boxes:
             first, last = box.columns[0], box.columns[-1]
             start, _ = self._first_sides(box, laid, numbers=False)
-            # The last side leaves room for the name.
-            end = start + self.flow.along(box.wide, 0.0) - self._between(first, last)
-            for index in box.glyphs:
-                if self.grid.glyphs[index].column == last:
-                    spans = self._spans(index, laid, numbers=False)
-                    end = max(end, self.off[index] + max(a1 for _, a1, _, _ in spans) + clear)
+            end = self._last_along(box, laid, start)
             self.along[box.entry] = start, end
             self.before[first] = max(self.before[first], self._snap(clear - start))
             self.after[last] = max(self.after[last], self._snap(end - self.body[last]))
+
+    def _last_along(self, box: _Boxed, laid: dict[int, list[_Laid]], start: float) -> float:
+        """Return the last side along the lines, leaving room for the name and symbols."""
+        first, last = box.columns[0], box.columns[-1]
+        end = start + self.flow.along(box.wide, 0.0) - self._between(first, last)
+        for index in box.glyphs:
+            if self.grid.glyphs[index].column == last:
+                spans = self._spans(index, laid, numbers=False)
+                end = max(
+                    end, self.off[index] + max(a1 for _, a1, _, _ in spans) + self.st.line_clear
+                )
+        return end
 
     def _fit_boxes_across(self, laid: dict[int, list[_Laid]]) -> None:
         """Place the two sides of each box across the lines, and grow its first and its last track for them.
