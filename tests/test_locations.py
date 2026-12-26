@@ -247,19 +247,20 @@ def wraps(placed: Placed) -> dict[tuple[object, str], list[str]]:
 
 
 def narrowed(call: PlaceCall) -> list[str]:
-    """Return each text of a page that prints more lines than on the same page without the boxes.
+    """Return each text in a box of a page that prints more lines than on the same page without the boxes.
 
     *call* is the call that placed the page. Its references are stand-ins,
     which can be wider than the texts that the page prints in the end.
     """
     grid, given, style, room = call
     placed = place(grid, given, style, room)
+    held = {i for entry in placed.entries if isinstance(entry.at, AtBox) for i in entry.at.glyphs}
     entries = tuple(entry for entry in given if not isinstance(entry.at, AtBox))
     bare = wraps(place(grid, entries, style, room))
     return [
-        f"{text!r} prints {lines} with boxes, and {bare[at, text]} without it"
+        f"{text!r} prints {lines} in a box, and {bare[at, text]} without it"
         for (at, text), lines in wraps(placed).items()
-        if isinstance(at, OnGlyph) and len(lines) > len(bare[at, text])
+        if isinstance(at, OnGlyph) and at.glyph in held and len(lines) > len(bare[at, text])
     ]
 
 
@@ -335,45 +336,6 @@ with Sheet("One"):
             ink += [fonts.box(t, style) for t in p.texts]
     right = max(box.x + box.w for box in ink)
     assert frame.x + frame.w - right == pytest.approx(style.line_clear)
-    assert page_checks.package_faults(built, found, style) == []
-
-
-def test_a_box_does_not_narrow_a_description_outside_it(calls: list[PlaceCall]) -> None:
-    built = scattered(
-        build("""
-from ferrule import *
-from ferrule.hardware.generic import *
-P, N = Rail.supply("P", "N")
-with Location("Main"):
-    LS3 = LimitSwitch("LS3")
-    LS4 = LimitSwitch("LS4")
-    LS5 = LimitSwitch("LS5")
-    R5 = ControlRelay("R5").spare("contact")
-    R6 = ControlRelay("R6").spare("contact")
-with Sheet("S"):
-    with power(P):
-        with wire(LS3) as X1: ...
-    with power(X1, ret=N):
-        with wire(Or(LS4, LS5)): load(R5)
-        load(R6)
-"""),
-        "one inside",
-    )
-    style = WAYS["iec"]
-    found = package(built, style)
-    ((grid, given, _, room),) = calls
-    placed = found.pages[0].placed
-    bare = wraps(place(grid, tuple(e for e in given if not isinstance(e.at, AtBox)), style, room))
-    held = {i for e in placed.entries if isinstance(e.at, AtBox) for i in e.at.glyphs}
-    outside = [
-        (at, text, lines)
-        for (at, text), lines in wraps(placed).items()
-        if isinstance(at, OnGlyph) and at.glyph not in held and text == "Guard door closed"
-    ]
-    assert outside
-    for at, text, lines in outside:
-        assert bare[at, text] == ["Guard door closed"]
-        assert lines == bare[at, text]
     assert page_checks.package_faults(built, found, style) == []
 
 

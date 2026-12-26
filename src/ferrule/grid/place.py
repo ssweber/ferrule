@@ -37,10 +37,10 @@ the gap to a neighbor whose text wraps too. Steps 2 to 4 run once more
 with that room. A text that then stands on something goes back to the
 room of its own bands, and the steps run again.
 
-A page with a box around a location is first placed without its boxes
-(`_Placer._unboxed`). Step 1 gives the texts inside a box the width that they
-took without it. A test placement with the boxes finds any texts outside
-them that would print more lines. Those texts keep their widths too.
+A page with a box around a location is placed twice, first without its
+boxes (`_Placer._unboxed`). In the second run, step 1 gives each text in a
+box the width that it took in the first. So a box never makes its texts
+narrower, and the side of a box has room past the text.
 
 Last comes the mark of each mechanical interlock, between things that have
 their place (`ferrule.grid.links`). It moves nothing. A description that
@@ -994,11 +994,8 @@ class _Placer:
         style: Style,
         room: Box | None = None,
         beside: bool = False,
-        reserved: dict[int, float] | None = None,
     ) -> None:
         self.grid, self.st, self.beside = grid, style, beside
-        # A test placement already knows the widths it needs to reserve.
-        self.reserved = reserved
         self.room = Frame(style).room() if room is None else room
         self.flow = style.circuits
         self.labels = labels_of(style)
@@ -1592,8 +1589,9 @@ class _Placer:
         """Return the entries of each glyph, laid out from the glyph's first pin.
 
         With *wrapped*, a text that may wrap breaks where it would leave
-        its room. Without it, each word of a text is a line unless a box
-        needs the text to keep the width it had without the boxes
+        its room. Without it, each word of a text outside a box is a line,
+        which is the least room that the text can take. A text in the box of
+        a location is never narrower than on the page without the boxes
         (`_unboxed`).
         """
         return {index: self._lay_glyph(index, found, wrapped) for index, found in self.of.items()}
@@ -1962,50 +1960,23 @@ class _Placer:
 
     @cached_property
     def _unboxed(self) -> dict[int, float]:
-        """Return the width that each text must keep from the page without the boxes.
+        """The width that each text in a box takes on the page without the boxes, by the index of its entry.
 
-        It places that page to the end. A text in a box keeps its width. A
-        text outside a box keeps its width only when the boxed page would
-        print more lines. Otherwise it can still take the free room beside
-        its own band, without growing the band.
+        It places that page to the end. So it is worked out only when a
+        text of this page needs it. A page that is too large before that
+        needs none.
         """
-        if self.reserved is not None:
-            return self.reserved
         if not self.boxes:
             return {}
         kept = [i for i, entry in enumerate(self.entries) if not isinstance(entry.at, AtBox)]
         entries = tuple(self.entries[i] for i in kept)
-        bare = _Placer(self.grid, entries, self.st, self.room, self.beside).sized()
-        inside: dict[int, float] = {}
-        outside: dict[int, tuple[float, int]] = {}
-        for put in bare.puts:
-            entry = entries[put.entry]
-            if not (put.texts and entry.wrap and isinstance(entry.at, AtSlot)):
-                continue
-            index = kept[put.entry]
-            width = max(fonts.text_width(t.text, t.role, self.st) for t in put.texts)
-            if entry.at.glyph in self.box_of:
-                inside[index] = width
-            else:
-                outside[index] = width, len(put.texts)
-        # The test placement uses the room already reserved for the texts in
-        # boxes. It may uncover a text outside a box that needs more room.
-        # Each round reserves the room of another such text, so it ends.
-        widths = inside
-        while outside:
-            page = _Placer(
-                self.grid, self.entries, self.st, self.room, self.beside, reserved=widths
-            ).sized()
-            narrowed = {
-                put.entry: outside[put.entry][0]
-                for put in page.puts
-                if put.entry in outside and len(put.texts) > outside[put.entry][1]
-            }
-            if not narrowed:
-                break
-            widths.update(narrowed)
-            outside = {index: value for index, value in outside.items() if index not in narrowed}
-        return widths
+        page = _Placer(self.grid, entries, self.st, self.room, self.beside).sized()
+        return {
+            kept[put.entry]: max(fonts.text_width(t.text, t.role, self.st) for t in put.texts)
+            for put in page.puts
+            if put.texts and entries[put.entry].wrap
+            if isinstance(at := entries[put.entry].at, AtSlot) and at.glyph in self.box_of
+        }
 
     def _first_sides(
         self, box: _Boxed, laid: dict[int, list[_Laid]], numbers: bool
