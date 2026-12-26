@@ -1156,7 +1156,7 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
         leave_out(project, items, verb)
         return
     elif not isinstance(item, Ref | Device | Strip):
-        _bad_item(project, verb, item, args[0].at or at)
+        _bad_item(project, verb, item, args[0].at or at, args[0].text)
         return
     else:
         element = _element(project, item, verb, at, args[0])
@@ -1217,7 +1217,7 @@ def _source(
         return item
     if isinstance(item, Ref | Device | Strip):
         return _element(project, item, "power", at, arg)
-    _bad_item(project, "power", item, arg.at or at)
+    _bad_item(project, "power", item, arg.at or at, arg.text)
     return None
 
 
@@ -1324,7 +1324,7 @@ def _header_item(
     if isinstance(item, Rail | Point):
         _point_in_header(project, item, arg.at or at, arg)
         return None
-    _bad_item(project, where_in, item, arg.at or at)
+    _bad_item(project, where_in, item, arg.at or at, arg.text)
     return None
 
 
@@ -1431,7 +1431,7 @@ def _report_named_windows(
 
 def _has_point(item: Any) -> bool:
     """Say whether a branch in *item* starts from a rail or a named point."""
-    inside = [*getattr(item, "branches", ()), *getattr(item, "items", ())]
+    inside = item.branches if isinstance(item, Or) else item.items if isinstance(item, And) else ()
     return isinstance(item, Rail | Point) or any(map(_has_point, inside))
 
 
@@ -1610,13 +1610,18 @@ _BAD_ITEM_FIX = {
 }
 
 
-def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None:
+def _bad_item(
+    project: RecordedProject, verb: str, item: Any, at: Where, text: str | None = None
+) -> None:
     if isinstance(item, RefList):
         _bare_family(project, item, at)
         return
     hint: Words = _BAD_ITEM_FIX.get(verb, "name a device or one of its parts, such as wire(LS1)")
     if isinstance(item, Cable):
         hint = item._bare(verb, hint)
+    if isinstance(item, bool) and text and text.endswith(".nc"):
+        # `nc` is an attribute of each part, so the row gets its value.
+        hint = Hint("write ", Code("~", text.removesuffix(".nc")))
     label = "not a device or one of its parts"
     if isinstance(item, Rail) and item.is_earth:
         label = f"an earth rail, and only feed() ends on one, not {verb}()"

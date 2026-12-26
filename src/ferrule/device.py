@@ -544,6 +544,29 @@ class Ref:
             Ref(self.device, self.part, self.labels, not self.nc, where(), self.details)
         )
 
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_") or hasattr(type(self), name):
+            # The error of a property, or of an attribute that is not set yet.
+            return object.__getattribute__(self, name)
+        return self._dotted(name)
+
+    @stands_in
+    def _dotted(self, name: str) -> Ref | StandIn:
+        """Report `unknown-part`, because a part has no parts of its own: `R1.contact.no`."""
+        raise UnknownName(
+            "unknown-part",
+            where(),
+            f"{self.text} has no part {name!r}",
+            self._dot_hint(name),
+            token=name,
+        )
+
+    def _dot_hint(self, name: str) -> Hint:
+        """Return the hint for *name* after the dot."""
+        if name in ("pin", "spare", "mount"):
+            return Hint("call it on the device: ", Code(self.device._rec.code, f".{name}(...)"))
+        return Hint("write ", receiver(self.code))
+
     @stands_in
     def __getitem__(self, index: object) -> Ref | StandIn:
         """Report `unknown-part`, because a part has no index: `C1.poles[1]`."""
@@ -646,6 +669,16 @@ class ContactRef(Ref):
     def sides(self) -> list[ContactSide]:
         """Each side of each contact that the name before the index can mean."""
         return contact_sides(self.device._rec, self.family, self.relay)
+
+    def _dot_hint(self, name: str) -> Hint:
+        if name != "no":
+            return super()._dot_hint(name)
+        # The plain name is the NO side, and `~` picks the NC side.
+        sides = [side for side in self.sides if self.index is None or side.name == self.part]
+        opens = [side for side in sides if not side.nc]
+        if not opens:
+            return Hint(f"{self.text} has no normally open side; use a contact with an NO side")
+        return contacts_hint(opens)
 
     @property
     def _owner_text(self) -> str:
