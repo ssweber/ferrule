@@ -722,6 +722,55 @@ with Sheet("S"):
 """,
     ),
     (
+        "chained",
+        "a start circuit",
+        """\
+with MAIN:
+    TB = Strip("TB", A=Bank(6))
+    CR1 = ControlRelay("CR1")
+with FIELD:
+    PB1 = Pushbutton("PB1", contacts="NO")
+    PB2 = Pushbutton("PB2", contacts="NO")
+with Sheet("S"):
+    with power(L1, ret=N), wire(Or(PB1, PB2, CR1.contact), TB.A): load(CR1)
+""",
+    ),
+    (
+        "unknown-part",
+        "the open side of a contact",
+        """\
+with MAIN:
+    CR1 = ControlRelay("CR1")
+    CR2 = ControlRelay("CR2")
+with Sheet("S"):
+    with power(L1, ret=N), wire(CR1.contact.no): load(CR2)
+    with power(L1, ret=N): load(CR1)
+""",
+    ),
+    (
+        "bad-item",
+        "the closed side of a contact",
+        """\
+with MAIN:
+    CR1 = ControlRelay("CR1", contacts="NC")
+    CR2 = ControlRelay("CR2")
+with Sheet("S"):
+    with power(L1, ret=N), wire(CR1.contact.nc): load(CR2)
+    with power(L1, ret=N): load(CR1)
+""",
+    ),
+    (
+        "no-default",
+        "the coil of a contactor in a feed",
+        """\
+with MAIN: C1 = Contactor("C1")
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, Rail.earth("PE"))
+with Sheet("S"):
+    with power(L1, L2, L3), wire(C1): load(MTR1)
+    with power(L1, ret=N): feed(C1)
+""",
+    ),
+    (
         "or-jumpered",
         "two switches and a bank",
         """\

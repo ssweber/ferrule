@@ -235,6 +235,47 @@ def test_a_chain_past_other_screws_keeps_its_chained_finding(tmp_path: Path, row
     assert [f.code for f in built.findings if f.code in JUMPERS] == ["chained"]
 
 
+START = "Or(PB1, PB2, R1.contact[1])"
+FREE = "if you'd rather not chain these wires, "
+
+
+@pytest.mark.parametrize(
+    ("header", "hint"),
+    [
+        (
+            f"{START}, TB.A",
+            "write Or(And(PB1, TB.A), And(PB2, TB.A), And(R1.contact, TB.A)) in place of this Or "
+            "and TB.A",
+        ),
+        (START, "end each branch of this Or at a Bank"),
+        (f"{START}, TC[1]", "end each branch of this Or at a Bank"),
+    ],
+    ids=["a bank", "no terminal", "a terminal"],
+)
+def test_a_chain_between_the_branches_of_an_or_says_to_end_each_at_a_bank(
+    tmp_path: Path, header: str, hint: str
+) -> None:
+    (note,) = notes(tmp_path, drawing(row(header)))
+    assert (note.code, note.hint) == ("chained", FREE + hint)
+    caret = caret_text(note)
+    assert caret is not None and caret.startswith("Or(")
+
+
+@pytest.mark.parametrize("end", ["", ", TB.A", ", TC[1]"])
+def test_a_start_circuit_that_ends_each_branch_at_a_bank_has_no_chain(
+    tmp_path: Path, end: str
+) -> None:
+    ended = "Or(And(PB1, TB.A), And(PB2, TB.A), And(R1.contact[1], TB.A))"
+    assert notes(tmp_path, drawing(row(f"{ended}{end}"))) == []
+
+
+def test_loads_after_an_or_leave_the_chain_when_each_branch_ends_at_a_bank(tmp_path: Path) -> None:
+    loads = "\n    load(R1)\n    load(R2)\n    load(PL1)"
+    (note,) = notes(tmp_path, drawing(row("Or(PB1, PB2)", loads)))
+    assert note.hint == f"{FREE}end each branch of this Or at a Bank"
+    assert notes(tmp_path, drawing(row("Or(And(PB1, TB.A), And(PB2, TB.A))", loads))) == []
+
+
 def test_two_ors_that_name_one_jumper_from_both_ends_get_a_note_each(tmp_path: Path) -> None:
     # The first Or runs the jumper from Y to X, and the second from X to Y.
     found = notes(
