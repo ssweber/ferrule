@@ -26,10 +26,10 @@ from ways import STYLES, WAYS
 import ferrule
 import ferrule.grid.layers
 from ferrule.built import BuiltProject
-from ferrule.grid.layers import AtBox
+from ferrule.grid.layers import AtBox, OnGlyph
 from ferrule.grid.locations import areas
 from ferrule.grid.page import Package, Page, draw, package
-from ferrule.grid.place import Put, _Placer, overlaps
+from ferrule.grid.place import Placed, Put, _Placer, overlaps, place
 from ferrule.scene import Polyline, Scene, Text
 from ferrule.strokes import dashes
 from ferrule.style import PRESETS, STYLE, Pen
@@ -187,6 +187,27 @@ with Sheet("One"):
 """,
 }
 
+# Field switches with descriptions: two in one row, and one in each of the next two rows.
+SWITCHES = """
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    P, N = Rail.supply("24vdc", "0vdc")
+    R1 = ControlRelay("R1", "Guards closed").spare("contact")
+    R2 = ControlRelay("R2", "Pump permit").spare("contact")
+    R3 = ControlRelay("R3", "Conveyor permit").spare("contact")
+with Location("Field"):
+    LS1 = LimitSwitch("LS1", "Guard door closed")
+    LS2 = LimitSwitch("LS2", "Rear door closed")
+    LS3 = LimitSwitch("LS3", "Pump number one starter main breaker")
+    LS4 = LimitSwitch("LS4", "Infeed belt runs")
+with Sheet("One"):
+    with power(P, ret=N):
+        with wire(LS1, LS2): load(R1)
+        with wire(LS3): load(R2)
+        with wire(LS4): load(R3)
+"""
+
 RAILS = """
 from ferrule import *
 from ferrule.hardware.generic import *
@@ -207,6 +228,29 @@ def boxes(page: Page) -> list[tuple[str, list[str]]]:
 
 def every_box(found: Package) -> list[tuple[str, list[str]]]:
     return [each for page in found.pages for each in boxes(page)]
+
+
+def wraps(placed: Placed) -> dict[tuple[object, str], list[str]]:
+    """Return the lines of each text of *placed* that may wrap, by its anchor and its words."""
+    return {
+        (entry.at, entry.text): [text.text for text in put.texts]
+        for put in placed.puts
+        for entry in [placed.entries[put.entry]]
+        if entry.wrap
+    }
+
+
+def narrowed(page: Page) -> list[str]:
+    """Return each text in a box of *page* that prints more lines than on the same page without the boxes."""
+    placed = page.placed
+    held = {i for entry in placed.entries if isinstance(entry.at, AtBox) for i in entry.at.glyphs}
+    entries = tuple(entry for entry in placed.entries if not isinstance(entry.at, AtBox))
+    bare = wraps(place(placed.grid, entries, placed.style))
+    return [
+        f"{text!r} prints {lines} in a box, and {bare[at, text]} without it"
+        for (at, text), lines in wraps(placed).items()
+        if isinstance(at, OnGlyph) and at.glyph in held and len(lines) > len(bare[at, text])
+    ]
 
 
 def scattered(built: BuiltProject, spread: str = "mixed") -> BuiltProject:
@@ -236,6 +280,27 @@ def test_each_device_outside_the_panel_stands_in_the_box_of_its_own_location(
     assert page_checks.location_faults(built, found, WAYS[way]) == []
     for page in found.pages:
         assert [each for each in overlaps(page.placed) if not each.tight] == [], page.label
+        assert narrowed(page) == []
+
+
+@pytest.mark.parametrize(
+    ("way", "lines"),
+    [
+        ("us", [["Guard door", "closed"], ["Pump number one starter", "main breaker"]]),
+        ("iec", [["Guard door closed"], ["Pump number", "one starter", "main breaker"]]),
+    ],
+)
+def test_a_description_in_a_box_prints_the_lines_that_it_has_without_the_box(
+    way: str, lines: list[list[str]]
+) -> None:
+    built = build(SWITCHES)
+    found = package(built, WAYS[way])
+    (page,) = found.pages
+    assert boxes(page)
+    printed = {text: held for (_, text), held in wraps(page.placed).items()}
+    assert [printed["Guard door closed"], printed["Pump number one starter main breaker"]] == lines
+    assert narrowed(page) == []
+    assert page_checks.package_faults(built, found, WAYS[way]) == []
 
 
 @pytest.mark.parametrize("way", WAYS)

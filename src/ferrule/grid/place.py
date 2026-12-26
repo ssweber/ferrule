@@ -37,6 +37,11 @@ the gap to a neighbor whose text wraps too. Steps 2 to 4 run once more
 with that room. A text that then stands on something goes back to the
 room of its own bands, and the steps run again.
 
+A page with a box around a location is placed twice, first without its
+boxes (`_Placer._unboxed`). In the second run, step 1 gives each text in a
+box the width that it took in the first. So a box never makes its texts
+narrower, and the side of a box has room past the text.
+
 Last comes the mark of each mechanical interlock, between things that have
 their place (`ferrule.grid.links`). It moves nothing. A description that
 stands between the two contactors gets no free room beside its glyph, so it
@@ -172,10 +177,9 @@ location in its top left corner. The name takes room only over what stands
 under it (`_Placer._first_sides`). The sides stand in the first and the last
 column of the box, and in its first and last track. `_Placer._fit_boxes_along`
 and `_Placer._fit_boxes_across` place the sides, and grow those columns and
-tracks for them. A text of the box wraps before it reaches a side. The number
-of a wire that crosses a side stands outside the box. The number of a wire
-between two symbols of the box stands inside it. `overlaps()` counts the sides
-as lines.
+tracks for them. The number of a wire that crosses a side stands outside the
+box. The number of a wire between two symbols of the box stands inside it.
+`overlaps()` counts the sides as lines.
 
 No layer states a place. An entry names an anchor (`ferrule.grid.layers`),
 and the anchor is a slot or a pin of a symbol (`ferrule.symbols`), or a
@@ -1025,6 +1029,8 @@ class _Placer:
             for index in box.glyphs
         }
         self.boxes = sorted(set(self.box_of.values()), key=lambda box: box.entry)
+        # The least width of each text in a box, by the index of its entry.
+        self.unboxed = self._unboxed()
         self.along: dict[int, tuple[float, float]] = {}
         self.across: dict[int, tuple[float, float]] = {}
         for index, entry in enumerate(entries):
@@ -1575,7 +1581,8 @@ class _Placer:
 
         With *wrapped*, a text that may wrap breaks where it would leave
         its room. Without it, each of its words is a line, which is the
-        least room that the text can take.
+        least room that the text can take. A text in the box of a location is
+        never narrower than on the page without the boxes (`_unboxed`).
         """
         return {index: self._lay_glyph(index, found, wrapped) for index, found in self.of.items()}
 
@@ -1617,7 +1624,9 @@ class _Placer:
                 if slot.name in joined:
                     text = f"{joined[slot.name]}-{text}"
                 if entry.wrap:
-                    width = max(self._room(index, slot), self.wide.get(i, 0.0)) if wrapped else 0.0
+                    width = self.unboxed.get(i, 0.0)
+                    if wrapped:
+                        width = max(width, self._room(index, slot), self.wide.get(i, 0.0))
                     lines.setdefault(slot, []).extend(
                         (i, t) for t in fonts.wrapped(text, slot.font, width, st)
                     )
@@ -1929,6 +1938,20 @@ class _Placer:
             name.w + 2 * st.line_clear,
             name.h + 2 * st.text_gap - st.line_clear,
         )
+
+    def _unboxed(self) -> dict[int, float]:
+        """Return the width that each text in a box takes on the page without the boxes, by the index of its entry."""
+        if not self.boxes:
+            return {}
+        kept = [i for i, entry in enumerate(self.entries) if not isinstance(entry.at, AtBox)]
+        entries = tuple(self.entries[i] for i in kept)
+        page = _Placer(self.grid, entries, self.st, self.room, self.beside).sized()
+        return {
+            kept[put.entry]: max(fonts.text_width(t.text, t.role, self.st) for t in put.texts)
+            for put in page.puts
+            if put.texts and entries[put.entry].wrap
+            if isinstance(at := entries[put.entry].at, AtSlot) and at.glyph in self.box_of
+        }
 
     def _first_sides(
         self, box: _Boxed, laid: dict[int, list[_Laid]], numbers: bool
@@ -2943,7 +2966,8 @@ class _Placer:
         clear of the name of the next arrow too, which stands one line
         higher. Under that name, it would read as the text of that arrow. A
         text in the box of a location gets no more room, because the side of the
-        box would then run into what stands beside the box. A text that stands
+        box would then run into what stands beside the box. It has the width from
+        the page without the boxes (`_unboxed`). A text that stands
         between two contactors with a mechanical interlock gets no more room
         either, when it belongs to the lower one. So it leaves room for the mark of
         the interlock. The result holds only the texts that get more room than
