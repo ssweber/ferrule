@@ -68,7 +68,9 @@ def test_the_build_keeps_each_stated_keyword_in_the_order_of_the_fields(tmp_path
         "date": "2026-12-17",
         "checked_by": "",
     }
-    assert list(TITLE_CAPTIONS) == [f.name for f in fields(TitleBlock)]
+    # The description and the company print on the cover only.
+    band = [f.name for f in fields(TitleBlock) if f.name not in ("description", "company")]
+    assert list(TITLE_CAPTIONS) == band
 
 
 def test_a_project_with_no_title_block_keywords_states_none(tmp_path: Path) -> None:
@@ -116,9 +118,7 @@ def test_a_field_cell_is_as_wide_as_its_text_and_the_cells_touch(tmp_path: Path)
     assert title_overflow(cells, STYLE) == []
 
 
-@pytest.mark.parametrize(
-    "keyword", ["customer", "job", "drawing", "drawn_by", "date", "checked_by"]
-)
+@pytest.mark.parametrize("keyword", [f.name for f in fields(TitleBlock)])
 def test_a_keyword_that_is_not_text_is_a_text_value_error(tmp_path: Path, keyword: str) -> None:
     built = built_from(tmp_path, f'Project("Line 3", {keyword}=1042)')
     [finding] = [f for f in built.findings if f.code == "text-value"]

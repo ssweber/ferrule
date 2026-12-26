@@ -506,21 +506,21 @@ text.xref{font-size:7px}
    <line class="symbol" x1="145.8" y1="93.6" x2="151.2" y2="93.6" />
    <circle class="symbol" cx="129.6" cy="93.6" r="1.8" />
    <circle class="symbol" cx="144" cy="93.6" r="1.8" />
-   <path class="symbol" d="M 129.6 90.9 A 10.8 10.8 0 0 1 144 90.9" />
+   <path class="symbol" d="M 129.6 90 A 10.8 10.8 0 0 1 144 90" />
    <line class="symbol" x1="122.4" y1="108" x2="127.8" y2="108" />
    <line class="symbol" x1="145.8" y1="108" x2="151.2" y2="108" />
    <circle class="symbol" cx="129.6" cy="108" r="1.8" />
    <circle class="symbol" cx="144" cy="108" r="1.8" />
-   <path class="symbol" d="M 129.6 105.3 A 10.8 10.8 0 0 1 144 105.3" />
+   <path class="symbol" d="M 129.6 104.4 A 10.8 10.8 0 0 1 144 104.4" />
    <line class="symbol" x1="122.4" y1="122.4" x2="127.8" y2="122.4" />
    <line class="symbol" x1="145.8" y1="122.4" x2="151.2" y2="122.4" />
    <circle class="symbol" cx="129.6" cy="122.4" r="1.8" />
    <circle class="symbol" cx="144" cy="122.4" r="1.8" />
-   <path class="symbol" d="M 129.6 119.7 A 10.8 10.8 0 0 1 144 119.7" />
+   <path class="symbol" d="M 129.6 118.8 A 10.8 10.8 0 0 1 144 118.8" />
    <line class="link" x1="136.8" y1="90.9" x2="136.8" y2="125.1" style="stroke-dasharray:2.58 2.7" />
   </g>
   <g class="layer labels" data-glyph="3" data-device="CB3">
-   <text class="tag" x="136.8" y="85.15" text-anchor="middle">CB3</text>
+   <text class="tag" x="136.8" y="84.25" text-anchor="middle">CB3</text>
   </g>
   <g class="layer pins" data-glyph="3" data-device="CB3">
    <text class="pin" x="121.4" y="100.6" text-anchor="end">1</text>
@@ -592,9 +592,9 @@ text.xref{font-size:7px}
  </g>
  <g class="part" data-device="MTR2" data-part="MTR2.windings">
   <g class="cell screw" data-cell="1,15" data-device="MTR2">
-   <polyline class="symbol" points="547.2,93.6 548.55,93.6 560.7,93.97" />
+   <line class="symbol" x1="547.2" y1="93.6" x2="561.38" y2="93.6" />
    <line class="symbol" x1="547.2" y1="108" x2="552.6" y2="108" />
-   <polyline class="symbol" points="547.2,122.4 548.55,122.4 560.7,122.03" />
+   <line class="symbol" x1="547.2" y1="122.4" x2="561.38" y2="122.4" />
    <circle class="symbol" cx="568.8" cy="108" r="16.2" />
    <text class="mark" x="568.8" y="110.67" text-anchor="middle">M</text>
   </g>

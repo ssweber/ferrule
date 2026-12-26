@@ -15,7 +15,6 @@ from test_build import build_all, build_text, caret_text, codes, found
 from test_strips import (
     AT_THE_COIL,
     CHAIN,
-    FU1,
     LS1,
     LS2,
     MISTAKE_TEXTS,
@@ -617,11 +616,10 @@ TOGETHER = "put the places in parentheses: "
 # Devices, the sheet, the finding's code, its line, the text under its caret, and its hint.
 MISTAKES = {
     "two circuits on one core": (
-        f"{LS1}\n{FU1}\n{R1N}",
-        "with power(P):\n    with wire(LS1, CBL1[1]): load(R1)\n"
-        "with power(L1):\n    with wire(FU1): feed(CBL1[1])",
+        R1N,
+        "with power(P):\n    with wire(CBL1[1]): load(R1)\nwith power(L1): feed(CBL1[1])",
         "rows-joined",
-        15,
+        13,
         "CBL1[1]",
         "land them on terminals or cores that nothing joins",
     ),

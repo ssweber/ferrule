@@ -196,7 +196,7 @@ GROUND_ONE = "ground only one of them, and remove the other connection to earth"
 ONLY_GROUND = (
     "take {} off PE. A ground line takes only terminals, cores, earth pins and shield pins"
 )
-ONE_TERMINAL = "These lines come from different points, and X1:PE would connect them."
+ONE_TERMINAL = "These lines come from {} and {}, and X1:PE would connect them."
 END_ON_PE = (
     "to ground T1:X2, end its row with feed(PE), and leave X1:PE out of it. "
     "Remove the row to X1:PE if nothing else uses it"
@@ -323,14 +323,14 @@ WRONG = {
         f"{T1}\n{MOTOR}",
         f"{FED}\n{T1_ROWS}\nwith power(PE), wire(X1.PE): feed(M1.earth)\n"
         'with power(T1["X2"]): feed(X1.PE)',
-        ("rows-joined", ONE_TERMINAL, "X1.PE", END_ON_PE),
+        ("rows-joined", ONE_TERMINAL.format("PE", "T1:X2"), "X1.PE", END_ON_PE),
     ),
     "a phase on the terminal of a ground row": (
         MOTOR,
         f"{FED}\nwith power(PE), wire(X1.PE): feed(M1.earth)\nwith power(L1): feed(X1.PE)",
         (
             "rows-joined",
-            ONE_TERMINAL,
+            ONE_TERMINAL.format("L1", "PE"),
             "X1.PE",
             "start these lines from one point, or land them on terminals or cores that nothing joins",
         ),

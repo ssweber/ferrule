@@ -1,4 +1,8 @@
-"""The `ferrule` command: `ferrule check FILE`, `ferrule build FILE` and `ferrule unlock FILE POINT`.
+"""The `ferrule` command: `ferrule init`, `check FILE`, `build FILE` and `unlock FILE POINT`.
+
+`init` asks a few questions and writes `ferrule.toml` and a first drawing in
+the current folder (`ferrule.init`). Its exit code is 0 when it wrote its
+files, and 1 otherwise.
 
 `unlock` deletes one entry of `ferrule.lock` (`ferrule.unlock`), and writes no
 other file. Its exit code is 0 when it deleted the entry, 1 when it changed
@@ -13,6 +17,7 @@ for a page with a character that the fonts of the PDF lack.
 
 `check` writes nothing. `build` writes each page as an SVG file, such as
 `tumbler.page-4.1.svg`, and all the pages as one PDF, `tumbler.package.pdf`.
+The cover comes first, as `tumbler.page-1.svg` (`ferrule.cover`).
 A click on a cross-reference, such as (3-09), opens its page in both.
 It also writes five lists: the wire list, the terminal list, the field
 connection list, the I/O list and the BOM. The wire list reads the pages
@@ -63,12 +68,14 @@ from typing import TextIO
 
 from ferrule.bom import bom_csv
 from ferrule.build import build
-from ferrule.built import BuiltProject, finding_dict
+from ferrule.built import BuiltProject, finding_dict, not_clean
 from ferrule.carets import place, reader
 from ferrule.config import preset
+from ferrule.cover import Cover, covers
 from ferrule.fieldlist import field_list_csv
 from ferrule.findings import Finding, Where, count, finding, shown
 from ferrule.grid.page import Package, draw, package
+from ferrule.init import start
 from ferrule.iolist import io_list_csv
 from ferrule.lock import (
     LockChanged,
@@ -94,13 +101,15 @@ from ferrule.wirelist import wire_list_csv
 def main(argv: list[str] | None = None) -> int:
     """Run the `ferrule` command with *argv* and return its exit code."""
     args = _parser().parse_args(_dash_last(sys.argv[1:] if argv is None else argv))
-    file: Path = args.file
     # A finding prints a line of the drawing file, which may hold any character,
     # such as an ohm sign in a comment. A pipe on Windows encodes as cp1252, so a
     # character it lacks is escaped rather than stopping the command.
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(errors="backslashreplace")
+    if args.command == "init":
+        return start()
+    file: Path = args.file
     if not file.is_file():
         print(f"ferrule: {file} is not a file.", file=sys.stderr)
         return 2
@@ -109,18 +118,19 @@ def main(argv: list[str] | None = None) -> int:
     style = preset(file)
     built = build(_record(file), nicknames=args.nicknames, colors=style.colors)
     pages = package(built, style.style)
+    fronts = covers(built, pages, style.style)
     scenes = [draw(built, page) for page in pages.pages]
     findings = [
         *style.findings,
         *built.findings,
         *pages.findings,
-        *_not_in_pdf(built, pages, scenes),
+        *_not_in_pdf(built, pages, scenes, fronts),
     ]
     _print_findings(findings, args.form)
     written = True
     if args.command == "build":
         written = _write_outputs(
-            built, pages, scenes, style.style, file, args.out, quiet=args.form == "json"
+            built, pages, scenes, fronts, style.style, file, args.out, quiet=args.form == "json"
         )
     errors = any(f.level == "error" for f in findings)
     warnings = any(f.level == "warning" for f in findings)
@@ -191,20 +201,36 @@ def _unlock(file: Path, point: str, table: str | None) -> int:
     return 0
 
 
-def _not_in_pdf(built: BuiltProject, pages: Package, scenes: Sequence[Scene]) -> list[Finding]:
-    """Return a warning for each page with a character that the PDF prints as "?". It points at the page's sheet."""
-    sheets = {sheet.number: sheet for sheet in built.sheets}
+def _not_in_pdf(
+    built: BuiltProject, pages: Package, scenes: Sequence[Scene], fronts: Sequence[Cover]
+) -> list[Finding]:
+    """Return a warning for each page with a character that the PDF prints as "?".
+
+    It points at the page's sheet. The cover repeats texts of the other
+    pages, so it gets a warning only for a character that none of them has,
+    or that a text of its own has. That one points at the `Project(...)`.
+    """
+    sheets = {sheet.number: Where(sheet.file, sheet.line) for sheet in built.sheets}
+    lacking = [
+        (page.label, sheets[page.number], missing(scene))
+        for page, scene in zip(pages.pages, scenes, strict=True)
+    ]
+    seen = {char for _, _, characters in lacking for char in characters}
+    for front in fronts:
+        assert built.declared_at is not None, "a cover comes from a Project(...)"
+        only = "".join(built.title_block.get(key, "") for key in ("description", "company"))
+        own = "".join(c for c in missing(front.scene) if c not in seen or c in only)
+        lacking.append((front.label, built.declared_at, own))
     found: list[Finding] = []
-    for page, scene in zip(pages.pages, scenes, strict=True):
-        if not (characters := missing(scene)):
+    for label, where, characters in lacking:
+        if not characters:
             continue
-        sheet = sheets[page.number]
         found.append(
             finding(
                 "pdf-character",
-                Where(sheet.file, sheet.line),
+                where,
                 problem=(
-                    f"on page {page.label}, the fonts of the PDF lack {' '.join(map(_seen, characters))},"
+                    f"on page {label}, the fonts of the PDF lack {' '.join(map(_seen, characters))},"
                     ' so it prints "?" there'
                 ),
                 hint="take each of them out of the text, or print the SVG file of the page",
@@ -222,10 +248,15 @@ def _seen(char: str) -> str:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ferrule",
-        description="Check or build a control panel described in a ferrule drawing file, "
-        "or free an entry of its lock.",
+        description="Start a project, check or build a control panel described in a ferrule "
+        "drawing file, or free an entry of its lock.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    text = (
+        "Start a project in this folder. Asks a few questions, then writes ferrule.toml and a "
+        "first drawing that builds. Never writes over a file."
+    )
+    commands.add_parser("init", help=text, description=text)
     for name, text in (
         ("check", "Run the build and report the findings. Writes no file."),
         (
@@ -314,6 +345,7 @@ def _write_outputs(
     built: BuiltProject,
     pages: Package,
     scenes: Sequence[Scene],
+    fronts: Sequence[Cover],
     style: Style,
     file: Path,
     out: Path | None,
@@ -322,7 +354,8 @@ def _write_outputs(
 ) -> bool:
     """Write the lock, the pages, their PDF and the lists, and remove old pages.
 
-    *scenes* are the drawings of the pages, in order. Return False if a
+    *scenes* are the drawings of the pages, in order, and *fronts* the
+    pages of the cover, which come first. Return False if a
     file could not be written or removed. When the lock
     changed after the build read it, write nothing and return False.
     """
@@ -361,15 +394,16 @@ def _write_outputs(
         print(f"Wrote {shown(str(lock))}: {added}.", file=stream)
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
-    drawn = list(zip(pages.pages, scenes, strict=True))
-    names = {page.label: f"{file.stem}.page-{page.label}.svg" for page, _ in drawn}
-    files = {names[page.label]: svg(scene, style, names).encode() for page, scene in drawn}
+    drawn = [(front.label, front.title, front.scene) for front in fronts]
+    drawn += [(p.label, p.title, scene) for p, scene in zip(pages.pages, scenes, strict=True)]
+    names = {label: f"{file.stem}.page-{label}.svg" for label, _, _ in drawn}
+    files = {names[label]: svg(scene, style, names).encode() for label, _, scene in drawn}
     # The user may have a file pump.pdf, the drawing that they copy from. So this name is longer.
     whole = f"{file.stem}.package.pdf"
     if drawn:
-        bookmarked = [(f"{page.label} {page.title}".rstrip(), scene) for page, scene in drawn]
+        bookmarked = [(f"{label} {title}".rstrip(), scene) for label, title, scene in drawn]
         files[whole] = pdf(bookmarked, built.project, style)
-    notes = dict.fromkeys(files, any(page.note for page in pages.pages))
+    notes = dict.fromkeys(files, bool(not_clean([*built.findings, *pages.findings])))
     files |= {
         f"{file.stem}.wires.csv": wire_list_csv(built, pages).encode(),
         f"{file.stem}.terminals.csv": terminal_list_csv(built).encode(),

@@ -79,7 +79,7 @@ def sheet_numbers(
     A stated number is an anchor. Each sheet without `number=` takes one more
     than the sheet before it, in source order, so the sheets after
     `number=10` are 11, 12 and so on. If the first sheet has no
-    `number=`, it is sheet 2, because sheet 1 is the drawing index. A derived number that
+    `number=`, it is sheet 2, because sheet 1 is the cover. A derived number that
     another sheet has too is a `sheet-number` finding (`sheet_clash`).
     """
     numbered: list[tuple[int, Literal["stated", "derived"]]] = []

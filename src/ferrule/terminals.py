@@ -103,7 +103,8 @@ class Picks:
     """The terminals that the build picked, and what it could not pick.
 
     `banks` maps a wire and the bank node that it lands on to the wire's
-    pick. `no_room` lists, for each bank node, the wires that found no room.
+    pick. `no_room` lists the wires that found no room, by the nodes of the
+    banks that are full. Joined banks share their room, so they are one entry.
     `no_comb` lists the banks that have no room for the combs beside them.
     `wrong_banks` lists the lock entries of wires on a bank that the build
     cannot use. `ambiguous` holds the wires whose ends print one lock key.
@@ -115,7 +116,7 @@ class Picks:
     """
 
     banks: dict[tuple[ModelWire, int], Pick] = field(default_factory=dict)
-    no_room: dict[int, list[ModelWire]] = field(default_factory=dict)
+    no_room: dict[tuple[int, ...], list[ModelWire]] = field(default_factory=dict)
     no_comb: list[tuple[DeviceRec, BankRec]] = field(default_factory=list)
     wrong_banks: list[str] = field(default_factory=list)
     ambiguous: dict[str, list[ModelWire]] = field(default_factory=dict)
@@ -350,7 +351,7 @@ def _banks(
         return end not in joins, 0 if begun else 1 + from_field.isdisjoint(line)
 
     def settle(end: tuple[ModelWire, int]) -> None:
-        wire, bank = end
+        bank = end[1]
         near, own, left = spots[line_of[end]], places_of[bank], lines[line_of[end]]
         taken = set() if from_field.isdisjoint(left) else fielded
         place = min(
@@ -360,7 +361,7 @@ def _banks(
         )
         left.remove(end)
         if place is None:
-            picks.no_room.setdefault(bank, []).append(wire)
+            no_room.append(end)
         else:
             put(end, place, "unkeyed" if keys[end] in picks.ambiguous else "derived")
 
@@ -368,6 +369,7 @@ def _banks(
     by_line = (sorted(line, key=panel_leaves.__contains__) for line in lines.values())
     turns = {end: turn(end) for line in by_line for end in line}
     order = sorted(turns, key=turns.__getitem__)
+    no_room: list[tuple[ModelWire, int]] = []
     late: list[tuple[ModelWire, int]] = []
     for end in (end for end in order if turns[end][1] < 2):
         near = spots[line_of[end]]
@@ -377,6 +379,13 @@ def _banks(
             late.append(end)
     for end in [*late, *(end for end in order if turns[end][1] == 2)]:
         settle(end)
+    # Which wires find no room depends on the order of the rows, but their number at a point
+    # doesn't. A wire that joins two banks can't move, so its own bank can be full alone.
+    full = {joined(bank) for wire, bank in no_room if (wire, bank) not in joins}
+    for wire, bank in no_room:
+        point = tuple(b for b in places_of if joined(b) == joined(bank))
+        at = point if joined(bank) in full else (bank,)
+        picks.no_room.setdefault(at, []).append(wire)
 
 
 def _in_field(model: Model, wire: ModelWire, at: int) -> bool:

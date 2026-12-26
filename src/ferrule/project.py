@@ -74,9 +74,12 @@ class TitleBlock:
 
     Each field holds the text as the drawing file writes it, or None when
     the file does not state it. Empty text is stated, and the title band
-    prints its cell with nothing in it.
+    prints its cell with nothing in it. Only the cover prints the
+    description and the company.
     """
 
+    description: str | None = None
+    company: str | None = None
     customer: str | None = None
     job: str | None = None
     drawing: str | None = None

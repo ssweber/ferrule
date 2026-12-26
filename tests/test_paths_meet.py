@@ -385,21 +385,12 @@ PAST_A_PART = {
 }
 
 
-# Rows that do not lead back to one wire, or that would join two sensors for good.
-JOINED = {
+# Contacts join two supplies, so the rows stand and get the warning `supplies-meet`.
+TWO_SUPPLIES = {
     "two rails": plain(
         "with power(P):\n    with wire(LS1): feed(TB1[4])\n"
         "with power(N2):\n    with wire(LS2): feed(TB1[4])",
         f"{LS1}\n{LS2}",
-    ),
-    # A sensor's output is a transistor, as a PLC's is, so two of them may not meet.
-    "two sensors": plain(
-        "with power(P):\n    with wire(PX1): feed(TB1[4])\n    with wire(PX2): feed(TB1[4])",
-        "\n".join(f'PX{n} = Sensor("PX{n}").pin(Return, N1)' for n in (1, 2)),
-    ),
-    "two 2-wire sensors": plain(
-        "with power(P):\n    with wire(PX1): feed(TB1[4])\n    with wire(PX2): feed(TB1[4])",
-        "\n".join(f'PX{n} = Sensor2W("PX{n}")' for n in (1, 2)),
     ),
     "two starters on two rails": starters("N2"),
     "two starters on one bank and two rails": starters("N2", "TB1.A"),
@@ -415,6 +406,25 @@ JOINED = {
     "a switch pinned to the place": two(
         'LS3 = LimitSwitch("LS3").pin("13", N2).pin("14", TB1[4])', FEED_R1
     ),
+    "branches of an Or from two rails": panel(
+        f"{TB1}\n{R1}\n{LS1}\n{LS2}",
+        "with power(P):\n    with wire(LS1) as X: ...\nwith power(N2):\n    with wire(LS2) as Y: ...\n"
+        "with power(P):\n    with wire(Or(And(X, TB1[4]), And(Y, TB1[4]))): load(R1)",
+    ),
+}
+
+
+# Rows that would join two sensors for good, or that no supply feeds.
+JOINED = {
+    # A sensor's output is a transistor, as a PLC's is, so two of them may not meet.
+    "two sensors": plain(
+        "with power(P):\n    with wire(PX1): feed(TB1[4])\n    with wire(PX2): feed(TB1[4])",
+        "\n".join(f'PX{n} = Sensor("PX{n}").pin(Return, N1)' for n in (1, 2)),
+    ),
+    "two 2-wire sensors": plain(
+        "with power(P):\n    with wire(PX1): feed(TB1[4])\n    with wire(PX2): feed(TB1[4])",
+        "\n".join(f'PX{n} = Sensor2W("PX{n}")' for n in (1, 2)),
+    ),
     "a ring": plain(
         "with power(TB1[4]):\n    with wire(LS3) as W: ...\n"
         "with power(W):\n    with wire(LS1): feed(TB1[4])\n    with wire(LS2): feed(TB1[4])",
@@ -423,12 +433,6 @@ JOINED = {
     # A row from TB1[4] through a switch to TB1[5] is not a jumper, because LS1 is between them.
     "an Or and a switch between the terminals of the place": or_starter(
         START_4, HOLD_5, rows="with power(TB1[4]):\n    with wire(LS1): feed(TB1[5])\n", more=LS1
-    ),
-    # The branches of one Or. They get the same errors as separate rows.
-    "branches of an Or from two rails": panel(
-        f"{TB1}\n{R1}\n{LS1}\n{LS2}",
-        "with power(P):\n    with wire(LS1) as X: ...\nwith power(N2):\n    with wire(LS2) as Y: ...\n"
-        "with power(P):\n    with wire(Or(And(X, TB1[4]), And(Y, TB1[4]))): load(R1)",
     ),
 }
 
@@ -440,6 +444,16 @@ def test_other_paths_are_an_error(tmp_path: Path, name: str) -> None:
     assert "paths-meet" not in {f.code for f in built.findings}
 
 
+@pytest.mark.parametrize("name", TWO_SUPPLIES)
+def test_contacts_between_two_supplies_only_warn(tmp_path: Path, name: str) -> None:
+    _, built = build_text(tmp_path, TWO_SUPPLIES[name], "panel.py")
+    assert "rows-joined" not in {f.code for f in built.findings}
+    found = [f for f in built.findings if f.code == "supplies-meet"]
+    assert found
+    assert {f.level for f in found} == {"warning"}
+    assert all(f.message.startswith("These lines come from N2 and P, and TB1:") for f in found)
+
+
 @pytest.mark.parametrize("name", PAST_A_PART)
 def test_a_wire_past_one_part_is_a_bypass(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, PAST_A_PART[name], "panel.py")
@@ -448,7 +462,7 @@ def test_a_wire_past_one_part_is_a_bypass(tmp_path: Path, name: str) -> None:
     assert "rows-joined" not in codes
 
 
-# These are not in JOINED, because test_resolve.py would list the meeting at the `.pin()`.
+# These are not in TWO_SUPPLIES, because test_resolve.py would list the meeting at the `.pin()`.
 SUPPLY = ".pin('L1', P).pin('L2', N1).pin('L3', N2).pin(Earth, PE)"
 PINNED = {
     "a supply on the place": plain(
@@ -463,13 +477,19 @@ PINNED = {
         f'FU1 = Fuse("FU1").pin("1", N2).pin("2", TB1[5])\n{LS1}\n{LS2}\n{LS3}',
     ),
 }
+PINNED_MEET = {
+    "a supply on the place": "PS1:+ and PS2:+",
+    "a fuse on a path": "N2 and P",
+}
 
 
 @pytest.mark.parametrize("name", PINNED)
-def test_a_pin_that_brings_current_is_an_error(tmp_path: Path, name: str) -> None:
+def test_a_pin_that_brings_a_second_supply_gets_the_warning(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, PINNED[name], "panel.py")
-    assert [f.code for f in built.errors] == ["rows-joined"]
-    assert "paths-meet" not in {f.code for f in built.findings}
+    assert built.errors == []
+    assert [f.message for f in built.findings if f.code == "supplies-meet"] == [
+        f"These lines come from {PINNED_MEET[name]}, and TB1:4 can connect them."
+    ]
 
 
 def test_an_overload_and_a_switch_may_meet(tmp_path: Path) -> None:

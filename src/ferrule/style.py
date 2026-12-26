@@ -111,6 +111,7 @@ class Types(_ByRole[Font, Type]):
     note: Type = Type(7)
     zone: Type = Type(6)
     title: Type = Type(12, bold=True)
+    package: Type = Type(24, bold=True)
     caption: Type = Type(7)
     xref: Type = Type(6.5)
 
@@ -573,6 +574,7 @@ class TextLevels(_ByRole[Font, TextLevel]):
     note: TextLevel = TextLevel("middle")
     zone: TextLevel = TextLevel("small")
     title: TextLevel = TextLevel("title", bold=True)
+    package: TextLevel = TextLevel(24, bold=True)
     caption: TextLevel = TextLevel("small")
     xref: TextLevel = TextLevel("middle")
     gap: float = 1 / 6
@@ -629,7 +631,8 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "fuse_half_height": (1 / 2, "M"),
     "fuse_bar": (1 / 3, "U"),
     "breaker_radius": (2, "M"),
-    "breaker_rise": (1 / 2, "M"),
+    # The arc ends more than a pen above the posts. At 1/2, it almost touched them.
+    "breaker_rise": (2 / 3, "M"),
     "loop_radius": (1 / 2, "M"),
     "terminal_radius": (1 / 2, "O"),
     "capsule_half": (2 / 3, "M"),

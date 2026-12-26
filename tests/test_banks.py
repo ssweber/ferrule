@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from itertools import permutations
 from pathlib import Path
 
 import pytest
@@ -156,8 +157,8 @@ def test_the_drawings_compared_have_banks() -> None:
         ('A=Bank(["U", "V", "U"])', 6, "2 wires"),
         ("A=Bank([1, 1, 2]), T=Terminals([9], wires=8)", 6, "2 wires"),
         # The comb uses one place, and the bank B has one wire for two terminals.
-        ("A=Bank([3, 3]), J=Comb(), B=Bank([4, 4], wires=1)", 4, "2 wires"),
-        ("A=Bank([3, 3], wires=1), J=Comb(), B=Bank([4, 4], wires=4)", 8, "1 wire"),
+        ("A=Bank([3, 3]), J=Comb(), B=Bank([4, 4], wires=1)", 4, "1 or 2 wires"),
+        ("A=Bank([3, 3], wires=1), J=Comb(), B=Bank([4, 4], wires=4)", 8, "1 or 4 wires"),
     ],
 )
 def test_terminals_times_wires_fit(tmp_path: Path, items: str, room: int, each: str) -> None:
@@ -165,10 +166,77 @@ def test_terminals_times_wires_fit(tmp_path: Path, items: str, room: int, each: 
     assert built.findings == []
     path, built = build_any(tmp_path, loads(items, room))
     finding = found(built.findings, "strip-too-small", path, path.read_text().count("\n"))
-    assert (finding.level, finding.problem) == ("warning", "TB:A has no room for 1 wire.")
-    assert f"each of its terminals accepts {each}" in finding.hint
+    comb = "Comb" in items
+    problem = (
+        "TB:A and TB:B have no room for 1 wire end." if comb else "TB:A has no room for 1 wire."
+    )
+    its = "their" if comb else "its"
+    assert (finding.level, finding.problem) == ("warning", problem)
+    assert finding.hint.endswith(f"each of {its} terminals accepts {each}")
     assert codes(built) == [("strip-too-small", finding.where.line)]
     assert ("TB:A", f"R{room}:A1") in {(a, b) for a, b, _ in wires(built)}
+
+
+FULL = {
+    # The drawing of issue 545.
+    "a comb": (
+        "A=Bank(1), J=Comb(), B=Bank(1)",
+        "",
+        "AAB",
+        "TB:A and TB:B have no room for 2 wire ends.",
+        "make one of the banks larger, or write a larger wires= if the part accepts more; "
+        "each of their terminals accepts 2 wires",
+    ),
+    "a wire": (
+        "A=Bank(1), B=Bank(1, wires=1)",
+        "with power(TB.A): feed(TB.B)",
+        "AAB",
+        "TB:A and TB:B have no room for 3 wire ends.",
+        "make one of the banks larger, or write a larger wires= if the part accepts more; "
+        "each of their terminals accepts 1 or 2 wires",
+    ),
+    # The wire that joins the two banks finds no room at both ends.
+    "a wire with no room at both ends": (
+        "A=Bank(1, wires=1), J=Comb(), B=Bank(1, wires=1)",
+        "with power(TB.A): feed(TB.B)",
+        "B",
+        "TB:A and TB:B have no room for 4 wire ends.",
+        "make one of the banks larger, or write a larger wires= if the part accepts more; "
+        "each of their terminals accepts 1 wire",
+    ),
+    # The other two banks have room, but a wire that joins two banks can't move to them.
+    "one full bank": (
+        "A=Bank(1, wires=1), B=Bank(3), C=Bank(3)",
+        "with power(TB.A): feed(TB.B)\nwith power(TB.A): feed(TB.C)",
+        "BC",
+        "TB:A has no room for 1 wire.",
+        "make the bank larger, or write a larger wires= if the part accepts more; "
+        "each of its terminals accepts 1 wire",
+    ),
+}
+
+
+@pytest.mark.parametrize(("items", "joins", "banks", "problem", "hint"), FULL.values(), ids=FULL)
+def test_joined_banks_get_one_finding_in_each_order_of_the_rows(
+    tmp_path: Path, items: str, joins: str, banks: str, problem: str, hint: str
+) -> None:
+    rows = ["with power(P): feed(TB.A)", *joins.splitlines()]
+    rows += [f"with power(TB.{bank}): load(R{n})" for n, bank in enumerate(banks, 1)]
+    for order in permutations(rows):
+        text = panel(f'TB = Strip("TB", {items})\n{relays(len(banks))}', "\n".join(order))
+        _, built = build_any(tmp_path, text)
+        found = [(f.code, f.problem, f.hint) for f in built.findings]
+        assert found == [("strip-too-small", problem, hint)], order
+
+
+def test_a_mistake_in_wires_leaves_the_bank_out_of_the_hint(tmp_path: Path) -> None:
+    items = 'TB = Strip("TB", A=Bank(1), J=Comb(), B=Bank(1, wires=0)).spare(2)'
+    rows = "with power(P): feed(TB.A)\n" + "".join(
+        f"with power(TB.A): load(R{n})\n" for n in (1, 2)
+    )
+    _, built = build_any(tmp_path, panel(f"{items}\n{relays(2)}", rows))
+    (hint,) = [f.hint for f in built.findings if f.code == "strip-too-small"]
+    assert hint.endswith("each of their terminals accepts 2 wires")
 
 
 def test_the_build_fills_one_terminal_at_a_time(tmp_path: Path) -> None:
@@ -250,16 +318,16 @@ def test_two_rets_to_one_bank_wire_the_terminal_that_comes_first_on_the_strip(
 
 
 @pytest.mark.parametrize(
-    "feeds",
+    ("feeds", "points"),
     [
         # P comes to TB[1], and N1 to the whole bank.
-        "with power(P): feed(TB[1])\nwith power(N1): feed(TB.A)\n",
+        ("with power(P): feed(TB[1])\nwith power(N1): feed(TB.A)\n", "different points"),
         # P comes to TB[1] and N2 to TB[3], and no row names the bank whole.
-        "with power(P): feed(TB[1])\nwith power(N2): feed(TB[3])\n",
+        ("with power(P): feed(TB[1])\nwith power(N2): feed(TB[3])\n", "N2 and P"),
     ],
 )
 def test_rows_that_meet_on_a_bank_and_on_its_terminal_name_the_bank(
-    tmp_path: Path, feeds: str
+    tmp_path: Path, feeds: str, points: str
 ) -> None:
     # The message names the bank once, and none of its terminals.
     text = panel(
@@ -268,9 +336,7 @@ def test_rows_that_meet_on_a_bank_and_on_its_terminal_name_the_bank(
     )
     _, built = build_any(tmp_path, text)
     (finding,) = [f for f in built.findings if f.code == "rows-joined"]
-    assert finding.message == (
-        "These lines come from different points, and TB:A would connect them."
-    )
+    assert finding.message == f"These lines come from {points}, and TB:A would connect them."
 
 
 def test_two_combs_on_one_place(tmp_path: Path) -> None:

@@ -10,15 +10,31 @@ You need Python 3.11 or later, and Git. The `ferrule` on PyPI is only a placehol
 pip install git+https://github.com/ssweber/ferrule
 ```
 
-## Draw the panel
+## Start a project
 
-In an empty folder, save this line as `ferrule.toml`. It picks ANSI symbols (`"iec"` picks IEC).
+Run this in an empty folder:
+
+```bash
+ferrule init
+```
+
+Type `Pump` as the name of the package, and press Enter at each other question. The command writes two files. `ferrule.toml` sets [the look of the pages](look.md). This line picks US symbols:
 
 ```toml
 style = "us"
 ```
 
-Save the panel beside it as `pump.py`:
+`pump.py` is a first drawing. Draw its pages with the command that `ferrule init` prints:
+
+```bash
+ferrule build pump.py
+```
+
+Open `pump.package.pdf`. It has a cover and one page, with a relay, two buttons and a light.
+
+## Draw the panel
+
+Delete `ferrule.lock`, because it holds the wire numbers of the first drawing. Then replace the text of `pump.py` with this panel:
 
 ```python
 from ferrule import *
@@ -100,7 +116,7 @@ ferrule build pump.py
 
 ![The Control sheet, with the seal-in contact under the start button](../images/quickstart-control.svg)
 
-You wrote one row. ferrule added the pin numbers, the wire numbers and the references: `(2-08)` means sheet 2, line 8. The list to the right of a coil has a line for each contact that the coil moves, with its pins and the place where it is drawn. A contact with no reference is free. The reference under a contact points back to its coil. The motor circuit is on sheet 2, in `pump.page-2.svg`. Sheet 1 is kept for a cover, which ferrule doesn't draw.
+You wrote one row. ferrule added the pin numbers, the wire numbers and the references: `(2-08)` means sheet 2, line 8. The list to the right of a coil has a line for each contact that the coil moves, with its pins and the place where it is drawn. A contact with no reference is free. The reference under a contact points back to its coil. The motor circuit is on sheet 2, in `pump.page-2.svg`. Sheet 1 is [the cover](concepts.md#the-cover), in `pump.page-1.svg`.
 
 The build also writes lists for a spreadsheet. `pump.wires.csv` has every wire, from pin to pin, with its color, and `pump.bom.csv` has the parts.
 

@@ -13,6 +13,8 @@ from ferrule.checks._common import (
     contacts_like,
     joined,
     soft_starter_hint,
+    source_text,
+    sources_at,
     what_at,
 )
 from ferrule.checks.connectors import open_faces
@@ -27,7 +29,7 @@ from ferrule.checks.grounding import (
 from ferrule.checks.headers import bank_for_each, chained_or, or_jumpers
 from ferrule.checks.strips import open_mates
 from ferrule.connect import Connection, groups, side_code, side_text
-from ferrule.feeders import Past
+from ferrule.feeders import Past, supply_of
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.hints import Code, Hint, Words, code_list, spread
 from ferrule.markings import NOTE_HINT
@@ -635,10 +637,10 @@ def rows_joined(model: Model) -> list[Finding]:
     reports nothing. A row on a pole whose two sides the device ties together
     has a `bypassed` finding, and it counts only against a row that has none.
     Rows that `Feeders` refused always get a finding. Rows that meet at
-    several poles make one finding.
+    several poles make one finding. Rows of `supplies_meet` stand and get a warning.
     """
     meets: dict[frozenset[int], list[tuple[Meet, list[_Arrival]]]] = {}
-    for meet in model.meets:
+    for meet in [*model.meets, *model.supplies_meet]:
         arrivals = _arrivals(model, meet)
         pairs = [(a, b) for i, a in enumerate(arrivals) for b in arrivals[:i]]
         differ = any(a.circuit != b.circuit and not _reported(a, b) for a, b in pairs)
@@ -757,19 +759,27 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
     if len(past) == len(meets):
         return _wire_past_parts(model, at, past)
     terminals = any(c.b in model.collected.terminals for m, _ in meets for c in m.rows)
-    if in_or:
-        return finding(
-            "rows-joined",
-            *at,
-            problem="The branches come from different points, and this Or would connect them.",
-            hint="start the branches from one point",
+    soft = model.supplies_meet
+    ends = {n for m, _ in meets for c in m.rows for n in soft.get(m, sources_at(model, c.a))}
+    names = joined(sorted({source_text(model, n) for n in ends}, key=name_order))
+    points = names if len({supply_of(nodes[n]) for n in ends}) > 1 else "different points"
+    warn = all(m in soft for m, _ in meets)
+    who, place = ("The branches", "this Or") if in_or else ("These lines", pin)
+    problem = f"{who} come from {points}, and {place} {'can' if warn else 'would'} connect them."
+    if warn:
+        hint = (
+            "give each supply a terminal of its own, or use contacts of one device that are never"
+            " closed together"
         )
+        return finding("supplies-meet", *at, problem=problem, hint=hint, level="warning")
+    if in_or:
+        hint = "start the branches from one point"
+        return finding("rows-joined", *at, problem=problem, hint=hint)
     fix = "use a part with a line side of its own"
     if all(m.decided for m, _ in meets):
         fix = "give each a load of its own"
     if terminals:
         fix = "land them on terminals or cores that nothing joins"
-    problem = f"These lines come from different points, and {pin} would connect them."
     others = [o.node for m, _ in meets for o in m.others]
     if len(frames) == 1 and others and not terminals:
         source = min(others, key=lambda n: nodes[n].key)

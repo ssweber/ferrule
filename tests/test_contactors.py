@@ -335,11 +335,15 @@ BACK = {
 
 
 @pytest.mark.parametrize("name", BACK)
-def test_a_part_that_a_pin_wires_beside_two_contactors_is_an_error(
+def test_a_part_that_a_pin_wires_from_another_supply_gets_a_warning(
     tmp_path: Path, name: str
 ) -> None:
     text = drawing(TO_TB, ol=TB + FU, more=K1) + f"{BACK[name]}\n"
-    assert "rows-joined" in {f.code for f in build(tmp_path, text).errors}
+    built = build(tmp_path, text)
+    assert "rows-joined" not in codes(built)
+    # The two contactors bring one supply, so P meets one other supply here.
+    (met,) = [f for f in built.findings if f.code == "supplies-meet"]
+    assert met.level == "warning"
 
 
 def test_a_fuse_that_a_row_feeds_from_the_terminal_is_an_error(tmp_path: Path) -> None:
@@ -413,12 +417,14 @@ def test_a_push_to_test_lamp_behind_the_overload_changes_nothing(
 
 
 @pytest.mark.parametrize("swapped", [False, True])
-def test_a_push_to_test_lamp_at_the_terminal_of_two_contactors_is_an_error(
+def test_a_push_to_test_lamp_at_the_terminal_of_two_contactors_changes_nothing(
     tmp_path: Path, swapped: bool
 ) -> None:
-    parts = [TO_TB, LAMP_ROWS.format("TB[1]")]
+    """The drawing of issue 420. PB1 never closes both contacts, so L1 never reaches TB:1 there."""
+    parts = [TO_TB + COILS, LAMP_ROWS.format("TB[1]")]
     built = build(tmp_path, drawing("".join(parts[:: -1 if swapped else 1]), ol=TB, more=LAMP))
-    assert codes(built).count("rows-joined") == 1
+    assert built.errors == []
+    assert codes(built) == ["contactors-both-on"]
 
 
 @pytest.mark.parametrize("name", NOT_CONTACTORS)

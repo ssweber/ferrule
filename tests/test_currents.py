@@ -315,13 +315,13 @@ STATES: dict[str, tuple[str, str, dict[str, list[float]], list[tuple[str, str]]]
         [],
     ),
     "the two throws of one contact": (
-        # By hand, F1 carries 6 A, because one throw is open. The build counts both throws.
+        # One throw is open, so F1 carries 6 A.
         'F1 = Fuse("F1", amps=10)\nLS1 = FloatSwitch("LS1")\n' + HEATERS.replace("AMPS", "6"),
         "with power(P):\n    with wire(F1) as A: ...\nwith power(A):\n"
         "    with wire(LS1): feed(TB[1])\nwith power(A):\n    with wire(~LS1): feed(TB[2])\n"
         "with power(TB[1], N): load(H1)\nwith power(TB[2], N): load(H2)",
-        {"F1": [12]},
-        over("12 A for H1 and H2"),
+        {"F1": [6]},
+        [],
     ),
     # Each of these motors gets its lines through the fuses alone.
     "a motor beside a reversing starter": (
@@ -769,25 +769,25 @@ STATES: dict[str, tuple[str, str, dict[str, list[float]], list[tuple[str, str]]]
         over("12 A for H1"),
     ),
     "a load from one throw of a contact to a load behind the other": (
-        # With LS1 on its NO side, H1 and H2 are in series. The build finds no current through a
-        # second load, so it counts H1 in full.
+        # With LS1 on its NO side, H1 and H2 are in series, and H1 counts in full. With LS1 on its
+        # NC side, H2 alone is on.
         FUSE + 'LS1 = FloatSwitch("LS1")\n' + HEATERS.replace("AMPS", "12"),
         ON_DC + "LS1.pin({'1': A, '4': TB[1], '2': TB[2]})\n"
         "H1.pin({'1': TB[1], '2': TB[2]})\nwith power(TB[2], N): load(H2)",
-        {"F1": [24]},
-        errors("F1", text="may carry 24 A for H1 and H2, over its rating of 10 A"),
+        {"F1": [12]},
+        errors("F1", text="carries 12 A for H2, over its rating of 10 A"),
     ),
     # A selector switch is in one of its positions.
     "a contact for HAND and one for HAND and AUTO": (
         FUSE
         + 'SS1 = Selector("SS1", positions="HAND OFF AUTO", contacts="HAND HAND_AUTO AUTO")\n'
         + HEATERS.replace("AMPS", "6"),
-        # H1 and H2 are on in HAND, and H2 and H3 in AUTO. So 12 A surely flows, and never 18 A.
+        # H1 and H2 are on in HAND, and H2 and H3 in AUTO.
         ON_DC
         + "SS1.pin({'13': A, '14': TB[1], '23': A, '24': TB[2], '33': A, '34': TB[3]})\n"
         + "".join(f"with power(TB[{i}], N): load(H{i})\n" for i in (1, 2, 3)),
-        {"F1": [18]},
-        errors("F1", text="may carry 18 A for H1, H2 and H3, over its rating of 10 A"),
+        {"F1": [12]},
+        errors("F1", text="carries 12 A for H1 and H2, over its rating of 10 A"),
     ),
     "a load behind the contacts for HAND and AUTO": (
         FUSE + 'SS1 = Selector("SS1", positions="HAND OFF AUTO", contacts="HAND AUTO")\n'
@@ -830,7 +830,7 @@ SPLIT = "".join(f'H{i} = Heater("H{i}", fla={x})\n' for i, x in enumerate((12, 3
 LIGHT = UNEVEN.replace("fla=6", "fla=3")
 TIMED = FUSE + 'K1 = TimerRelay("K1", {}_delay="5 s", contacts="SPDT")\n'
 LEVER = 'K1 = Selector("K1", positions="{}", contacts="{}")\n'
-UNSURE = over("12 A for H2 and H3")
+UNSURE = over("10.5 A for H1")
 KEPT_ON: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
     # By hand 9.1 A flows in both positions.
     "a relay in a wye": (
@@ -897,7 +897,7 @@ KEPT_ON: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
     "a HAND OFF AUTO switch": (
         FUSE + LEVER.format("HAND OFF AUTO", "HAND AUTO") + UNEVEN,
         ONE_OF_TWO.replace("PINS", SWITCH_PINS),
-        errors("F1", text="may carry 12 A for H2 and H3, over its rating of 10 A"),
+        errors("F1", text="carries 10.5 A for H1, over its rating of 10 A"),
     ),
     # The pole in the line carries the 12 A of H1.
     "a breaker that opens the lines and the neutral": (

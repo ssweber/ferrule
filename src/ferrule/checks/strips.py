@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from math import isfinite
 
 from ferrule.bars import bars
 from ferrule.checks._common import connection_at, joined, sources_at
@@ -494,7 +495,13 @@ def bar_cut(model: Model) -> list[Finding]:
 
 
 def strip_too_small(model: Model) -> list[Finding]:
-    """Warn about each bank with too little room for its wires or for the combs beside it."""
+    """Warn about each bank with too little room for its wires or for the combs beside it.
+
+    Banks that a comb or a wire joins share their room. When a wire that could
+    land on any of them finds none, they get one finding. It counts the ends of
+    wires, because a wire between two of the banks can find no room at both. The
+    order of the rows decides which rows it shows, but not how many ends.
+    """
     found = []
     for rec, bank in model.picks.no_comb:
         found.append(
@@ -502,7 +509,7 @@ def strip_too_small(model: Model) -> list[Finding]:
                 "strip-too-small",
                 rec.where,
                 problem=f"{rec.tag}:{bank.name} has no room for the combs beside it.",
-                hint=f"{_larger(bank.wires)}, and each comb takes the place of a wire",
+                hint=f"{_larger([bank.wires])}, and each comb takes the place of a wire",
                 level="warning",
             )
         )
@@ -511,25 +518,30 @@ def strip_too_small(model: Model) -> list[Finding]:
         for strip in model.project.strips
         for bank in strip._banks
     }
-    for bank, wires in model.picks.no_room.items():
+    for banks, wires in model.picks.no_room.items():
+        has, what = ("has", "wire") if len(banks) == 1 else ("have", "wire end")
         found.append(
             finding(
                 "strip-too-small",
                 *dict.fromkeys(connection_at(w.connection) for w in wires),
-                problem=f"{model.text(bank)} has no room for {count(len(wires), 'wire')}.",
-                hint=_larger(accepts[bank]),
+                problem=f"{joined([*map(model.text, banks)])} {has} no room for "
+                f"{count(len(wires), what)}.",
+                hint=_larger([accepts[bank] for bank in banks]),
                 level="warning",
             )
         )
     return found
 
 
-def _larger(wires: float) -> str:
-    """Return the hint for a bank that is too small and whose terminals each accept *wires*."""
-    return (
-        "make the bank larger, or write a larger wires= if the part accepts more; "
-        f"each of its terminals accepts {count(int(wires), 'wire')}"
-    )
+def _larger(wires: list[float]) -> str:
+    """Return the hint for joined banks that are too small, with what a terminal of each accepts."""
+    bank, its = ("the bank", "its") if len(wires) == 1 else ("one of the banks", "their")
+    larger = f"make {bank} larger, or write a larger wires= if the part accepts more"
+    # A mistake in `wires=` leaves the number infinite.
+    each = " or ".join(str(int(n)) for n in sorted({*wires}) if isfinite(n))
+    if not each:
+        return larger
+    return f"{larger}; each of {its} terminals accepts {each} {'wire' if each == '1' else 'wires'}"
 
 
 def _spot(where: Where) -> tuple[str, int, int]:

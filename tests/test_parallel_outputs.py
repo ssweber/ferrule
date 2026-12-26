@@ -483,11 +483,11 @@ def test_the_hint_for_contacts_of_one_device_can_be_followed(tmp_path: Path) -> 
     )
 
 
-# ── a terminal that a contact doesn't excuse ────────────────────────────
+# ── outputs on two supplies ─────────────────────────────────────────────
 
-# Each row is a rail and the parts after it. The rows meet at TB[1]. They come from two supplies,
-# so contacts in series with the outputs change nothing.
-REFUSED = {
+# Each row is a rail and the parts after it. The rows meet at TB[1]. No position of S1 closes
+# both of its contacts.
+TWO_SUPPLIES = {
     "sensors on two supplies": (PX + LS, [("P", "PX1, LS1"), ("P2", "PX2, LS2")]),
     "sensors on two supplies, and one switch": (PX + LS, [("P", "PX1, LS1"), ("P2", "PX2")]),
     "sensors on two supplies, and a selector switch": (
@@ -502,9 +502,9 @@ REFUSED = {
 }
 
 
-def refused(name: str, step: int) -> str:
-    """Return the drawing *name* of `REFUSED`, with its rows in reverse when *step* is -1."""
-    devices, lines = REFUSED[name]
+def on_two_supplies(name: str, step: int) -> str:
+    """Return the drawing *name* of `TWO_SUPPLIES`, with its rows in reverse when *step* is -1."""
+    devices, lines = TWO_SUPPLIES[name]
     header = [f"with power({s}), wire({way}): load(R2)\n" for s, way in lines if " as " in way]
     lands = [
         f"with power({s}){f', wire({way})' if way else ''}: feed(TB[1])\n"
@@ -517,14 +517,18 @@ def refused(name: str, step: int) -> str:
 
 
 @pytest.mark.parametrize("step", [1, -1])
-@pytest.mark.parametrize("name", REFUSED)
-def test_rows_that_do_not_come_from_one_wire_stay_an_error(
+@pytest.mark.parametrize("name", TWO_SUPPLIES)
+def test_outputs_and_contacts_that_join_two_supplies_get_one_warning(
     tmp_path: Path, name: str, step: int
 ) -> None:
-    _, built = build_text(tmp_path, refused(name, step), "panel.py")
-    message = "These lines come from different points, and TB:1 would connect them."
-    assert [f.message for f in built.findings if f.code in ANSWERS] == [message]
-    assert not [w for w in built.wires if str(w.end) == "TB:1"]
+    _, built = build_text(tmp_path, on_two_supplies(name, step), "panel.py")
+    found = [
+        f.code
+        for f in built.findings
+        if f.level != "info" and f.code in (*ANSWERS, "supplies-meet")
+    ]
+    assert found == ([] if "selector" in name else ["supplies-meet"])
+    assert len([w for w in built.wires if str(w.end) == "TB:1"]) == 2
 
 
 @pytest.mark.parametrize("two", ["LT2", "LS1"])
@@ -537,11 +541,11 @@ def test_a_loop_transmitter_shares_no_terminal(tmp_path: Path, two: str) -> None
 
 
 # Two rows from two supplies, or from two lines of one supply, each with a contact, and the
-# findings at a coil and at a terminal. Whether two supplies may meet is a question for Sam.
+# findings at a coil and at a terminal.
 TWO_LINES_MEET = {
-    "switches on two supplies": (LS, "P:LS1", "P2:LS2", [[], ["rows-joined"]]),
+    "switches on two supplies": (LS, "P:LS1", "P2:LS2", [[], ["supplies-meet"]]),
     "switches on two lines": (LS, "L1:LS1", "L2:LS2", [["short-when-closed"]] * 2),
-    "solid-state relays on two supplies": (SSR, "P:S1", "P2:S2", [[], ["rows-joined"]]),
+    "solid-state relays on two supplies": (SSR, "P:S1", "P2:S2", [[], ["supplies-meet"]]),
     "a PNP sensor and an NPN sensor": (
         PX.splitlines()[0] + "\n" + NPN.splitlines()[1] + "\n" + LS,
         "P:PX1, LS1",
@@ -553,7 +557,7 @@ TWO_LINES_MEET = {
 
 @pytest.mark.parametrize("step", [1, -1])
 @pytest.mark.parametrize("name", TWO_LINES_MEET)
-def test_rows_from_two_supplies_are_an_error_only_at_a_terminal(
+def test_rows_from_two_supplies_get_a_warning_only_at_a_terminal(
     tmp_path: Path, name: str, step: int
 ) -> None:
     devices, one, two, expected = TWO_LINES_MEET[name]
@@ -564,7 +568,11 @@ def test_rows_from_two_supplies_are_an_error_only_at_a_terminal(
         text = three_lines(drawing(R1 + TB + devices, sheet + after))
         built = build_text(tmp_path, text, "panel.py")[1]
         answers.append(
-            [f.code for f in built.findings if f.code in (*ANSWERS, "short-when-closed")]
+            [
+                f.code
+                for f in built.findings
+                if f.code in (*ANSWERS, "short-when-closed", "supplies-meet")
+            ]
         )
     assert answers == expected
 

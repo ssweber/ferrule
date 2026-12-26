@@ -30,6 +30,10 @@ The 150 are the same on every run. `make test-hypothesis` draws 2000 more, and o
 
 `tests/test_cut.py` draws each drawing of the page tests in `tests/page_drawings.py`, and checks the pages of each sheet together with `check_pages`. `tests/test_page.py` checks that each sheet of Tumbler is a page with the figures that the sheet shows, and that each reference names a place that the pages draw: a part, a terminal or an arrow of the other side. `tests/test_xref.py` pins the references of Tumbler, and `tests/test_border.py` checks the line numbers and the zones that the border prints. `tests/oracle.py` shares no layout code with the pages, because a fault in shared code would pass both. It reads a drawn page as a reader does: the line numbers, the references, what reaches outside the frame and the figures. `tests/page_checks.py` checks a whole package: that each reference names a place where its target is drawn, the figures and the references to them, the references at a page cut, the name beside each earth mark, and the box around the devices of each location outside the panel. `check_grid` of `tests/test_shapes.py` runs these checks on every drawing that it draws, and `tests/test_page_checks.py` checks that each one reports a fault patched into a clean package.
 
+## The cover
+
+`tests/test_cover.py` reads the table of the sheets back from the drawn cover. It draws tables of 0 to 200 pages, and long texts, on each paper in both layouts and both presets. No text leaves its room, touches another text or stands on a line.
+
 ## Figures
 
 `tests/test_figures.py` reads the figures of each page of Tumbler and of the pump back from the drawn shapes. Each page draws the figures that it lists, inside the frame and above the title band, and the rows of the page end left of its figures.

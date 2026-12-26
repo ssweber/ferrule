@@ -416,11 +416,11 @@ class Model:
     `ret=`s name different points or the pin is tied to another source.
     `meets` lists the rows that would join two circuits. `paths_meet` lists
     the rows that stand, although they bring different points to a terminal,
-    because the points lead back to one wire. `shared` holds the
-    ids of the elements that `feed()` rows from different contactors or soft
-    starters end on.
-    `unfed` lists the named screws that nothing else connects. `collected`
-    is the drawing without screws (screws.py).
+    because the points lead back to one wire. `supplies_meet` has the rows that
+    stand although parts can join two supplies there, with the sources. `shared`
+    holds the ids of the elements that `feed()` rows from different contactors
+    or soft starters end on. `unfed` lists the named screws that nothing else
+    connects. `collected` is the drawing without screws (screws.py).
     `picks` are the terminals that the build picked. `joined` maps each
     Source pin that a device joins inside to the first pin of its group,
     such as the second + screw of a supply to the first. `chains` lists the
@@ -474,6 +474,7 @@ class Model:
     meets: list[Meet] = field(default_factory=list)
     paths_meet: list[PathsMeet] = field(default_factory=list)
     outputs_meet: list[OutputsMeet] = field(default_factory=list)
+    supplies_meet: dict[Meet, set[int]] = field(default_factory=dict)
     shared: set[int] = field(default_factory=set)
     unfed: list[UnfedScrew] = field(default_factory=list)
     picks: Picks = field(default_factory=Picks)
@@ -764,6 +765,7 @@ class _Resolver:
         self.meets: list[Meet] = []
         self.paths_meet: list[PathsMeet] = []
         self.outputs_meet: list[OutputsMeet] = []
+        self.supplies_meet: dict[Meet, set[int]] = {}
         self.shared: set[int] = set()
         self.landed: dict[int, int] = {}
         self.crowded: list[tuple[int, tuple[int, ...]]] = []
@@ -860,6 +862,7 @@ class _Resolver:
         model.meets = self.meets
         model.paths_meet = self.paths_meet
         model.outputs_meet = self.outputs_meet
+        model.supplies_meet = self.supplies_meet
         model.shared = self.shared
         model.unfed = self.screws.unfed
         model.wire_of = wire_of
@@ -956,10 +959,12 @@ class _Resolver:
         Terminals that a comb or a row joins are one place. The rows of a
         place stand when they bring one circuit, when only contactors and soft
         starters feed the place (`Feeders.starters_meet`), or when
-        `Feeders.refuses` finds nothing against them. A place that stands is
+        `Feeders.refuses` finds nothing against them, or when its rows from
+        different supplies are never closed together (an empty set in
+        `Feeders.clashes`). A place that stands is
         joined to its rows. That can make two other rows one circuit, so this
-        repeats until nothing changes. The rows of every other place are left
-        out, and so are rows that wire two outputs in parallel for good.
+        repeats until nothing changes. The rows of every other place are left out, unless
+        `Feeders.clashes` has it. So are rows that wire two outputs in parallel for good.
 
         When the rows bring different circuits that lead back to one wire
         (`_paths`), the place goes into `paths_meet`, unless every row that
@@ -1024,7 +1029,13 @@ class _Resolver:
             if parallel[at].fixed or self.feeders.refuses(rows, terminal=False)
         }
         starters = {at for at in landed if self.feeders.starters_meet(landed[at][0].b)}
-        stand = {at for at, rows in landed.items() if not self.feeders.refuses(rows, terminal=True)}
+        stand = {
+            at
+            for at, rows in landed.items()
+            # An empty set means that rows from different supplies are never closed together.
+            if not self.feeders.refuses(rows, terminal=True)
+            or self.feeders.clashes.get(rows[0].b) == set()
+        }
         circuit, refused, met = first.copy(), set(landed), set[int]()
         while judged := refused - fixed:
             one = {at for at in judged if len({circuit.find(c.a) for c in landed[at]}) == 1}
@@ -1050,7 +1061,12 @@ class _Resolver:
             for some in [rows] if found.fixed else [landed[at] for at in each if at in refused]:
                 circuits = tuple(circuit.find(c.a) for c in some)
                 past = self.feeders.past_parts(some)
-                self.meets.append(Meet(tuple(some), circuits, (), found.fixed, True, past))
+                meet = Meet(tuple(some), circuits, (), found.fixed, True, past)
+                clash = self.feeders.clashes.get(some[0].b)
+                if clash and not found.fixed:
+                    self.supplies_meet[meet] = clash
+                else:
+                    self.meets.append(meet)
         return sorted(c.b for at in landed.keys() - refused for c in landed[at]), circuit
 
     def _ways(self, rows: list[Connection]) -> list[_Way]:

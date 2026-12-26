@@ -650,9 +650,9 @@ class Contact(Through):
     the NO and the NC contact of one relay, get no finding. An output that
     the type's `moves` lists is that of a solid-state relay, and it counts as
     a contact where rows meet. Rows from contacts, or from contacts and one
-    transistor output, may meet. At a terminal they must come from one
-    supply. When they also lead back to one wire there, they get the warning
-    `paths-meet`.
+    transistor output, may meet. At a terminal, they get a warning when they
+    can join two supplies (`supplies-meet`), or when they lead back to one wire
+    (`paths-meet`).
 
     `until_mounted=True` marks a contact that the device has only while no
     block is mounted whose parts join the contact's family. An e-stop's
@@ -782,6 +782,10 @@ class Load(_Ends):
     A row lands on the pins without a function. Pins with the Return function
     are the always-connected side: `Load("A1", Return("A2"))`. The row's power
     block connects them with `ret=`, or you connect them with `.pin()`.
+
+    A load with the marks of three lines needs all three: L1 L2 L3, T1 T2 T3,
+    or U V W with or without a number. One AC line on two of them is a
+    `same-supply` error.
 
     When both ends of each winding of a motor are on leads of their own,
     write each winding as a pair, its start first:

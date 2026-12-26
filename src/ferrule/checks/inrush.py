@@ -36,7 +36,8 @@ def coil_inrush(model: Model) -> list[Finding]:
 def _note(model: Model, total: SupplyTotal, inrush: Inrush) -> Finding:
     rec, one, limit = total.pair.rec, inrush.one, inrush.limit
     tag, output = py_name(rec.tag), pair_text(model, total.pair)
-    rest = ", with everything else on" if len(total.counted) > 1 else ""
+    every = [*total.counted, *(x.load for x in total.left if x.load and x.why == "apart")]
+    rest = ", with everything else on" if len(every) > 1 else ""
     said = [
         f"{output}: one coil closing takes {amps_text(one, 'VA')} for a moment "
         f"({inrush.closing.text}{rest})."
@@ -47,7 +48,7 @@ def _note(model: Model, total: SupplyTotal, inrush: Inrush) -> Finding:
         said.append(f"{output} can give {amps_text(limit, 'VA')} for a moment.")
     left = [x for x in total.left if x.why != "other source"]
     missing = left_texts(left)
-    if silent := sorted((x.text for x in total.counted if _is_silent(x)), key=name_order):
+    if silent := sorted((x.text for x in every if _is_silent(x)), key=name_order):
         state = "states" if len(silent) == 1 else "state"
         missing.insert(0, f"{joined(silent)} {state} no inrush.")
     if missing:

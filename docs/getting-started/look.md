@@ -1,6 +1,6 @@
 # The look of the pages
 
-`ferrule.toml` sets how the pages look. It stands beside your drawing file, as in the [Quickstart](quickstart.md#draw-the-panel). Write the settings of this page above any table, such as `[wire_colors]`. This page shows the paper and the borders that you can choose, which way the circuits run, and where a comment prints. Each picture is the page of this small panel, or a part of it:
+`ferrule.toml` sets how the pages look. It stands beside your drawing file, as in the [Quickstart](quickstart.md#start-a-project). Write the settings of this page above any table, such as `[wire_colors]`. This page shows the paper and the borders that you can choose, which way the circuits run, and where a comment prints. Each picture is the page of this small panel, or a part of it:
 
 ```python
 from ferrule import *
