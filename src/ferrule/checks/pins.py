@@ -24,6 +24,7 @@ from ferrule.checks.grounding import (
     serves_only_earth,
     shorts_on_earth,
 )
+from ferrule.checks.headers import or_jumpers
 from ferrule.checks.strips import open_mates
 from ferrule.connect import Connection, groups, side_code, side_text
 from ferrule.feeders import Past
@@ -280,11 +281,15 @@ def chained(model: Model) -> list[Finding]:
 
     The screw is full, or devices of another location feed it (chain.py).
 
-    Together these findings list every chain in the project.
+    Together with the `or-jumpered` findings, which name the chains between the
+    branches of an `Or`, these findings list every chain in the project.
     Each one points at the row of the first wire that the chain moved.
     """
     found = []
+    jumpered = {screw for _, _, screws, _ in or_jumpers(model) for screw in screws}
     for chain in model.chains:
+        if chain.hub in jumpered:
+            continue
         start = model.collected.nodes[chain.hub if chain.feeder is None else chain.feeder]
         assert start.device is not None and start.pin is not None
         screw = Code("power(", start.device.screw_code(start.pin), ")")
