@@ -27,6 +27,7 @@ from ferrule.device import (
     ROLES,
     Device,
     GroupRef,
+    NoParts,
     Ref,
     RefList,
     ScrewRef,
@@ -48,7 +49,15 @@ from ferrule.device import (
     spoiled,
     to_element,
 )
-from ferrule.findings import STAND_IN, Frame, PartError, RecordError, StandIn, Where, site
+from ferrule.findings import (
+    STAND_IN,
+    Frame,
+    PartError,
+    RecordError,
+    StandIn,
+    Where,
+    site,
+)
 from ferrule.hints import Code, Hint, New, Words, code_list, spread
 from ferrule.markings import TerminalRef
 from ferrule.mount import pair
@@ -88,8 +97,12 @@ from ferrule.strips import Strip, strip_method
 _Item = Element | Lines | Rail | Point
 
 
-class _Group:
+class _Group(NoParts):
     """What `And` and `Or` share: `~`, a wire number and the details of a wire belong on a contact."""
+
+    @property
+    def text(self) -> str:
+        return "a group of contacts"
 
     def __invert__(self) -> Self:
         current().report(
@@ -112,6 +125,11 @@ class _Group:
             hint='number the wire where it leaves a contact, such as Or(LS1("1"), LS2)',
         )
         return self
+
+    def _dot_hint(self, name: str) -> Hint:
+        if name == "nc":
+            return Hint("write ~ on each contact that is normally closed, such as Or(~LS1, ~LS2)")
+        return super()._dot_hint(name)
 
 
 class And(_Group):
@@ -1619,9 +1637,6 @@ def _bad_item(
     hint: Words = _BAD_ITEM_FIX.get(verb, "name a device or one of its parts, such as wire(LS1)")
     if isinstance(item, Cable):
         hint = item._bare(verb, hint)
-    if isinstance(item, bool) and text and text.endswith(".nc"):
-        # `nc` is an attribute of each part, so the row gets its value.
-        hint = Hint("write ", Code("~", text.removesuffix(".nc")))
     label = "not a device or one of its parts"
     if isinstance(item, Rail) and item.is_earth:
         label = f"an earth rail, and only feed() ends on one, not {verb}()"

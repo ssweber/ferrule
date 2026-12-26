@@ -459,7 +459,52 @@ def _joined(args: tuple[object, ...]) -> str:
 _R = TypeVar("_R", bound="Ref")
 
 
-class Ref:
+class NoParts:
+    """What a row can name and that has no parts of its own, so a dot after it is `unknown-part`.
+
+    A subclass can have a `_dot_hint()` of its own.
+    """
+
+    __slots__ = ()
+
+    @property
+    def text(self) -> str:
+        """What a message calls it."""
+        raise NotImplementedError
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_") or hasattr(type(self), name):
+            # The error of a property, or of an attribute that is not set yet.
+            return object.__getattribute__(self, name)
+        return self._dotted(name)
+
+    @stands_in
+    def _dotted(self, name: str) -> StandIn:
+        """Report `unknown-part`: `R1.contact.no`, `Or(LS1, LS2).no`."""
+        raise UnknownName(
+            "unknown-part",
+            where(),
+            f"{self.text} has no part {name!r}",
+            self._dot_hint(name),
+            token=name,
+        )
+
+    def _dot_hint(self, name: str) -> Hint:
+        """Return the hint for *name* after the dot."""
+        return Hint("leave out ", Code(f".{name}"))
+
+
+class Several(NoParts, tuple):
+    """Several terminals or cores that a row names at once: `TB1[1, 2]`, `TB1["1..3"]`."""
+
+    __slots__ = ()
+
+    @property
+    def text(self) -> str:
+        return "a list of terminals or cores"
+
+
+class Ref(NoParts):
     """A device, or one of its parts, as written in a row: `C1`, `~OL1.trip("17")`.
 
     `part` is None for the bare device name. `labels` are the wire numbers or
@@ -471,7 +516,7 @@ class Ref:
     part, and the name of the part there. It is None for a bare name.
     """
 
-    __slots__ = ("_name", "details", "device", "labels", "nc", "spot", "where")
+    __slots__ = ("_name", "_nc", "details", "device", "labels", "spot", "where")
 
     # The relay that a `RelayRef` names, or whose contacts a `ContactRef` names.
     relay: Relay | None = None
@@ -492,7 +537,7 @@ class Ref:
         self.spot = None if part is None else rec.names.get(part, (rec, part))
         self.details = details
         self.labels = labels
-        self.nc = nc
+        self._nc = nc
         self.where = at or where()
 
     @property
@@ -536,33 +581,15 @@ class Ref:
         starts there.
         """
         marks = _marks(self, labels, color, gauge, kind)
-        return self._of(Ref(self.device, self.part, marks[0], self.nc, where(), marks[1]))
+        return self._of(Ref(self.device, self.part, marks[0], self._nc, where(), marks[1]))
 
     def __invert__(self) -> Ref:
         """Use the normally closed side of this contact."""
         return self._of(
-            Ref(self.device, self.part, self.labels, not self.nc, where(), self.details)
-        )
-
-    def __getattr__(self, name: str) -> Any:
-        if name.startswith("_") or hasattr(type(self), name):
-            # The error of a property, or of an attribute that is not set yet.
-            return object.__getattribute__(self, name)
-        return self._dotted(name)
-
-    @stands_in
-    def _dotted(self, name: str) -> Ref | StandIn:
-        """Report `unknown-part`, because a part has no parts of its own: `R1.contact.no`."""
-        raise UnknownName(
-            "unknown-part",
-            where(),
-            f"{self.text} has no part {name!r}",
-            self._dot_hint(name),
-            token=name,
+            Ref(self.device, self.part, self.labels, not self._nc, where(), self.details)
         )
 
     def _dot_hint(self, name: str) -> Hint:
-        """Return the hint for *name* after the dot."""
         if name in ("pin", "spare", "mount"):
             return Hint("call it on the device: ", Code(self.device._rec.code, f".{name}(...)"))
         return Hint("write ", receiver(self.code))
@@ -592,7 +619,7 @@ class Ref:
             name = f"{py_name(tag)}.{quoted_index(self.part)}"
         else:
             name = part_name(tag, self.part)
-        return ("~" if self.nc else "") + name
+        return ("~" if self._nc else "") + name
 
     @property
     def plain_code(self) -> Code:
@@ -605,7 +632,7 @@ class Ref:
         """The reference in the code of a hint, with its `~` and wire numbers: `~LS3("24")`."""
         rec = self.device._rec
         code = labeled_code(rec, self.part, self.plain_code, self.labels, self.details)
-        return Code("~" if self.nc else "", code)
+        return Code("~" if self._nc else "", code)
 
     def __repr__(self) -> str:
         return f"<{self.text}{labels_code(self.labels, self.details)}>"
@@ -671,14 +698,14 @@ class ContactRef(Ref):
         return contact_sides(self.device._rec, self.family, self.relay)
 
     def _dot_hint(self, name: str) -> Hint:
-        if name != "no":
+        if name not in ("no", "nc"):
             return super()._dot_hint(name)
-        # The plain name is the NO side, and `~` picks the NC side.
-        sides = [side for side in self.sides if self.index is None or side.name == self.part]
-        opens = [side for side in sides if not side.nc]
-        if not opens:
-            return Hint(f"{self.text} has no normally open side; use a contact with an NO side")
-        return contacts_hint(opens)
+        sides: Sequence[ContactSide] = self.sides
+        if self.index is not None:
+            # Several contacts can have the index, and `doubt` then holds them.
+            one = [side for side in sides if side.name == self.part]
+            sides = one if self.doubt is None else self.doubt.sides
+        return side_hint(sides, name, self.text.removeprefix("~"))
 
     @property
     def _owner_text(self) -> str:
@@ -694,11 +721,11 @@ class ContactRef(Ref):
     ) -> ContactRef:
         """Label the wire that leaves the contact: `C1.aux("5")`, or `C1.aux("5", color="VIO")`."""
         labels, stated = _marks(self, labels, color, gauge, kind)
-        return self._marked(labels, self.nc, stated)
+        return self._marked(labels, self._nc, stated)
 
     def __invert__(self) -> ContactRef:
         """Use the normally closed side of the contact, or the only NC contact of the family."""
-        return self._marked(self.labels, not self.nc, self.details)
+        return self._marked(self.labels, not self._nc, self.details)
 
     @stands_in
     def __getitem__(self, index: object) -> ContactRef:
@@ -731,7 +758,7 @@ class ContactRef(Ref):
             self.family,
             None if one is None else one.name,
             self.labels,
-            self.nc,
+            self._nc,
             index=str(index),
             named=one if numbered else None,
             doubt=Doubt(self.family, tuple(found), str(index)) if one is None else None,
@@ -768,7 +795,7 @@ class ContactRef(Ref):
 
     @property
     def text(self) -> str:
-        whole = f"{'~' if self.nc else ''}{self._owner_text}.{self.family}"
+        whole = f"{'~' if self._nc else ''}{self._owner_text}.{self.family}"
         if self.named is not None:
             return f'{whole}["{self.named.spans}"]'
         if self.doubt is not None:
@@ -848,10 +875,10 @@ class EarthRef(ScrewRef):
         return Code(self.device._rec.row_code, self.rec.earth_name(self.pin))
 
 
-class RefList:
+class RefList(NoParts):
     """A family of indexed parts before the index: `PLC1.x` in `PLC1.x[1]`.
 
-    `labels` and `nc` hold the wire numbers and the `~` that a row wrote on
+    `labels` and `_nc` hold the wire numbers and the `~` that a row wrote on
     the family itself, such as `PLC1.x("9")`. They belong on one part, so an
     index after them is `unknown-part`.
     """
@@ -862,10 +889,13 @@ class RefList:
         self.device = device
         self.name = name
         self.labels = labels
-        self.nc = nc
+        self._nc = nc
 
     # Without this, Python would iterate a family through `__getitem__`, which has no end.
     __iter__ = None
+
+    def _dot_hint(self, name: str) -> Hint:
+        return Hint("name one of its parts: ", family_hint(self.device, self.name))
 
     @stands_in
     def __getitem__(self, index: int | str) -> Ref:
@@ -884,7 +914,7 @@ class RefList:
                 f"{self.device.tag} has no part {key}",
                 f"use {_family_range(self.device, self.name)}",
             )
-        part = Ref(self.device, key, self.labels, self.nc)
+        part = Ref(self.device, key, self.labels, self._nc)
         _check_marks(self, part)
         return part
 
@@ -897,11 +927,11 @@ class RefList:
     ) -> RefList:
         """Return the family with *labels*. A row must name one of its parts, and a finding says so."""
         current().misplaced("a family of parts", where(), color=color, gauge=gauge, kind=kind)
-        return RefList(self.device, self.name, _read(labels) if labels else self.labels, self.nc)
+        return RefList(self.device, self.name, _read(labels) if labels else self.labels, self._nc)
 
     def __invert__(self) -> RefList:
         """Return the family with `~`. A row must name one of its parts, and a finding says so."""
-        return RefList(self.device, self.name, self.labels, not self.nc)
+        return RefList(self.device, self.name, self.labels, not self._nc)
 
     @property
     def text(self) -> str:
@@ -909,7 +939,7 @@ class RefList:
         return f"{py_name(self.device._rec.tag)}.{self.name}"
 
     def __repr__(self) -> str:
-        return f"<{'~' if self.nc else ''}{self.text}{labels_code(self.labels)}>"
+        return f"<{'~' if self._nc else ''}{self.text}{labels_code(self.labels)}>"
 
 
 def _check_marks(family: RefList | ContactRef, part: Ref) -> None:
@@ -917,9 +947,9 @@ def _check_marks(family: RefList | ContactRef, part: Ref) -> None:
 
     They belong on *part*, the one part that the index names.
     """
-    if not family.labels and not family.nc:
+    if not family.labels and not family._nc:
         return
-    marks = (["~"] if family.nc else []) + (["wire number"] if family.labels else [])
+    marks = (["~"] if family._nc else []) + (["wire number"] if family.labels else [])
     whole = part.text.removeprefix("~").split("[")[0]
     raise UnknownName(
         "unknown-part",
@@ -944,6 +974,18 @@ def contacts_hint(
         for code, side in zip(codes, sides, strict=True)
     ]
     return Hint(start, spread(texts, last=" and "))
+
+
+def side_hint(sides: Sequence[ContactSide], name: str, text: str) -> Hint:
+    """Return the hint for `.no` or `.nc` after *text*, whose contacts have *sides*.
+
+    The plain name of a contact is its NO side, and `~` picks its NC side.
+    """
+    nc = name == "nc"
+    if meant := [side for side in sides if side.nc == nc]:
+        return contacts_hint(meant)
+    state, word = ("closed", "NC") if nc else ("open", "NO")
+    return Hint(f"{text} has no normally {state} side; use a contact with an {word} side")
 
 
 def contact_names(rec: DeviceRec, nc: bool, lines: int | None = None) -> Hint | None:
@@ -2026,6 +2068,8 @@ class Device:
         is no part: the hint names its owner and the ways to name a screw. A
         device with no parts lists its screws.
         """
+        if name in ("no", "nc") and (sides := self._rec.contacts_in(None)):
+            return side_hint(sides, name, py_name(self._rec.tag))
         listing = next((one for one in _lists(type(self)) if one.family == name), None)
         if listing is not None and not self._rec.contacts_in(name):
             add = f'add {listing.option}="NO" to the declaration of {self._rec.tag}'
@@ -5949,15 +5993,15 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
     if isinstance(ref, ContactRef):
         part = _contact_of(ref)
     elif relay is not None:
-        part = relay_part(relay, verb, ref.nc)
+        part = relay_part(relay, verb, ref._nc)
     elif part is None:
-        part = default_part(rec, verb, ref.nc)
+        part = default_part(rec, verb, ref._nc)
     if isinstance(part, Doubt):
         return Element(
             device=rec,
             part=None,
             bare=False,
-            nc=ref.nc,
+            nc=ref._nc,
             labels=ref.labels,
             where=at or ref.where,
             written=written,
@@ -5989,7 +6033,7 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
         device=owner,
         part=key,
         bare=ref.part is None and not isinstance(ref, ContactRef),
-        nc=ref.nc,
+        nc=ref._nc,
         labels=ref.labels,
         where=at or ref.where,
         written=written,
@@ -6030,14 +6074,14 @@ def _contact_of(ref: ContactRef) -> str | Doubt:
     """
     if ref.doubt is not None:
         return ref.doubt
-    if ref.named is not None and ref.named.nc != ref.nc:
+    if ref.named is not None and ref.named.nc != ref._nc:
         sides = tuple(side for side in ref.sides if side.name == ref.part)
         if len(sides) > 1:
             return Doubt(ref.family, sides, named=ref.named)
     # A block can replace the contact that the file read, with one or more of its own.
     if ref.part is not None and (ref.has_part or ref.part in ref.device._rec.names):
         return ref.part
-    return one_contact(ref.sides, ref.family, ref.nc)
+    return one_contact(ref.sides, ref.family, ref._nc)
 
 
 # ── names that blocks add to the device at the bottom of their stack ────

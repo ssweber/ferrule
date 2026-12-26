@@ -748,7 +748,7 @@ with Sheet("S"):
 """,
     ),
     (
-        "bad-item",
+        "unknown-part",
         "the closed side of a contact",
         """\
 with MAIN:
