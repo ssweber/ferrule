@@ -486,13 +486,11 @@ text.xref{font-size:7px}
   <text class="xref" x="1062.25" y="53.6">C0-10DD2E-D</text>
   <g class="pin" data-pin="PLC1:V1" data-point="PS1:+">
    <circle class="symbol" cx="1072.8" cy="64.8" r="1.8" />
-   <line class="symbol" x1="1078" y1="57.6" x2="1078" y2="72" />
    <line class="line" x1="1074.6" y1="64.8" x2="1094.04" y2="64.8" />
    <text class="xref" x="1121.08" y="67.13">(5-10)</text>
   </g>
   <g class="pin" data-pin="PLC1:Y1" data-point="CR1:A1">
    <circle class="symbol" cx="1072.8" cy="79.2" r="1.8" />
-   <line class="symbol" x1="1078" y1="72" x2="1078" y2="86.4" />
    <line class="line" x1="1074.6" y1="79.2" x2="1094.04" y2="79.2" />
    <text class="xref" x="1121.08" y="81.53">(5-10)</text>
   </g>

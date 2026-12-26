@@ -560,13 +560,11 @@ text.xref{font-size:7px}
   <text class="tag" x="1087.2" y="53.6">PS1</text>
   <g class="pin" data-pin="PS1:L" data-point="FU2:2">
    <circle class="symbol" cx="1094.4" cy="64.8" r="1.8" />
-   <line class="symbol" x1="1089.2" y1="72" x2="1089.2" y2="57.6" />
    <line class="line" x1="1092.6" y1="64.8" x2="1073.16" y2="64.8" />
    <text class="xref" x="1056.24" y="67.13" text-anchor="end">(2-21)</text>
   </g>
   <g class="pin" data-pin="PS1:N" data-point="T1:X2">
    <circle class="symbol" cx="1094.4" cy="79.2" r="1.8" />
-   <line class="symbol" x1="1089.2" y1="86.4" x2="1089.2" y2="72" />
    <line class="line" x1="1092.6" y1="79.2" x2="1073.16" y2="79.2" />
    <text class="xref" x="1056.24" y="81.53" text-anchor="end">(2-21)</text>
   </g>

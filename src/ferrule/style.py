@@ -824,15 +824,13 @@ class Style:
     # The figure of a device drawn as a block. The figures of a page stand
     # in a column at least `figure_edge` left of the inner frame, the first one at least
     # `figure_top` below it, each at least `figure_gap` under the one before. A terminal's
-    # name starts `figure_label` inside its face. The line that marks the terminals of the
-    # page's own rows runs `figure_here` inside the face. The mark under a row's part that
-    # points to the figure is a box `figure_mark` wide and `figure_mark_height` tall. The
-    # sizes that place a line or a terminal of a figure are counts of `pitch`.
+    # name starts `figure_label` inside its face. The mark under a row's part that points to
+    # the figure is a box `figure_mark` wide and `figure_mark_height` tall. The sizes that
+    # place a line or a terminal of a figure are counts of `pitch`.
     figure_edge: float = 12
     figure_top: float = 10
     figure_gap: float = 22
     figure_label: float = 14
-    figure_here: float = 2
     figure_mark: float = 6
     figure_mark_height: float = 4
 

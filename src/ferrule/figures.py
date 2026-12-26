@@ -100,8 +100,7 @@ class TerminalPlace:
     `pin` is the pin's name on the device, such as "X1". The terminal's
     circle is centered on (x, y), inside the face `side`. `point` is the id
     of the pin's point, or None for a pin on no point, which has no stub.
-    `earth` is True when the stub ends at an earth mark. `here` is True
-    when a row of the figure's own page draws the pin. `zone` is the place
+    `earth` is True when the stub ends at an earth mark. `zone` is the place
     of the reference to a row that draws the pin, or None for a pin that
     no row names. That row is the first on the figure's own page that
     draws the pin, or else the first in the package. Its
@@ -116,7 +115,6 @@ class TerminalPlace:
     y: float
     point: NodeId | None
     earth: bool = False
-    here: bool = False
     zone: TextPlace | None = None
     mark: str = ""
     longer: float = 0.0
@@ -412,12 +410,11 @@ def place(
     marks = {pin: text for pin, (text, _) in pin_marks(built).items()}
     out: dict[str, tuple[FigurePlace, ...]] = {}
     for label, figures in assigned.items():
-        here = set(drawn.get(label, ()))
         right, y = edge, top
         left = right
         placed: list[FigurePlace] = []
         for tag, pins in figures.items():
-            figure = _figure(built, devices[tag], pins, here, named, goes, count, marks, wide, st)
+            figure = _figure(built, devices[tag], pins, named, goes, count, marks, wide, st)
             ink = figure.ink
             dy = origin[1] + _grid(y - ink.y - origin[1], st)
             if placed and y > top and dy + ink.y + ink.h > bottom:
@@ -477,7 +474,6 @@ def _figure(
     built: BuiltProject,
     device: BuiltDevice,
     pins: Sequence[str],
-    here: set[NodeId],
     named: set[NodeId],
     goes: Mapping[NodeId, str],
     count: Mapping[PinId, int],
@@ -621,7 +617,6 @@ def _figure(
             y,
             point,
             earth,
-            PinId(device.tag, pin) in here,
             mark=marks.get(PinId(device.tag, pin), "") if point is not None else "",
             longer=extra,
         )
@@ -846,16 +841,10 @@ def draw(figure: FigurePlace, style: Style = STYLE) -> Group:
     items: list[Item] = [Rect(box.x, box.y, box.w, box.h)]
     items += [Text(t.x, t.y, t.text, t.role, t.anchor) for t in figure.texts]
     r = st.sizes.terminal_radius
-    half = st.figure_pitch / 2
     for terminal in figure.terminals:
         dx, dy = _OUT[terminal.side]
         x, y = terminal.x, terminal.y
         shapes: list[Shape] = [Circle(x, y, r)]
-        fx, fy = terminal.face(st)
-        if terminal.here:
-            # The second line just inside the face, beside a terminal of this page's rows.
-            ix, iy = fx - dx * st.figure_here, fy - dy * st.figure_here
-            shapes.append(Stroke(ix - dy * half, iy - dx * half, ix + dy * half, iy + dx * half))
         if terminal.point is not None:
             ex, ey = terminal.end(st)
             stub = Stroke(x + dx * r, y + dy * r, ex, ey, "line")

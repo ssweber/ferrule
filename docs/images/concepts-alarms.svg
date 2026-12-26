@@ -611,7 +611,6 @@ text.xref{font-size:7px}
   <text class="xref" x="1062.25" y="53.6">C0-10DD2E-D</text>
   <g class="pin" data-pin="PLC1:V1" data-point="PS1:+">
    <circle class="symbol" cx="1072.8" cy="64.8" r="1.8" />
-   <line class="symbol" x1="1078" y1="57.6" x2="1078" y2="72" />
    <line class="line" x1="1074.6" y1="64.8" x2="1094.04" y2="64.8" />
    <text class="xref" x="1121.08" y="67.13">(9-10)</text>
   </g>
@@ -622,13 +621,11 @@ text.xref{font-size:7px}
   </g>
   <g class="pin" data-pin="PLC1:Y2" data-point="PLC1:Y2">
    <circle class="symbol" cx="1072.8" cy="93.6" r="1.8" />
-   <line class="symbol" x1="1078" y1="86.4" x2="1078" y2="100.8" />
    <line class="line" x1="1074.6" y1="93.6" x2="1094.04" y2="93.6" />
    <text class="xref" x="1121.08" y="95.93">(9-10)</text>
   </g>
   <g class="pin" data-pin="PLC1:Y3" data-point="PLC1:Y3">
    <circle class="symbol" cx="1072.8" cy="108" r="1.8" />
-   <line class="symbol" x1="1078" y1="100.8" x2="1078" y2="115.2" />
    <line class="line" x1="1074.6" y1="108" x2="1094.04" y2="108" />
    <text class="xref" x="1121.08" y="110.33">(9-15)</text>
   </g>
@@ -686,13 +683,11 @@ text.xref{font-size:7px}
   <text class="xref" x="1066.34" y="212">RS4N-DE</text>
   <g class="pin" data-pin="R5-8:1" data-point="PS1:-">
    <circle class="symbol" cx="1051.2" cy="223.2" r="1.8" />
-   <line class="symbol" x1="1046" y1="230.4" x2="1046" y2="216" />
    <line class="line" x1="1049.4" y1="223.2" x2="1029.96" y2="223.2" />
    <text class="xref" x="1000.59" y="225.53" text-anchor="end">(9-10)</text>
   </g>
   <g class="pin" data-pin="R5-8:2" data-point="PS1:-">
    <circle class="symbol" cx="1051.2" cy="237.6" r="1.8" />
-   <line class="symbol" x1="1046" y1="244.8" x2="1046" y2="230.4" />
    <line class="line" x1="1049.4" y1="237.6" x2="1029.96" y2="237.6" />
    <text class="xref" x="1000.59" y="239.93" text-anchor="end">(9-15)</text>
   </g>
@@ -706,13 +701,11 @@ text.xref{font-size:7px}
   </g>
   <g class="pin" data-pin="R5-8:5" data-point="PLC1:Y2">
    <circle class="symbol" cx="1051.2" cy="280.8" r="1.8" />
-   <line class="symbol" x1="1046" y1="288" x2="1046" y2="273.6" />
    <line class="line" x1="1049.4" y1="280.8" x2="1029.96" y2="280.8" />
    <text class="xref" x="1000.59" y="283.13" text-anchor="end">(9-10)</text>
   </g>
   <g class="pin" data-pin="R5-8:6" data-point="PLC1:Y3">
    <circle class="symbol" cx="1051.2" cy="295.2" r="1.8" />
-   <line class="symbol" x1="1046" y1="302.4" x2="1046" y2="288" />
    <line class="line" x1="1049.4" y1="295.2" x2="1029.96" y2="295.2" />
    <text class="xref" x="1000.59" y="297.53" text-anchor="end">(9-15)</text>
   </g>
@@ -726,25 +719,21 @@ text.xref{font-size:7px}
   </g>
   <g class="pin" data-pin="R5-8:9" data-point="AS1:A1">
    <circle class="symbol" cx="1087.2" cy="223.2" r="1.8" />
-   <line class="symbol" x1="1092.4" y1="216" x2="1092.4" y2="230.4" />
    <line class="line" x1="1089" y1="223.2" x2="1108.44" y2="223.2" />
    <text class="xref" x="1141.7" y="225.53">(9-28)</text>
   </g>
   <g class="pin" data-pin="R5-8:13" data-point="L">
    <circle class="symbol" cx="1087.2" cy="237.6" r="1.8" />
-   <line class="symbol" x1="1092.4" y1="230.4" x2="1092.4" y2="244.8" />
    <line class="line" x1="1089" y1="237.6" x2="1108.44" y2="237.6" />
    <text class="xref" x="1141.7" y="239.93">(9-28)</text>
   </g>
   <g class="pin" data-pin="R5-8:10" data-point="PL6:X1">
    <circle class="symbol" cx="1087.2" cy="252" r="1.8" />
-   <line class="symbol" x1="1092.4" y1="244.8" x2="1092.4" y2="259.2" />
    <line class="line" x1="1089" y1="252" x2="1108.44" y2="252" />
    <text class="xref" x="1141.7" y="254.33">(9-34)</text>
   </g>
   <g class="pin" data-pin="R5-8:14" data-point="L">
    <circle class="symbol" cx="1087.2" cy="266.4" r="1.8" />
-   <line class="symbol" x1="1092.4" y1="259.2" x2="1092.4" y2="273.6" />
    <line class="line" x1="1089" y1="266.4" x2="1108.44" y2="266.4" />
    <text class="xref" x="1141.7" y="268.73">(9-34)</text>
   </g>

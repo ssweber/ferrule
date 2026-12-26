@@ -29,7 +29,7 @@ from test_shapes import _record, check_grid, drawing
 
 import ferrule
 from ferrule.built import BuiltProject
-from ferrule.figures import FigurePlace, JumperPlace, TerminalPlace, TextPlace
+from ferrule.figures import FigurePlace, JumperPlace, TextPlace
 from ferrule.grid.cells import CUT_KINDS
 from ferrule.grid.layers import AtList, AtSlot, Entry
 from ferrule.grid.page import Package, Page, package
@@ -277,21 +277,6 @@ def test_a_terminal_whose_pin_no_row_draws_with_a_zone_is_reported(
     patched = patched_page(found, "4", lambda page: patched_figure(page, "PLC1", wrong))
     faults = page_checks.figure_faults(built, patched)
     assert any("reads (not drawn), and no row draws it" in fault for fault in faults)
-
-
-def test_a_terminal_marked_wrong_for_the_rows_of_its_page_is_reported(
-    tumbler: tuple[BuiltProject, Package],
-) -> None:
-    built, found = tumbler
-
-    def wrong(figure: FigurePlace) -> FigurePlace:
-        first: TerminalPlace = figure.terminals[0]
-        return replace(
-            figure, terminals=(replace(first, here=not first.here), *figure.terminals[1:])
-        )
-
-    patched = patched_page(found, "4", lambda page: patched_figure(page, "PLC1", wrong))
-    assert any("marked wrong" in fault for fault in page_checks.figure_faults(built, patched))
 
 
 def test_a_figure_off_the_grid_of_the_rows_is_reported(

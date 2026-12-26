@@ -385,8 +385,7 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
       first place on the figure's own page where a row draws the pin, or
       else to the first place in the package. A terminal whose pin no row
       draws prints no zone, or "(not drawn)" when a row that the cut sets
-      aside names the pin. The second line runs beside a terminal when a
-      row of its own page draws the pin.
+      aside names the pin.
     - Each jumper has a dot on the stub of each pin that it joins, and
       each such pin is on the jumper's point. A fitted link of the device
       joins each pair of them. The link touches no other stub.
@@ -427,20 +426,11 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                 terminal_cites.setdefault(pin, set()).add(cited)
                 on.setdefault(pin, {})[page.label] = cited
     for page in pages.pages:
-        here = {
-            key
-            for glyph in page.placed.grid.glyphs
-            if glyph.kind not in NAME_KINDS
-            for pin in ports(page.placed.grid, glyph)
-            if (key := figures.block_pin(blocks, pin))
-        }
         drawn = {each.device: each for each in drawn_figures(draw(built, page), style)}
         for figure in page.figures:
             what = f"the figure of {figure.device} on page {page.label}"
             for terminal in figure.terminals:
                 key = (figure.device, terminal.pin)
-                if terminal.here != (key in here):
-                    found.append(f"{terminal.pin} of {what} is marked wrong for its page's rows")
                 zone = terminal.zone
                 if key not in first:
                     # A row that the cut sets aside names the pin, and no page draws it.

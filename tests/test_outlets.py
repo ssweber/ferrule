@@ -368,10 +368,8 @@ def test_a_transformer_with_a_figure_keeps_a_lead_with_the_name_of_each_output(
     assert zones["X1"].startswith(f"({second}")
     # X2 is the return of the block on sheet B, and no symbol there draws it.
     assert "X2" not in zones
-    assert {t.pin for f in found.pages[0].figures for t in f.terminals if t.here} == {
-        "H1",
-        "H2",
-    }
+    first = found.pages[0].placed.grid.label
+    assert {pin for pin, zone in zones.items() if zone.startswith(f"({first}-")} == {"H1", "H2"}
 
 
 @pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)

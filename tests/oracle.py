@@ -242,8 +242,7 @@ class DrawnPin:
 
     `pin` is the pin's id, such as "PLC1:X1", and `point` the point that
     the group names, or None. `at` is the middle of the terminal's circle.
-    `zone` is the text of its reference, or None. `here` is True when the
-    second line inside the face runs beside it. `stubs` are the lines that
+    `zone` is the text of its reference, or None. `stubs` are the lines that
     leave the terminal through the face.
     """
 
@@ -251,7 +250,6 @@ class DrawnPin:
     point: str | None
     at: Place
     zone: str | None
-    here: bool
     stubs: tuple[tuple[Place, Place], ...]
 
 
@@ -288,7 +286,6 @@ def drawn_figures(scene: Scene, style: Style = STYLE) -> list[DrawnFigure]:
         boxes = [_box(shape, style) for shape in _shapes(item)]
         x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
         x1, y1 = max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes)
-        body = next(child for child in item.items if isinstance(child, Rect))
         pins: list[DrawnPin] = []
         jumpers: list[DrawnJumper] = []
         note: str | None = None
@@ -304,13 +301,6 @@ def drawn_figures(scene: Scene, style: Style = STYLE) -> list[DrawnFigure]:
             if child.classes == ("pin",):
                 (circle,) = circles
                 texts = [shape.text for shape in shapes if isinstance(shape, Text)]
-                # The second line stands inside the body. The lines of an earth mark do not.
-                here = any(
-                    line.role != "line"
-                    and body.x < (line.x1 + line.x2) / 2 < body.x + body.w
-                    and body.y < (line.y1 + line.y2) / 2 < body.y + body.h
-                    for line in lines
-                )
                 stubs = tuple(
                     ((line.x1, line.y1), (line.x2, line.y2))
                     for line in lines
@@ -322,7 +312,6 @@ def drawn_figures(scene: Scene, style: Style = STYLE) -> list[DrawnFigure]:
                         data.get("point"),
                         (circle.cx, circle.cy),
                         texts[0] if texts else None,
-                        here,
                         stubs,
                     )
                 )
