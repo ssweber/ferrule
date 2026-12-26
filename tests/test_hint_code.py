@@ -483,7 +483,9 @@ def test_a_hint_in_a_sheet_file_has_the_names_of_that_file(tmp_path: Path) -> No
     )
     findings = findings_of(tmp_path, "import devices\nimport sheet_one\n")
     hints = {(f.code, Path(f.where.file).name): f.hint for f in findings}
-    assert hints["no-default", "sheet_one.py"].startswith("name the part, such as starter.poles;")
+    assert hints["no-default", "sheet_one.py"].startswith(
+        "end the row with load(starter) for its coil, or name the part, such as starter.poles;"
+    )
     assert "coil.pin(Return, point)" in hints["unconnected-pin", "devices.py"]
 
 

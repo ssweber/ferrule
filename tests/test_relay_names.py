@@ -893,7 +893,8 @@ def test_feed_takes_the_contact_of_a_relay_and_not_its_name() -> None:
     assert of_names(text, "unconnected-pin", "unconnected-pin") == (
         "no-default",
         "R5 has no default part for feed()",
-        "name the part, such as pump.ch; its parts are coil, ch",
+        "end the row with load(pump) for its coil, or name the part, such as pump.ch; "
+        "its parts are coil, ch",
     )
     relay = drawing('CR1 = ControlRelay("CR1")', "load(CR1)", "load(L1)", "feed(CR1)")
     assert of_names(relay)[0] == "no-default"

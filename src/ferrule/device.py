@@ -5856,6 +5856,19 @@ def default_part(rec: DeviceRec, verb: Verb, nc: bool = False) -> str | Doubt | 
     return None
 
 
+def meant_load(rec: DeviceRec, relay: Relay | None) -> tuple[DeviceRec, str, Load] | None:
+    """Return the Load that the bare name of *rec*, or of its *relay*, means in load(), or None.
+
+    The device that owns the load comes before it, with the name of the load there.
+    """
+    name = default_part(rec, "load") if relay is None else relay.coil
+    if not isinstance(name, str):
+        return None
+    owner, key = rec.names.get(name, (rec, name))
+    part = owner.parts.get(key)
+    return (owner, key, part) if isinstance(part, Load) else None
+
+
 def to_element(
     item: Ref | Device, verb: Verb, *, at: Where | None = None, written: str | None = None
 ) -> Element:

@@ -38,6 +38,7 @@ from ferrule.device import (
     is_point,
     leave_out,
     leave_out_lost,
+    meant_load,
     meant_sides,
     report_labels,
     report_untagged,
@@ -2046,10 +2047,18 @@ def _no_default(rec: DeviceRec, verb: Verb, relay: Relay | None) -> Hint:
         # Rows name the parts of a block on its host.
         parts = [owner.part_code(key) for owner, key in (_owner(rec, n) for n in names)]
     listed = Hint("; its parts are ", spread(parts))
+    load = meant_load(rec, relay) if verb in ("feed", "sense") else None
+    lead: Words = ""
+    if load is not None:
+        owner, key, _ = load
+        bare = rec.code if relay is None else relay.code
+        name = bare if rec.named_on is None else owner.part_code(key)
+        lead = Hint("end the row with ", Code("load(", name, ")"), f" for its {key.split('[')[0]}")
     if not fitting:
-        return Hint(f"no part of it goes in {verb}()", listed)
+        return Hint(lead or f"no part of it goes in {verb}()", listed)
     owner, key = _owner(rec, fitting[0])
-    return Hint("name the part, such as ", owner.part_code(key), listed)
+    lead = Hint(lead, ", or ") if lead else ""
+    return Hint(lead, "name the part, such as ", owner.part_code(key), listed)
 
 
 def _in_location(project: RecordedProject, what: str, at: Where) -> None:
