@@ -33,6 +33,7 @@ from ferrule.device import (
     contact_names,
     contact_sides,
     contacts_hint,
+    default_part,
     family_hint,
     family_members,
     is_point,
@@ -1834,12 +1835,18 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
         kind = "core" if isinstance(part, Core) else f"{part.role} part"
         if isinstance(part, Window):
             kind = "window"
+        lead: Words = ""
+        if element.bare and verb in ("load", "feed") and _window_in_wire(rec):
+            place = "name it in the wire() header of the row whose line it measures, with "
+            lead = Hint(place, Code("wire(", rec.code, ")"), ", or ")
+        if isinstance(part, Window) or lead:
             project.named.append(rec)
         project.report_named(
             _ROLE_CODE[verb],
             site(element.where, f"a {kind}, and {_VERB_TAKES[verb]}"),
-            hint=lambda: _role_fix(
-                part.role, _plain(element) if _on_block(element) else element.words
+            hint=lambda: Hint(
+                lead,
+                _role_fix(part.role, _plain(element) if _on_block(element) else element.words),
             ),
         )
     elif isinstance(part, Through):
@@ -1894,6 +1901,12 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
             site(element.where, "empty wire number"),
             hint='write one number per line, separated by commas, such as C1("L4,L5,L6")',
         )
+
+
+def _window_in_wire(rec: DeviceRec) -> bool:
+    """Say whether the bare name of *rec* means its window in a wire() header."""
+    name = default_part(rec, "wire")
+    return isinstance(name, str) and isinstance(rec.parts.get(name), Window)
 
 
 def _no_side_fix(element: Element) -> Hint:
