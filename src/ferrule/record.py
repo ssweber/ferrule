@@ -170,7 +170,7 @@ def _things(value: object) -> list[object]:
             return [vars(value).get("_rec") or Unrecorded(value)]
         case RelayRef():
             return [value.relay] if value.plain else []
-        case Ref() if value.part is not None and not value.nc:
+        case Ref() if value.part is not None and not value._nc:
             named = value.device._rec.named_part(value.part)
             calls = [labels_code(value.labels, value.details)]
             if value.labels and value.details:

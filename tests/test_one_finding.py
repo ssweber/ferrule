@@ -410,5 +410,90 @@ def test_a_closed_contact_has_no_open_side_to_write(tmp_path: Path) -> None:
     assert codes_of(found) == []
 
 
+TILDE = "write ~ on each contact that is normally closed, such as Or(~LS1, ~LS2)"
+
+
+@pytest.mark.parametrize(
+    ("row", "label", "hint"),
+    [
+        (
+            "wire(Or(~PB1, LS2).no): load(R1)",
+            "a group of contacts has no part 'no'",
+            "leave out .no",
+        ),
+        (
+            "wire(And(~PB1, LS2).no): load(R1)",
+            "a group of contacts has no part 'no'",
+            "leave out .no",
+        ),
+        ("wire(Or(~PB1, LS2).nc): load(R1)", "a group of contacts has no part 'nc'", TILDE),
+        ("wire(PB1.nc, LS2): load(R1)", "Pushbutton has no part 'nc'", "write ~PB1.contact[1]"),
+        (
+            "wire(PB1.contact.nc, LS2): load(R1)",
+            "PB1.contact has no part 'nc'",
+            "write ~PB1.contact[1]",
+        ),
+        (
+            "wire((~PB1.contact).nc, LS2): load(R1)",
+            "~PB1.contact has no part 'nc'",
+            "write ~PB1.contact[1]",
+        ),
+        (
+            "wire(~PB1, LS2.contact.nc): load(R1)",
+            "LS2.contact has no part 'nc'",
+            "LS2.contact has no normally closed side; use a contact with an NC side",
+        ),
+        (
+            "wire(~PB1, LS2): sense(PLC1.x.no)",
+            "PLC1.x has no part 'no'",
+            "name one of its parts: PLC1.x[1] to PLC1.x[8]",
+        ),
+        ("wire(~PB1, LS2, TB.A.nc): load(R1)", "TB.A has no part 'nc'", "write TB.A"),
+        (
+            "wire(TB[1, 2].no, ~PB1, LS2): load(R1)",
+            "a list of terminals or cores has no part 'no'",
+            "leave out .no",
+        ),
+        (
+            'wire(TB["1..2"].no, ~PB1, LS2): load(R1)',
+            "a list of terminals or cores has no part 'no'",
+            "leave out .no",
+        ),
+    ],
+)
+def test_a_dot_too_many_is_one_finding(tmp_path: Path, row: str, label: str, hint: str) -> None:
+    """The run goes on after a dot on something that has no parts, and nothing else is reported."""
+    spare = '"contact"' if "load(R1)" in row else '"coil", "contact"'
+    text = (
+        f'{HEAD}with MACHINE:\n    PB1 = Pushbutton("PB1", contacts="NC")\n    LS2 = LimitSwitch("LS2")\n'
+        f'with PANEL:\n    R1 = ControlRelay("R1").spare({spare})\n    TB = Strip("TB", A=Bank(4))\n'
+        '    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).spare()\n'
+        f'with Sheet("S", show=[PLC1]):\n    with power(P, ret=N), {row}\n'
+    )
+    found = [f for f in build(tmp_path / "panel.py", text) if f.level != "info"]
+    assert [(f.code, f.message, f.hint) for f in found] == [("unknown-part", label, hint)]
+
+
+def test_a_dot_after_an_index_that_two_contacts_have(tmp_path: Path) -> None:
+    text = (
+        f"{HEAD}with PANEL:\n"
+        '    C1 = Contactor("C1", aux={"13..14": "NO", "23..24": "NO", "31..32": "NC", "41..42": "NC", '
+        '"83..84": "NO"}).mount(AuxBlock(aux="NO NC"))\n    R1 = ControlRelay("R1")\n'
+        'with Sheet("S"):\n    with power(P, ret=N), wire(C1.aux[5].no): load(R1)\n'
+    )
+    (found,) = [f for f in build(tmp_path / "panel.py", text) if f.code == "unknown-part"]
+    assert found.message == "C1.aux[5] has no part 'no'"
+    assert '"83..84"' in found.hint and '"53..54"' in found.hint
+
+
+def test_a_closed_side_that_a_pole_does_not_have(tmp_path: Path) -> None:
+    text = (
+        f'{HEAD}with PANEL: C1 = Contactor("C1").spare("coil")\nwith MACHINE: M1 = Motor("M1").pin(Earth, PE)\n'
+        'with Sheet("S"):\n    with power(L1, L2, L3), wire(C1.poles.nc): load(M1)\n'
+    )
+    found = [f for f in build(tmp_path / "panel.py", text) if f.code == "unknown-part"]
+    assert [f.hint for f in found] == ["write C1.poles"]
+
+
 def test_each_doubled_mistake_is_a_case() -> None:
     assert DOUBLED.keys() <= {(drawing, name) for drawing, name, _ in FOUND}

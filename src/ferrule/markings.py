@@ -24,6 +24,7 @@ from ferrule.carets import line_of
 from ferrule.context import where
 from ferrule.device import (
     Ref,
+    Several,
     class_key,
     has_property,
     run_of,
@@ -174,7 +175,7 @@ class Places:
         if isinstance(number, tuple) and all(type(n) is int for n in number):
             refs = [self._find(self._key_of(n)) for n in number]
             if all(ref is not None for ref in refs):
-                return tuple(refs)
+                return Several(refs)
         elif type(number) in (int, str):
             key = self._key_of(number)
             ref = self._find(key)
@@ -197,7 +198,7 @@ class Places:
         if any(ref is None for ref in refs.values()):
             # The run says what the tuple of its numbers says, such as which levels to write.
             self._wrong(tuple(refs))
-        return tuple(ref for ref in refs.values() if ref is not None)
+        return Several(ref for ref in refs.values() if ref is not None)
 
     def _key_of(self, marking: int | str) -> str:
         """Return the part of the place marked *marking*, or an empty string when there is none."""

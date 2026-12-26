@@ -974,6 +974,11 @@ def test_the_only_relay_of_a_module_can_have_its_tag() -> None:
     [
         ("R5.nope", "R5 has no part 'nope'", "use R5.coil or R5.ch"),
         (
+            "R5.nc",
+            "R5 has no part 'nc'",
+            "R5 has no normally closed side; use a contact with an NC side",
+        ),
+        (
             'R5.pin("5", P)',
             "R5 is a relay of R5-8, and .pin() is for the module",
             'write module.pin("5", point)',

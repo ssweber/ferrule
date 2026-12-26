@@ -48,6 +48,7 @@ from ferrule.device import (
     _and,
     _marks,
     leave_out,
+    side_hint,
     spoiled,
     stands_in,
 )
@@ -149,11 +150,11 @@ class RelayRef(Ref):
     ) -> RelayRef:
         """Label the wire that leaves the relay's contact: `R5("17")`, or `R5("17", color="VIO")`."""
         numbers, stated = _marks(self, labels, color, gauge, kind)
-        return RelayRef(self.device, self.relay, numbers, self.nc, stated)
+        return RelayRef(self.device, self.relay, numbers, self._nc, stated)
 
     def __invert__(self) -> RelayRef:
         """Use the normally closed side of the relay's contact."""
-        return RelayRef(self.device, self.relay, self.labels, not self.nc, self.details)
+        return RelayRef(self.device, self.relay, self.labels, not self._nc, self.details)
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_") or name in (*Ref.__slots__, "relay"):
@@ -172,7 +173,7 @@ class RelayRef(Ref):
     @property
     def plain(self) -> bool:
         """Whether this is the relay itself, with no `~`, no wire number and no detail."""
-        return not (self.nc or self.labels or self.details)
+        return not (self._nc or self.labels or self.details)
 
     @stands_in
     def _part(self, name: str) -> Ref:
@@ -183,16 +184,24 @@ class RelayRef(Ref):
         if relay.contacts(name):
             part = None if one is None else one.part
             found = ContactRef(
-                self.device, name, part, self.labels, self.nc, details=self.details, relay=relay
+                self.device, name, part, self.labels, self._nc, details=self.details, relay=relay
             )
             return found if one is None else one._of(found)
         if one is not None:
-            return one._of(Ref(self.device, one.part, self.labels, self.nc, details=self.details))
+            return one._of(Ref(self.device, one.part, self.labels, self._nc, details=self.details))
         if not parts:
             # A later line took the relay off the module, as a second `.mount()` of it does.
             # With this note, `report_relays()` is sure to have a finding for it.
             rec.reads.append(RelaysRead(where(), len(rec.coils), explained=rec.mount_lost))
             return STAND_IN  # ty: ignore[invalid-explicit-return]
+        if name in ("no", "nc"):
+            raise UnknownName(
+                "unknown-part",
+                where(),
+                f"{relay.name} has no part {name!r}",
+                side_hint(relay.contacts(None), name, relay.name),
+                token=name,
+            )
         if name in ("pin", "spare", "mount"):
             keys = ", ".join(json.dumps(part) for part in parts)
             owner, coil = rec.names.get(parts[0], (rec, parts[0]))
@@ -230,7 +239,7 @@ class RelayRef(Ref):
 
     @property
     def text(self) -> str:
-        return ("~" if self.nc else "") + self.relay.text
+        return ("~" if self._nc else "") + self.relay.text
 
     @property
     def plain_code(self) -> Code:
