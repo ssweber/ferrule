@@ -264,10 +264,9 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     - A line starts or ends at the name of each rail (`page_checks.idle_rails`).
     """
     out: list[str] = []
-    if not found.apart:
-        # Rows that end at one place name it once (`ferrule.grid.joined`).
-        built = rows_joined(built, sheet.number)
-        (sheet,) = (each for each in built.sheets if each.number == sheet.number)
+    # Rows that end at one place name it once (`ferrule.grid.joined`).
+    built = rows_joined(built, sheet.number, found.apart)
+    (sheet,) = (each for each in built.sheets if each.number == sheet.number)
     blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
     # The outputs of each device that have bare leads, in the order of its type.
     bare_leads = {

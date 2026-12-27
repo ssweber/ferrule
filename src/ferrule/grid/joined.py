@@ -58,14 +58,18 @@ Joined rows are one row to the cut, so no page ends between them. The sheet
 can then need one page more than with its rows apart, and the rows still
 join. When a cut would go through joined rows, or a row fits on no page,
 `ferrule.grid.page` composes the whole sheet with its rows apart
-(`Grid.apart`).
+(`Grid.apart`). Each later row then ends at the first terminals or cores
+after which an earlier row names the same places, as a `feed` does. So the
+page draws each wire to the motor once, in any order of these rows. A row
+that shares only the motor with the earlier rows draws the motor again. So
+does a row that doesn't join, because a row of another motor stands between.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from itertools import pairwise
+from itertools import pairwise, takewhile
 from typing import NamedTuple, TypeAlias
 
 from ferrule.boxes import Box, box, header
@@ -92,6 +96,7 @@ from ferrule.grid.cells import Grid
 from ferrule.ids import CoreId, NodeId, TerminalId, WireId
 
 _Body: TypeAlias = "BuiltPower | BuiltRow | BuiltEnd"
+_Places: TypeAlias = tuple[BuiltItem, ...]
 _Order: TypeAlias = tuple[int, ...]
 _Wires: TypeAlias = Mapping[WireId, BuiltWire]
 
@@ -117,10 +122,12 @@ def branch_line(found: Box, k: int, line: int) -> int:
     return found.item.into[k].index(line) if isinstance(found.item, Meeting) else line
 
 
-def rows_joined(built: BuiltProject, number: int) -> BuiltProject:
+def rows_joined(built: BuiltProject, number: int, apart: bool = False) -> BuiltProject:
     """Return *built* with the rows of sheet *number* that end at one place as one row.
 
-    The value is *built* itself when no rows join.
+    The value is *built* itself when no rows join. With *apart*, each of
+    these rows stays a row of its own, and the page draws the end that
+    several of them share once (`_cut_short`).
 
     The build can chain the screws of two contactors, so that one set of
     wires goes out to the motor. `BuiltWire.drawn` then holds the ends of
@@ -134,6 +141,12 @@ def rows_joined(built: BuiltProject, number: int) -> BuiltProject:
     rows = [row for row in _rows(blocks) if any(_joints(_line(row)))]
     if not rows:
         return built
+    if apart:
+        blocks = sheet.blocks
+        for row in rows:
+            held = (row.body, *(each for met, _ in _joints(_line(row)) for each in met.rows))
+            blocks = _cut_short(blocks, {id(item) for each in held for item in each}, [])
+        rows = []
     for row in rows:
         refs = [ref for item in _line(row) for ref in part_refs(item)]
         pins = {pin.pin for ref in refs for line in ref.pins for pin in line}
@@ -151,9 +164,9 @@ def rows_joined(built: BuiltProject, number: int) -> BuiltProject:
 
 
 def as_drawn(built: BuiltProject, pages: Iterable[Grid]) -> BuiltProject:
-    """Return *built* with one row for the rows that meet on each sheet of *pages* that joins them."""
-    for number in {int(page.label.partition(".")[0]) for page in pages if not page.apart}:
-        built = rows_joined(built, number)
+    """Return *built* with the rows that end at one place as each sheet of *pages* draws them."""
+    for number, apart in {(int(page.label.partition(".")[0]), page.apart) for page in pages}:
+        built = rows_joined(built, number, apart)
     return built
 
 
@@ -222,6 +235,46 @@ def _folded(
         else:
             found[-1] = one
     return tuple(found)
+
+
+def _cut_short(body: Sequence[_Body], group: set[int], drawn: list[_Places]) -> tuple[_Body, ...]:
+    """Return *body* with each row of *group* cut where an earlier row names the same places up to its end.
+
+    *group* holds the `id()` of each load and feed of the rows, and *drawn*
+    the places of each earlier row. The row ends at the first terminals or
+    cores that both name, as a `feed` does. A row inside it stays, with no
+    header, for its comment.
+    """
+    found: list[_Body] = []
+    for item in body:
+        way = _way(item)
+        if way is None or id(way.end) not in group:
+            inside = () if isinstance(item, BuiltEnd) else _cut_short(item.body, group, drawn)
+            found.append(replace(item, body=inside) if inside else item)
+            continue
+        places = (*way.items, way.end.item)
+        same = max((_shared(places, each) for each in drawn), default=0)
+        # A block can go on from the terminals where the rows end.
+        sources = item.sources if isinstance(item, BuiltPower) else ()
+        starts = BuiltLines(tuple(each for each in sources if isinstance(each, BuiltPartRef)))
+        drawn.append((starts, *places))
+        if same:
+            kept = {id(each) for each in way.items[:-same]}
+            item = replace(way.end, kind="feed", item=way.items[-same])
+            for each in reversed(way.rows[:-1]):
+                if isinstance(each, BuiltRow):
+                    each = replace(each, items=tuple(i for i in each.items if id(i) in kept))
+                item = replace(each, body=(item,))
+        found.append(item)
+    return tuple(found)
+
+
+def _shared(one: _Places, two: _Places) -> int:
+    """Return how many terminals and cores *one* and *two* both name just before their last place."""
+    onto = _turned(one[-1], two[-1])
+    pairs = zip(reversed(one[:-1]), reversed(two[:-1]), strict=False)
+    same = takewhile(lambda pair: _passes(pair[0]) and onto == _turned(*pair), pairs)
+    return len([*same]) if onto else 0
 
 
 def _met(
@@ -295,14 +348,7 @@ def _both(
     if n < 2 or not into[1] or into[0] != straight:
         return None
     # The terminals and the cores that both rows name before their end.
-    last = min(len(one.items), len(two.items))
-    k = 0
-    while (
-        k < last
-        and _passes(one.items[-1 - k])
-        and onto == _turned(two.items[-1 - k], one.items[-1 - k])
-    ):
-        k += 1
+    k = _shared((*two.items, two.end.item), (*one.items, one.end.item))
     heads = [way.items[: len(way.items) - k] for way in (one, two)]
     tails = [way.items[len(way.items) - k :] for way in (one, two)]
     if not all(_wide(head, n) for head in heads):

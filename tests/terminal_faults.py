@@ -123,7 +123,7 @@ def unexpected(
     pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet
 ) -> list[nets.Fault | Known]:
     """Return each fault of *pages* that `repeats()` does not expect, and each that is missing."""
-    drawn = built if any(page.apart for page in pages) else rows_joined(built, sheet.number)
+    drawn = rows_joined(built, sheet.number, any(page.apart for page in pages))
     (rows,) = (each for each in drawn.sheets if each.number == sheet.number)
     known = Counter(repeats(drawn, rows))
     out: list[nets.Fault | Known] = []

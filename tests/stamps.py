@@ -108,8 +108,8 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     assert sheet is not None or not _is_page(found), "check a page with its sheet"
     label = (sheet or found).label
     number = int(label) if label.isdigit() else None
-    if number is not None and not found.apart:
-        built = rows_joined(built, number)
+    if number is not None:
+        built = rows_joined(built, number, found.apart)
     out: list[str] = []
     joined = edges(found)
     carried: dict[WireId, set[Node]] = {}

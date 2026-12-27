@@ -249,8 +249,7 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
     (`Port.wire`). Another port of the same pin, or a name of its point,
     does not hold that end.
     """
-    if not any(page.apart for page in pages):
-        built = rows_joined(built, sheet.number)
+    built = rows_joined(built, sheet.number, any(page.apart for page in pages))
     into = takes(built, sheet).into
     here = [{port.pin for cell in page.cells.values() for port in cell.ports} for page in pages]
     rails = {

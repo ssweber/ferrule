@@ -379,7 +379,7 @@ def grid(
     shifts: dict[int, int] = {}
     close: frozenset[int] = frozenset()
     built = started(built)
-    built = built if apart else rows_joined(built, sheet.number)
+    built = rows_joined(built, sheet.number, apart)
     (sheet,) = (each for each in built.sheets if each.number == sheet.number)
     table = claims(built, sheet)
     built, sheet = _opened(on_their_lines(built), sheet, table)

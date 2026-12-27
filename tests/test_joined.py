@@ -4,12 +4,26 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Sequence
+from itertools import permutations
 
 import pytest
 import test_comments as comments
 import test_shapes as shapes
 from crossed import cross
-from joined_rows import APART, ENDS, FROM, JOIN, JOINED_ROWS, ON, PARTED_ROWS, TURNED, drawing
+from joined_rows import (
+    APART,
+    CORES,
+    ENDS,
+    FROM,
+    JOIN,
+    JOINED_ROWS,
+    ON,
+    PARTED_ROWS,
+    TURNED,
+    drawing,
+)
+from once import undrawn
 from ways import WAYS
 
 import ferrule
@@ -145,6 +159,111 @@ def test_a_sheet_that_a_cut_would_part_keeps_its_rows_apart(name: str, way: str)
     assert rows_joined(built, number(built)) is not built
     assert all(grid.apart for grid in grids(found))
     assert [f for f in found.findings if f.level == "error"] == []
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize(
+    ("name", "motors"),
+    [
+        ("a pair with the terminals in each row", 1),
+        ("a pair with the terminals and the cores of a cable in each row", 1),
+        # The third row names no terminal, so it draws the motor too.
+        ("a third row that joins after the terminals of a pair", 2),
+        # No row names a terminal before the motor.
+        ("a pair that ends at the motor, turned at the source", 2),
+    ],
+)
+def test_a_later_row_that_stands_apart_ends_at_the_terminals(
+    name: str, motors: int, way: str
+) -> None:
+    built = built_of(JOINED_ROWS[name])
+    (sheet,) = (each for each in built.sheets if each.blocks)
+    found = whole(built, WAYS[way], apart=True)
+    count = places(found)
+    assert count["MTR1:T1"] == motors
+    assert count["TB:1"] == (0 if "ends at the motor" in name else 2)
+    assert check(found, built, sheet) == []
+    assert undrawn([found], built, sheet) == []
+
+
+FAR = "(TB[4], TB[5], TB[6])"
+SHARED = {
+    "a row with no terminals": ([ENDS, "", ENDS], (2, 2, 0)),
+    "a row with no terminals, and three with them": ([ENDS, ENDS, "", ENDS], (2, 3, 0)),
+    "a row with no cable": ([f"{ENDS}, {CORES}", "", f"{ENDS}, {CORES}"], (2, 2, 0)),
+    "a row that joins at the second terminals": (
+        [f"{ENDS}, {FAR}", FAR, f"{ENDS}, {FAR}"],
+        (1, 2, 2),
+    ),
+    "three ways to the motor": ([f"{ENDS}, {CORES}", CORES, f"{FAR}, {CORES}", ""], (2, 1, 1)),
+}
+"""What each row names after its contactor, and how often a sheet with its rows apart draws MTR1, TB:1 and TB:4."""
+
+
+def sharing(rows: Sequence[str]) -> str:
+    """Return the drawing of a motor with a contactor in each row. Each of *rows* follows its contactor."""
+    heads = [f"M{n}, {row}".removesuffix(", ") for n, row in enumerate(rows, start=1)]
+    return drawing(f"{FROM}:\n" + "".join(f"    with wire({each}): load(MTR1)\n" for each in heads))
+
+
+@pytest.mark.parametrize("way", ["us", "iec"])
+@pytest.mark.parametrize("name", SHARED)
+def test_the_order_of_rows_that_stand_apart_changes_no_count(name: str, way: str) -> None:
+    """Each wire is drawn once, and each comment prints, in every order of the rows."""
+    rows, counts = SHARED[name]
+    for order in permutations(rows):
+        built = comments.commented(built_of(sharing(order)), comments.TEXTS["short"])
+        (sheet,) = (each for each in built.sheets if each.blocks)
+        found = whole(built, WAYS[way], apart=True)
+        count = places(found)
+        assert (count["MTR1:T1"], count["TB:1"], count["TB:4"]) == counts, order
+        assert check(found, built, sheet) == [], order
+        assert undrawn([found], built, sheet) == [], order
+        said = {text for cell in found.cells.values() for text in cell.comments}
+        assert said == comments.items(built).keys(), order
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_the_check_reports_a_joined_row_that_leaves_one_terminal_by_two_branches(way: str) -> None:
+    """The page draws the wire from TB:1 to the motor twice, because the row between has no terminal."""
+    built = built_of(sharing([ENDS, "", ENDS]))
+    (sheet,) = (each for each in built.sheets if each.blocks)
+    faults = check(whole(built, WAYS[way]), built, sheet)
+    assert {(f.kind, f.text) for f in faults} == {
+        ("repeated", f"the line that leaves TB:{n}") for n in (1, 2, 3)
+    }
+
+
+@pytest.mark.parametrize("way", ["iec", "us-upright"])
+@pytest.mark.parametrize(
+    ("text", "motors", "terminals"),
+    [
+        # The drawing of issue #562.
+        (JOINED_ROWS["a third row that joins after the terminals of a pair"], 2, 2),
+        # The terminals of the last row stand in a row of their own.
+        (
+            drawing(
+                f"{FROM} as (A, B, C):\n"
+                f"    with wire(M1, X1, X2, X3, X4, X5, X6, X7, X8, {ENDS}): load(MTR1)\n"
+                f"with power(C, B, A), wire(M2, {ENDS}): load(MTR1)\n"
+                f"with power(A, B, C), wire(M3):\n    with wire({ENDS}): load(MTR1)\n"
+            ),
+            1,
+            3,
+        ),
+    ],
+    ids=["a third row with no terminals", "terminals in each row"],
+)
+def test_the_later_rows_of_a_sheet_that_a_cut_would_part_end_at_the_terminals(
+    text: str, motors: int, terminals: int, way: str
+) -> None:
+    built = comments.commented(built_of(text), comments.TEXTS["three lines"])
+    pages = package(built, WAYS[way])
+    assert all(grid.apart for grid in grids(pages))
+    count = sum((places(grid) for grid in grids(pages)), Counter())
+    assert (count["MTR1:T1"], count["TB:1"]) == (motors, terminals)
+    assert comments.page_faults(built, pages) == []
+    assert [f for f in pages.findings if f.code == "comment-not-drawn"] == []
 
 
 def test_a_pair_that_fits_a_page_after_other_rows_joins_on_the_next_page() -> None:

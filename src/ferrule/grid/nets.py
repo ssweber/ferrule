@@ -742,8 +742,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     *pages* holds every page of the sheet, in order.
     """
     built = started(on_their_lines(built))
-    if not any(page.apart for page in pages):
-        built = rows_joined(built, sheet.number)
+    built = rows_joined(built, sheet.number, any(page.apart for page in pages))
     (sheet,) = (each for each in built.sheets if each.number == sheet.number)
     found = [
         Fault(p.kind, p.text, (p.track, p.column), page.label)
