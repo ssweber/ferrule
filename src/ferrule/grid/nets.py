@@ -73,7 +73,12 @@ arrow that the sheet draws as one page. Each fault is one of these:
 - "unlisted": a port claims a wire that its list of drawn ends omits.
 - "repeated": a wire that the sheet draws twice. Two cells bring it in, or
   one line leaves two symbols of a terminal or a core. Two device pins that
-  share the lead of a wire can each draw it.
+  share the lead of a wire can each draw it. The power line of a `ret=` at a
+  strip, such as "TB / N", stands for the bars and is no wire. So several
+  returns can each pass a symbol of one terminal before it. When a pin is on
+  the power line itself, the wire from the pin to a terminal of the strip has
+  not passed the symbol of the terminal, and the terminal is "undrawn" there.
+  When several returns join before one symbol, the fault is "misjoined".
 - "strayed": the line of a device's wire ends at the wrong terminal of the
   right jumper bar. The rule follows the rules for a stretch.
 - "misjoined": the line of a ground row that runs up to the wrong symbol
@@ -308,10 +313,11 @@ a sheet:
 - Each symbol of a terminal or a core draws the end of a wire that no
   other symbol of it draws, across all the pages. No two symbols of a
   terminal draw the end of one wire. The line of a mounting or a pre-made
-  cable (`BuiltProject.ties`) counts too. So a row or a feed that brings a
-  wire of its own shows the terminal again, and any other row shares a
-  symbol. Each block that starts at a bank can draw one symbol for such
-  rows of its own (`users`). The check has these exceptions:
+  cable (`BuiltProject.ties`) counts too. A symbol is right when a wire of its
+  own comes in there and ends at the terminal, whether a row, a feed or a
+  return brings it. A bar is no such wire. Any other row shares a symbol.
+  Each block that starts at a bank can draw one symbol for such rows of its
+  own (`users`). The check has these exceptions:
   - A ZIPLink module's terminal can stand both at the end of the cable's
     core and where a row names it (`_pieces_out`).
   - A symbol of a full bank stands for a terminal that the bank does not
@@ -869,7 +875,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             if (pin, w) not in carried
         ]
     lines = stretches(pages)
-    found += _repeated(pages, lines, asked)
+    found += _repeated(pages, lines, asked, screws)
     of = {node: net for net in whole for node in net.nodes}
     here = asked.named | asked.started | asked.rails | cells | given
     here |= {p.pin for stub in stubs for p in stub.pins if p.pin is not None}
@@ -1985,9 +1991,18 @@ def _unled(drawn: _Lines, asked: _Asked) -> list[Fault]:
     return found
 
 
-def _repeated(pages: Sequence[Grid], lines: Sequence[Stretch], asked: _Asked) -> list[Fault]:
-    """Return a fault for each cell that brings in a wrong wire, and for each wire that *pages* draw again."""
+def _repeated(
+    pages: Sequence[Grid], lines: Sequence[Stretch], asked: _Asked, screws: Screws
+) -> list[Fault]:
+    """Return a fault for each cell that brings in a wrong wire, and for each wire that *pages* draw again.
+
+    The list also holds a fault for each wire from a pin on the power line of
+    a strip (`Glyph.device`) to a terminal of the strip. The line of the pin
+    has not passed the symbol of that terminal. It also holds a fault for each
+    symbol before that power line that the wires of several returns come into.
+    """
     found: list[Fault] = []
+    bars = {bar.id for bar in screws.bars.values()}
     brought: dict[WireId, set[NodeId]] = {}
     for page in pages:
         for at, cell in sorted(page.cells.items()):
@@ -2007,9 +2022,33 @@ def _repeated(pages: Sequence[Grid], lines: Sequence[Stretch], asked: _Asked) ->
             pins.add(port.pin)
     for line in lines:
         left = Counter(port.pin for (_, _, side), port in line.ends.items() if side == "E")
+        # The strips whose power line this is.
+        strips = {
+            glyph.device
+            for k, at, _ in line.ends
+            if (index := pages[k].cells[at].glyph) is not None
+            if (glyph := pages[k].glyphs[index]).kind == "rail"
+        } - {None}
         for pin in left:
-            if left[pin] > 1 and isinstance(pin, TerminalId | CoreId):
+            if left[pin] < 2 or not isinstance(pin, TerminalId | CoreId):
+                continue
+            if pin.tag not in strips:
                 found.append(Fault("repeated", f"the line that leaves {pin}", ends=(pin,)))
+        for (k, at, side), port in sorted(line.ends.items()) if strips else ():
+            if port.pin is None:
+                continue
+            if tag_of(port.pin) in strips:
+                into = pages[k].link(at, "W") if side == "E" else None
+                come = set(into.wires if into else ()).intersection(port.wires) - bars
+                if len(come) > 1:
+                    text = f"{len(come)} returns into one symbol of {port.pin}"
+                    found.append(Fault("misjoined", text, at, pages[k].label, ends=(port.pin,)))
+                continue
+            for wire in screws.built.wires:
+                far = screws.far(wire.id, port.pin)
+                if far is not None and tag_of(far) in strips:
+                    text = f"{far}, the end of {wire.id}"
+                    found.append(Fault("undrawn", text, at, pages[k].label, ends=(far,)))
     return found
 
 
@@ -2312,6 +2351,7 @@ def _terminals(
     found: list[Fault] = []
     landings = {each.lands for each in cords.values()}
     seated = {end for tie in built.ties for end in tie}
+    bars = {bar.id for bar in screws.bars.values()}
     for pin, cells in sorted(drawn.items(), key=str):
         if pin not in placed:
             for k, at in cells:
@@ -2320,20 +2360,28 @@ def _terminals(
         if len(cells) < 2:
             continue
         on = [pages[k].cells[at] for k, at in cells]
-        # Each symbol, with the sides where a line leaves it.
-        symbols = [(cell.w, set(cell.sides) - {"W"}) for cell in on if cell.w is not None]
         times: Counter[WireId | None] = Counter(
-            wire for port, _ in symbols for wire in {*port.wires, port.wire} if wire
+            wire for cell in on if cell.w for wire in {*cell.w.wires, cell.w.wire} if wire
         )
+        # Each symbol, with the sides where a line leaves it, and whether it brings a wire of its
+        # own. No row names the terminal that a return passes, so the line into it says which
+        # wire comes in and ends there.
+        symbols: list[tuple[Port, set[str], bool]] = []
+        for (k, at), cell in zip(cells, on, strict=True):
+            if cell.w is not None:
+                link = pages[k].link(at, "W")
+                come = {*(link.wires if link else ())}.intersection(cell.w.wires) - bars
+                mine = any(times[wire] == 1 for wire in {cell.w.wire, *come})
+                symbols.append((cell.w, set(cell.sides) - {"W"}, mine))
         again = sorted((w for w, n in times.items() if n > 1 and w in asking.get(pin, ())), key=str)
         # Each symbol of a full bank stands for another terminal that the bank does not have.
         if not again and isinstance(pin, BankId):
             continue
         # A row that brings a wire of its own is right. The others of its block share a symbol.
-        shared = [(port, sides) for port, sides in symbols if times[port.wire] != 1]
+        shared = [(port, sides) for port, sides, mine in symbols if not mine]
         rails = [block for port, _ in shared if (block := used.block(port))]
         most = max(1, len(used.blocks.get(pin, ())))
-        brings = any(sides and times[port.wire] == 1 for port, sides in symbols)
+        brings = any(sides and mine for _, sides, mine in symbols)
         apart = len(set(rails)) == len(rails) and len(shared) + brings <= most
         # The line of a mounting or a pre-made cable is no wire, and it ends at the terminal too.
         own = pin in seated or all(any(times[w] == 1 for w in port.wires) for port, _ in shared)

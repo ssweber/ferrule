@@ -239,12 +239,12 @@ def test_a_mistake_in_wires_leaves_the_bank_out_of_the_hint(tmp_path: Path) -> N
     assert hint.endswith("each of their terminals accepts 2 wires")
 
 
-def test_the_build_fills_one_terminal_at_a_time(tmp_path: Path) -> None:
+def test_the_build_goes_round_the_terminals(tmp_path: Path) -> None:
     for items, expected in {
-        "A=Bank(2, wires=3)": [1, 1, 1, 2, 2, 2],
-        "A=Bank([30, 20], wires=3)": [30, 30, 30, 20, 20, 20],
-        'A=Bank(["1.1", "2.1", "3.1"])': ["1.1", "1.1", "2.1", "2.1", "3.1", "3.1"],
-        'A=Bank(["U", "V", "U"])': ["U", "U", "V", "V", "U", "U"],
+        "A=Bank(2, wires=3)": [1, 1, 2, 1, 2, 2],
+        "A=Bank([30, 20], wires=3)": [30, 30, 20, 30, 20, 20],
+        'A=Bank(["1.1", "2.1", "3.1"])': ["1.1", "1.1", "2.1", "3.1", "2.1", "3.1"],
+        'A=Bank(["U", "V", "U"])': ["U", "U", "V", "U", "V", "U"],
     }.items():
         _, built = build_any(tmp_path, loads(items, 5))
         assert on_a(built, 5) == expected
@@ -255,7 +255,7 @@ def test_a_wire_to_a_joined_bank_uses_the_wires_of_that_bank(tmp_path: Path) -> 
     _, built = build_any(tmp_path, loads(items, 4, JOIN) + "    with power(TB.B): load(R4)\n")
     got = picks(built)
     assert (got["TB:A TB:B"], got["TB:B TB:A"]) == (3, 4)
-    assert on_a(built, 3) == [3, 4, 4, 5]
+    assert on_a(built, 3) == [3, 4, 5, 4]
 
 
 TWO_BANKS = "A=Bank(2, wires=2), B=Bank(2, wires=2)"
@@ -285,7 +285,9 @@ LOADS = [f"TB:A R{i}:A1" for i in range(1, 6)]
             [
                 ("TB:A TB:4", "1"),
                 ("TB:A P", "1"),
-                *zip(LOADS, ["2", "2", "3", "3", "4"], strict=True),
+                *zip(LOADS[:3], ["2", "2", "3"], strict=True),
+                ("TB:A R5:A1", "3"),
+                ("TB:A R4:A1", "4"),
             ],
         ),
     ],

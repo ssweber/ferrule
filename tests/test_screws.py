@@ -276,7 +276,7 @@ CASES: dict[str, Case] = {
         "with power(N1): feed(TB.N)\nwith power(P):\n    load(R1)\n    load(R2)\n"
         'with power(R2["A2"]): feed(TB.N)',
         {A2_1: "TB.N", 'with power(R2["A2"]): feed(TB.N)': ""},
-        {("R1:A2", "R2:A2"), ("R2:A2", "TB:2")},
+        {("R1:A2", "R2:A2"), ("R2:A2", "TB:3")},
     ),
     "a loop of ret= through a bank": (
         f"{BANK}\n{R1}\n{R2}",
@@ -284,7 +284,7 @@ CASES: dict[str, Case] = {
         f"with power(P, ret={A2_1}): load(R2)\n"
         'with power(R2["A2"]): feed(TB.N)',
         {A2_1: "TB.N", 'with power(R2["A2"]): feed(TB.N)': ""},
-        {("R1:A2", "R2:A2"), ("R2:A2", "TB:2")},
+        {("R1:A2", "R2:A2"), ("R2:A2", "TB:3")},
     ),
     "a loop of coils through a bank": (
         f"{BANK}\n{R1}\n{R2}",
@@ -518,7 +518,7 @@ CASES: dict[str, Case] = {
         'with power(P, N1): load(PS1)\nwith power(PS1["-"]): feed(TB.N)\n'
         'with power(PS1["-2"]): feed(TB.N)\nwith power(PS1.pos, ret=TB.N): load(R1)',
         {'PS1["-"]': "PS1.neg", 'PS1["-2"]': "PS1.neg"},
-        {("PS1:-", "TB:2"), ("PS1:-2", "TB:2")},
+        {("PS1:-", "TB:2"), ("PS1:-2", "TB:3")},
     ),
     "a .pin() to the second minus screw, in a block with ret=": (
         PSU.replace(f"\n{R2}", "") + '\nR1.pin(Return, PS1["-2"])',

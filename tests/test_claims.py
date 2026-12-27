@@ -237,16 +237,11 @@ CASES: dict[str, tuple[str, str, dict[str, str]]] = {
             "0.2 header 1.1.0.0": "draw TB:2",
         },
     ),
-    # The wire to LS6 starts at TB:3, which no header names.
+    # The wire to LS7 starts at TB:2, which no header names.
     "a feed draws a terminal that only the build picks for a branch": (
         "A=Bank(8)",
-        "P > N / with wire(TB.A): /     with wire(LS3): load(R1) /     with wire(LS4): load(R2)"
-        " /     load(R3) / with wire(TB.A, Or(LS5, LS6)): load(R4) / feed(TB[3])",
-        {
-            "0.0 header 0.0": "draw TB:1",
-            "0.1 header 0.0": "draw TB:2",
-            "0.2 end 0": "draw TB:3",
-        },
+        "P > N / with wire(TB.A, Or(LS5, LS6, LS7)): load(R4) / feed(TB[2])",
+        {"0.0 header 0.0": "draw TB:1", "0.1 end 0": "draw TB:2"},
     ),
     # Each terminal has room for one more wire. So the wire from P comes in at TB:1, and the wire
     # to LS3 leaves TB:2.

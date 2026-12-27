@@ -275,6 +275,8 @@ class Glyph:
     name here and no port in its cell: no wire lands on it, or the figure of
     its transformer has its wires. `description` is the device's
     description. `device` and `part` name the part in the built project.
+    On the name of a right rail, `device` is the tag of the strip that a
+    `ret=` names a terminal or a bank of.
     `stubs` holds each stub that the glyph's symbol has a pin for: "earth",
     "return", both or none. The composer is told this for each symbol,
     because it reads no symbol set. A stub hangs only under a glyph that

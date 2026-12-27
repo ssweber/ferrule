@@ -306,7 +306,7 @@ def test_a_named_wire_takes_the_room_of_a_lock_entry(tmp_path: Path) -> None:
 
 def test_the_lock_has_no_entry_for_a_named_wire(tmp_path: Path) -> None:
     text = loads("A=Bank(2)", 2).replace("feed(TB.A)", "feed(TB[2])")
-    assert lock_of(tmp_path, text) == {"TB:A R1:A1": 1, "TB:A R2:A1": 1}
+    assert lock_of(tmp_path, text) == {"TB:A R1:A1": 1, "TB:A R2:A1": 2}
     assert "TB:A P" not in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
 
 

@@ -114,7 +114,7 @@ SHOWN = {
     ),
     "screws, a return to another load under a bank": (
         panel(f"{_BANK}\n{_R1}\n{_TO_R1}", _BANK_RET),
-        ["R1 A2 / N1", "TB-4 / N1"],
+        ["R1 A2 / N1", "TB / N1", "TB-4"],
     ),
     "screws, a return to the second minus screw of a supply": (
         panel(
@@ -153,13 +153,12 @@ SHOWN = {
         panel(
             f"{_BANK}\n{_R1}", "with power(N1): feed(TB.N)\nwith power(P, ret=TB.N):\n    load(R1)"
         ),
-        ["TB-4 / N1"],
+        ["TB / N1", "TB-4"],
     ),
-    # The build lands R1 on TB-4 and R2 on TB-5. The bar TB-4 to TB-5 is the trunk, so the rail
-    # names TB-4, the first terminal, and R2's line draws TB-5 on it.
+    # The build lands R1 on TB-4 and R2 on TB-5. Each line passes its own terminal.
     "screws, two loads return to a bank": (
         panel(f"{_BANK}\n{_R1}\n{_R2}", _BANK_RET),
-        ["TB-4 / N1", "TB-5"],
+        ["TB / N1", "TB-4", "TB-5"],
     ),
     # The build lands R1 on TB-1 and the nested block's R2 on TB-2. Both rows leave the rail of the
     # bank, and each passes its own terminal.
@@ -184,13 +183,14 @@ SHOWN = {
 }
 
 # A block from a bank with one child of each kind: a row, a load, a sense and a feed with no
-# row, an `Or` row, and two nested blocks, the second with a `ret=` of its own. The build gives
-# the two branches of the `Or` a terminal each, because TB-3 has room for one more wire only.
+# row, an `Or` row, and two nested blocks, the second with a `ret=` of its own. Each of
+# the first five wires takes the next terminal. The last three go round again from TB-2, because
+# the feed and LS1 fill TB-1.
 EVERY_KIND = "screws, a block from a bank with a child of each kind"
 SHOWN[EVERY_KIND] = (
     "from ferrule.hardware.automationdirect import *\n"
     + panel(
-        'TB = Strip("TB", P=Bank(10), N=Bank(4))\n'
+        'TB = Strip("TB", P=Bank(5), N=Bank(4))\n'
         'TB2 = Strip("TB2", T=Terminals(2))\n'
         'PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, 6))
@@ -207,12 +207,12 @@ SHOWN[EVERY_KIND] = (
         "    with power(TB.P, ret=N2):\n"
         "        load(R5)",
     ),
-    ["TB-1", "TB-1", "TB-2", "TB-2", "TB-3", "TB-3", "TB-4", "TB-4", "TB-5"],
+    ["TB-1", "TB-2", "TB-3", "TB-4", "TB-5"],
 )
 
-# A block from a bank of twenty loads runs onto two more pages. The build lands two loads on
-# each terminal from TB-2 to TB-10, and the last load on TB-11. Each load's line draws its
-# terminal on every page, as on the first.
+# A block from a bank of twenty loads runs onto two more pages. The build lands
+# each load on a terminal of its own, from TB-1 to TB-20. Each load's line draws its terminal on
+# every page, as on the first.
 ACROSS_PAGES = "screws, a block from a bank across three pages"
 SHOWN[ACROSS_PAGES] = (
     panel(
@@ -221,7 +221,7 @@ SHOWN[ACROSS_PAGES] = (
         "with power(P): feed(TB.P)\nwith power(TB.P, ret=N1):\n"
         + "".join(f"    load(R{n})\n" for n in range(1, 21)),
     ),
-    ["TB-1", "TB-1", *(f"TB-{n}" for n in range(2, 11) for _ in range(2)), "TB-11"],
+    [f"TB-{n}" for n in range(1, 21)],
 )
 SOURCES.update({name: source for name, (source, _) in SHOWN.items()})
 TEXTS = sorted(SOURCES)

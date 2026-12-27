@@ -90,8 +90,7 @@ RETURNS = {
             "    with power(P):\n        load(R1)\n        load(R2)\n"
             "    R1.pin(Return, And(LS1, TB.N))\n    R2.pin(Return, And(LS2, TB.N))\n"
         ),
-        # The build lands both odd returns on one terminal of the bank, and the page draws it
-        # once. The line of R3 crosses the line of R2 on its way there.
+        # Each of the three returns passes a terminal of its own.
         "two loads through contacts to the bank of ret=": _BANK
         + "        load(R1)\n        load(R2)\n        load(R3)\n"
         + "    R1.pin(Return, And(LS1, TB.N))\n    R3.pin(Return, And(LS2, LS3, TB.N))\n",

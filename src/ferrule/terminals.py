@@ -12,25 +12,36 @@ and makes new picks.
 A field wire leaves the location of the strip, or ends at a cable core. Every
 other wire is a panel wire, also one to a rail outside every `Location` block.
 
-The build picks by line. A line is a wire that arrives at a written name, as in
-`wire(LS1, TB2.P, LS2)`, with the wires that leave from that name. When several
-field wires leave, only the first is in the line. Every other wire is a line of
-its own, such as each one from `power(TB2.P)`. The lines go in this order, and
-otherwise in source order:
+The build picks by line. A line is the wires that arrive at one name in a
+`wire()` header, as in `wire(LS1, TB2.P, LS2)`, with the wires that leave from
+that name. When several field wires leave, only the first is in the line. Every
+other wire is a line of its own. A single wire is one whose end at the bank is
+in no `wire()` header, such as each one from `power(TB2.P)`. The lines go in
+this order, and otherwise in source order:
 
 1. Wires that join two banks. They can't move to another bank.
 2. Lines that a join or the lock began.
 3. Lines with a field wire.
 4. The panel wires of 2 and 3 that find no room beside their line.
 5. The other lines.
+6. Single field wires.
+7. Single panel wires.
 
 In a line, the panel wires that leave go last.
 
-A line goes to the first terminal of its bank with room for all of it, or else
-with the most room. A line with a field wire avoids a terminal that already has
-a field wire, while another one has as much room. When a bank is full, its wires
-go to a bank that is joined to it. With `wires=1`, no wires can share a terminal,
-so each one is a line of its own and none counts as a field wire.
+A line goes to the first terminal with room for all of it, or else with the most
+room. Of terminals with equal room, those of its own bank come before those of a
+bank that is joined to it. A line with a field wire avoids a terminal that
+already has a field wire, while another one has as much room.
+
+A single wire goes to the first terminal with the fewest wires, and to a joined
+bank only when its own bank is full. The build counts the wires that come into a
+bank and the wires that leave it apart, so a feed can share the terminal of the
+first load.
+
+When a bank and the banks that are joined to it accept one wire on each
+terminal, no wires can share one. Each wire is then a line of its own, and none
+counts as a field wire.
 
 The lock keeps each pick, keyed by the bank and the other end of the wire:
 `TB2:P LS1:13`. If several ends print the same key, each takes a place, and
@@ -253,8 +264,11 @@ def _banks(
     from_field: set[tuple[ModelWire, int]] = set()
     # The wires on each terminal that a row names, by its node.
     named: dict[int, list[ModelWire]] = {}
-    # The names that a wire arrives at, and the first field wire that leaves from each of them.
-    names = {wire.connection.b_by for wire in model.wires} - {None}
+    single: set[tuple[ModelWire, int]] = set()
+    # How many wires come into the bank at each place, and how many others are there.
+    used = Counter[tuple[int, bool]]()
+    # The names in `wire()` headers, and the first field wire that leaves from each of them.
+    headers = {el for el, _, verb in col.lands if verb == "wire"}
     first: dict[object, tuple[ModelWire, int]] = {}
     # The panel wires that leave from such a name.
     panel_leaves: set[tuple[ModelWire, int]] = set()
@@ -280,12 +294,14 @@ def _banks(
                 others = []
             lands[end] = sum((places_of[b] for b in others), places_of[bank])
             line_of[end] = end
-            if of_node[bank].wires == 1:
+            by = c.a_by if at == c.a else c.b_by
+            if by not in headers and end not in joins:
+                single.add(end)
+            if all(of_node[b].wires == 1 for b in (bank, *others)):
                 continue
             if _in_field(model, wire, bank):
                 from_field.add(end)
-            by = c.a_by if at == c.a else c.b_by
-            if by not in names:
+            if by not in headers:
                 continue
             line_of[end] = by
             if at == c.a and c.kind != "or":
@@ -305,6 +321,7 @@ def _banks(
             took = min(left, max(room[n], 0))
             room[n] -= took
             left -= int(took)
+        used.update((n, _arrives(wire, node)) for n in places for wire in wires)
         if any(_in_field(model, wire, node) for wire in wires):
             fielded.update(places)
         if left:
@@ -318,6 +335,7 @@ def _banks(
 
     def put(end: tuple[ModelWire, int], place: int, origin: Origin) -> None:
         room[place] -= 1
+        used[place, _arrives(*end)] += 1
         spots[line_of[end]].add(place)
         if end in from_field:
             fielded.add(place)
@@ -348,17 +366,20 @@ def _banks(
     def turn(end: tuple[ModelWire, int]) -> tuple[bool, int]:
         line = lines[line_of[end]]
         begun = spots[line_of[end]] or not joins.isdisjoint(line)
-        return end not in joins, 0 if begun else 1 + from_field.isdisjoint(line)
+        after = 2 if end in single else 0
+        return end not in joins, 0 if begun else 1 + from_field.isdisjoint(line) + after
 
     def settle(end: tuple[ModelWire, int]) -> None:
         bank = end[1]
         near, own, left = spots[line_of[end]], places_of[bank], lines[line_of[end]]
         taken = set() if from_field.isdisjoint(left) else fielded
-        place = min(
-            (n for n in lands[end] if room[n] > 0),
-            key=lambda n: (n not in near, n not in own, -min(room[n], len(left)), n in taken),
-            default=None,
-        )
+
+        def rank(n: int) -> tuple[float, ...]:
+            if end in single:
+                return n not in own, used[n, _arrives(*end)]
+            return n not in near, -min(room[n], len(left)), n not in own, n in taken
+
+        place = min((n for n in lands[end] if room[n] > 0), key=rank, default=None)
         left.remove(end)
         if place is None:
             no_room.append(end)
@@ -377,7 +398,7 @@ def _banks(
             settle(end)
         else:
             late.append(end)
-    for end in [*late, *(end for end in order if turns[end][1] == 2)]:
+    for end in [*late, *(end for end in order if turns[end][1] >= 2)]:
         settle(end)
     # Which wires find no room depends on the order of the rows, but their number at a point
     # doesn't. A wire that joins two banks can't move, so its own bank can be full alone.
@@ -386,6 +407,11 @@ def _banks(
         point = tuple(b for b in places_of if joined(b) == joined(bank))
         at = point if joined(bank) in full else (bank,)
         picks.no_room.setdefault(at, []).append(wire)
+
+
+def _arrives(wire: ModelWire, at: int) -> bool:
+    """Say whether a row or a branch of an `Or` ends *wire* at *at*, a terminal or a bank."""
+    return wire.connection.kind in ("row", "or") and wire.connection.b == at
 
 
 def _in_field(model: Model, wire: ModelWire, at: int) -> bool:

@@ -307,7 +307,9 @@ def sheet_faults(built: BuiltProject, sheets: Mapping[int, Grid]) -> list[str]:
     A wire with an end at a terminal of a bank is left out. The terminals of
     a bank are on one point, so the stamp runs such a wire from a terminal
     that the sheet draws to any name of the point, and which names stand
-    for a bank's terminals is the composer's choice.
+    for a bank's terminals is the composer's choice. A wire that feeds a
+    terminal of `ret=` is left out too, because the line of the block has the
+    name of the strip. A return comes into that terminal and is not left out.
 
     A wire at the terminal of a free pin of a ZIPLink cable is left out on
     the sheet that draws the pin. That sheet draws a line from the terminal
@@ -331,8 +333,19 @@ def sheet_faults(built: BuiltProject, sheets: Mapping[int, Grid]) -> list[str]:
         }
         drawn |= _alone(found, built)
         at_free = free_wires(built, number)
+        # The terminals before the line of a strip, and the wires that come into them.
+        tags = {glyph.device for glyph in found.glyphs if glyph.kind == "rail"} - {None}
+        passed: set[NodeId | None] = set()
+        come: set[WireId] = set()
+        for glyph in found.glyphs:
+            if glyph.kind == "derived" and glyph.device in tags and glyph.column > found.end:
+                passed |= {port.pin for port in every[glyph.track, glyph.column].ports}
+                west = every[glyph.track, glyph.column - 1].east
+                come.update(west.wires if west is not None else ())
         for wire in built.wires:
-            banked = any(end in screws.bank_of for end in wire.drawn or (wire.start, wire.end))
+            ends = wire.drawn or (wire.start, wire.end)
+            banked = not screws.bank_of.keys().isdisjoint(ends)
+            banked = banked or (wire.id not in come and not passed.isdisjoint(ends))
             if wire.id in drawn - at_free and number not in wire.sheets and not banked:
                 out.append(f"sheet {number} draws {wire.id}, which lists {list(wire.sheets)}")
     return out

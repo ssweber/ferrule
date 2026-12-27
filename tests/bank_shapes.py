@@ -349,6 +349,14 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
             "TB.A > N / with wire(TB.B, LS1): load(R3) / with wire(TB.B, LS2): load(R4)",
         ),
     ),
+    "a bank that a wire joins to the next, with a row to each load": (
+        _TWO,
+        (
+            "P > N / feed(TB.A) / TB.A > N / feed(TB.B)"
+            " / TB.B > N / with wire(TB.B, LS3): load(R1) / with wire(TB.B, LS4): load(R2)",
+            "TB.A > N / with wire(TB.B, LS1): load(R3) / with wire(TB.B, LS2): load(R4)",
+        ),
+    ),
     "an `as` name on a later sheet": (
         _SIX,
         ("P > N / with wire(TB.A) as X: load(R1)", "X > N / load(R2) / load(R3) / load(R4)"),
@@ -807,7 +815,7 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
     # Each row of the first block starts at a terminal that a row below draws.
     "a block from the bank whose rows all start at terminals drawn below": (
-        "A=Bank(4, wires=4)",
+        "A=Bank(3, wires=4)",
         (
             "TB.A > N / with wire(LS1): load(R1) / with wire(TB[3], LS2): load(R2)"
             " / P > N / with wire(LS3): load(R3) / with wire(TB[3], LS4): load(R4)"
@@ -1045,16 +1053,16 @@ SWITCHES: dict[str, tuple[str, list[str]]] = {
         "the feed above": (_SIX, (f"{_FED} / {_SWITCHES}",), _ONE_EACH),
         "the feed below": (_SIX, (f"{_SWITCHES} / {_FED}",), _ONE_EACH),
         "the feed on another sheet": (_SIX, (_FED, _SWITCHES), _ONE_EACH),
-        # LS9 and LS8 are in the field too, so the wire of each one has a terminal of its own.
+        # The wires of LS9 and LS8 feed the bank, so each shares the terminal of a row.
         "a feed through a switch": (
             _SIX,
             (f"{_THROUGH} / {_SWITCHES}",),
-            ["TB-2", "TB-3", "TB-4", "TB-5"],
+            _ONE_EACH,
         ),
         "two feeds": (
             _SIX,
             (f"{_THROUGH} / with wire(LS8): feed(TB.A) / {_SWITCHES}",),
-            ["TB-3", "TB-4", "TB-5", "TB-6"],
+            _ONE_EACH,
         ),
         "a comb": (
             "A=Bank(2), J=Comb(), B=Bank(4)",

@@ -23,7 +23,6 @@ from ferrule.built import (
     BuiltPinAt,
     BuiltPower,
     BuiltProject,
-    BuiltRef,
     BuiltRow,
     cutting,
     part_refs,
@@ -350,7 +349,7 @@ class Screws:
 
     def rail(
         self,
-        ref: BuiltRef,
+        ref: BuiltPartRef,
         point: NodeId | None,
         name: str,
         body: Sequence[Body],
@@ -362,12 +361,7 @@ class Screws:
         *name* is the name of the point, and *body* holds what hangs on
         the rail. The rail of a strip or a cable gives a screw only when
         every line of *body* that a wire joins to one of its screws uses
-        that one screw, as in "TB-8 / N1". The rail of a bank is a right
-        rail here, because a block that starts at a bank has a name that
-        gives no terminal. It counts only the screws on the bar of that
-        bank, and the terminal of each wire that *ref* asks for
-        (`BuiltBankRef.picks`), since a Return
-        stub can draw that wire. Otherwise it gives the tag alone,
+        that one screw, as in "TB-8 / N1". Otherwise it gives the tag alone,
         such as "TB / P". The rail of a device gives the pin that *ref*
         lists, when a wire lands on it and the device has more screws on
         the point, such as "PS1 -2 / 0V".
@@ -378,31 +372,18 @@ class Screws:
 
         A bar of a bank says where the rail comes from.
         Take the first of the strip's screws, in the strip's order, that
-        no cell draws yet (*drawn* says which do). For a bank, that is the
-        first that *ref* picks, and not a terminal that only
-        the far end of another sheet's wire brings in. When a bar joins it
+        no cell draws yet (*drawn* says which do). When a bar joins it
         to the terminal before, the rail is that terminal, as "TB-6 / 1"
         over a block whose first row takes TB-7.
         """
         tag = ref.device
         if tag in self.strips and body:
             screws = self.joined(tag, point, body)
-            if isinstance(ref, BuiltBankRef):
-                # A wire that `ret=` asks for can end at a Return pin that no row draws, such
-                # as the 0 V lead of a sensor. Its stub joins the rail.
-                picked: set[NodeId] = {pick.terminal for pick in ref.picks}
-                # Only a screw on the bank's bar names its rail. A line can also pass through a
-                # terminal outside the bank.
-                places = {self.one(pin.pin) for line in ref.pins for pin in line}
-                screws = {screw for screw in screws | picked if self.one(screw) in places}
-                firsts = picked & screws or screws
-            else:
-                firsts = {pin.pin for line in ref.pins for pin in line} & screws
-                top = min(firsts, key=self.place, default=None)
-                if top is not None and ended(top):
-                    return f"{self.text(top)} / {name}", frozenset({top})
-                firsts = screws
-            first = min((s for s in firsts if not drawn(s)), key=self.place, default=None)
+            firsts = {pin.pin for line in ref.pins for pin in line} & screws
+            top = min(firsts, key=self.place, default=None)
+            if top is not None and ended(top):
+                return f"{self.text(top)} / {name}", frozenset({top})
+            first = min((s for s in screws if not drawn(s)), key=self.place, default=None)
             bar = self.bars.get(first) if first is not None else None
             if bar is not None:
                 return f"{self.text(bar.start)} / {name}", frozenset({bar.start})

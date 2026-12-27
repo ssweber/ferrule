@@ -119,10 +119,9 @@ def test_no_panel_wire_takes_the_terminal_of_a_later_field_wire(tmp_path: Path, 
     assert [got[tag] for tag in ("P", "C1", "C2", "C3")] == [1, 2, 3, 4]
 
 
-def test_panel_wires_share_terminals_as_before(tmp_path: Path) -> None:
-    # Two panel wires need no terminals of their own.
+def test_panel_wires_take_the_next_terminals(tmp_path: Path) -> None:
     _, built = build_any(tmp_path, drawing("F=Bank(4)", "C1 C2 C3 F1"))
-    assert landed(built) == {"F1": 1, "P": 1, "C1": 2, "C2": 2, "C3": 3}
+    assert landed(built) == {"F1": 1, "P": 1, "C1": 2, "C2": 3, "C3": 4}
 
 
 def test_a_row_through_a_bank_inside_the_panel_uses_one_terminal(tmp_path: Path) -> None:
@@ -233,7 +232,7 @@ def test_a_field_wire_shares_a_terminal_of_its_bank_before_it_goes_to_a_joined_o
     assert codes(built) == []
     assert landed(built) == {"F1": 1, "F2": 2, "F3": 1, "F4": 3, "P": 4}
     _, built = build_any(tmp_path, text.replace("F=Bank(2)", "F=Bank(2, wires=3)"))
-    assert landed(built) == {"F1": 1, "F2": 2, "F3": 1, "F4": 1, "P": 2}
+    assert landed(built) == {"F1": 1, "F2": 2, "F3": 1, "F4": 2, "P": 1}
 
 
 def test_a_wire_that_joins_two_banks_lands_first(tmp_path: Path) -> None:
@@ -255,12 +254,12 @@ def test_a_wire_that_joins_two_banks_lands_first(tmp_path: Path) -> None:
 def test_a_rail_is_in_the_location_that_declares_it(
     tmp_path: Path, place: str, field: bool
 ) -> None:
-    # A wire from the field makes F1 the second field wire on the bank.
+    # A wire from the field gets its terminal before the panel wire of C2.
     rail = f'{place}Q, QN = Rail.supply("Q", neutral="QN", volts="24vdc")'
-    _, built = build_any(
-        tmp_path, drawing("F=Bank(4)", "F1", "with power(Q): feed(TB.F)", rail=rail)
-    )
-    assert landed(built) == {"Q": 1, "F1": 2 if field else 1}
+    rail += '\nwith MAIN: C2 = LimitSwitch("C2")'
+    rows = ["with power(Q), wire(C2): feed(TB.F)", "with power(Q): feed(TB.F)"]
+    _, built = build_any(tmp_path, drawing("F=Bank(4)", "F1", *rows, rail=rail))
+    assert landed(built) == {"C2": 2 if field else 1, "Q": 1 if field else 2, "F1": 1}
 
 
 @pytest.mark.parametrize("style", ["us", "iec"])

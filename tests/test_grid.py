@@ -92,6 +92,7 @@ from ferrule.grid.cells import (
     parts_of,
 )
 from ferrule.grid.compose import grid
+from ferrule.grid.grounds import on_their_lines
 from ferrule.grid.joined import rows_joined
 from ferrule.grid.layers import AtSlot, layers
 from ferrule.grid.nets import (
@@ -108,6 +109,7 @@ from ferrule.grid.page import package
 from ferrule.grid.pen import Finished, Pen
 from ferrule.grid.screws import Screws
 from ferrule.grid.sheet import composed
+from ferrule.grid.started import started
 from ferrule.ids import (
     BankId,
     CoreId,
@@ -408,16 +410,25 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     ]
     # The line of a feed ends at a symbol of its terminal. The first row that goes on from the
     # terminal draws it once more, though no item of the row names it. So does the first row of
-    # each block that starts at the bank.
+    # each block that starts at the bank, and each return with a wire of its own there. The
+    # page leaves out a block that starts no line (`started`), and each block in it counts then.
     ports = [
         (found.glyphs[cell.glyph].kind, cell.w.pin, cell.w)
         for cell in found.cells.values()
         if cell.glyph is not None and cell.w is not None and cell.w.pin is not None
     ]
     ended = {pin for kind, pin, _ in ports if kind == "end"}
-    used = users(sheet, Screws(built))
-    left = {(used.block(port), pin) for kind, pin, port in ports if kind == "derived"}
-    asked += [pin for block, pin in left if block or pin in ended or pin not in asked]
+    drawing = started(on_their_lines(built))
+    (alone,) = (each for each in drawing.sheets if each.number == sheet.number)
+    used = users(alone, Screws(drawing))
+    left: dict[tuple[int, NodeId], set[tuple[WireId, ...]]] = {}
+    for kind, pin, port in ports:
+        if kind == "derived":
+            left.setdefault((used.block(port), pin), set()).add(port.wires)
+    for (block, pin), wires in left.items():
+        times = 1 if block else max(len(wires - {()}), 1)
+        first = block or pin in ended or pin not in asked
+        asked += [pin] * (times - (not first))
     for pin in sorted(set(drawn)):
         if pin in shared:
             continue
@@ -2472,6 +2483,25 @@ def test_a_block_from_a_full_bank_goes_on_from_the_line_of_the_block_outside_it(
     )
 
 
+def test_two_rows_past_another_bank_each_draw_the_one_terminal_of_their_bank() -> None:
+    # The wires to R1 and R4 both leave TB-1, and each row passes the symbol of it.
+    _bank_clean(
+        probes.bank_sheet(
+            "with power(TB.P, ret=N1):\n"
+            "    with power(TC.P):\n"
+            "        with power(TB.P):\n"
+            "            load(R1)\n"
+            "        load(R2)\n"
+            "    with power(TC.P):\n"
+            "        load(R3)\n"
+            "        with power(TB.P):\n"
+            "            load(R4)\n",
+            fed=False,
+            size=1,
+        )
+    )
+
+
 def test_a_block_from_a_bank_goes_on_from_the_rail_of_the_bank_past_another_bank() -> None:
     # The innermost block from TC.P goes on from the rail of the outer one, past the block from
     # TB.P. Its row passes TC-2 on that rail.
@@ -2587,9 +2617,9 @@ def _bank_pins(found: Grid) -> list[tuple[NodeId, Glyph]]:
 
 
 def test_a_nested_output_and_a_later_output_each_draw_their_wire_into_v1() -> None:
-    # The build brings TB:2>PLC1:V1 into V1 for the nested block's output. The last block starts
+    # The build brings TB:3>PLC1:V1 into V1 for the nested block's output. The last block starts
     # from the bank and brings no wire of its own. The check asks the line into V1 for the far
-    # end of the wire that its port brings in, TB:2, and not for the last block's bank.
+    # end of the wire that its port brings in, TB:3, and not for the last block's bank.
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
         "    with wire(LS1): load(R1)\n"
@@ -2605,7 +2635,7 @@ def test_a_nested_output_and_a_later_output_each_draw_their_wire_into_v1() -> No
     (sheet,) = ladders(built)
     found = grid(built, sheet)
     into = [cell.w for cell in found.cells.values() if cell.w and cell.w.pin == PinId("PLC1", "V1")]
-    assert printed([port.wire for port in into]) == ["TB:2>PLC1:V1"]
+    assert printed([port.wire for port in into]) == ["TB:3>PLC1:V1"]
 
 
 def test_a_full_bank_is_drawn_once_as_the_wire_list_names_it() -> None:
@@ -2766,23 +2796,22 @@ def test_the_check_reports_a_bank_s_wire_that_a_block_in_a_block_leaves_out() ->
 
 
 def test_the_rail_of_a_bank_gives_no_terminal() -> None:
-    # On S2 the output's row brings in TB-2, the far end of S's wire into V1, and the block picks
+    # On S2 the output's row brings in TB-3, the far end of S's wire into V1, and the block picks
     # TB-4. Each row passes its own terminal, and the name of the rail gives neither.
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
         "    load(R1)\n"
         "    load(R2)\n"
-        "    with wire(PLC1.y[1]): load(R3)\n"
-        "    with wire(Or(And(LS1, LS2), And(LS3, LS4))): load(R4)\n",
+        "    with wire(PLC1.y[1]): load(R3)\n",
         size=4,
         later="with power(TB.P, ret=N1):\n"
-        "    with wire(LS5, LS6): load(R5)\n"
-        "    with wire(PLC1.y[2]): load(R6)\n",
+        "    with wire(LS1, LS2): load(R4)\n"
+        "    with wire(PLC1.y[2]): load(R5)\n",
     )
     built = _bank_clean(text)
     (sheet,) = [s for s in ladders(built) if s.title == "S2"]
     glyphs = grid(built, sheet).glyphs
-    assert [g.text for g in glyphs if g.text.startswith("TB")] == ["TB / P", "TB-4", "TB-2"]
+    assert [g.text for g in glyphs if g.text.startswith("TB")] == ["TB / P", "TB-4", "TB-3"]
 
 
 def test_a_block_from_a_full_bank_that_picks_nothing_draws_nothing_of_the_bank() -> None:
@@ -2857,7 +2886,7 @@ def test_the_check_reports_a_picked_terminal_cut_off_from_its_block(blocks: str)
         and cell.w.wire is None
         and cell.w.pin is not None
     }
-    assert sorted(screws.values()) == ["TB:1", "TB:2", "TB:3"]
+    assert sorted(screws.values()) == ["TB:1", "TB:2", "TB:3", "TB:4", "TB:5"]
     for (track, column), pin in screws.items():
         cells = dict(found.cells)
         trunk, screw = cells[track, column - 1], cells[track, column]

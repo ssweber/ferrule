@@ -34,7 +34,6 @@ from bank_shapes import (
 from crossed import HYPOTHESIS, cross
 from terminal_faults import (
     BANK_FAULTS,
-    BANK_KNOWN,
     SHEET_COUNTS,
     faults,
 )
@@ -375,10 +374,9 @@ def test_a_return_stub_can_name_a_terminal_drawn_on_the_sheet(style: str) -> Non
     "first", [0, *(pytest.param(n, marks=HYPOTHESIS) for n in range(50, 1000, 50))]
 )
 def test_the_pages_of_a_random_bank_match_the_wiring(first: int) -> None:
-    """The batch has the known faults of `BANK_KNOWN`, and no other."""
     for seed in range(first, first + 50):
         built = ferrule.build(shapes._record(random_banks(seed)))
-        assert faults(built, STYLES["us"]) == BANK_KNOWN.get(seed, []), seed
+        assert faults(built, STYLES["us"]) == [], seed
 
 
 @pytest.mark.parametrize(
@@ -438,6 +436,12 @@ def test_a_branch_that_is_only_the_terminal_before_the_or_draws_a_line_around_th
     assert re.search(r"row +└( +─)+ +┘ *$", text, re.MULTILINE), text
 
 
+# The rows that name one bank twice before an `Or`.
+NAMED_TWICE = {
+    "bank, an Or of the bank that the row names twice, in a row under a switch",
+    "bank, an Or of the bank in a row that names the bank again",
+    "bank, an Or of the bank in a row that names the bank again, under a switch",
+}
 OF_A_BANK = [
     name
     for name in BANKS
@@ -491,8 +495,8 @@ def test_an_or_of_a_bank_splits_before_the_terminals() -> None:
         (
             "an Or of the bank in a row that names the bank again",
             [
-                "├ P:-TB[1]- ─ P:-LS1[13|14]- ┬ 1:-R1[A1|A2]- ─ ┘",
-                "└ -TB-2[2]- ─ P:-LS2[13|14]- ┘",
+                "└ P:-TB[1]- ─ P:-TB[2]- ┬ P:-LS1[13|14]- ┬ 1:-R1[A1|A2]- ─ ┘",
+                "└ P:-LS2[13|14]- ┘",
             ],
         ),
     ],
@@ -609,9 +613,8 @@ def test_a_bank_that_a_row_names_again_loses_no_wire(
 ) -> None:
     """Each wire is on the page, and no terminal is drawn twice where a row goes on.
 
-    In the turned drawings, a row can go from TB:1 to the bank B and back to
-    TB:1. The page then draws the one wire between the two banks twice
-    (#304 step 7).
+    A row can go from TB:1 to the bank B and back to TB:1. The page then draws
+    the one wire between the two banks twice (#304 step 7).
     """
     (strip, header), (feed, source) = after, fed
     text = _drawing(strip, _sheets(f"{feed}{source} > N / {above}{rows.format(header)}"))
@@ -620,12 +623,49 @@ def test_a_bank_that_a_row_names_again_loses_no_wire(
     if built.errors:
         assert _lost(built) == []
         return
-    back = turned and header == "TB.B" and feed and source == "TB.A"
+    back = header == "TB.B" and feed and source == "TB.A"
     back = back and "LS3" not in above and "wire({0}, LS1)" not in rows
     between = {f"TB:1>TB:{n}" for n in (7, 8)} & {str(wire.id) for wire in built.wires}
     known = [("repeated", f"{wire} into TB:1") for wire in between if back]
     for style in ("us", "iec"):
         assert faults(built, STYLES[style]) == known, style
+
+
+# What each row goes through, and the pins whose wires stay on its one terminal.
+WHOLE = {
+    "a row that arrives from a switch": ("LS8, TB.A", ("LS8:14", "R9:A1")),
+    "a row that arrives from the rail": ("TB.A, LS8", ("P", "LS8:13")),
+    "a row that goes on to an Or": ("TB.A, Or(LS7, LS8)", ("P", "LS7:13")),
+}
+
+
+@pytest.mark.parametrize(
+    ("count", "size", "above"),
+    [
+        (count, size, above)
+        for count in range(1, 5)
+        for size in sorted({max(count, 2), 4})
+        for above in range(count + 1)
+        if count + 3 <= 2 * size
+    ],
+)
+@pytest.mark.parametrize("row", WHOLE)
+def test_a_row_through_a_bank_keeps_one_terminal_wherever_it_stands(
+    row: str, count: int, size: int, above: int
+) -> None:
+    """The bank has room for the row and for *count* loads, of which *above* stand above the row."""
+    through, pins = WHOLE[row]
+    loads = [f"load(R{n})" for n in range(1, count + 1)]
+    blocks = [
+        " / ".join(["TB.A > N", *loads[:above]]) if above else "",
+        f"P > N / with wire({through}): load(R9)",
+        " / ".join(["TB.A > N", *loads[above:]]) if above < count else "",
+    ]
+    built = _built(_drawing(f"A=Bank({size})", _sheets(" / ".join(filter(None, blocks)))))
+    assert faults(built, STYLES["us"]) == []
+    ends = [{str(wire.start), str(wire.end)} for wire in built.wires if wire.kind == "wire"]
+    at = [next(iter(each - {pin})) for pin in pins for each in ends if pin in each]
+    assert len(at) == 2 and len(set(at)) == 1
 
 
 _BREAKERS = """from ferrule import *
@@ -678,9 +718,10 @@ def test_no_terminal_of_an_or_looks_fed_by_another_one(name: str, style: str) ->
             ends = [(at[2], port.pin) for at, port in line.ends.items() if port.pin in banked]
             along |= {(a, b) for left, a in ends for into, b in ends if (left, into) == ("E", "W")}
     # The wire from P fills TB:1 when each terminal takes one wire, so LS1 uses TB:2. No branch
-    # leaves TB:1, and it stands on the first one, as in a row of its own.
+    # leaves TB:1, and it stands on the first one, as in a row of its own. When a row names the bank
+    # twice, LS1 and LS2 share the terminal of the second name, and the wire from P has the first.
     fed = (TerminalId("TB", "1"), TerminalId("TB", "2"))
-    assert along == ({fed} if "one wire" in name else set())
+    assert along == ({fed} if "one wire" in name or name in NAMED_TWICE else set())
 
 
 @pytest.mark.parametrize("way", sorted(WAYS))
@@ -1180,27 +1221,27 @@ def test_the_check_finds_each_line_of_a_row_that_hangs(name: str) -> None:
 
 
 def test_a_line_may_end_at_a_terminal_of_a_bar_only_when_another_one_goes_on() -> None:
-    """The wire from P ends at TB:4, as at a feed, and the row of LS2 goes on from TB:5.
+    """The wire from P ends at TB:2, as at a feed, and the row of LS2 goes on from TB:3.
 
-    The comb and R4 leave room for one more wire on each of the two.
+    The comb and R4 leave room for one more wire on each terminal of the strip.
     """
-    rows = "TB[5] > N / load(R4) / P > N / with wire(TB.B, LS2): load(R2)"
-    built = _built(_drawing("A=Bank(3), J=Comb(), B=Bank(2)", _sheets(rows)))
+    rows = "TB[3] > N / load(R4) / P > N / with wire(TB.B, LS2): load(R2)"
+    built = _built(_drawing("A=Bank(1), J=Comb(), B=Bank(2)", _sheets(rows)))
     ((sheet, page),) = _pages(built)
     symbols = {
         str(cell.w.pin): (at, cell.sides)
         for at, cell in page.cells.items()
         if cell.token == "screw" and cell.w is not None
     }
-    assert symbols["TB:4"][1] == "W" and "E" in symbols["TB:5"][1]
+    assert symbols["TB:2"][1] == "W" and "E" in symbols["TB:3"][1]
     assert check_pages([page], built, sheet) == []
-    gone = check_pages(erased([page], [(0, symbols["TB:5"][0], "E")]), built, sheet)
+    gone = check_pages(erased([page], [(0, symbols["TB:3"][0], "E")]), built, sheet)
     hangs = sorted(fault.text for fault in gone if fault.kind == "loose" and "TB:" in fault.text)
-    assert hangs == [f"the line at TB:{n}, which ends in the air" for n in (4, 5)]
+    assert hangs == [f"the line at TB:{n}, which ends in the air" for n in (2, 3)]
 
 
 def test_a_line_that_runs_along_the_bars_to_the_next_terminal_is_needed() -> None:
-    """The feed ends at TB:2, so nothing else on the page leads to TB:1, or to TB:3 and LS4."""
+    """The feed ends at TB:3, so nothing else on the page leads to TB:1, or to TB:2 and LS4."""
     rows = "P > N / feed(TB.A) / P > N / with wire(TB.B, TB.A, LS4): load(R4)"
     strip = "A=Bank(6, wires=1), J=Comb(), B=Bank(6, wires=1)"
     built = _built(_drawing(strip, _sheets(rows)))
@@ -1210,7 +1251,7 @@ def test_a_line_that_runs_along_the_bars_to_the_next_terminal_is_needed() -> Non
     assert {fault.text for fault in gone} == {
         "TB:8>TB:1",
         "what feeds TB:1",
-        "what feeds TB:3",
+        "what feeds TB:2",
     }
 
 

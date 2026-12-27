@@ -23,10 +23,6 @@ Known = tuple[str, str]
 """A fault as its kind and its text."""
 
 
-def twice(number: int) -> Known:
-    return "twice", f"TB:{number} drawn 2 times"
-
-
 # All three styles show the same faults.
 BANK_FAULTS: dict[str, tuple[str, list[Known]]] = {
     # The wire that joins the two branches starts at TB:2, and the page draws only TB:1.
@@ -52,25 +48,16 @@ BANK_FAULTS: dict[str, tuple[str, list[Known]]] = {
         "#424",
         [("unlisted", "TB:12>TB:2 into TB:5")],
     ),
-}
-
-# The faults of `random_banks()`, by the seed. In each, the page draws a terminal for an item that
-# brings no wire to it, beside the symbol of another row. The item is a branch of an `Or`, a row or a
-# feed. It can share the symbol of the other row.
-BANK_KNOWN: dict[int, list[Known]] = {
-    207: [twice(1)],
-    324: [twice(2)],
-    390: [twice(3)],
-    578: [twice(3)],
-    638: [twice(1)],
-    732: [twice(1)],
+    # The row of LS1 on sheet B lands on the terminal of the wire that joins the two banks.
+    "bank, a bank that a wire joins to the next": ("#424", [("unplaced", "TB:1")]),
 }
 
 # The faults of `random_sheets()`, by the first seed of a batch of 50. Each value counts the faults of
 # each kind. It ends with a hash of the seed and the text of each fault, so that a fault can't take
 # the place of a fixed one. A "repeated" fault comes from two rows that go through the same two
 # terminals in opposite directions. The page then draws the wire between the two twice. A "twice"
-# fault is a symbol that draws the end of no wire, or it has the cause that `BANK_KNOWN` names.
+# fault is a symbol that draws the end of no wire. It can also be the terminal of an item that brings
+# no wire to it, beside the symbol of another row. The item could share that symbol.
 SHEET_COUNTS: dict[int, tuple[dict[str, int], str]] = {
     0: ({"repeated": 23, "unlisted": 3}, "7f761048"),
     50: ({"repeated": 22, "unlisted": 6}, "236c8b13"),
@@ -80,8 +67,8 @@ SHEET_COUNTS: dict[int, tuple[dict[str, int], str]] = {
     250: ({"repeated": 13, "unlisted": 6}, "fdc9029b"),
     300: ({"repeated": 25, "unlisted": 4}, "13d3142d"),
     350: ({"repeated": 23, "unlisted": 4}, "eff6f248"),
-    400: ({"repeated": 6, "twice": 1, "unlisted": 2}, "32d0da6f"),
-    450: ({"repeated": 20, "unlisted": 7}, "1d4a0a78"),
+    400: ({"repeated": 6, "unlisted": 2}, "6c8e3509"),
+    450: ({"repeated": 20, "twice": 1, "unlisted": 7}, "f1558980"),
     500: ({"repeated": 21, "unlisted": 6}, "11e12d12"),
     550: ({"repeated": 12, "unlisted": 2}, "65d00b65"),
     600: ({"repeated": 19, "twice": 1, "unlisted": 5}, "0e5d1761"),

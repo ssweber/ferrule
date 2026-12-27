@@ -231,11 +231,13 @@ def test_a_return_pin_on_two_lines_draws_its_contacts_once() -> None:
     assert [str(p.pin) for p in net.ports].count("LR1:A2") == 2
 
 
-def test_two_odd_returns_to_one_bank_share_the_terminal_that_the_build_derives() -> None:
+def test_each_return_to_one_bank_passes_a_terminal_of_its_own() -> None:
     built, _, found = one(RETURNS["two loads through contacts to the bank of ret="])
     assert not [f for f in built.findings if f.level == "error"]
-    (derived,) = [g for g in found.glyphs if g.kind == "derived"]
-    assert derived.column > at(found, "LS3")[1]
+    derived = {g.track: g for g in found.glyphs if g.kind == "derived"}
+    assert list(derived) == [at(found, tag)[0] for tag in ("R1", "R2", "R3")]
+    assert len({g.text for g in derived.values()}) == 3
+    assert all(g.column > at(found, "LS3")[1] for g in derived.values())
 
 
 def test_a_line_that_ends_on_another_rail_than_ret_ends_at_a_name() -> None:
@@ -262,7 +264,7 @@ def test_a_contact_that_the_build_could_not_put_on_the_line_is_drawn_with_no_lin
         ("one contact to the right rail", "LS1", "part"),
         ("a normally closed contact and a second contact", "TS1", "part"),
         ("a contact and a terminal", "terminal", "terminal"),
-        ("two loads through contacts to the bank of ret=", "derived", "derived"),
+        ("two loads through contacts to the bank of ret=", "TB-42", "derived"),
         ("a contact to another rail than ret=", "return", "return"),
     ],
 )

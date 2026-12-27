@@ -100,7 +100,7 @@ def test_the_pump_has_no_strip_so_its_terminal_list_is_the_header(pump: BuiltPro
 
 
 def test_a_bank_names_its_jumper_bars_and_a_spare_past_the_last_wire(tmp_path: Path) -> None:
-    built = build_any(tmp_path, loads("A=Bank(4)", 5))[1]
+    built = build_any(tmp_path, loads("A=Bank(4)", 3))[1]
     assert without_ratings(built.findings) == []
     # The Wire column holds only wire numbers. The first row of a terminal names its bars. The
     # bars cover the whole bank, so the spare TB:4 is under one too.
@@ -108,9 +108,7 @@ def test_a_bank_names_its_jumper_bars_and_a_spare_past_the_last_wire(tmp_path: P
         ("1", "P", "P", "to TB:2"),
         ("1", "P", "R1:A1", ""),
         ("2", "P", "R2:A1", "to TB:1, TB:3"),
-        ("2", "P", "R3:A1", ""),
-        ("3", "P", "R4:A1", "to TB:2, TB:4"),
-        ("3", "P", "R5:A1", ""),
+        ("3", "P", "R3:A1", "to TB:2, TB:4"),
         ("4", "", "spare", "to TB:3"),
     ]
 

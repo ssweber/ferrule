@@ -131,8 +131,11 @@ load.
 
 The right rail of a block stands for the place that its `ret=` names.
 When `ret=` names a terminal or a bank of a strip, that place is the
-terminal, or the jumper bar that joins it to others. A line from a
-Return pin joins such a rail only when its wire lands at that place.
+terminal, or the jumper bar that joins it to others. The rail then has the
+name of the strip, such as "TB / N". A line from a Return pin joins such a
+rail only when its wire lands at that place. The line passes the symbol of
+the terminal that its wire lands on, so two wires at one terminal show it
+twice.
 
 The page prints the name of a right rail only when a line joins the rail.
 A Return stub prints the terminal of a `ret=` that its wire lands on. So
@@ -554,7 +557,8 @@ class _Ret:
     a rail or a supply. When `ret=` names a terminal or a bank of a strip,
     `bar` holds the place of each of its terminals (`Screws.one`): the
     terminal, or the jumper bar that joins it to others. Only a wire that
-    ends at one of those places ends at the rail.
+    ends at one of those places ends at the rail. `strip` is the tag of the
+    strip then, and None for a core of a cable.
 
     `output` is the pin of the supply output that `ret=` names, or None.
     """
@@ -564,6 +568,7 @@ class _Ret:
     depth: int
     names: frozenset[NodeId] = frozenset()
     bar: frozenset[NodeId] | None = None
+    strip: str | None = None
     output: PinId | None = None
 
 
@@ -682,9 +687,12 @@ class _Composer:
     rets: list[tuple[_Ret, str]] = field(default_factory=list)
     # The right rails that a line from a Return pin runs into (`_land`).
     onto: set[_Ret] = field(default_factory=set)
-    # The terminal that each `ret=` names alone, and each terminal that the build picks for the
-    # wires of a bank that a `ret=` names.
+    # The terminals and the cores that a `ret=` names, and each terminal that the build picks for
+    # the wires of a bank that a `ret=` names.
     named_returns: set[NodeId] = field(default_factory=set)
+    # The track of the terminal that the line of each return wire passes before the line of a
+    # strip, by the wire and the column of the terminal.
+    passed: dict[tuple[WireId | None, int], int] = field(default_factory=dict)
     cursor: int = 0
     # The tracks of each block, row and end, and how many blocks and rows the walk is inside.
     ranges: list[Range] = field(default_factory=list)
@@ -2039,7 +2047,8 @@ class _Composer:
             text, given = self._ret_name(block.ret, block.body)
             bar = self._bar(block.ret)
             output = self._output(block.ret)
-            ret = _Ret(self._point_of(block.ret), head, depth, given, bar, output)
+            strip = self._strip(block.ret)
+            ret = _Ret(self._point_of(block.ret), head, depth, given, bar, strip, output)
             self.rets.append((ret, text))
         return head, self._under(block.body, ats, top, tall, column, ret, depth, None)
 
@@ -3439,18 +3448,19 @@ class _Composer:
         names: tuple[NodeId, ...] = (),
         output: PinId | None = None,
         outlets: tuple[NodeId, ...] = (),
+        strip: str | None = None,
     ) -> None:
         """Put a name of one line. It stands for *point*, for each of *names*, and for *output*, the pin of a supply.
 
-        *outlets* is as in `Glyph.outlets`.
+        *outlets* is as in `Glyph.outlets`. *strip* is the tag of the strip
+        that a right rail is the power line of.
         """
         token = "arrow" if kind == "arrow" else "name"
         cell = Cell(token, "", len(self.glyphs), 0, Port(None, point, names))
         self.pen.put(track, column, cell)
         wire = self._whole(names, point)
-        self.glyphs.append(
-            Glyph(kind, None, track, column, 1, text, wire=wire, output=output, outlets=outlets)
-        )
+        glyph = Glyph(kind, None, track, column, 1, text, device=strip)
+        self.glyphs.append(replace(glyph, wire=wire, output=output, outlets=outlets))
 
     def _whole(self, names: tuple[NodeId, ...], point: NodeId | None) -> WireId | None:
         """Return the id of the wire that a name draws by itself, or None.
@@ -3657,7 +3667,9 @@ class _Composer:
             if ret in self.onto:
                 column = land + 1 + ret.depth
                 names = tuple(sorted(ret.names))
-                self._put_name(ret.head, column, "rail", text, ret.point, names, ret.output)
+                self._put_name(
+                    ret.head, column, "rail", text, ret.point, names, ret.output, strip=ret.strip
+                )
 
     def _share(self, apart: list[_Return], reached: dict[_Ret, int], land: int) -> None:
         """Draw the returns of *apart*, with one rail for those of one block that share a place.
@@ -3719,13 +3731,17 @@ class _Composer:
 
         The line runs to the right rail of the block when the rail is on
         the pin's point and its name gives the screw that the wire lands
-        on. When the wire lands on another terminal or core, the line draws
-        it before the rail. That terminal stands once on a page, so a second
-        line joins the line into it. When `ret=` names a terminal or a bank
-        of a strip, the line reaches the rail only by a wire that lands on
-        the bar of that terminal or bank (`_Ret.bar`). Such a line whose
-        wire lands on a rail or a supply output of the same point ends at a
-        name of its own. The terminal where a wire lands past a
+        on. When `ret=` names a terminal or a bank of a strip, the line reaches
+        the rail only by a wire that lands on the bar of that terminal or
+        bank (`_Ret.bar`). The line passes the symbol of the terminal that
+        its wire lands on, also when another line passes the same terminal.
+        Two rows can end at one load, which has one return wire. The line of
+        the second row then joins the line of the first before that terminal.
+        Such a line whose wire lands on a rail or a supply output of the same
+        point ends at a name of its own. Under any other `ret=`, a line whose
+        wire lands on a terminal or a core draws it before the rail. That
+        terminal stands once on a page, so a second line joins the line into
+        it. The terminal where a wire lands past a
         pin's pre-made cables, such as a ZIPLink module's, is the exception.
         The pin's line draws it after the cable's core (`_pieces_out`), so it
         stands twice when a row starts from it too. The build reports
@@ -3735,32 +3751,34 @@ class _Composer:
         the rail's. This method draws no such line, and returns it.
         """
         point, track = at.point, at.track
-        far = self.screws.far(pin.wire or self.screws.wire_to(pin.pin, point), pin.pin)
+        wire = pin.wire or self.screws.wire_to(pin.pin, point)
+        far = self.screws.far(wire, pin.pin)
         if ret is not None and _same(point, ret.point):
             lane = land + 1 + ret.depth
             # The rail of a strip's terminal or bank stands for its bar. A rail or a supply output
             # on the same point is not on that bar.
-            unscrewed = far is None or (ret.bar is None and self.screws.text(far) is None)
-            if unscrewed or far in ret.names:
-                self.pen.along(track, at.column, lane, point)
-                self.pen.across(lane, ret.head, track, point)
-                self.onto.add(ret)
-                return None
-            cell = self.pen.find(far, among=lambda at: at[1] == land)
-            if cell is not None:
-                beside = self.pen.tap(cell[0], land, "W", point)
+            start: Column | None = None
+            shared = self.passed.get((wire, land))
+            if ret.bar is None and far is not None:
+                cell = self.pen.find(far, among=lambda c: c[1] == land)
+                shared = cell[0] if cell else None
+            if far is None or far in ret.names or (ret.bar is None and not self.screws.text(far)):
+                start = at.column
+            elif shared is not None:
+                beside = self.pen.tap(shared, land, "W", point)
                 self.pen.along(track, at.column, beside, point)
-                self.pen.across(beside, cell[0], track, point)
+                self.pen.across(beside, shared, track, point)
                 return None
-            barred = ret.bar is None or self.screws.one(far) in ret.bar
-            if (
-                barred
-                and self.screws.terminal(far)
-                and far not in self.ending
-                and not self.pen.find(far)
+            elif self.screws.terminal(far) and (
+                self.screws.one(far) in ret.bar
+                if ret.bar is not None
+                else far not in self.ending and not self.pen.find(far)
             ):
                 self._screw(far, point, track, land, at)
-                self.pen.along(track, land, lane, point)
+                self.passed[wire, land] = track
+                start = land
+            if start is not None:
+                self.pen.along(track, start, lane, point)
                 self.pen.across(lane, ret.head, track, point)
                 self.onto.add(ret)
                 return None
@@ -4299,6 +4317,11 @@ class _Composer:
             return frozenset(self.screws.one(pin.pin) for line in ref.pins for pin in line)
         return None
 
+    def _strip(self, ref: _Ref) -> str | None:
+        """Return the tag of the strip that `ret=` *ref* names a terminal or a bank of, or None."""
+        named = isinstance(ref, BuiltPartRef | BuiltBankRef) and ref.device in self.screws.terminals
+        return ref.device if named else None
+
     def _ret_name(self, ref: _Ref, body: tuple[_Body, ...]) -> tuple[str, frozenset[NodeId]]:
         """Return the name of the right rail that `ret=` names as *ref*, and the screws that it gives."""
         match ref:
@@ -4312,17 +4335,14 @@ class _Composer:
                 name = self._number(point)
                 if not name:
                     return ref.text, frozenset()
-                pins = {pin.pin for line in ref.pins for pin in line}
-                if isinstance(ref, BuiltPartRef) and len(pins) == 1:
-                    (pin,) = pins
-                    if self.screws.terminal(pin) and self.screws.landed(pin):
-                        # The drawing names the terminal, so the rail does too.
-                        self.named_returns.add(pin)
-                        return f"{self.screws.text(pin)} / {name}", frozenset(pins)
                 if isinstance(ref, BuiltBankRef):
-                    # A Return stub gives the terminal of the bank that its wire lands on.
                     self.named_returns |= {pick.terminal for pick in ref.picks}
-                return self.screws.rail(ref, point, name, body, self._cell_of)
+                elif ref.device in self.strips:
+                    self.named_returns |= {pin.pin for line in ref.pins for pin in line}
+                if isinstance(ref, BuiltBankRef) or self._strip(ref):
+                    # Each line to the rail passes its own terminal, so the name gives none.
+                    return f"{ref.device} / {name}", frozenset()
+                return self.screws.rail(ref, point, name, body)
 
 
 # The kind of `Range` that each kind of block, row and end is.
