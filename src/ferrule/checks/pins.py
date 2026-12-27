@@ -881,6 +881,9 @@ def paths_meet(model: Model) -> list[Finding]:
             "if these are one circuit, an Or can state it in one row. If not, land the rows on "
             "terminals or cores that nothing joins"
         )
+        if len(poles := meet.poles) > 1:
+            ends = joined(sorted((model.text(n) for n in poles), key=name_order))
+            hint = f"feed the line sides of {ends} from one point, or land each on its own terminal"
         frames = sorted({c.where for c in meet.rows}, key=_spot)
         found.append(finding("paths-meet", *frames, problem=problem, hint=hint, level="warning"))
     return found

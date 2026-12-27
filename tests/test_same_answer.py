@@ -50,13 +50,16 @@ STATES = {
     "a short": ("rows-joined!", "rows-joined!"),
     "a short while contacts are closed": ("short-when-closed", "short-when-closed"),
     "a short while both contactors are on": ("contactors-both-on", "contactors-both-on"),
+    "one contact": ("", ""),
+    "poles on two lines": ("short-when-closed", "rows-joined!"),
     # No position of the switch or the relay closes both contacts, or a coil never has power.
     "never closed together": ("", ""),
-    "two poles of one contactor": ("", "rows-joined!"),
     # Wires alone join them, or a part is on the way of one of them.
     "two supplies on one wire": ("two-sources!", "rows-joined!"),
     "two supplies": ("supplies-meet", "supplies-meet"),
     "two loops": ("", "rows-joined!"),
+    # The poles of a soft starter are solid-state outputs.
+    "two poles of one soft starter": ("", "rows-joined!"),
 }
 CODES = {code.rstrip("!") for each in STATES.values() for code in each if code} | {"contact-twice"}
 
@@ -76,6 +79,12 @@ POLES = (
     'C3 = Contactor("C3").pin(Return, N1)\nB3 = LimitSwitch("B3")\n'
     "@with power(P), wire(B3): load(C3)\n@with power(P, P, P): feed(C3.poles)\n"
 )
+ONE = "@with power(P), wire({}) as X: ...\n"
+BEHIND = ONE + "@with power(P), wire({}) as Y: ...\n"
+FIRST = "@with power(P, P, P): feed(C4.poles)\n"
+FIRST_C4 = 'C4 = Contactor("C4").spare("coil")\n'
+HAND = 'S1 = Selector("S1", positions="HAND AUTO", contacts="HAND AUTO")\n'
+CB1 = 'CB1 = Breaker("CB1", poles=1)\n'
 OUTPUTS = 'DO1 = TwoCommons("DO1")\n'
 SUPPLY = 'PS1 = PowerSupply("PS1", volts_out="24vdc").pin("L", L1).pin("N", L2).pin(Earth, PE)\n'
 TYPES = """\
@@ -97,6 +106,10 @@ class Meter(Device):
     a = Through("1", "2")
     b = Through("3", "4")
     supply = Load("V", Return("0"), symbol="box")
+@dataclass(kw_only=True)
+class Soft(Device):
+    soft_starter = True
+    poles = Through(("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"), default=True)
 @dataclass(kw_only=True)
 class OwnCT(Device):
     line = Window()
@@ -270,9 +283,62 @@ PAIRS: dict[str, Pair] = {
         ('C3["2T1"]', "D1"),
         ('C3["2T1"]', "D2"),
     ),
+    # The poles close together, so they are one contact with several poles in parallel.
     "two poles of one contactor": (
-        "two poles of one contactor",
+        "one contact",
         POLES,
+        ('C3["2T1"]', ""),
+        ('C3["4T2"]', ""),
+    ),
+    "two poles of one contactor, a fuse after each": (
+        "one contact",
+        POLES + FUSES,
+        ('C3["2T1"]', "D1"),
+        ('C3["4T2"]', "D2"),
+    ),
+    "two poles of one contactor behind a switch": (
+        "one contact",
+        POLES.replace(
+            "wire(B3): load(C3)", "wire(B3): load(C3)\n@with power(P), wire(LS1) as X: ..."
+        ).replace("P, P, P", "X, X, X")
+        + LS,
+        ('C3["2T1"]', ""),
+        ('C3["4T2"]', ""),
+    ),
+    # The line sides are not one point, so LS1 also feeds what LS2 feeds while C3 is on.
+    **{
+        f"two poles of one contactor behind {name}": (
+            "parallel paths",
+            POLES.replace("@with power(P, P, P)", f"{rows}@with power({lines})") + more,
+            ('C3["2T1"]', ""),
+            ('C3["4T2"]', ""),
+        )
+        for name, rows, lines, more in (
+            ("two switches", BEHIND.format("LS1", "LS2"), "X, Y, P", LS),
+            ("two fuses", BEHIND.format("D1", "D2"), "X, Y, P", FUSES),
+            ("a sensor and a switch", BEHIND.format("PX1", "LS2"), "X, Y, P", LS + PX),
+            ("both contacts of a selector", BEHIND.format("S1.hand", "S1.auto"), "X, Y, P", HAND),
+            ("a switch on one line", ONE.format("LS1"), "X, P, P", LS),
+            ("a breaker on one line", ONE.format("CB1"), "X, P, P", CB1),
+            ("a pole of another contactor", FIRST, 'C4["2T1"], P, P', FIRST_C4),
+            ("two poles of another contactor", FIRST, 'C4["2T1"], C4["4T2"], P', FIRST_C4),
+        )
+    },
+    **{
+        f"two poles of one soft starter{name}": (
+            "two poles of one soft starter",
+            f'SS1 = Soft("SS1")\n{more}@with power({lines}): feed(SS1.poles)\n',
+            ('SS1["2T1"]', ""),
+            ('SS1["4T2"]', ""),
+        )
+        for name, more, lines in (
+            ("", "", "P, P, P"),
+            (" behind a switch on one line", LS + ONE.format("LS1"), "X, P, P"),
+        )
+    },
+    "two poles of one contactor on two lines": (
+        "poles on two lines",
+        POLES.replace("P, P, P", "L1, L2, L3"),
         ('C3["2T1"]', ""),
         ('C3["4T2"]', ""),
     ),
@@ -428,11 +494,40 @@ def test_a_pair_has_the_answer_of_its_state_in_every_spelling(tmp_path: Path, na
     for place, sheet in spellings(pair).items():
         found[place] = answer(build(tmp_path, r1 + devices, sheet))
         expected[place] = STATES[state][place.partition(", the other")[0] in AT_TERMINAL]
-        landed = ("two supplies on one wire", "two supplies", "two loops")
+        landed = ("two supplies on one wire", "two loops", "two poles of one soft starter")
         if state in landed and "in each branch" in place:
             # Both rows land on the terminal.
             expected[place] = STATES[state][1]
     assert found == expected
+
+
+@pytest.mark.parametrize(
+    ("ahead", "lines", "paths"),
+    [
+        ("@with power(P, P, P), wire(CB3) as (X, Y, Z): ...\n", "X, Y, Z", ["CB3", "CB3"]),
+        (BEHIND.format("LS1", "LS2"), "X, Y, P", ["LS1", "LS2"]),
+    ],
+)
+def test_the_hint_for_poles_of_one_contactor_names_them(
+    tmp_path: Path, ahead: str, lines: str, paths: list[str]
+) -> None:
+    devices = POLES.replace("@with power(P, P, P)", f"{ahead}@with power({lines})") + LS
+    devices += 'CB3 = Breaker("CB3", poles=3)\n'
+
+    def rows(one: str, two: str) -> str:
+        return f'with power(C3["2T1"]): feed(TB[{one}])\nwith power(C3["4T2"]): feed(TB[{two}])\n'
+
+    (found,) = [f for f in build(tmp_path, devices, rows("9", "9")).findings if f.code in CODES]
+    assert (
+        found.message == f"2 paths from P lead to TB:9: {paths[0]}, C3.poles / {paths[1]}, C3.poles"
+    )
+    assert found.hint == (
+        "feed the line sides of C3:2T1 and C3:4T2 from one point, or land each on its own terminal"
+    )
+    # The reader does the one thing, or the other.
+    one_point = devices.replace(ahead, "").replace(f"power({lines})", "power(P, P, P)")
+    for text, sheet in ((one_point, rows("9", "9")), (devices, rows("9", "10"))):
+        assert answer(build(tmp_path, text, sheet)) == ""
 
 
 # The devices, the rows, and the message and the hint of the error.

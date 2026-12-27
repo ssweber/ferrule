@@ -249,6 +249,18 @@ class PathsMeet:
     more: bool
     outputs: bool
 
+    @property
+    def poles(self) -> set[int]:
+        """The load pins of the main poles of one contactor, when every path passes one of them."""
+        all_pass = set.intersection(*({way.contactor for way in path} for path in self.paths))
+        return {way.to for path in self.paths for way in path if way.contactor in all_pass - {None}}
+
+    @property
+    def one_contact(self) -> bool:
+        """True when the paths start at poles of one contactor, and nothing after them can open."""
+        carried = all(way.carries for path in self.paths for way in path[1:])
+        return carried and len({path[0].to for path in self.paths} & self.poles) == len(self.paths)
+
 
 @dataclass(frozen=True)
 class _Way:
@@ -257,13 +269,17 @@ class _Way:
     It comes through a part, or along a row or a `.pin()`, from the node
     `start`. `start` is None when it comes any other way, such as from a rail
     or through a contactor. `name` is the name of the part, or empty. `solid`
-    is True for a transistor output, such as a sensor's.
+    is True for a transistor output, such as a sensor's. `contactor` is the
+    `id()` of the contactor whose main pole the part is, or None. `carries`
+    is True for a fuse, a breaker and the heaters of an overload.
     """
 
     to: int
     start: int | None = None
     name: str = ""
     solid: bool = False
+    contactor: int | None = None
+    carries: bool = False
 
 
 @dataclass(eq=False)
@@ -985,9 +1001,9 @@ class _Resolver:
 
         When the rows bring different circuits that lead back to one wire
         (`_paths`), the place goes into `paths_meet`, unless every row that
-        reaches the place comes from one `Or` (`one_or`). A place that joins
-        two outputs while some contacts are closed goes into `outputs_meet`
-        instead.
+        reaches the place comes from one `Or` (`one_or`), or the paths are one
+        contact (`PathsMeet.one_contact`). A place that joins two outputs
+        while some contacts are closed goes into `outputs_meet` instead.
 
         A wire of an `Or` that touches a terminal joins two circuits only
         when the rows of that terminal's place are joined. Otherwise the
@@ -1065,7 +1081,8 @@ class _Resolver:
         # contacts between the outputs can never be closed together, there is nothing to warn of.
         for at in sorted(met):
             meet = self._paths(landed[at], first, circuit, ways, parallel[at])
-            if meet and not (meet.outputs or parallel[at].joints or one_or(at)):
+            said = meet and (meet.outputs or one_or(at) or meet.one_contact)
+            if meet and not (said or parallel[at].joints):
                 self.paths_meet.append(meet)
         for each in sorted(whole.values()):
             rows = tuple(c for at in each for c in landed[at])
@@ -1092,7 +1109,8 @@ class _Resolver:
         for a, b in col.poles:
             side = self.feeders.sides[frozenset((a, b))]
             solid = side.kind == "solid-state"
-            ways.append(_Way(b) if side.signals else _Way(b, a, side.text, solid))
+            way = _Way(b, a, side.text, solid, side.contactor, side.carries)
+            ways.append(_Way(b) if side.signals else way)
         for c in col.connections:
             if JOINING[c.kind] == "judged":
                 ways.append(_Way(c.b, c.a))

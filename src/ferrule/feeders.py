@@ -37,8 +37,9 @@ Two rules hold only at a terminal, a bank or a core:
   must not be on at the same time, unless one of them only bypasses a soft
   starter. An overload, a breaker or a fuse may stand between a starter and
   the terminal. The same holds at the line side of a part
-  (`resolve._Resolver._from_starters`). Rows from one pole of a starter,
-  such as two fuses after it, may meet too.
+  (`resolve._Resolver._from_starters`). Rows from one pole of a starter may
+  meet too, such as the rows of two fuses after it. So may rows from several
+  poles of one contactor on one line. The poles of a soft starter may not.
 
 `Feeders` reads what the file asks for and not the points, because the
 resolver asks it before it joins the rows of a place.
@@ -114,6 +115,11 @@ class Side:
             if self.rec is not host or not all(_protects(host, name) for name in own):
                 return None
         return id(host)
+
+    @property
+    def contactor(self) -> int | None:
+        """The `starter` when it is a contactor. The poles of a soft starter are solid-state."""
+        return self.starter if self.kind == "contact" else None
 
     @cached_property
     def carries(self) -> bool:
@@ -514,8 +520,8 @@ class Feeders:
         At a *terminal*, wires alone must not join two supplies. The rows also
         stay out when a supply reaches some of them only, or when no supply
         reaches them and they come from several points. When starters bring all
-        the rows, `starters_meet` decides, unless one pole of a starter brings
-        them all.
+        the rows, `starters_meet` decides, unless they come from one pole of a
+        starter, or from poles of a contactor on one line.
         """
         place, feeds = self._node(rows[0].b), self._landing(rows)
         if len(feeds) < 2:
@@ -536,7 +542,10 @@ class Feeders:
         # Rows from one pole, such as two fuses after it, start at one point.
         poles = [self._starter_poles(feed, place) for feed in feeds]
         if all(poles) and not set.intersection(*poles):
-            return True
+            # The poles of one contactor close together, and would short two lines.
+            lines = {n for on in sides[: len(ways)] for n in on}
+            contactors = {pole.side.contactor for each in poles for pole in each if pole.side}
+            return len(contactors) > 1 or None in contactors or len(lines) != 1
         # Rows that no source reaches must have a point in common that isn't fed from this place.
         common = set.intersection(*map(set, ways)) if ways else {place}
         return not every[0] and (not common or any(place in way for way in ways))
