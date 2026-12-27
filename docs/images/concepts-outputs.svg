@@ -260,7 +260,7 @@ text.xref{font-size:7px}
     <line class="line" x1="144" y1="100.8" x2="158.4" y2="100.8" />
    </g>
    <g class="layer numbers" data-glyph="1" data-device="PLC1">
-    <text class="number" x="129.6" y="97.8" text-anchor="middle">24vdc</text>
+    <text class="number" x="133.2" y="97.8" text-anchor="middle">24vdc</text>
    </g>
   </g>
   <g class="wire" data-wire="PS1:+&gt;24vdc">
@@ -321,7 +321,7 @@ text.xref{font-size:7px}
     <line class="line" x1="237.6" y1="100.8" x2="568.8" y2="100.8" />
    </g>
    <g class="layer numbers" data-glyph="4" data-device="CR1">
-    <text class="number" x="396" y="97.8" text-anchor="middle">105</text>
+    <text class="number" x="389.54" y="97.8" text-anchor="middle">105</text>
    </g>
   </g>
  </g>
@@ -338,7 +338,7 @@ text.xref{font-size:7px}
     <line class="line" x1="144" y1="194.4" x2="172.8" y2="194.4" />
    </g>
    <g class="layer numbers" data-glyph="3" data-device="CR1">
-    <text class="number" x="136.8" y="191.4" text-anchor="middle">101</text>
+    <text class="number" x="133.2" y="191.4" text-anchor="middle">101</text>
    </g>
   </g>
   <g class="cell arrow" data-cell="2,0">
@@ -360,7 +360,7 @@ text.xref{font-size:7px}
     <line class="line" x1="237.6" y1="194.4" x2="568.8" y2="194.4" />
    </g>
    <g class="layer numbers" data-glyph="5" data-device="SV1">
-    <text class="number" x="381.53" y="191.4" text-anchor="middle">106</text>
+    <text class="number" x="389.54" y="191.4" text-anchor="middle">106</text>
    </g>
   </g>
  </g>
@@ -384,7 +384,7 @@ text.xref{font-size:7px}
    <text class="description" x="190.8" y="103.13" text-anchor="middle">Y001</text>
   </g>
   <g class="layer references" data-glyph="1" data-device="PLC1">
-   <rect class="symbol" x="177.47" y="115.48" width="6" height="4" />
+   <rect class="symbol" x="177.47" y="115.47" width="6" height="4" />
    <text class="xref" x="185.47" y="119.81">(5-05)</text>
   </g>
  </g>

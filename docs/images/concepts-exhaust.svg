@@ -264,7 +264,7 @@ text.xref{font-size:7px}
     <line class="line" x1="201.6" y1="100.8" x2="554.4" y2="100.8" />
    </g>
    <g class="layer numbers" data-glyph="4" data-device="TR1">
-    <text class="number" x="327.6" y="97.8" text-anchor="middle">101</text>
+    <text class="number" x="360.34" y="97.8" text-anchor="middle">101</text>
    </g>
   </g>
   <g class="cell arrow" data-cell="0,0">
@@ -376,7 +376,7 @@ text.xref{font-size:7px}
     <line class="line" x1="201.6" y1="194.4" x2="554.4" y2="194.4" />
    </g>
    <g class="layer numbers" data-glyph="5" data-device="M2">
-    <text class="number" x="370.8" y="191.4" text-anchor="middle">110</text>
+    <text class="number" x="360.34" y="191.4" text-anchor="middle">110</text>
    </g>
   </g>
  </g>
@@ -389,7 +389,7 @@ text.xref{font-size:7px}
     <line class="line" x1="201.6" y1="259.2" x2="554.4" y2="259.2" />
    </g>
    <g class="layer numbers" data-glyph="6" data-device="PL4">
-    <text class="number" x="370.8" y="256.2" text-anchor="middle">111</text>
+    <text class="number" x="360.34" y="256.2" text-anchor="middle">111</text>
    </g>
   </g>
  </g>
@@ -447,9 +447,9 @@ text.xref{font-size:7px}
    <circle class="symbol" cx="165.6" cy="194.4" r="1.8" />
    <circle class="symbol" cx="180" cy="194.4" r="1.8" />
    <line class="symbol" x1="167.4" y1="194.4" x2="181.8" y2="199.8" />
-   <line class="symbol" x1="172.8" y1="196.43" x2="172.8" y2="201.83" />
-   <line class="symbol" x1="172.8" y1="201.83" x2="172.8" y2="205.88" />
-   <polyline class="symbol" points="170.1,201.83 172.8,205.88 175.5,201.83" />
+   <line class="symbol" x1="172.8" y1="196.43" x2="172.8" y2="201.82" />
+   <line class="symbol" x1="172.8" y1="201.82" x2="172.8" y2="205.88" />
+   <polyline class="symbol" points="170.1,201.82 172.8,205.88 175.5,201.82" />
   </g>
   <g class="layer labels" data-glyph="2" data-device="TR1">
    <text class="tag" x="172.8" y="189.6" text-anchor="middle">TR1</text>
@@ -529,8 +529,8 @@ text.xref{font-size:7px}
    <circle class="symbol" cx="674.53" cy="238.4" r="1.08" />
    <circle class="symbol" cx="683.17" cy="238.4" r="1.08" />
    <line class="symbol" x1="675.61" y1="238.4" x2="684.25" y2="241.64" />
-   <line class="symbol" x1="678.85" y1="239.62" x2="678.85" y2="242.86" />
-   <polyline class="symbol" points="677.23,245.28 678.85,242.86 680.47,245.28" />
+   <line class="symbol" x1="678.85" y1="239.62" x2="678.85" y2="242.85" />
+   <polyline class="symbol" points="677.23,245.28 678.85,242.85 680.47,245.28" />
    <text class="pin" x="668.21" y="240.4" text-anchor="end">67</text>
    <text class="pin" x="689.49" y="240.4">68</text>
    <text class="xref" x="702.83" y="240.73">(7-32)</text>
@@ -543,7 +543,7 @@ text.xref{font-size:7px}
    <circle class="symbol" cx="165.6" cy="259.2" r="1.8" />
    <circle class="symbol" cx="180" cy="259.2" r="1.8" />
    <line class="symbol" x1="167.4" y1="259.2" x2="181.8" y2="264.6" />
-   <line class="symbol" x1="172.8" y1="261.22" x2="172.8" y2="266.62" />
+   <line class="symbol" x1="172.8" y1="261.23" x2="172.8" y2="266.62" />
    <polyline class="symbol" points="170.1,270.68 172.8,266.62 175.5,270.68" />
   </g>
   <g class="layer labels" data-glyph="3" data-device="M2">

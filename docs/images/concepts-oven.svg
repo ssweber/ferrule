@@ -326,11 +326,11 @@ text.xref{font-size:7px}
     <line class="line" x1="158.4" y1="100.8" x2="568.8" y2="100.8" />
    </g>
    <g class="layer numbers" data-glyph="3" data-device="CR2">
-    <text class="number" x="361.74" y="97.8" text-anchor="middle">119</text>
+    <text class="number" x="363.09" y="97.8" text-anchor="middle">119</text>
    </g>
    <g class="layer marks" data-glyph="3" data-device="CR2">
-    <line class="detail" x1="432.88" y1="104.4" x2="436.48" y2="97.2" />
-    <text class="pin" x="437.48" y="98.56">14 AWG HIGH TEMP</text>
+    <line class="detail" x1="433.55" y1="104.4" x2="437.15" y2="97.2" />
+    <text class="pin" x="438.15" y="98.56">14 AWG HIGH TEMP</text>
    </g>
   </g>
  </g>
@@ -343,11 +343,11 @@ text.xref{font-size:7px}
     <line class="line" x1="158.4" y1="144" x2="568.8" y2="144" />
    </g>
    <g class="layer numbers" data-glyph="4" data-device="CR3">
-    <text class="number" x="361.74" y="141" text-anchor="middle">120</text>
+    <text class="number" x="363.09" y="141" text-anchor="middle">120</text>
    </g>
    <g class="layer marks" data-glyph="4" data-device="CR3">
-    <line class="detail" x1="432.88" y1="147.6" x2="436.48" y2="140.4" />
-    <text class="pin" x="437.48" y="141.76">14 AWG HIGH TEMP</text>
+    <line class="detail" x1="433.55" y1="147.6" x2="437.15" y2="140.4" />
+    <text class="pin" x="438.15" y="141.76">14 AWG HIGH TEMP</text>
    </g>
   </g>
  </g>

@@ -970,27 +970,6 @@ def test_the_loads_stand_at_the_return_rail_halfway_along_the_page(tumbler) -> N
     assert upright.columns[upright.grid.end].end >= STYLE.page_height / 2 - 1e-6
 
 
-@WAYS
-def test_a_wire_number_stands_at_the_middle_of_its_run(tumbler, flow: Flow) -> None:
-    found = sheet_of(tumbler, 6, flow)
-    glyphs = found.grid.glyphs
-    ol1 = next(i for i, g in enumerate(glyphs) if g.text == "OL1")
-    c1 = next(i for i, g in enumerate(glyphs) if g.text == "C1")
-    start, end = found.glyphs[ol1].pin("out", 0), found.glyphs[c1].pin("in", 0)
-    assert start is not None and end is not None
-    (number,) = (put.texts[0] for put in found.puts if found.entries[put.entry].at == AtLead(c1, 0))
-    assert number.text == "17"
-    x, y = found.at(AtLead(c1, 0))
-    assert (number.x, number.y) == (x, y)
-    box = fonts.box(number, STYLE)
-    if flow == UPRIGHT:
-        assert box.y + box.h / 2 == pytest.approx((start.y + end.y) / 2)
-        assert box.x > start.x
-    else:
-        assert x == pytest.approx((start.x + end.x) / 2)
-        assert box.y + box.h <= start.y
-
-
 def test_the_numbers_of_the_lines_of_one_glyph_stand_one_over_the_other(tumbler) -> None:
     found = sheet_of(tumbler, 2)
     t1 = next(i for i, g in enumerate(found.grid.glyphs) if g.text == "T1")

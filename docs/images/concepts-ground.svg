@@ -360,7 +360,7 @@ text.xref{font-size:7px}
     <line class="line" x1="273.6" y1="93.6" x2="554.4" y2="93.6" />
    </g>
    <g class="layer numbers" data-glyph="10" data-device="MTR1">
-    <text class="number" x="397.7" y="90.6" text-anchor="middle">121</text>
+    <text class="number" x="403.41" y="90.6" text-anchor="middle">121</text>
    </g>
   </g>
  </g>
@@ -395,7 +395,7 @@ text.xref{font-size:7px}
     <line class="line" x1="273.6" y1="108" x2="554.4" y2="108" />
    </g>
    <g class="layer numbers" data-glyph="10" data-device="MTR1">
-    <text class="number" x="397.7" y="105" text-anchor="middle">122</text>
+    <text class="number" x="403.41" y="105" text-anchor="middle">122</text>
    </g>
   </g>
  </g>
@@ -430,7 +430,7 @@ text.xref{font-size:7px}
     <line class="line" x1="273.6" y1="122.4" x2="554.4" y2="122.4" />
    </g>
    <g class="layer numbers" data-glyph="10" data-device="MTR1">
-    <text class="number" x="397.7" y="119.4" text-anchor="middle">123</text>
+    <text class="number" x="403.41" y="119.4" text-anchor="middle">123</text>
    </g>
   </g>
  </g>
@@ -455,7 +455,7 @@ text.xref{font-size:7px}
     <line class="line" x1="172.8" y1="151.2" x2="187.2" y2="151.2" />
    </g>
    <g class="layer numbers" data-glyph="9" data-device="X1">
-    <text class="number" x="129.6" y="148.2" text-anchor="middle">PE</text>
+    <text class="number" x="127.06" y="148.2" text-anchor="middle">PE</text>
    </g>
   </g>
   <g class="wire" data-wire="X1:PE&gt;W1:GNYE">
@@ -481,7 +481,7 @@ text.xref{font-size:7px}
     <line class="line" x1="576" y1="129.6" x2="576" y2="151.2" />
    </g>
    <g class="layer numbers" data-glyph="11" data-device="MTR1">
-    <text class="number" x="397.7" y="148.2" text-anchor="middle">PE</text>
+    <text class="number" x="403.41" y="148.2" text-anchor="middle">PE</text>
    </g>
   </g>
   <g class="layer labels" data-glyph="8">

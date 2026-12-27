@@ -39,6 +39,7 @@ from ferrule.scene import (
     Shape,
     Text,
 )
+from ferrule.strokes import num
 from ferrule.style import PRESETS, Style
 from ferrule.svg import svg
 
@@ -541,3 +542,10 @@ def test_the_pages_draw_when_the_build_cannot_read_the_tables_of_the_fonts(
     assert sorted(held) == ["/F1", "/F2", "/F3"]
     font = held["/F1"]
     assert not {"/Widths", "/FirstChar", "/LastChar", "/FontDescriptor"} & set(font)
+
+
+def test_a_value_halfway_between_two_hundredths_prints_the_same_after_a_rounding_error() -> None:
+    """`sum()` rounds differently in Python 3.11 and in later versions."""
+    for half in (399.025, 127.065, 433.815, 478.075):
+        assert num(half - 1e-12) == num(half) == num(half + 1e-12)
+    assert num(0.1234567, 6) == "0.123457"

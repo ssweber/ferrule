@@ -351,7 +351,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="93.6" x2="547.2" y2="93.6" />
    </g>
    <g class="layer numbers" data-glyph="6" data-device="MTR2">
-    <text class="number" x="401.3" y="90.6" text-anchor="middle">124</text>
+    <text class="number" x="393.39" y="90.6" text-anchor="middle">124</text>
    </g>
   </g>
  </g>
@@ -376,7 +376,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="108" x2="547.2" y2="108" />
    </g>
    <g class="layer numbers" data-glyph="6" data-device="MTR2">
-    <text class="number" x="401.3" y="105" text-anchor="middle">125</text>
+    <text class="number" x="393.39" y="105" text-anchor="middle">125</text>
    </g>
   </g>
  </g>
@@ -401,7 +401,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="122.4" x2="547.2" y2="122.4" />
    </g>
    <g class="layer numbers" data-glyph="6" data-device="MTR2">
-    <text class="number" x="401.3" y="119.4" text-anchor="middle">126</text>
+    <text class="number" x="393.39" y="119.4" text-anchor="middle">126</text>
    </g>
   </g>
  </g>
@@ -422,7 +422,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="187.2" x2="554.4" y2="187.2" />
    </g>
    <g class="layer numbers" data-glyph="9" data-device="AM1">
-    <text class="number" x="352.8" y="184.2" text-anchor="middle">127</text>
+    <text class="number" x="393.39" y="184.2" text-anchor="middle">127</text>
    </g>
   </g>
  </g>
@@ -443,7 +443,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="201.6" x2="554.4" y2="201.6" />
    </g>
    <g class="layer numbers" data-glyph="9" data-device="AM1">
-    <text class="number" x="352.8" y="198.6" text-anchor="middle">128</text>
+    <text class="number" x="393.39" y="198.6" text-anchor="middle">128</text>
    </g>
   </g>
  </g>
@@ -464,7 +464,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="252" x2="554.4" y2="252" />
    </g>
    <g class="layer numbers" data-glyph="10" data-device="AM2">
-    <text class="number" x="352.8" y="249" text-anchor="middle">129</text>
+    <text class="number" x="393.39" y="249" text-anchor="middle">129</text>
    </g>
   </g>
  </g>
@@ -485,7 +485,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="266.4" x2="554.4" y2="266.4" />
    </g>
    <g class="layer numbers" data-glyph="10" data-device="AM2">
-    <text class="number" x="352.8" y="263.4" text-anchor="middle">130</text>
+    <text class="number" x="393.39" y="263.4" text-anchor="middle">130</text>
    </g>
   </g>
  </g>

@@ -92,5 +92,7 @@ def dashes(points: Sequence[tuple[float, float]], pen: Pen) -> list[float]:
 
 def num(value: float, places: int = 2) -> str:
     """Return *value* with at most *places* decimals and no trailing zeros, such as "12.5"."""
-    text = f"{value:.{places}f}".rstrip("0").rstrip(".")
+    # `sum()` rounds differently in Python 3.11 and in later versions, so a value halfway between
+    # two hundredths can lie just above or just below it. Rounding first prints it the same in both.
+    text = f"{round(value, 6):.{places}f}".rstrip("0").rstrip(".")
     return "0" if text in ("-0", "") else text

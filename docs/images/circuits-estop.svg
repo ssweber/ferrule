@@ -307,7 +307,7 @@ text.xref{font-size:7px}
     <line class="line" x1="417.6" y1="93.6" x2="568.8" y2="93.6" />
    </g>
    <g class="layer numbers" data-glyph="10" data-device="SR1">
-    <text class="number" x="324" y="90.6" text-anchor="middle">24vdc</text>
+    <text class="number" x="445.84" y="90.6" text-anchor="middle">24vdc</text>
    </g>
   </g>
   <g class="wire" data-wire="24vdc&gt;SR1:23">
@@ -408,7 +408,7 @@ text.xref{font-size:7px}
     <line class="line" x1="417.6" y1="136.8" x2="568.8" y2="136.8" />
    </g>
    <g class="layer numbers" data-glyph="11" data-device="K1">
-    <text class="number" x="356.4" y="133.8" text-anchor="middle">4</text>
+    <text class="number" x="445.84" y="133.8" text-anchor="middle">4</text>
    </g>
   </g>
  </g>
@@ -445,7 +445,7 @@ text.xref{font-size:7px}
     <line class="line" x1="417.6" y1="194.4" x2="568.8" y2="194.4" />
    </g>
    <g class="layer numbers" data-glyph="12" data-device="K2">
-    <text class="number" x="356.4" y="191.4" text-anchor="middle">5</text>
+    <text class="number" x="445.84" y="191.4" text-anchor="middle">5</text>
    </g>
   </g>
  </g>
@@ -468,7 +468,7 @@ text.xref{font-size:7px}
     <line class="line" x1="172.8" y1="302.4" x2="187.2" y2="302.4" />
    </g>
    <g class="layer numbers" data-glyph="4" data-device="ES1">
-    <text class="number" x="176.4" y="299.4" text-anchor="middle">6</text>
+    <text class="number" x="173.25" y="299.4" text-anchor="middle">6</text>
    </g>
   </g>
   <g class="wire" data-wire="SR1:S11&gt;SR1:S52">
@@ -496,7 +496,7 @@ text.xref{font-size:7px}
     <line class="line" x1="417.6" y1="252" x2="568.8" y2="252" />
    </g>
    <g class="layer numbers" data-glyph="13" data-device="SR1">
-    <text class="number" x="367.2" y="249" text-anchor="middle">6</text>
+    <text class="number" x="445.84" y="249" text-anchor="middle">6</text>
    </g>
   </g>
  </g>
@@ -539,7 +539,7 @@ text.xref{font-size:7px}
     <line class="line" x1="417.6" y1="302.4" x2="568.8" y2="302.4" />
    </g>
    <g class="layer numbers" data-glyph="14" data-device="SR1">
-    <text class="number" x="403.2" y="299.4" text-anchor="middle">7</text>
+    <text class="number" x="445.84" y="299.4" text-anchor="middle">7</text>
    </g>
   </g>
  </g>
@@ -578,7 +578,7 @@ text.xref{font-size:7px}
     <line class="line" x1="417.6" y1="352.8" x2="568.8" y2="352.8" />
    </g>
    <g class="layer numbers" data-glyph="14" data-device="SR1">
-    <text class="number" x="486" y="349.8" text-anchor="middle">10</text>
+    <text class="number" x="445.84" y="349.8" text-anchor="middle">10</text>
    </g>
   </g>
  </g>
@@ -595,7 +595,7 @@ text.xref{font-size:7px}
     <line class="line" x1="172.8" y1="417.6" x2="187.2" y2="417.6" />
    </g>
    <g class="layer numbers" data-glyph="9" data-device="ES1">
-    <text class="number" x="165.6" y="414.6" text-anchor="middle">11</text>
+    <text class="number" x="173.25" y="414.6" text-anchor="middle">11</text>
    </g>
   </g>
  </g>
@@ -624,7 +624,7 @@ text.xref{font-size:7px}
     <line class="line" x1="417.6" y1="417.6" x2="568.8" y2="417.6" />
    </g>
    <g class="layer numbers" data-glyph="15" data-device="SR1">
-    <text class="number" x="392.4" y="414.6" text-anchor="middle">12</text>
+    <text class="number" x="445.84" y="414.6" text-anchor="middle">12</text>
    </g>
   </g>
  </g>

@@ -48,6 +48,10 @@ boxes leave more free room. Two texts can get narrower:
   That text goes back to the room of its own bands (`_Placer._settled`).
 - A comment takes the room that the columns leave, and a box is part of a column.
 
+Then the wire numbers of the page move along their runs, so that they stand
+in few places (`ferrule.grid.numbers`). The mark of a wire moves with its
+number, and nothing else moves.
+
 Last comes the mark of each mechanical interlock, between things that have
 their place (`ferrule.grid.links`). It moves nothing. A description that
 stands between the two contactors gets no free room beside its glyph, so it
@@ -84,10 +88,11 @@ names of the outputs of a load, such as X1 of a transformer, stand in the
 band past it. The rail of a page stands elsewhere when the page's circuits,
 or its lists and comments, are too long for that place (`_Placer._stretch`).
 In any other style, the column where the rows end stands halfway along
-the page or further. A wire number stands at the middle of its run:
+the page or further. A wire number gets its room at the middle of its run:
 the straight line into a glyph, back to the pin, the corner or the hop
 where it starts. The numbers of the lines of one glyph stand one over
-the other, at the middle of the shortest of those runs.
+the other, at the middle of the shortest of those runs. They stay one over
+the other when the numbers of the page line up.
 An arrow to another sheet stands in the column of the loads too. Where
 `Labels.arrow_over_text` is True, it ends early, and its text stands
 between the arrow and the loads (`_Placer._raise_arrows`).
@@ -242,6 +247,7 @@ from ferrule.grid.layers import (
 )
 from ferrule.grid.links import linked
 from ferrule.grid.lists import Listed, Row, column_widths, lay_list
+from ferrule.grid.numbers import lined_up
 from ferrule.grid.symbol import name_mark, over_text, roomy, spread, symbol
 from ferrule.labels import labels_of
 from ferrule.scene import TOUCH, Box, Line, Polyline, Rect, Shape, Text, struck
@@ -459,7 +465,7 @@ def place(grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None
     """
     placer, page = _fitting(grid, tuple(entries), style, room)
     assert page is not None
-    found = _linked(page)
+    found = _linked(_numbered(page))
     return replace(found, problems=(*placer.problems, *_crowded(found)))
 
 
@@ -785,6 +791,36 @@ def _linked(placed: Placed) -> Placed:
     if not any(entry.layer == "links" for entry in placed.entries):
         return placed
     return linked(placed, [box for box, _, _ in wires(placed)])
+
+
+def _numbered(placed: Placed) -> Placed:
+    """Return *placed* with its wire numbers in few places along the lines (`ferrule.grid.numbers`).
+
+    A number that crowds something after its move goes back, and the others
+    line up again.
+    """
+    lines = [box for box, _, _ in wires(placed)]
+    for put in placed.puts:
+        if isinstance(placed.entries[put.entry].at, AtBox):
+            lines += _sides(symbols.ink(list(put.shapes), placed.style))
+    stay: set[int] = set()
+    while True:
+        found = lined_up(placed, lines, stay)
+        # The glyph of each number and each mark that moved, by its entry.
+        moved = {
+            now.entry: at.glyph
+            for was, now in zip(placed.puts, found.puts, strict=True)
+            if now != was and isinstance(at := placed.entries[now.entry].at, OnGlyph)
+        }
+        near = {
+            glyph
+            for each in overlaps(found)
+            for glyph in (moved.get(each.entry), moved.get(each.other), each.glyph)
+        }
+        crowded = {glyph for glyph in moved.values() if glyph in near}
+        if not crowded:
+            return found
+        stay |= crowded
 
 
 def _cell(placed: Placed, index: int) -> tuple[int, int]:
@@ -1919,7 +1955,8 @@ class _Placer:
 
         The place counts from pin "in" of line 0. The number stands at
         the middle of its run, beside the line as the labels of the flow
-        say (`ferrule.labels.Labels.number`).
+        say (`ferrule.labels.Labels.number`). It can move along the run
+        once the whole page is placed (`_numbered`).
         """
         st = self.st
         glyph = self.grid.glyphs[index]

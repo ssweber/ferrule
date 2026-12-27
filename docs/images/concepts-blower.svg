@@ -366,7 +366,7 @@ text.xref{font-size:7px}
     <line class="line" x1="309.6" y1="108" x2="568.8" y2="108" />
    </g>
    <g class="layer numbers" data-glyph="5" data-device="M3">
-    <text class="number" x="435.6" y="105" text-anchor="middle">113</text>
+    <text class="number" x="416.81" y="105" text-anchor="middle">113</text>
    </g>
   </g>
   <g class="wire" data-wire="LS2:14&gt;SS1:14">
@@ -417,7 +417,7 @@ text.xref{font-size:7px}
     <line class="line" x1="309.6" y1="252" x2="568.8" y2="252" />
    </g>
    <g class="layer numbers" data-glyph="6" data-device="PL5">
-    <text class="number" x="356.4" y="249" text-anchor="middle">114</text>
+    <text class="number" x="416.81" y="249" text-anchor="middle">114</text>
    </g>
   </g>
  </g>
@@ -452,7 +452,7 @@ text.xref{font-size:7px}
    <text class="pin" x="224.2" y="115">14</text>
   </g>
   <g class="layer labels" data-glyph="1" data-device="SS1">
-   <text class="pin" x="205.33" y="99.88" text-anchor="end">H</text>
+   <text class="pin" x="205.32" y="99.88" text-anchor="end">H</text>
   </g>
   <g class="layer labels" data-glyph="1" data-device="SS1">
    <text class="pin" x="208.8" y="92.4" text-anchor="middle">O</text>
@@ -555,7 +555,7 @@ text.xref{font-size:7px}
    <text class="pin" x="224.2" y="187">24</text>
   </g>
   <g class="layer labels" data-glyph="2" data-device="SS1">
-   <text class="pin" x="205.33" y="171.88" text-anchor="end">H</text>
+   <text class="pin" x="205.32" y="171.88" text-anchor="end">H</text>
   </g>
   <g class="layer labels" data-glyph="2" data-device="SS1">
    <text class="pin" x="208.8" y="164.4" text-anchor="middle">O</text>

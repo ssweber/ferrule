@@ -402,8 +402,10 @@ PAPERS: dict[str, Paper] = {
 class LabelStyle:
     """Where the grid of `ferrule.grid` prints pin names and terminals, and wire numbers beside them.
 
-    A wire number stands at the middle of its run of line, beside the
-    line: over a level line, and left or right of an upright one.
+    A wire number stands in the middle half of its run of line, where it
+    lines up with other numbers of the page (`ferrule.grid.numbers`). It
+    stands beside the line: over a level line, and left or right of an
+    upright one.
 
     `upright_pins` says which side of an upright line the pin names of a
     part stand on. With "left", the tag and the description stand left of
