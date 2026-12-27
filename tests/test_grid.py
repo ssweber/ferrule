@@ -48,7 +48,7 @@ from once import (
 )
 from random_shapes import drawings, nestings
 from stamps import count_faults, exact_way, leg_faults, link_faults, links_of, sheet_faults
-from terminal_faults import PROBE_FAULTS, REPEATED_CONTACT, assert_faults, sensor_faults
+from terminal_faults import unexpected
 from test_build import build_text
 from texts import printed, wire_id_of
 from ways import STYLES
@@ -725,7 +725,7 @@ def _limit(
 def problems(built: BuiltProject, removals: bool = True, sample: int | None = None) -> list[object]:
     """Return what the check and the rules find on every ladder sheet of *built*.
 
-    The list holds what `check()` and `flaws()` report, and each wire that
+    The list holds what `unexpected()` and `flaws()` report, and each wire that
     a sheet draws and whose `BuiltWire.sheets` leave it out (`sheet_faults()`).
     With *removals*, it holds each glyph that the check must miss and does
     not, too, of the *sample* glyphs that `holes()` takes away. That part
@@ -735,7 +735,7 @@ def problems(built: BuiltProject, removals: bool = True, sample: int | None = No
     sheets: dict[int, Grid] = {}
     for sheet in ladders(built):
         found = sheets[sheet.number] = grid(built, sheet)
-        out += check(found, built, sheet)
+        out += unexpected([found], built, sheet)
         out += flaws(found, built, sheet)
     out += sheet_faults(built, sheets)
     out += spares_once(list(sheets.values()), built)
@@ -1002,7 +1002,9 @@ def test_a_port_must_list_its_wire_even_when_the_line_is_whole() -> None:
     assert cell.w and cell.w.wire in cell.w.wires
     bare = replace(cell, w=replace(cell.w, wires=()))
     wrong = replace(found, cells={**found.cells, at: bare})
-    assert check(wrong, built, sheet) == [Fault("unlisted", "P>R1:A1 at R1:A1", at, found.label)]
+    assert check(wrong, built, sheet) == [
+        Fault("unlisted", "P>R1:A1 into R1:A1", at, found.label, ends=(PinId("R1", "A1"),))
+    ]
 
 
 def test_no_net_of_a_sheet_holds_two_points(tumbler):
@@ -1029,12 +1031,10 @@ def test_one_symbol_fewer_of_a_repeated_terminal_is_no_new_fault() -> None:
 # ── The check is sound ────────────────────────────────────────────────
 
 
-def _mutations_are_reported(built: BuiltProject, style: Style = STYLE, *, probe: str = "") -> None:
+def _mutations_are_reported(built: BuiltProject, style: Style = STYLE) -> None:
     for sheet in ladders(built):
         found = composed(built, sheet, style)
-        before = check(found, built, sheet)
-        assert_faults(before, PROBE_FAULTS.get(probe, []))
-        known = set(before)
+        assert check(found, built, sheet) == []
 
         for at, cell in found.cells.items():
             # A line into a part from above or below, and a W port that loses its wire or
@@ -1050,19 +1050,19 @@ def _mutations_are_reported(built: BuiltProject, style: Style = STYLE, *, probe:
                 changed += [replace(cell, w=replace(cell.w, wire=w)) for w in (None, other_wire)]
             for other in changed:
                 more = {**found.cells, at: other}
-                assert fresh(check(replace(found, cells=more), built, sheet), known), (at, other)
+                assert check(replace(found, cells=more), built, sheet), (at, other)
             if cell.token != "wire":
                 continue
             fewer = {k: v for k, v in found.cells.items() if k != at}
-            assert fresh(check(replace(found, cells=fewer), built, sheet), known), at
+            assert check(replace(found, cells=fewer), built, sheet), at
             for side in SIDES:
                 if side not in cell.sides:
                     sides = "".join(s for s in SIDES if s in cell.sides or s == side)
                     more = {**found.cells, at: replace(cell, sides=sides)}
-                    assert fresh(check(replace(found, cells=more), built, sheet), known), (at, side)
+                    assert check(replace(found, cells=more), built, sheet), (at, side)
         for i, stub in enumerate(found.stubs):
             fewer_stubs = found.stubs[:i] + found.stubs[i + 1 :]
-            assert fresh(check(replace(found, stubs=fewer_stubs), built, sheet), known), stub
+            assert check(replace(found, stubs=fewer_stubs), built, sheet), stub
 
 
 def test_the_check_reports_every_wire_cell_taken_away_and_every_side_opened(tumbler):
@@ -1079,7 +1079,7 @@ MUTATED = (
 
 @pytest.mark.parametrize("name", MUTATED)
 def test_the_check_reports_every_mutation_of_a_probe(tmp_path: Path, name: str) -> None:
-    _mutations_are_reported(build_text(tmp_path, probes.SOURCES[name], "panel.py")[1], probe=name)
+    _mutations_are_reported(build_text(tmp_path, probes.SOURCES[name], "panel.py")[1])
 
 
 def test_the_check_reports_a_load_that_the_page_leaves_out() -> None:
@@ -1118,7 +1118,7 @@ def test_the_check_reports_the_row_of_the_second_of_two_rails_with_one_name() ->
     (sheet,) = ladders(built)
     grids = [page.placed.grid for page in package(built).pages if page.number == sheet.number]
     assert check_pages(grids, built, sheet) == [
-        Fault("unlisted", "L1>R2:A1 at R2:A1", (3, 1), "2"),
+        Fault("unlisted", "L1>R2:A1 into R2:A1", (3, 1), "2", ends=(PinId("R2", "A1"),)),
         Fault("undrawn", "the line of L1>R2:A1 at R2:A1", (3, 1), "2"),
         Fault("undrawn", "L1>R2:A1", (3, 1), "2"),
     ]
@@ -1332,7 +1332,7 @@ def _same_in_both_orders(first: BuiltProject, second: BuiltProject) -> None:
     assert _wires(first) == _wires(second)
     assert sorted(f.code for f in first.findings) == sorted(f.code for f in second.findings)
     (one,), (other,) = ladders(first), ladders(second)
-    assert_faults(problems(second, removals=False), sensor_faults(second, other))
+    assert problems(second, removals=False) == []
     assert shown(grid(first, one)) == shown(grid(second, other))
 
 
@@ -1504,8 +1504,7 @@ REMOVALS = {*_ALWAYS, *sorted(set(SHAPES) - _ALWAYS)[::12]}
 )
 def test_the_shape_composes_to_a_grid_that_checks_clean(name: str) -> None:
     built = ferrule.build(shapes._record(SHAPES[name]))
-    expected = [f for sheet in ladders(built) for f in sensor_faults(built, sheet)]
-    assert_faults(problems(built, removals=name in REMOVALS), expected)
+    assert problems(built, removals=name in REMOVALS) == []
 
 
 @pytest.mark.parametrize("name", sorted(OVERLAPS))
@@ -1555,7 +1554,7 @@ PROBES = sorted(set(probes.TEXTS) - {"ODD"})
 def test_the_probe_composes_to_a_grid_that_checks_clean(tmp_path: Path, name: str) -> None:
     built = build_text(tmp_path, probes.SOURCES[name], "panel.py")[1]
     assert ladders(built)
-    assert_faults(problems(built), PROBE_FAULTS.get(name, []))
+    assert problems(built) == []
 
 
 @pytest.mark.parametrize("name", PROBES)
@@ -1643,8 +1642,9 @@ def test_a_contact_named_twice_draws_twice() -> None:
     built, found = _one("    with power(P, ret=N1):\n        with wire(Or(LS1, LS1)): load(R1)\n")
     assert [g.text for g in found.glyphs].count("LS1") == 2
     (sheet,) = ladders(built)
-    # Both branches claim the same incoming wire (#304, step 7).
-    assert_faults(check(found, built, sheet), REPEATED_CONTACT)
+    assert [(f.kind, f.text) for f in check(found, built, sheet)] == [
+        ("repeated", "P>LS1:13 into LS1:13")
+    ]
     assert flaws(found, built, sheet) == []
 
 

@@ -689,6 +689,12 @@ def test_each_wire_of_an_output_is_on_its_line(
 
 
 @pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+def test_a_block_from_a_bank_that_another_sheet_feeds_needs_no_jumper_bar(style: Style) -> None:
+    """The drawing of issue #561. The bars of TC are in the terminal list and on no line."""
+    test_each_wire_of_an_output_is_on_its_line(OTHERS["a bank"], 1, False, False, style)
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
 def test_an_output_that_a_ground_row_of_another_sheet_grounds_is_cited(style: Style) -> None:
     rows = 'with Sheet("B"):\n    with power(T1["X2"]): feed(PE)\n'
     rows += '    with power(T1["X1"], ret=T1["X2"]): load(LT1)\n'

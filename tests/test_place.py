@@ -24,7 +24,7 @@ from typing import Any, cast, get_args
 import pytest
 import test_shapes as shapes
 from crossed import cross
-from terminal_faults import assert_pages
+from terminal_faults import unexpected
 from test_build import build_text
 from test_cables import MISTAKE_DRAWINGS
 from test_grid import PUMP, SAMPLED_SHAPES, SHAPES, TUMBLER, flaws, ladders
@@ -1221,7 +1221,7 @@ def test_the_check_agrees_with_the_stubs_that_the_symbols_carry(name: str) -> No
         built = ferrule.build(ferrule.record({"tumbler": TUMBLER, "pump": PUMP}[name]))
     for sheet in ladders(built):
         found = placed(built, sheet, STYLE).grid
-        assert_pages([found], built, sheet)
+        assert unexpected([found], built, sheet) == []
         assert flaws(found, built, sheet) == []
 
 

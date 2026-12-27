@@ -17,7 +17,7 @@ import page_checks
 import pytest
 import test_shapes as shapes
 from once import plugged_in, premade_rules
-from terminal_faults import assert_pages
+from terminal_faults import unexpected
 from test_build import build_text
 from test_cable_drawing import PLUGS
 from test_grid import ladders
@@ -201,7 +201,7 @@ def check_clean(built: BuiltProject, known: Sequence[str] = ()) -> None:
         pages = package(built, style)
         for sheet in ladders(built):
             grids = [p.placed.grid for p in pages.pages if p.number == sheet.number]
-            assert_pages(grids, built, sheet)
+            assert unexpected(grids, built, sheet) == []
         assert premade_rules([p.placed.grid for p in pages.pages], built) == []
 
 

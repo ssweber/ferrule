@@ -232,7 +232,9 @@ def drawn_twice(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
 def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     """Return each wire of *sheet* that the pages of *pages* draw nowhere, as a sentence.
 
-    The wires of a sheet are those that it draws (`drawing_sheets`). A block that starts
+    The wires of a sheet are those that it draws (`drawing_sheets`), without
+    the jumper bars. The check of `ferrule.grid.nets` asks for no bar either,
+    because the terminal list shows them. A block that starts
     nothing asks for no wire (`ferrule.grid.started`). The pages draw a
     wire when a reader can follow it from a port of one end to a port of
     the other. The reader follows lines, the names and the stubs of a
@@ -328,7 +330,8 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
     out = []
     drawing = drawing_sheets(started(built))
     for wire in sorted(built.wires, key=lambda w: w.id):
-        if sheet.number not in drawing[wire.id]:
+        # The line between two terminals of a jumper bar can stand for several bars.
+        if wire.kind == "bar" or sheet.number not in drawing[wire.id]:
             continue
         start, end = wire.drawn or (wire.start, wire.end)
         if not reaches(ends(wire, start), ends(wire, end)):

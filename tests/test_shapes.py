@@ -50,7 +50,7 @@ from pinned_shapes import PINNED
 from probes import bank_blocks
 from random_shapes import drawings
 from stamps import count_faults, leg_faults
-from terminal_faults import assert_pages
+from terminal_faults import unexpected
 from test_banks import loads
 from windows import WINDOWS
 
@@ -1409,7 +1409,7 @@ def check_grid(text: str, style: Style = STYLE) -> None:
         if sheet.blocks:
             grids = [page.placed.grid for page in pages]
             whole = composed(built, sheet, style, apart=grids[0].apart)
-            assert_pages(grids, built, sheet)
+            assert unexpected(grids, built, sheet) == []
             assert count_faults(grids, whole) == [], labels
             assert undrawn(grids, built, sheet) == [], labels
             assert shared_faults(grids, built, sheet) == [], labels

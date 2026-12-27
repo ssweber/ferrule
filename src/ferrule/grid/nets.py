@@ -71,11 +71,11 @@ arrow that the sheet draws as one page. Each fault is one of these:
 - "unplaced": a terminal symbol for a terminal that the build did not
   place on the sheet.
 - "unlisted": a port claims a wire that its list of drawn ends omits.
+- "repeated": a wire that the sheet draws twice. Two cells bring it in, or
+  one line leaves two symbols of a terminal or a core. Two device pins that
+  share the lead of a wire can each draw it.
 - "strayed": the line of a device's wire ends at the wrong terminal of the
-  right jumper bar.
-- "barless": a line between two terminals of a jumper bar that stands for
-  no wire, and for no bar whose terminals the sheet draws. The rules for
-  these two follow the rules for a stretch.
+  right jumper bar. The rule follows the rules for a stretch.
 - "misjoined": the line of a ground row that runs up to the wrong symbol
   (`Glyph.joins`). The symbol is of the device of the earth pin, it has an
   earth pin, and it stands over the end of the line with nothing between.
@@ -166,9 +166,9 @@ reads the build through `ferrule.grid.started`, and through
     each odd return that ends on it, right of the column where the rows
     end. A drawing can name the same contact a second time, which the
     build reports, and those other cells of the pin need no such net.
-- A port whose `Port.wire` is set has that wire in `Port.wires` too. The
-  net of the port holds both ends of each wire in `Port.wires`.
-  A port of a stub counts too.
+- The first cell that brings in a wire (`Port.wire`) has it in `Port.wires`
+  too, and no other cell brings it in. The net of a port holds both ends of
+  each wire in `Port.wires`. A port of a stub counts too.
 - The line of each wire that the build draws on the sheet
   (`drawing_sheets`). The rows of the sheet draw it (`BuiltWire.sheets`),
   or only a free pin that the sheet draws does (`BuiltFreePin.alone`).
@@ -225,28 +225,21 @@ too, for the line that leaves it.
 Each row that uses a bank starts at the rail, though the jumper bar can feed
 its terminal with no wire from the rail to it. So a line from a head
 is right at each terminal of a bar that the head feeds, whatever stands at
-the head. Two terminals that are fed this way need no line between them.
-Two rules tell the terminals apart (`Screws.exact`):
+the head. Two terminals that are fed this way need no line between them. A
+line between two terminals of one bar stands for the bar, also when it
+passes terminals that the sheet does not draw.
 
-- The wire of a device in a row lands on one terminal, and a line has to
-  join the device to that terminal. More lines to other terminals of the bar
-  are right. When the lines join the device only to other terminals, the
-  wire is "strayed". A name that gives a terminal counts as that terminal,
-  such as "TB-1 / P".
-- A line can join terminals of one bar with nothing on it that feeds the
-  bar: no pin with a wire into the bar, and no name that is a head. The
-  line then stands for a wire between two of the terminals, or for the bars
-  between them. For the bars, the sheet has to draw each terminal that a
-  wire ends at between the two. Otherwise the line is "barless". A line
-  from TB:1 to TB:4 is one example, when TB:2 is drawn only on another
-  sheet. A reader takes it for one jumper from TB:1 to TB:4. How such a
-  line should look is an open question of issue #304.
+The wire of a device in a row lands on one terminal, and a line has to
+join the device to that terminal (`Screws.exact`). More lines to other
+terminals of the bar are right. When the lines join the device only to
+other terminals, the wire is "strayed". A name that gives a terminal counts
+as that terminal, such as "TB-1 / P".
 
 Any other name or arrow where a line ends feeds nothing, because the line
 goes on from there to another place.
 
-The plug pins whose wires land on one flying lead stay one place in both
-rules, because a field box has one wire for the lead.
+The plug pins whose wires land on one flying lead stay one place in this
+rule, because a field box has one wire for the lead.
 
 The sheet also asks for this:
 
@@ -312,14 +305,13 @@ a sheet:
   A wire can also join two terminals of one bar, and a row of another sheet
   that runs along the bar counts on it too. A sheet that does not name both
   ends then leaves an end to the sheet that names it.
-- At most one symbol that a line leaves for each terminal and each core,
-  across all the pages. A line can also end at the terminal, as at a
-  feed. The sheet accepts one such symbol for each wire that lands there.
-  No two symbols of a terminal draw the end of one wire.
-  The check has these exceptions:
-  - Each block that starts at a bank can draw one symbol of the terminal
-    beside the one that the rest of the sheet draws, when a row of the block
-    names the terminal or takes a wire from it (`users`).
+- Each symbol of a terminal or a core draws the end of a wire that no
+  other symbol of it draws, across all the pages. No two symbols of a
+  terminal draw the end of one wire. The line of a mounting or a pre-made
+  cable (`BuiltProject.ties`) counts too. So a row or a feed that brings a
+  wire of its own shows the terminal again, and any other row shares a
+  symbol. Each block that starts at a bank can draw one symbol for such
+  rows of its own (`users`). The check has these exceptions:
   - A ZIPLink module's terminal can stand both at the end of the cable's
     core and where a row names it (`_pieces_out`).
   - A symbol of a full bank stands for a terminal that the bank does not
@@ -340,6 +332,8 @@ pin to an arrow is the part of that wire that this page shows.
 
 The check has these limits:
 
+- "repeated" reads the wire that comes into a cell. So it misses a second
+  line from a rail to the `Return` pin of a load that two rows draw.
 - "false" reads a stretch as a whole. When a stretch has one port on a
   pin and another port on a second pin of the same point, and the build
   has a wire between any two ports of the stretch, the check accepts
@@ -353,9 +347,6 @@ The check has these limits:
 - A name that gives only the rail stands for everything that feeds a bar
   on the rail's point. So the check accepts the bare name `P` before a
   terminal that another bank of P feeds.
-- "barless" accepts each line that starts at a name, also at a name that
-  gives a terminal of the same bar, such as "TB-1 / P". It then does not ask
-  which terminals the bar passes.
 - "strayed" asks only about a wire between a pin of a device and a terminal
   of a bank. For a wire from another terminal or a core, the page does not
   show which terminal the row uses. So the check misses such a line at the
@@ -878,13 +869,8 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             for w in sorted(wires)
             if (pin, w) not in carried
         ]
-    for k, at, cell in every:
-        port = cell.w
-        if port is None or port.pin is None or port.wire is None:
-            continue
-        if port.pin in asked.into and port.wire not in asked.into[port.pin]:
-            text = f"{port.wire} into {port.pin}"
-            found.append(Fault("misnamed", text, at, pages[k].label, ends=(port.pin,)))
+    lines = stretches(pages)
+    found += _repeated(pages, lines, asked)
     of = {node: net for net in whole for node in net.nodes}
     here = asked.named | asked.started | asked.rails | cells | given
     here |= {p.pin for stub in stubs for p in stub.pins if p.pin is not None}
@@ -948,11 +934,9 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             text = f"the name that {name} returns to"
             ends = (name, asked.returns[name])
             found += open_cells.get(name) or [Fault("undrawn", text, ends=ends)]
-    lines = stretches(pages)
     drawn = _Lines(pages, lines, here, screws)
     found += _unjoined(drawn, built, sheet, asked)
     found += _unled(drawn, asked)
-    found += _barless(drawn, built)
     found += _unfed(pages, lines, built, screws)
     found += [Fault("undrawn", str(pin), ends=(pin,)) for pin in _unstubbed(pages, built)]
     for k, (track, column), cell in every:
@@ -1571,8 +1555,6 @@ def _ends(
     where = port.pin or " / ".join(str(name) for name in port.names) or port.point
     listed = port.wires
     if port.wire is not None and port.wire not in listed:
-        text = f"{port.wire} at {where}"
-        found.append(Fault("unlisted", text, at, page, ends=_first(port)))
         # A wire that is missing from `Port.wires` is still checked for a wrong end or line.
         listed = (*listed, port.wire)
     for name in listed:
@@ -2004,48 +1986,31 @@ def _unled(drawn: _Lines, asked: _Asked) -> list[Fault]:
     return found
 
 
-def _barless(drawn: _Lines, built: BuiltProject) -> list[Fault]:
-    """Return a fault for each line between two terminals of a jumper bar that stands for no bar.
-
-    The module docstring states the rule. *drawn* holds the lines of the
-    sheet.
-    """
-    screws = drawn.screws
-    wired = {wire.drawn or (wire.start, wire.end) for wire in built.wires if wire.kind != "bar"}
-    feeds = {
-        (start, screws.one(end)) for start, end in wired if screws.one(start) != screws.one(end)
-    }
-
-    def joins(one: NodeId, two: NodeId) -> bool:
-        """Say whether the build joins the two terminals by a wire, or by bars that the pages show."""
-        if (one, two) in wired or (two, one) in wired:
-            return True
-        return {one, two} <= screws.ends and screws.between(one, two) <= drawn.stands.keys()
-
+def _repeated(pages: Sequence[Grid], lines: Sequence[Stretch], asked: _Asked) -> list[Fault]:
+    """Return a fault for each cell that brings in a wrong wire, and for each wire that *pages* draw again."""
     found: list[Fault] = []
-    for line in drawn.lines:
-        # The terminals on the line, by their bar.
-        bars: dict[NodeId, dict[NodeId, Place]] = {}
-        for place in sorted(line.ends):
-            pin = line.ends[place].pin
-            if pin is not None and pin in screws.bank_of:
-                bars.setdefault(screws.one(pin), {}).setdefault(pin, place)
-        for bar, terminals in bars.items():
-            # What feeds the bar is right at each of its terminals.
-            if any(port.pin is None for port in drawn.heads(line)) or any(
-                (name, bar) in feeds for port in line.ends.values() for name in _labels(port)
-            ):
+    brought: dict[WireId, set[NodeId]] = {}
+    for page in pages:
+        for at, cell in sorted(page.cells.items()):
+            port = cell.w
+            if port is None or port.pin is None or port.wire is None:
                 continue
-            first, *left = sorted(terminals, key=screws.place)
-            reached = [first]
-            while on := [two for two in left if any(joins(one, two) for one in reached)]:
-                reached += on
-                left = [two for two in left if two not in on]
-            if left:
-                k, at, _ = terminals[left[0]]
-                text = f"the line from {first} to {left[0]}"
-                page = drawn.pages[k].label
-                found.append(Fault("barless", text, at, page, ends=(first, left[0])))
+            fault = Fault("", f"{port.wire} into {port.pin}", at, page.label, ends=(port.pin,))
+            pins = brought.setdefault(port.wire, set())
+            # Two device pins can share the lead that one wire lands on. The first one lists the wire.
+            lead = port.pin not in pins and all(isinstance(p, PinId) for p in (port.pin, *pins))
+            if port.wire not in asked.into.get(port.pin, {port.wire}):
+                found.append(replace(fault, kind="misnamed"))
+            if pins and not lead:
+                found.append(replace(fault, kind="repeated"))
+            if not pins and port.wire not in port.wires:
+                found.append(replace(fault, kind="unlisted"))
+            pins.add(port.pin)
+    for line in lines:
+        left = Counter(port.pin for (_, _, side), port in line.ends.items() if side == "E")
+        for pin in left:
+            if left[pin] > 1 and isinstance(pin, TerminalId | CoreId):
+                found.append(Fault("repeated", f"the line that leaves {pin}", ends=(pin,)))
     return found
 
 
@@ -2347,6 +2312,7 @@ def _terminals(
                 drawn.setdefault(port.pin, []).append((k, at))
     found: list[Fault] = []
     landings = {each.lands for each in cords.values()}
+    seated = {end for tie in built.ties for end in tie}
     for pin, cells in sorted(drawn.items(), key=str):
         if pin not in placed:
             for k, at in cells:
@@ -2354,22 +2320,25 @@ def _terminals(
             continue
         if len(cells) < 2:
             continue
-        # The symbols where a line ends, and those that a line leaves.
-        ends: list[Port] = []
-        inside: list[Port] = []
-        for k, at in cells:
-            cell = pages[k].cells[at]
-            assert cell.w is not None
-            (inside if set(cell.sides) - {"W"} else ends).append(cell.w)
-        times = Counter(wire for p in (*ends, *inside) for wire in {*p.wires, p.wire} if wire)
+        on = [pages[k].cells[at] for k, at in cells]
+        # Each symbol, with the sides where a line leaves it.
+        symbols = [(cell.w, set(cell.sides) - {"W"}) for cell in on if cell.w is not None]
+        times: Counter[WireId | None] = Counter(
+            wire for port, _ in symbols for wire in {*port.wires, port.wire} if wire
+        )
         again = sorted((w for w, n in times.items() if n > 1 and w in asking.get(pin, ())), key=str)
         # Each symbol of a full bank stands for another terminal that the bank does not have.
         if not again and isinstance(pin, BankId):
             continue
-        rails = [block for port in inside if (block := used.block(port))]
+        # A row that brings a wire of its own is right. The others of its block share a symbol.
+        shared = [(port, sides) for port, sides in symbols if times[port.wire] != 1]
+        rails = [block for port, _ in shared if (block := used.block(port))]
         most = max(1, len(used.blocks.get(pin, ())))
-        apart = len(set(rails)) == len(rails) and len(inside) <= most
-        if not again and apart and len({p.wire for p in ends} - {None}) == len(ends):
+        brings = any(sides and times[port.wire] == 1 for port, sides in symbols)
+        apart = len(set(rails)) == len(rails) and len(shared) + brings <= most
+        # The line of a mounting or a pre-made cable is no wire, and it ends at the terminal too.
+        own = pin in seated or all(any(times[w] == 1 for w in port.wires) for port, _ in shared)
+        if not again and apart and own and all(sides for _, sides in shared):
             continue
         # A ZIPLink core draws its landing even when a row names the terminal too.
         if not again and len(cells) == 2 and pin in landings:

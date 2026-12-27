@@ -232,20 +232,19 @@ def off_sheets(
 def _told(fault: Fault) -> bool:
     """Say whether the user is told of *fault*.
 
-    An "unlisted" fault is mostly on a page that is right, because several
-    ports share a lead and only one lists its wire. On some pages it marks a
-    symbol of a bank in place of a terminal (issues #245 and #298).
+    A "repeated" fault is mostly a wire that two rows name, such as two rows
+    that end at one coil. The page draws the rows as written (issue #568).
+    An "unlisted" fault marks a symbol that stands for another terminal of
+    its bank (issue #424), or a wire between two terminals that two rows name
+    in opposite directions (issue #304).
 
-    Two rows can bring different wires to one terminal and each draw it. How
-    such a page should look is an open question of issue #304.
+    A "strayed" fault is a line at the wrong terminal of the right jumper bar.
+    ferrule draws some pages with one until the last step of issue #304.
 
-    A "strayed" fault is a line at the wrong terminal of the right jumper bar,
-    and a "barless" fault is a line along a bar that passes terminals that the
-    sheet does not draw. ferrule still draws some pages with them (issue #298),
-    and the user can't change that. The last step of issue #304 ends this
-    exception.
+    A "twice" fault with no wire is a row that draws a terminal again where it
+    can share the symbol of another row. Its page still draws each wire right.
     """
-    if fault.kind in ("unlisted", "strayed", "barless"):
+    if fault.kind in ("repeated", "unlisted", "strayed"):
         return False
     return fault.kind != "twice" or fault.wire is not None
 

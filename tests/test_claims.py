@@ -13,7 +13,7 @@ from crossed import HYPOTHESIS, cross
 from pinned_shapes import PINNED
 from probes import SOURCES
 from return_shapes import RETURNS
-from terminal_faults import BANK_FAULTS, PROBE_FAULTS, faults
+from terminal_faults import faults
 from test_resolve import ORDERS, reverse
 from ways import STYLES
 
@@ -263,7 +263,6 @@ CASES: dict[str, tuple[str, str, dict[str, str]]] = {
         "P > N / with wire(TB.A, Or(And(TB[1], LS1), LS2)): load(R1) / TB[2] > N / load(R2)",
         {"0.0 header 0.0": "draw TB:1", "0.0 header 1.0.0.0": "other TB:1"},
     ),
-    # Question (c) of #304 asks how the page shows it.
     "two rows that each bring a wire of their own draw the terminal twice": (
         "A=Bank(6)",
         "P > N / with wire(TB[1], LS1): load(R1) / with wire(TB[3], TB[1], LS2): load(R2)",
@@ -422,28 +421,6 @@ def test_a_terminal_that_several_items_name_has_one_symbol(name: str, style: str
     ((sheet, _),) = _tables(built)
     drawn = _symbols(grid(built, sheet))
     assert drawn and set(drawn.values()) == {1}
-
-
-def test_each_terminal_that_a_page_draws_twice_has_a_reason() -> None:
-    """The bar draws it again (#304 step 5), or two items each bring a wire of their own (question (c))."""
-    for name, (issue, known) in BANK_FAULTS.items():
-        assert bool(_again(BANKS[name]) & _twice(known)) == ("question (c)" in issue), name
-    for name, known in PROBE_FAULTS.items():
-        assert _twice(known) <= _again(SOURCES[name]), name
-
-
-def _again(text: str) -> set[str]:
-    """Return each terminal that a table of *text* draws again."""
-    return {
-        str(claim.pin)
-        for _, table in _tables(_build(text))
-        for spot, claim in table.spots.items()
-        if _word(table, spot) == "again"
-    }
-
-
-def _twice(known: Sequence[tuple[str, str]]) -> set[str]:
-    return {text.split()[0] for kind, text in known if kind == "twice"}
 
 
 def test_a_feed_of_a_bank_names_the_terminal_that_a_row_brings_the_wire_to() -> None:

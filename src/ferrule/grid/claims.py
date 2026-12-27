@@ -34,7 +34,6 @@ that the page stacks the rows and the branches of each `Or`:
   terminal, with the wire of the first.
 - A header that brings a wire of its own draws the terminal again. So does
   a header that brings the same wire after a part that both rows repeat.
-  Question (c) of issue #304 asks how the page should show them.
 - A load, a sense or a feed that brings a wire draws the terminal where
   the wire lands, unless a header or an earlier end draws that wire. The
   symbol is the end of a line, so it never takes the place of the symbol
