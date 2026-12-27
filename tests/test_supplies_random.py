@@ -140,11 +140,12 @@ def test_no_two_supplies_that_can_meet_are_silent(tmp_path: Path, first: int) ->
         assert project.findings == [], seed
         built = ferrule.build(project)
         said = [f.message for f in built.findings if f.code in codes]
+        joined = {f.code for f in built.errors} & {"two-sources", "rows-joined", "bypassed"}
         for place, always in first_meetings(ways, used).items():
             met += 1
             # When wires alone join the supplies, the error can be at another place, where the
             # build left out one of the wires.
             names = [name.split(",")[0] for name in place]
             named = any(name in text for name in names for text in said)
-            assert named or (always and built.errors), (seed, place, rows)
+            assert named or (always and joined), (seed, place, rows)
     assert met > 10

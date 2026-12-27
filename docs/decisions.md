@@ -73,7 +73,7 @@ Some of these look like a missing check. They are not one.
 - **A check that depends on which contacts are closed only warns.** It never changes a wire.
 - **ferrule never says that a safety function is right.**
 - **Rows from two contactors may meet**, even where closing one of them alone would short two phases. The build warns that the two must never be on at the same time.
-- **Anything that can join two supplies is a short, wherever it happens.** It is an error when wires alone join them. When contacts or other parts stand between them, it is a warning, and there is none when one device or a mechanical interlock never lets the contacts close together.
+- **Anything that can join two supplies is a short, wherever it happens.** It is an error when wires alone join them. When contacts or other parts stand between them, it is a warning, and there is none when one device or a mechanical interlock never lets the contacts close together. A part that only passes current, such as a surge arrester, is a load when it goes from a supply to a neutral, a minus or the earth. It gets no warning, unless a row brings it to a terminal. Where a wire brings the earth rail, a part that lands there has the error `earth-rail-circuit` instead.
 - **A wrong terminal number inside an `Or` gives no finding.** The `Or` already says that its branches are one circuit.
 - **A terminal that is marked as spare by mistake can hide a missing feed.**
 - **Two supplies whose minus outputs are tied get only a note.** Panels often tie them on purpose.

@@ -160,6 +160,11 @@ class Side:
         """
         return self.closed and self.rec.main is not None and self.part.protects != "breaker"
 
+    @property
+    def may_load(self) -> bool:
+        """True for a part that only passes current. It can be a load, such as a surge arrester."""
+        return self.closed and not self.carries and not self.by_hand
+
     @cached_property
     def kind(self) -> Literal["contact", "solid-state"] | None:
         """What kind of switch the side is, or None for a part that is neither kind.
@@ -329,7 +334,8 @@ class Feeders:
         sources = [n.index for n in col.nodes if n.source or n.kind == "supply"]
         self._minus = {n.index for n in col.nodes if n.minus}
         rails = [(n.index, n.rail) for n in col.nodes if n.rail is not None]
-        self._returns = self._minus | {n for n, rail in rails if rail.neutral or rail.is_earth}
+        self._earths = {n for n, rail in rails if rail.is_earth}
+        self._returns = self._minus | self._earths | {n for n, rail in rails if rail.neutral}
         # Pins that mounting, a jumper, a bar or an `Or` joins are one node, and so are
         # terminals that a row joins.
         self._node = groups(ties)
@@ -346,6 +352,19 @@ class Feeders:
         # A run is all the pins that conductors join, also through overloads, breakers and fuses.
         self._run = groups([*ties, *rows, *pinned, *self.carried])
         self._live = {self._run(n) for n in sources}
+        # The poles of loads: a part that only passes current, such as a surge arrester, with one
+        # side wired to a neutral, a minus or the earth. When that is the line side, a supply has to
+        # reach the load side, because the part can also stand in the 0 V. A row to a terminal shows
+        # the part in series, so the part is no load there.
+        self._wire = groups([*ties, *rows, *pinned])
+        returns = {self._wire(n) for n in self._returns}
+        series = {a for a, b in rows if b in col.terminals}
+        self._loads = {
+            _Feed(self._node(a), side)
+            for a, b, side in poles
+            if side.may_load and b not in series
+            if self._wire(b) in returns or self._wire(a) in returns and self._run(b) in self._live
+        }
         # A way back is a number with one bit for each contact on it. The names of the contacts
         # decide the order of the bits, so the order of the file does not.
         contacts = [pole for pole in poles if pole[2].kind == "contact"]
@@ -559,8 +578,10 @@ class Feeders:
         leads back to one of them and another way to the other, and all the
         contacts on the two ways can be closed together. They meet at an
         earlier place when every way back to both passes it. A source on the
-        place itself is a way too. But a part from a supply to a neutral, a
-        minus or the earth may be a load, so nothing meets there.
+        place itself is a way too. No way leads through a load (`_loads`), and
+        nothing meets between two of a neutral, a minus and the earth when wires
+        tie them. A part that lands where a wire brings the earth rail has the
+        error `earth-rail-circuit`, so that pair is left out.
 
         The search follows the current. It misses a contact that carries
         current backward, from one load to the next.
@@ -570,18 +591,24 @@ class Feeders:
         for place, feeds in self._onto.items():
             if len(feeds) < 2 and place not in self._sources:
                 continue
-            ways = [(place, {place: 0}), *((x.start, self._back(x, place)) for x in feeds)]
+            wired = self._sides(self._wired([place])).keys()
+            ways = [
+                (place, {place: 0}),
+                *((x.start, self._back(x, place, skip=self._loads)) for x in feeds),
+            ]
             ends = [
                 (start, n, supply, way)
                 for start, back in ways
                 for at, way in back.items()
                 for n, supply in self._sources.get(at, {}).items()
             ]
-            wired = self._sides(self._wired([place])).keys()
             for (one, a, supply, way), (two, b, other, back) in combinations(ends, 2):
-                load = place in (one, two) and not self._returns.isdisjoint((a, b))
-                apart = supply != other and not load and not way & back & ~contacts
-                if apart and not {a, b} <= wired and self._can_close((way | back) & contacts):
+                apart = supply != other and not way & back & ~contacts
+                tied = {a, b} <= wired
+                if {a, b} <= self._returns:
+                    tied = self._wire(a) == self._wire(b)
+                earthed = not self._earths.isdisjoint({a, b} & wired)
+                if apart and not tied and not earthed and self._can_close((way | back) & contacts):
                     sources, starts = found.setdefault(place, (set(), set()))
                     sources |= {a, b}
                     starts |= {one, two}
@@ -603,7 +630,10 @@ class Feeders:
         return self._node(c.b)
 
     def rows(self, place: int, starts: Iterable[int]) -> list[Connection]:
-        """Return the wires in *place* and from *starts* to it, or else those to the parts before it."""
+        """Return the wires inside *place* and the wires from *starts* to it.
+
+        When there are none, return the wires that lead to the parts before it.
+        """
         found: list[Connection] = []
         for at in (walk := [place]):
             wires = [c for c in self._wires if self._node(c.b) == at]
@@ -631,7 +661,11 @@ class Feeders:
         return found + [feed for feed in into if feed.start not in on]
 
     def _back(
-        self, into: _Feed, place: int, through: Callable[[Side], bool] | None = None
+        self,
+        into: _Feed,
+        place: int,
+        through: Callable[[Side], bool] | None = None,
+        skip: Set[_Feed] = frozenset(),
     ) -> dict[int, int]:
         """Return the nodes that lead to *place* through *into*, up to the first source on each way.
 
@@ -640,11 +674,13 @@ class Feeders:
         The walk goes through a part from its load side only, and through the
         part of *into* from either side. It stops at a part that states a signal.
         With *through*, it goes only through the parts for which *through*
-        returns True, from either side.
+        returns True, from either side. It goes through no pole in *skip*.
         """
         found: dict[int, int] = {}
         todo = [(into, into.bit)]
         for feed, way in todo:
+            if feed in skip:
+                continue
             side = feed.side
             forward = feed.forward or feed is into
             if side and not (through(side) if through else forward and not side.signals):

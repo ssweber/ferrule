@@ -468,13 +468,11 @@ def test_not_started_covers_a_pin_that_a_joins_ties_to_the_load_side(tmp_path: P
 
 
 def test_a_pin_through_a_joins_starts_the_load_side(tmp_path: Path) -> None:
-    # D1 joins P to N2, a line of another supply.
-    meet = ("supplies-meet", "These lines come from N2 and P, and D1:9 can connect them.")
     _, built = build_text(tmp_path, TAIL_PINNED, "panel.py")
-    assert messages(built) == [meet]
+    assert messages(built) == []
     assert point_of(built, "D1:2") == point_of(built, "D1:9") == "N2"
     _, jumper = build_text(tmp_path, TAIL_PINNED.replace("Tail(", "TailJumper("), "panel.py")
-    assert messages(jumper) == [meet]
+    assert messages(jumper) == []
 
 
 # ── a Return pin that is also a Source pin ──────────────────────────────

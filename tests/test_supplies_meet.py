@@ -27,6 +27,9 @@ from ferrule.parts import *
 class Passes(Device):
     d = Through("1", "2")
 
+class Arrester(Device):
+    mov = Through("L", "PE")
+
 class Meter(Device):
     d = Through(("1", "2"), ("3", "4"), ("5", "6"))
 
@@ -481,12 +484,115 @@ def test_a_switch_from_one_supply_to_another_gets_the_warning(tmp_path: Path) ->
     for end, expected in (
         ("P2", [meet("LS1:14", "P", "P2")]),
         ('PS1.pos("24vdc")', [meet("LS1:14", "24vdc (PS1:+)", "P")]),
-        ("N2", []),
+        ("N2", [meet("LS1:14", "N2", "P")]),
         ("PE", []),
     ):
         for built in build(tmp_path, f'{dc}LS1.pin("13", P).pin("14", {end})\n'):
             found = [f.message for f in built.findings if f.code == "supplies-meet"]
             assert found == expected
+
+
+ON_PE, TO_PE = "with power(PE): feed(TB[1])\n", "with power(TB[1]): feed(PE)\n"
+# Where the arresters land, and the rows that wire this place to the earth.
+EARTHED = {
+    "the rail": ("PE", ""),
+    "the rail, and a bond": ("PE", "with power(N): feed(PE)\n"),
+    "a terminal": ("TB[1]", ON_PE),
+    "a terminal, and a bond": ("TB[1]", ON_PE + "with power(N): feed(PE)\n"),
+    "a terminal, with the wire to the rail": ("TB[1]", TO_PE),
+    "a terminal that a bond passes": ("TB[1]", "with power(N): feed(TB[1])\n" + TO_PE),
+    "a terminal of 0V": ("TB[1]", "with power(N): feed(TB[1])\n"),
+}
+
+
+@pytest.mark.parametrize("name", EARTHED)
+def test_arresters_to_earth_join_no_supplies(tmp_path: Path, name: str) -> None:
+    arresters = 'with TUBE: MV1, MV2 = Arrester("MV1"), Arrester("MV2")\n'
+    end, before = EARTHED[name]
+    for one, two in (("L1", "L2"), ("H", "H"), ("H", "J")):
+        rows = [f'MV{n}.pin("L", {a}).pin("PE", {end})\n' for n, a in ((1, one), (2, two))]
+        if end == "PE":
+            rows.append(f"with power({one}), wire(D1): feed(PE)\n")
+        for built in build(tmp_path, arresters + before + "".join(rows)):
+            assert "supplies-meet" not in {f.code for f in built.findings}, (one, two)
+
+
+@pytest.mark.parametrize("to", ["PE", "TB[1]"])
+@pytest.mark.parametrize("ahead", ["H", "TB[2]"])
+def test_a_load_has_no_direction(tmp_path: Path, to: str, ahead: str) -> None:
+    rows = ON_PE + "with power(H), wire(FU1): feed(TB[2])\n"
+    rows += f'D1.pin("1", {to}).pin("2", {ahead})\nD2.pin("1", N2).pin("2", P)\n'
+    for built in build(tmp_path, rows):
+        assert "supplies-meet" not in {f.code for f in built.findings}
+
+
+def test_a_shunt_in_the_0v_hides_no_supply(tmp_path: Path) -> None:
+    rows = 'D1.pin("1", N).pin("2", TB[1])\nwith power(P2), wire(LS1): feed(TB[1])\n'
+    for built in build(tmp_path, rows):
+        found = [f.message for f in built.findings if f.code == "supplies-meet"]
+        assert found == [meet("TB:1", "N", "P2")]
+
+
+def test_a_minus_shorted_to_a_grounded_plus_is_an_error(tmp_path: Path) -> None:
+    rows = (
+        'with TUBE: PS1, PS2 = PowerSupply("PS1").pin("-", PE), PowerSupply("PS2").pin("+", PE)\n'
+    )
+    rows += ON_PE + "with power(PS2.neg), wire(FU1): feed(TB[1])\n"
+    for built in build(tmp_path, rows):
+        found = [f.message for f in built.errors if f.code == "earth-rail-circuit"]
+        assert found == ["FU1:2 on the earth rail PE"]
+
+
+@pytest.mark.parametrize("parts", ["CB1", "LS1", "FU1", ""])
+@pytest.mark.parametrize("start", ["PE", "N"])
+def test_a_power_meter_ahead_hides_no_supply_at_earth_or_0v(
+    tmp_path: Path, start: str, parts: str
+) -> None:
+    ahead = "with power(L1, L2, L3), wire(PM1): feed(TB[4, 5, 6])\n"
+    for built in build(tmp_path, ahead + onto("TB[1]", start, f"TB[4]: {parts}")):
+        codes = {f.code for f in built.findings}
+        assert codes & {"supplies-meet", "rows-joined", "earth-rail-circuit"}
+
+
+def test_two_supplies_through_switches_meet_at_a_coil_that_0v_is_wired_to(tmp_path: Path) -> None:
+    rows = "".join(
+        f"with power({way}): load(K1)\n" for way in ("N", "H), wire(LS1", "J), wire(LS2")
+    )
+    for built in build(tmp_path, rows):
+        found = [f.message for f in built.findings if f.code == "supplies-meet"]
+        assert found == [meet("K1:A1", "H", "J", "N")]
+
+
+def test_two_minus_outputs_that_are_tied_at_the_earth_are_one_point(tmp_path: Path) -> None:
+    supplies = 'with TUBE: PS1, PS2 = PowerSupply("PS1").pin("-", PE), PowerSupply("PS2")\n'
+    rows = "with power(PS1.neg), wire(LS1): load(H1)\nwith power(PS2.neg), wire(LS2): load(H1)\n"
+    for bond, expected in (("with power(PS2.neg): feed(PE)\n", 0), ("", 1)):
+        for built in build(tmp_path, supplies + bond + rows):
+            assert [f.code for f in built.findings].count("supplies-meet") == expected
+
+
+@pytest.mark.parametrize(("part", "pin"), [("LS1", "LS1:14"), ("FU1", "FU1:2")])
+@pytest.mark.parametrize("place", ["TB[1]", "PE", "a terminal to PE"])
+def test_a_supply_through_a_part_to_earth_has_one_error(
+    tmp_path: Path, place: str, part: str, pin: str
+) -> None:
+    rows = {
+        "TB[1]": onto("TB[1]", "PE", f"H: {part}"),
+        "PE": onto("PE", f"H: {part}"),
+        "a terminal to PE": onto("TB[1]", f"H: {part}") + TO_PE,
+    }
+    for built in build(tmp_path, rows[place]):
+        found = [f for f in built.findings if f.code in ("supplies-meet", "earth-rail-circuit")]
+        assert [(f.code, f.message) for f in found] == [
+            ("earth-rail-circuit", f"{pin} on the earth rail PE")
+        ]
+
+
+@pytest.mark.parametrize("part", ["LS1", "FU1"])
+def test_a_supply_through_a_part_to_a_terminal_of_0v(tmp_path: Path, part: str) -> None:
+    for built in build(tmp_path, onto("TB[1]", "N", f"H: {part}")):
+        found = [f.message for f in built.findings if f.code == "supplies-meet"]
+        assert found == [meet("TB:1", "H", "N")]
 
 
 MAINS, GENERATOR = "L1, L2, L3", "G1, G2, G3"
