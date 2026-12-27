@@ -209,6 +209,7 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
     BuiltWindow,
+    bonded_outputs,
     chained_cords,
     cutting,
     drawn_cords,
@@ -3894,7 +3895,7 @@ class _Composer:
         for another earth pin of the device.
         """
         # The symbol has no tail for a `.pin()` that bonds an output (`earth_ends`).
-        bonded = {bond.point for bond in self.built.bonds}
+        bonded = bonded_outputs(self.built)
         mine = {
             PinId(tag, name)
             for each in self.built.devices

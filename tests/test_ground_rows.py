@@ -494,13 +494,13 @@ WRONG = {
             ONLY_GROUND.format("FU1:1"),
         ),
     ),
-    "the first of two earth rails into the second": (
-        'with MAIN: SE = Rail.earth("SE")\n' + GROUNDED_MOTOR,
-        f"{FED}\nwith power(SE), wire(X1[1]): feed(PE)",
+    "a motor that rows feed from two earth rails": (
+        'with MAIN: SE = Rail.earth("SE")\n' + MOTOR,
+        f"{FED}\nwith power(PE): feed(M1.earth)\nwith power(SE): feed(M1.earth)",
         (
             "two-sources",
             "shorts PE and SE",
-            "PE",
+            "M1.earth",
             "connect the wire to one of them only; each earth rail is a point of its own",
         ),
     ),
@@ -515,6 +515,19 @@ WRONG = {
         ),
     ),
 }
+
+
+@pytest.mark.parametrize("wire", ["", ", wire(X1[1])"])
+def test_a_row_between_two_earth_rails_is_a_bond(tmp_path: Path, wire: str) -> None:
+    """Both rails keep their name, and the page draws the wire and the motor on SE."""
+    devices = 'with MAIN: SE = Rail.earth("SE")\n' + MOTOR + ".pin(Earth, SE)"
+    built = build(tmp_path, drawing(devices, f"{FED}\nwith power(SE){wire}: feed(PE)"))
+    found = [*built.findings, *package(built, WAYS["us"]).findings]
+    found = [f for f in found if f.level != "info" or f.code == "earth-bond"]
+    assert [(f.code, f.message) for f in found] == [("earth-bond", "SE is bonded to PE")]
+    assert [(str(w.start), w.number) for w in built.wires if str(w.end) == "PE"][-1:] == [
+        ("X1:1" if wire else "SE", "PE")
+    ]
 
 
 @pytest.mark.parametrize(("devices", "rows", "wanted"), WRONG.values(), ids=WRONG)

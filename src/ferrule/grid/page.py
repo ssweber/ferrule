@@ -99,6 +99,7 @@ from ferrule.built import (
     BuiltProject,
     BuiltRailRef,
     BuiltRow,
+    bonded_outputs,
     not_clean,
     part_refs,
     source_pins,
@@ -997,7 +998,7 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
     gives the row that draws the wire.
     """
     sources = source_pins(built)
-    bonded = {bond.point for bond in built.bonds}
+    bonded = bonded_outputs(built)
     earth = {rail.name for rail in built.rails if rail.earth}
     drawn: set[NodeId] = set()
     shown: set[str] = set()

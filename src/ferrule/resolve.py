@@ -28,7 +28,8 @@ the wires back on their screws. The steps:
 2. Bonds. A connection between an earth rail and a Source part's pin, as
    in `PWS1.pin("-", PE)`, bonds that supply output to earth. So does the
    last wire of a row that grounds a supply output or a neutral, as in
-   `with power(X2), wire(TB2[22]): feed(PE)`. A bond joins no points.
+   `with power(X2), wire(TB2[22]): feed(PE)`, and of a row between two
+   earth rails. A bond joins no points.
 3. Conflicts. A pin is contested when a `.pin()` claims it and its claims
    name more than one place. The drawing (rows, mounting and device
    jumpers) and the `.pin()`s that claim no contested pin decide where it
@@ -585,14 +586,14 @@ class Model:
 
 
 def is_bond(collected: Collected, c: Connection) -> bool:
-    """Say whether *c* bonds a supply to earth.
+    """Say whether *c* bonds a supply or another earth rail to earth.
 
     That is a connection between the earth rail and a Source pin of a type
     that says `groundable = True`, as in `PWS1.pin("-", PE)`. A second minus
     screw that a `Joins` puts on the Source pin counts as that pin. It is
     also the wire of a `feed(PE)` whose other end is on a line that may be
-    grounded (`_grounds`). Anything else that a connection joins to the earth
-    rail is on its point.
+    grounded, or on another earth rail (`_grounds`). Anything else that a
+    connection joins to the earth rail is on its point.
     """
     if c.ground is not None:
         return c.order in _grounds(collected)
@@ -618,13 +619,14 @@ def _groundable_pins(collected: Collected) -> frozenset[int]:
 
 
 def _grounds(collected: Collected) -> frozenset[int]:
-    """Return the order of each `feed(PE)` connection that grounds a supply.
+    """Return the order of each `feed(PE)` connection that is a bond.
 
     The other end of such a wire is on a source that may be grounded
-    (`groundable`), maybe through terminals and cores. A `feed(PE)` from
-    any other source is no bond, so the source and the rail are one point,
-    and a check reports the short. A `feed(PE)` from a terminal that no
-    supply reaches puts the terminal on the point of the rail.
+    (`groundable`) or on another earth rail, maybe through terminals, cores
+    and earth pins. A `feed(PE)` from any other source is no bond, so the
+    source and the rail are one point, and a check reports the short. A
+    `feed(PE)` from a terminal that no supply reaches puts the terminal on
+    the point of the rail.
     """
     if collected.grounds is None:
         nodes = collected.nodes
@@ -643,7 +645,8 @@ def _grounds(collected: Collected) -> frozenset[int]:
         collected.grounds = frozenset(
             c.order
             for c in ends
-            if (sources := on.get(place(c.a))) and all(map(groundable, sources))
+            if (sources := on.get(place(c.a)))
+            and all(groundable(n) or n.index in collected.earth - {c.b} for n in sources)
         )
     return collected.grounds
 
@@ -2422,8 +2425,11 @@ class _Resolver:
         return (uf.find(n), node.text) if node.kind == "supply" else (n, "")
 
     def _wire_node(self, c: Connection) -> int:
-        """Return the end of *c* whose point names the wire: the earth end of a bond."""
-        if is_bond(self.col, c) and c.b in self.col.earth and c.a not in self.col.earth:
+        """Return the end of *c* whose point names the wire: the earth end of a bond.
+
+        Between two earth rails, that is the rail that the row ends on.
+        """
+        if is_bond(self.col, c) and c.b in self.col.earth:
             return c.b
         return c.a
 
@@ -2554,7 +2560,7 @@ class _Resolver:
         for c in standing:
             if not is_bond(self.col, c):
                 continue
-            earth_node, other = (c.a, c.b) if c.a in earth else (c.b, c.a)
+            earth_node, other = (c.b, c.a) if c.b in earth else (c.a, c.b)
             pe, po = point_of.get(earth_node), point_of.get(other)
             if pe is None or po is None or pe == po:
                 continue

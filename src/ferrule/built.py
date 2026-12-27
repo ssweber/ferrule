@@ -227,6 +227,8 @@ class BuiltWire:
 class BuiltBond:
     """A connection that bonds a source's point to the earth point, without joining them.
 
+    The source can be another earth rail.
+
     `point` and `earth` are point ids.
     """
 
@@ -1741,6 +1743,16 @@ def odd_returns(built: BuiltProject) -> dict[PinId, OddReturn]:
     return found
 
 
+def bonded_outputs(built: BuiltProject) -> set[NodeId]:
+    """Return the point of each supply output or neutral that is bonded to earth.
+
+    A bond between two earth rails is not one of them.
+    """
+    earths = {rail.name for rail in built.rails if rail.earth}
+    on_earth = {p.id for p in built.points for rail in p.rails if rail.name in earths}
+    return {bond.point for bond in built.bonds} - on_earth
+
+
 def earth_ends(built: BuiltProject) -> dict[str, list[tuple[BuiltPin, BuiltPinAt]]]:
     """Return each `.pin()` entry that the stub of an earth pin draws and where the stub ends, by the tag.
 
@@ -1749,7 +1761,7 @@ def earth_ends(built: BuiltProject) -> dict[str, list[tuple[BuiltPin, BuiltPinAt
     An entry that bonds an output to earth, such as `.pin("X2", PE)` on a
     transformer, has no stub, because it doesn't ground the case.
     """
-    bonded = {bond.point for bond in built.bonds}
+    bonded = bonded_outputs(built)
     earths = {rail.name for rail in built.rails if rail.earth}
     points = {rail.name: p.id for p in reversed(built.points) for rail in p.rails}
     grounded = {points[name] for name in earths if name in points}
