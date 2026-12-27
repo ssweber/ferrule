@@ -63,6 +63,12 @@ with TUBE:
     D1, D2 = Passes("D1"), Passes("D2")
     PM1 = Meter("PM1")
     C1, C2 = Contactor("C1").spare("coil"), Contactor("C2").spare("coil")
+    C3 = Contactor("C3", aux="NO NC").mount(TimerBlock(off_delay="5 s"))
+    C4 = Contactor("C4", aux="NO NC")
+    MI1 = MechInterlock("MI1").mount(C3, C4)
+    C3.spare("coil")
+    C4.spare("coil")
+    C5, C6 = (Contactor(f"C{n}", aux="NO NC").pin(Return, N) for n in (5, 6))
     OL1 = Overload("OL1").spare("trip")
     SS1 = Soft("SS1")
     DS1, DS2 = Disconnect("DS1"), Disconnect("DS2")
@@ -481,6 +487,49 @@ def test_a_switch_from_one_supply_to_another_gets_the_warning(tmp_path: Path) ->
         for built in build(tmp_path, f'{dc}LS1.pin("13", P).pin("14", {end})\n'):
             found = [f.message for f in built.findings if f.code == "supplies-meet"]
             assert found == expected
+
+
+MAINS, GENERATOR = "L1, L2, L3", "G1, G2, G3"
+LOAD = "with power({0}), wire({1}): load(M1)\nwith power({2}), wire({3}): load(M1)\n"
+BY_NC = (
+    "with power(P), wire(LS5, ~C6.aux[2]): load(C5)\n"
+    "with power(P), wire(LS6, ~C5.aux[2]): load(C6)\n"
+)
+G1_L1 = [meet("M1:T1", "G1", "L1")]
+# The rows of two contactors, and the messages. MI1 is a mechanical interlock on C3 and C4.
+INTERLOCKED: dict[str, tuple[str, list[str]]] = {
+    "a transfer at a motor": (LOAD.format(MAINS, "C3, DS1", GENERATOR, "C4, DS2"), []),
+    "a transfer at terminals": (onto(THREE, f"{MAINS}: C3, DS1", f"{GENERATOR}: C4, DS2"), []),
+    "aux contacts at a coil": (
+        "with power(P), wire(C3.aux[1], LS1): load(K1)\nwith power(P2), wire(C4.aux[1]): load(K1)\n",
+        [],
+    ),
+    "aux contacts at a terminal": (onto("TB[1]", "P: C3.aux[1], LS1", "P2: C4.aux[1]"), []),
+    # C4 is off when C3 is on, so its NC contact is closed.
+    "an aux contact and an NC one": (onto("TB[1]", "P: C3.aux[1]", "P2: ~C4.aux[2]"), [PP2]),
+    # The contact of the timer stays closed for 5 s after C3 drops out.
+    "a contact with an off delay": (onto("TB[1]", "P: C3.timed", "P2: C4.aux[1]"), [PP2]),
+    "a third supply": (
+        onto("TB[1]", "P: C3.aux[1]", "P2: C4.aux[1]", "H: LS1"),
+        [meet("TB:1", "H", "P", "P2")],
+    ),
+    "two contactors with no interlock": (
+        LOAD.format(MAINS, "C1, DS1", GENERATOR, "C2, DS2"),
+        G1_L1,
+    ),
+    "one of the two": (LOAD.format(MAINS, "C3, DS1", GENERATOR, "C2, DS2"), G1_L1),
+    # The build doesn't look at the coils here.
+    "two NC contacts": (BY_NC + LOAD.format(MAINS, "C5, DS1", GENERATOR, "C6, DS2"), G1_L1),
+}
+
+
+@pytest.mark.parametrize("name", INTERLOCKED)
+def test_contactors_with_a_mechanical_interlock_never_join_two_supplies(
+    tmp_path: Path, name: str
+) -> None:
+    rows, expected = INTERLOCKED[name]
+    for built in build(tmp_path, rows):
+        assert said(built) == [("warning", message) for message in expected]
 
 
 # P2 comes through the other throw of S2 or K1, so it never meets P at TB:1. The two rows from P

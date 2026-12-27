@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from itertools import combinations
 
 from ferrule.checks._common import connection_at, joined, soft_starter_hint
-from ferrule.feeders import Feeders, Side
+from ferrule.feeders import Feeders, Side, interlocks
 from ferrule.findings import Finding, Where, finding
 from ferrule.parts import Contact, Part, Source, Transform
 from ferrule.project import DeviceRec
@@ -44,7 +44,7 @@ def contactors_both_on(model: Model) -> list[Finding]:
     """
     views = device_views(model)
     view_of = {id(rec): view for rec, view in zip(model.project.devices, views, strict=True)}
-    held = [{id(host) for host in rec.hosts} for rec in interlocks(model)]
+    held = [{id(host) for host in rec.hosts} for rec in interlocks(model.project, model.collected)]
     found: list[Finding] = []
     for pair in _pairs(model):
         (one, pins), (two, others) = sorted(pair, key=lambda c: (c[0].tag, _spot(c[0].where)))
@@ -78,19 +78,8 @@ def contactors_both_on(model: Model) -> list[Finding]:
 def never_both(model: Model) -> list[set[int]]:
     """Return the `id()`s of each set of devices that `contactors_both_on` or an interlock covers."""
     pairs = [{id(one[0]), id(two[0])} for one, two in _pairs(model)]
-    return pairs + [{id(host) for host in rec.hosts} for rec in interlocks(model)]
-
-
-def interlocks(model: Model) -> list[DeviceRec]:
-    """Return each mechanical interlock that is mounted on two devices or more.
-
-    The type says that it is one, with `mech_interlock = True`.
-    """
-    return [
-        rec
-        for rec in model.project.devices
-        if rec.mech_interlock and len(rec.hosts) > 1 and id(rec) in model.collected.fits
-    ]
+    locks = interlocks(model.project, model.collected)
+    return pairs + [{id(host) for host in rec.hosts} for rec in locks]
 
 
 def _pairs(model: Model) -> list[tuple[Starter, Starter]]:

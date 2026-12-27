@@ -54,7 +54,7 @@ from itertools import combinations, count, product
 from typing import Literal
 
 from ferrule.connect import Collected, Connection, Node, groups, side_name
-from ferrule.movers import moved_in_panel, throw_of, trips
+from ferrule.movers import coil_of, moved_in_panel, throw_of, trips
 from ferrule.parts import Contact, Through
 from ferrule.project import DeviceRec, RecordedProject, name_order
 
@@ -250,6 +250,15 @@ def supply_of(source: Node) -> Hashable:
     return id(source.device)
 
 
+def interlocks(project: RecordedProject, col: Collected) -> list[DeviceRec]:
+    """Return each device with `mech_interlock = True` that is mounted on two devices or more."""
+    return [
+        rec
+        for rec in project.devices
+        if rec.mech_interlock and len(rec.hosts) > 1 and id(rec) in col.fits
+    ]
+
+
 def _names(sides: Iterable[Side]) -> tuple[Side, ...]:
     """Return *sides* in the order of their names."""
     return tuple(sorted(sides, key=lambda side: name_order(side.text)))
@@ -289,6 +298,7 @@ class Feeders:
                 host = side.rec.named_on or side.rec
                 starters.setdefault(side.starter, (host, set()))[1].add(b)
         self.starters = list(starters.values())
+        self._locked = [{id(host) for host in rec.hosts} for rec in interlocks(project, col)]
         self._read_conductors(col, poles)
         # The poles that can open between two runs, by the run that each way through them leads to.
         self._opens: dict[int, list[_Feed]] = {}
@@ -336,6 +346,12 @@ class Feeders:
         contacts.sort(key=lambda p: (name_order(p[2].text), col.nodes[p[0]].key))
         self._contacts = [side for _, _, side in contacts]
         self._throws = [throw_of(side.rec, side.name, side.nc)[:2] for side in self._contacts]
+        # The device of each contact that is closed only while the coil of the device has power.
+        coils = [coil_of(side.rec, side.name) for side in self._contacts]
+        self._pulled = [
+            id(coil[0]) if coil and spots <= coil[2] else None
+            for coil, (_, spots) in zip(coils, self._throws, strict=True)
+        ]
         self._bit = {(a, b): 1 << i for i, (a, b, _) in enumerate(contacts)}
         self._into: dict[int, list[_Feed]] = {}
         # The nodes that a conductor leads to from each node.
@@ -760,14 +776,18 @@ class Feeders:
         return [i for i in range(way.bit_length()) if way >> i & 1]
 
     def _can_close(self, way: int) -> bool:
-        """Say whether all the contacts on *way* can be closed together."""
+        """Say whether all the contacts on *way* can be closed together.
+
+        Two contactors with a mechanical interlock never have both coils pulled in.
+        """
         spots: dict[Hashable, frozenset[int]] = {}
+        on = {self._pulled[i] for i in self._bits(way)}
         for i in self._bits(way):
             mover, closed = self._throws[i]
             spots[mover] = spots.get(mover, closed) & closed
             if not spots[mover]:
                 return False
-        return True
+        return not any(len(on & hosts) > 1 for hosts in self._locked)
 
     def _outputs(self, into: _Feed, place: int) -> tuple[dict[Side, set[int]], set[Side]]:
         """Return the ways through *into* from each solid-state output, and every output behind it.
