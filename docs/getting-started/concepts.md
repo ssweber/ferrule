@@ -114,11 +114,11 @@ with Sheet("Power"):
         with wire(fuse):                          feed(TB1.P)
 ```
 
-A `Sheet` is a sheet of the drawing. `power` is where the current starts, and `wire` lists what it passes through, in order. The word at the end says what the row is for:
+A `Sheet` is a sheet of the drawing. `power` is where the current starts, and `wire` lists what it passes through, in order. The word at the end says what the wire is for:
 
-- `load` ends on something that uses power: a coil, a lamp, a motor.
-- `sense` ends on an input that reads the signal.
-- `feed` ends on a terminal that passes the power on.
+- `load`: a load wire, to something that uses power, such as a coil, a lamp or a motor.
+- `sense`: a signal wire, to an input that reads it.
+- `feed`: a feed wire, to a terminal or a part that passes the power on. A ground wire that has a row of its own ends with `feed` too.
 
 `ret=` names the return for every load in the block. Name three points in `power`, and each row has three lines, as the motor circuit in the [quickstart](quickstart.md) does.
 
