@@ -164,7 +164,6 @@ HEADER = "a name inside a header, seed 81"
 COLUMN_CUTS = {
     WIDE,
     "a row set aside on a later page on the 6 pt grid for references that the layout does not print, Hypothesis",
-    "a row with no body that does not fit below the rows around it, from Hypothesis",
 }
 
 

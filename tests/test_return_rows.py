@@ -189,6 +189,49 @@ def test_a_return_that_skips_its_terminal_is_a_fault(
         assert lost in broken(built, page, {at: line})
 
 
+@pytest.mark.parametrize("way", ["us", "iec"])
+def test_a_line_to_a_rail_keeps_off_the_symbol_of_a_strips_line(tmp_path: Path, way: str) -> None:
+    """R3 returns to N through LS3 and the terminal that R2 has on the line of the strip."""
+    text = panel("N=Bank(2)", "TB1.N", 2).replace(
+        'with Sheet("Feed"):',
+        '    LS3 = LimitSwitch("LS3")\n'
+        '    R3 = ControlRelay("R3").pin(Return, And(LS3, TB1.N)).spare("contact")\n'
+        'with Sheet("Feed"):',
+    )
+    _, built = build_any(tmp_path, f"{text}    with power(P, ret=N): load(R3)\n")
+    (sheet,) = ladders(built)
+    page = composed(built, sheet, WAYS[way])
+    assert check(page, built, sheet) == []
+    (far,) = [w.start for w in built.wires if w.end == PinId("LS3", "14")]
+    assert far in [w.start for w in built.wires if w.end == PinId("R2", "A2")]
+    assert f"{far} / 0vdc".replace(":", "-") in [g.text for g in page.glyphs]
+
+
+TWO = {
+    "two loads on one terminal": "P > N / with wire(LS1): load(R1) / with wire(LS2): load(R2)",
+    "two rows at one load": "P > N / with wire(LS1): load(R1) / with wire(LS2): load(R1)",
+    "a row in a block of the strip and one in a block of the rail": (
+        "P > TB[1] / with wire(LS1): load(R1) / P > N / with wire(LS2): load(R1)"
+    ),
+}
+
+
+@pytest.mark.parametrize("way", ["us", "iec"])
+@pytest.mark.parametrize("rows", TWO.values(), ids=TWO)
+def test_two_lines_to_a_rail_still_join_at_their_terminal(
+    tmp_path: Path, rows: str, way: str
+) -> None:
+    pins = "\n".join(f"R{n}.pin(Return, TB[1])" for n in (1, 2) if f"R{n}" in rows)
+    sheets = _sheets("N > N / feed(TB[1])", rows)
+    text = _drawing("T=Terminals(3, wires=6)", f"{pins}\n{sheets}")
+    _, built = build_any(tmp_path, text)
+    sheet = ladders(built)[1]
+    page = composed(built, sheet, WAYS[way])
+    assert check(page, built, sheet) == []
+    assert [g.text for g in page.glyphs if g.kind == "derived"].count("TB-1") <= 1
+    assert [g.text for g in page.glyphs if g.text.startswith("TB-1 /")] == []
+
+
 def test_two_returns_that_join_before_one_symbol_are_a_fault(tmp_path: Path) -> None:
     # The two rows of R1 share the return wire and the symbol, and R2 has a wire and a symbol.
     rows = "with wire(LS1): load(R1) / with wire(LS2): load(R1) / load(R2)"

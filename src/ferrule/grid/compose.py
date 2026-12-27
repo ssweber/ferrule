@@ -694,6 +694,9 @@ class _Composer:
     # The track of the terminal that the line of each return wire passes before the line of a
     # strip, by the wire and the column of the terminal.
     passed: dict[tuple[WireId | None, int], int] = field(default_factory=dict)
+    # The cell of each terminal on the line of a strip. It stands for one return wire, so the line
+    # of another wire never joins it.
+    on_strip: set[tuple[int, int]] = field(default_factory=set)
     cursor: int = 0
     # The tracks of each block, row and end, and how many blocks and rows the walk is inside.
     ranges: list[Range] = field(default_factory=list)
@@ -3742,7 +3745,8 @@ class _Composer:
         point ends at a name of its own. Under any other `ret=`, a line whose
         wire lands on a terminal or a core draws it before the rail. That
         terminal stands once on a page, so a second line joins the line into
-        it. The terminal where a wire lands past a
+        it. If the first line runs to the line of a strip, the line of another
+        wire ends at a name instead. The terminal where a wire lands past a
         pin's pre-made cables, such as a ZIPLink module's, is the exception.
         The pin's line draws it after the cable's core (`_pieces_out`), so it
         stands twice when a row starts from it too. The build reports
@@ -3760,9 +3764,9 @@ class _Composer:
             # on the same point is not on that bar.
             start: Column | None = None
             shared = self.passed.get((wire, land))
-            if ret.bar is None and far is not None:
-                cell = self.pen.find(far, among=lambda c: c[1] == land)
-                shared = cell[0] if cell else None
+            if shared is None and ret.bar is None and far is not None:
+                free = self.pen.find(far, lambda c: c[1] == land and c not in self.on_strip)
+                shared = free[0] if free else None
             if far is None or far in ret.names or (ret.bar is None and not self.screws.text(far)):
                 start = at.column
             elif shared is not None:
@@ -3777,6 +3781,8 @@ class _Composer:
             ):
                 self._screw(far, point, track, land, at)
                 self.passed[wire, land] = track
+                if ret.bar is not None:
+                    self.on_strip.add((track, land))
                 start = land
             if start is not None:
                 self.pen.along(track, start, lane, point)
