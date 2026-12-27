@@ -1049,7 +1049,8 @@ def test_each_generic_type_states_a_power_circuit_only_for_a_power_load() -> Non
         if isinstance(part, Load) and part.circuit is not None
     }
     # The inputs of a power supply and of a transformer are made in define(), as a Transform.
-    assert stated == {"Drive": "power", "Motor": "power"}
+    power = {name: "power" for name in ("Drive", "Motor", "HeatingElement")}
+    assert stated == power | {"Potentiometer": "control"}
     assert Transform("L", Return("N")).circuit == "power"
 
 

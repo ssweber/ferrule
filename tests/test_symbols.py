@@ -136,8 +136,8 @@ def per_line(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
 
 
 # Each fuse opens alone, and each terminal is a terminal of its own, so no link joins them.
-# Each core drawn alone is a core of its own too.
-UNLINKED = {"fuse", "terminal", "core"}
+# Each core drawn alone is a core of its own too. Nothing moves in the last four.
+UNLINKED = {"fuse", "terminal", "core", "resistor", "reactor", "capacitor", "heating_element"}
 
 # A terminal prints its strip and its screw, and no pin name. A cable's capsule prints the
 # color of each core by its slash instead.
@@ -847,7 +847,49 @@ def test_the_mark_of_a_temperature_switch_hangs_under_the_contact() -> None:
     mark = temp.box.y + temp.box.h - (contact.box.y + contact.box.h) - k.hang
     half = contact.box.h / 2
     assert mark == pytest.approx(half) or half < mark <= contact.box.h
-    assert symbols.symbol("speed_switch") == contact
+
+
+@pytest.mark.parametrize("nc", [False, True], ids=["held closed", "held open"])
+def test_a_held_us_limit_switch_is_closed_when_no_and_open_when_nc(nc: bool) -> None:
+    """The blade of a closed switch touches the post, and that of an open one ends clear of it."""
+    style = looked("ansi")
+    k = style.sizes
+    shapes = symbols.symbol("limit_switch_held", 1, nc, style).shapes
+    blade = next(s for s in shapes if isinstance(s, Line) and s.y1 != s.y2)
+    post = (style.sizes.width / 2 + k.post, 0.0)
+    off = nearest(*post, (blade.x1, blade.y1), (blade.x2, blade.y2)) - k.post_radius
+    assert off > style.pens.symbol.width if nc else abs(off) < 1e-6
+
+
+@pytest.mark.parametrize("nc", [False, True])
+def test_a_held_iec_limit_switch_is_drawn_as_an_ordinary_one(nc: bool) -> None:
+    style = PRESETS["iec"]
+    held, plain = (symbols.symbol(f"limit_switch{end}", 1, nc, style) for end in ("_held", ""))
+    assert held.shapes == plain.shapes
+
+
+@pytest.mark.parametrize("nc", [False, True])
+def test_the_link_of_an_iec_foot_switch_is_one_stroke_wherever_it_stands(nc: bool) -> None:
+    style = PRESETS["iec"]
+    shapes = symbols.symbol("foot_switch", 1, nc, style).shapes
+    (link,) = [s for s in shapes if isinstance(s, Line) and s.role == "link"]
+    dash = style.pens.link.dash
+    assert dash is not None
+    # A link of two dashes is at the limit where the page draws a gap in it.
+    assert math.dist((link.x1, link.y1), (link.x2, link.y2)) < 1.9 * dash
+
+
+@pytest.mark.parametrize("symbol_set", SETS)
+def test_the_arrow_of_a_potentiometer_touches_the_middle_of_its_resistor(
+    symbol_set: SymbolSet,
+) -> None:
+    style = looked(symbol_set)
+    drawing = symbols.symbol("potentiometer", 2, False, style)
+    (head,) = [s for s in drawing.shapes if isinstance(s, Polygon)]
+    tip = min(head.points, key=lambda point: point[1])
+    resistor = symbols.symbol("resistor", 1, False, style)
+    (body,) = [s for s in resistor.shapes if isinstance(s, Rect)]
+    assert tip == pytest.approx((style.sizes.width / 2, body.y + body.h))
 
 
 @pytest.mark.parametrize("lines", [1, 2, 3])

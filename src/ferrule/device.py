@@ -1301,6 +1301,9 @@ class Device:
     motor themselves, as a soft starter's do. A contactor on the same lines
     may then bypass them (`ferrule.feeders`). A subclass of `SoftStarter`
     inherits it.
+    A type sets `resistive = True` when each of its loads is resistive, such
+    as a heater. The build then reads its `watts=` as volt-amps on AC. Leave
+    it out of a type that also has a motor, such as a heater with a fan.
     A type sets `mech_interlock = True` when it is a mechanical interlock,
     which keeps the two devices that it is mounted on from closing together.
     A subclass of `MechInterlock` inherits it.
@@ -1443,6 +1446,7 @@ class Device:
     word_lists: ClassVar[Mapping[str, str]] = {}
     contactor: ClassVar[bool] = False
     soft_starter: ClassVar[bool] = False
+    resistive: ClassVar[bool] = False
     mech_interlock: ClassVar[bool] = False
     groundable: ClassVar[bool] = False
     estop: ClassVar[bool] = False
@@ -1741,6 +1745,7 @@ class Device:
             | self._part_symbols(),
             contactor=cls.contactor,
             soft_starter=cls.soft_starter,
+            resistive=cls.resistive,
             mech_interlock=cls.mech_interlock,
             groundable=cls.groundable,
             estop=cls.estop,

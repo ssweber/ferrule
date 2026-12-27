@@ -95,3 +95,5 @@ with Sheet("Fill"):
 `volts=` and `watts=` say what a load is built for and what it draws. The build compares the voltage with that of the supply, and adds the watts to what the supply feeds.
 
 `takes` lets your own type accept the two keywords. Each entry names the kind of value and the part that it describes, here `motor`.
+
+On AC, `watts=` gives the build no current, because the build doesn't know the power factor. The power factor of a heater is 1. `HeatingElement` in `ferrule.hardware.generic` says so already. In a heater class of your own, write the line `resistive = True`.

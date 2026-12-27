@@ -365,7 +365,9 @@ def test_a_load_with_a_return_draws_with_any_symbol_on_every_page_style(
     drawn = package(built, style)
     assert drawn.findings == ()
     (page,) = drawn.pages
-    assert glyph(page.placed.grid, "M1").symbol == symbol
+    # The symbol of a potentiometer has a place for its wiper, and this load has no output for it.
+    outputs = symbols.entry(symbol, style.symbol_set).outputs
+    assert glyph(page.placed.grid, "M1").symbol == ("box" if outputs else symbol)
 
 
 @pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)

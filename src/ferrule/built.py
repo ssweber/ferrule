@@ -1207,7 +1207,8 @@ class BuiltLoad:
     for each coil. It is None when none is stated. `amps` is the current
     that the draw gives:
 
-    - watts ÷ volts on DC;
+    - watts ÷ volts on DC. On AC, the watts of a resistive load, such as a
+      heater, count as VA;
     - VA ÷ volts on AC, and VA ÷ (volts × √3) when lines feed three or more
       of the part's points;
     - the amps that the part states, such as `ma=` or

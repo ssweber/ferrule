@@ -130,6 +130,11 @@ def prints(name: str, style: Style) -> symbols.Names:
     return symbols.symbol(name, style=style, labels=style.labels).names
 
 
+def outputs(name: str, style: Style) -> int:
+    """Return how many outputs symbol *name* in *style* has a place for beside a `Return` pin (`symbols.Entry.outputs`)."""
+    return symbols.entry(name, style.symbol_set).outputs
+
+
 def stubs(name: str, lines: int, style: Style) -> frozenset[symbols.StubName]:
     """Return the stubs that symbol *name* on *lines* lines has a pin for in *style*."""
     return symbols.stubs(name, lines, style)

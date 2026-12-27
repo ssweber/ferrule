@@ -297,6 +297,13 @@ the box of a PLC card and "inside" for a plain box. `ferrule.grid.symbol.prints`
 answers this for the symbol set of a style.
 """
 
+Outputs = Callable[[str], int]
+"""A function that says how many outputs the symbol of a name has a place for beside a `Return` pin.
+
+`ferrule.grid.symbol.outputs` answers this for the symbol set of a style,
+from the entry of the symbol (`ferrule.symbols.Entry.outputs`).
+"""
+
 
 def grids(built: BuiltProject, carries: Carries | None = None) -> list[Grid]:
     """Return the grid of each sheet of *built* that has power blocks."""
@@ -312,6 +319,7 @@ def grid(
     one_return: bool = False,
     prints: Prints | None = None,
     apart: bool = False,
+    outputs: Outputs | None = None,
 ) -> Grid:
     """Return the grid of *sheet*.
 
@@ -347,6 +355,9 @@ def grid(
 
     *apart* says that no rows join where they end at one place
     (`ferrule.grid.joined`). The grid repeats it in `Grid.apart`.
+
+    *outputs* says how many outputs each symbol has a place for beside a
+    `Return` pin. Without it, no symbol has a place for one.
 
     A line that starts at a pin of a header runs from the cell of that
     pin, and the header may stand below the line. One walk over the
@@ -404,6 +415,7 @@ def grid(
             draw_spares,
             one_return,
             prints,
+            outputs,
             shifts,
         )
         found = composer.compose()
@@ -668,6 +680,8 @@ class _Composer:
     one_return: bool = False
     # Where each symbol prints the names of its pins, or None when the grid draws no PLC card.
     prints: Prints | None = None
+    # How many outputs each symbol has a place for beside a `Return` pin, or None for none.
+    output_places: Outputs | None = None
     # How many columns the header of each row moves right, by the `id()` of the row (`_short`).
     shifts: Mapping[int, int] = field(default_factory=dict)
     pen: Pen = field(default_factory=Pen)
@@ -3287,9 +3301,10 @@ class _Composer:
         *outlets* holds the outputs that leave the part, by their lines.
         """
         symbol = self._symbol(ref)
-        if outlets and any(len(line) > 1 for line in ref.pins):
+        room = 0 if self.output_places is None else self.output_places(symbol)
+        if kind == "end" and len(outlets) != room and any(len(line) > 1 for line in ref.pins):
             # The windings of a transformer have only outputs on their E side. This part has a
-            # `Return` pin there too.
+            # `Return` pin there too, and more or fewer outputs than its symbol has a place for.
             symbol = BOX
         strip = self._terminal(ref)
         if kind == "part" and strip:

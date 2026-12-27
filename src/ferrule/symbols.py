@@ -333,6 +333,10 @@ class Entry:
 
     `partial` is True for a symbol that draws a lead only where its part has a
     pin, such as a transformer with two primary pins and three outputs.
+
+    `outputs` is how many outputs the symbol has a place for when its part
+    has a `Return` pin, such as the one wiper of a potentiometer. A part with
+    any other number of outputs there is drawn as a plain box.
     """
 
     draw: Draw
@@ -342,6 +346,7 @@ class Entry:
     spread: Spread | None = None
     through: Draw | None = None
     partial: bool = False
+    outputs: int = 0
 
 
 @cache
@@ -364,9 +369,10 @@ def symbol(
     a chevron at a pin for each molded plug that it goes through
     (`plugged()`). *through* is True for a part with a pin on the right of
     a line. Every symbol then has pin "out" on each line (`Entry.through`).
-    *terminals* lists the pins where a PLC card draws a terminal and where a
-    transformer draws a lead (`Entry.partial`). None draws one at every pin.
-    No other symbol reads it. *loop* is the number of the one line that a
+    *terminals* lists the pins of the part. A PLC card draws a terminal only
+    at these pins. A symbol whose entry has `Entry.partial`, such as a
+    transformer or a potentiometer, draws a lead only there. None stands for
+    every pin. No other symbol reads it. *loop* is the number of the one line that a
     sensor's window goes around. The other lines run straight past, and None
     puts the window around every line.
 
@@ -1041,7 +1047,11 @@ def _contact(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
 # pressure and flow switches share a blade, and the last three a rod. The NO
 # blade falls toward the actuator, and the NC blade rests on top of the fixed
 # post. Capital X JIC 132–139 shows the same motion.
-def _blade(y: float, w: float, nc: bool, k: SymbolSizes) -> tuple[list[Shape], float]:
+def _blade(y: float, w: float, nc: bool, k: SymbolSizes, way: int = 1) -> tuple[list[Shape], float]:
+    """Return a US switch on the line at y, with its blade last, and the y of the middle of the blade.
+
+    *way* is 1 for the blade that the comment above describes, and -1 for the same blade upside down.
+    """
     c, post, r = w / 2, k.post, k.post_radius
     # A tangent touches the post even when the pen or grid changes size.
     run = 2 * post - r
@@ -1050,8 +1060,10 @@ def _blade(y: float, w: float, nc: bool, k: SymbolSizes) -> tuple[list[Shape], f
         # A custom style may make the posts touch. In that case the blade
         # lies across their tops like a pushbutton bridge.
         if run <= r:
-            return _posts(y, w, k) + [Line(c - post, y - r, c + post, y - r)], y - r
+            rest = y - way * r
+            return _posts(y, w, k) + [Line(c - post, rest, c + post, rest)], rest
         drop = -2 * post * r / math.sqrt(run * run - r * r)
+    drop *= way
     blade = Line(c - post + r, y, c + post + r, y + drop)
     return _posts(y, w, k) + [blade], y + drop * (post - r) / (2 * post)
 
@@ -1066,13 +1078,17 @@ def _limit(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     """
     k = style.sizes
     shapes, _ = _blade(y, w, nc, k)
-    blade = shapes[-1]
+    return shapes + [_wedge(shapes[-1], k)]
+
+
+def _wedge(blade: Shape, k: SymbolSizes) -> Shape:
+    """Return the wedge of a US limit switch on the lower side of its *blade*."""
     assert isinstance(blade, Line)
     dx, dy = blade.x2 - blade.x1, blade.y2 - blade.y1
     foot = (blade.x1 + dx / 2, blade.y1 + dy / 2)
     reach = k.wedge_height / math.hypot(dx, dy)
     tip = (foot[0] - reach * dy, foot[1] + reach * dx)
-    return shapes + [Polyline(((blade.x1, blade.y1), tip, foot), "symbol")]
+    return Polyline(((blade.x1, blade.y1), tip, foot), "symbol")
 
 
 def _ball(x: float, top: float, k: SymbolSizes) -> list[Shape]:
@@ -1310,22 +1326,31 @@ def _lever(c: float, foot: float, top: float, way: int, k: SymbolSizes) -> list[
     0 for one that points up.
     """
     tip = (c + way * k.lever, top - k.lever)
-    # One step along the lever, and the middle of the base of its arrowhead.
+    # One step along the lever, and the middle of the base of its arrowhead, where the lever ends.
     long = math.hypot(way, 1)
     dx, dy = way / long, -1 / long
     base = (tip[0] - dx * k.lever_head, tip[1] - dy * k.lever_head)
-    half = _HEAD_ASPECT * k.lever_head
-    head = (
+    return [Line(c, foot, c, top), Line(c, top, *base), _head(tip, dx, dy, k.lever_head)]
+
+
+# How far an arrowhead reaches to each side, for its length. Measured on the lever of a selector
+# in the table "Selectors" of Square D's Wiring Diagram Book.
+_HEAD_ASPECT = 0.42
+
+
+def _head(tip: tuple[float, float], dx: float, dy: float, long: float) -> Polygon:
+    """Return a filled arrowhead with its point at *tip*, *long* from its base to the point.
+
+    It points the way (dx, dy), which is one long.
+    """
+    base = (tip[0] - dx * long, tip[1] - dy * long)
+    half = _HEAD_ASPECT * long
+    corners = (
         tip,
         (base[0] - dy * half, base[1] + dx * half),
         (base[0] + dy * half, base[1] - dx * half),
     )
-    return [Line(c, foot, c, top), Line(c, top, *base), Polygon(head, "symbol", fill=True)]
-
-
-# How far the arrowhead of a selector's lever reaches to each side, for its length. Measured on
-# the table "Selectors" of Square D's Wiring Diagram Book.
-_HEAD_ASPECT = 0.42
+    return Polygon(corners, "symbol", fill=True)
 
 
 Turned = Callable[[float, bool, Style], tuple[list[Shape], float, list[Shape], float, float]]
@@ -1552,6 +1577,198 @@ def _terminal(y: float, w: float, style: Style, slash: bool = True) -> list[Shap
         # The grid made the terminal wider than its circle.
         shapes += _leads(y, w, c - r, c + r)
     return shapes
+
+
+# "Table 1" is table 1 of Square D's Wiring Diagram Book 0140CT9201, pages 1 and 2. "Siemens
+# B.5" is appendix B.5 of "A Guide for Practical Use", Siemens A5E02118900A, 08/2014. Its
+# tables have a column "IEC symbol" and a column "ANSI symbol". "Capital X" is the symbol
+# library at symbols.radicasoftware.com, by the number of the stencil and of the symbol.
+# Nobody has checked a drawing that cites them against the text of IEC 60617 or of NEMA ICS 19.
+
+
+# Half the angle of the arc of a speed switch, in degrees, measured on Table 1.
+_TURN_SWEEP = 50
+
+
+def _speed(lines: int, nc: bool, style: Style) -> Drawing:
+    """Return a US speed switch, or an anti-plugging switch when *nc* is True.
+
+    The source is Table 1, "Speed (Plugging)" and "Anti-Plug". A dashed rod
+    runs through the blades, with an arrow at its end for each direction of
+    the motor. A curved arrow around the rod stands between the contacts of
+    the two directions. The contacts of a speed switch are open at rest, and
+    the contacts of an anti-plugging switch are closed.
+
+    The contacts of forward stand first. Table 1 has one contact for each
+    direction. On one line, the drawing is the upper half of the one in the
+    table, without the letter, because one contact does not say a direction.
+    """
+    k = style.sizes
+    w, ys = snap(k.width, style), line_ys(lines, style)
+    c, forward = w / 2, (lines + 1) // 2
+    shapes: list[Shape] = []
+    for i, y in enumerate(ys):
+        # The open blades of the two directions lean toward each other.
+        shapes += _blade(y, w, nc, k, 1 if nc or i < forward else -1)[0]
+    # The rod reaches as far past the first and the last line as the rod of a pushbutton.
+    reach = k.bridge_rise + k.push_rod
+    top = ys[0] - reach
+    r = k.turn_radius
+    sweep = math.radians(_TURN_SWEEP)
+    # The arc and its two heads stand in the middle of the gap, or under the only contact.
+    high = r * (1 - math.cos(sweep)) + k.turn_head * math.sin(sweep)
+    arc = ys[forward - 1] + (style.line_gap - high) / 2
+    foot = ys[-1] + reach
+    shapes += [
+        Line(c, top + k.lever_head, c, arc if lines == 1 else foot - k.lever_head, "link"),
+        _head((c, top), 0, -1, k.lever_head),
+        Arc(c, arc + r, r, 270 - _TURN_SWEEP, 270 + _TURN_SWEEP),
+    ]
+    for side in (-1, 1):
+        # The base of the head is at the end of the arc.
+        dx, dy = side * math.cos(sweep), math.sin(sweep)
+        x, y = c + side * r * math.sin(sweep), arc + r * (1 - math.cos(sweep))
+        shapes.append(_head((x + dx * k.turn_head, y + dy * k.turn_head), dx, dy, k.turn_head))
+    if lines > 1:
+        size = style.types.mark.size
+        shapes += [
+            _head((c, foot), 0, 1, k.lever_head),
+            Text(c, top - style.text_gap, "F", "mark", "middle"),
+            Text(c, foot + style.text_gap + size * 3 / 4, "R", "mark", "middle"),
+        ]
+    return finish(shapes, w, line_pins(ys, w), style)
+
+
+def _element(word: str) -> Pole:
+    """Return a US resistor or heating element: a box with *word* in it.
+
+    The source is Table 1, "Resistors": "RES" is a fixed resistor, and "H" a
+    heating element. Siemens B.5 draws an empty box for a resistor, p. 378,
+    and a square wave for a heating element, p. 376. Capital X 226/4 draws a
+    zigzag for a resistor.
+    """
+
+    def pole(y: float, w: float, style: Style) -> list[Shape]:
+        k = style.sizes
+        c, hw, hh = w / 2, k.element_half_width, k.element_half_height
+        return [
+            *_leads(y, w, c - hw, c + hw),
+            Rect(c - hw, y - hh, 2 * hw, 2 * hh),
+            Text(c, y + style.types.mark.size / 3, word, "mark", "middle"),
+        ]
+
+    return pole
+
+
+def _potentiometer(resistor: Pole, half: Callable[[SymbolSizes], float]) -> Draw:
+    """Return a potentiometer: *resistor* on the first line, and its wiper on the lines under it.
+
+    An arrow from the second line points at the middle of the resistor. The
+    sources are Capital X 226/7, and Siemens B.5, p. 378, "Resistor with
+    moving contact / potentiometer". Table 1 puts the arrow near one end.
+
+    *half* returns half the height of the resistor. The arrow ends there. The
+    wiper is pin "out" of the second line. Its entry is `Entry.partial`, so a
+    page draws no lead to a pin that the part lacks. On one line, the arrow
+    stands alone.
+    """
+
+    def draw(lines: int, nc: bool, style: Style) -> Drawing:
+        k = style.sizes
+        w, ys = snap(k.width, style), line_ys(lines, style)
+        c, tip = w / 2, half(k)
+        base = tip + k.lever_head
+        shapes = [*resistor(0, w, style), _head((c, tip), 0, -1, k.lever_head)]
+        if lines > 1:
+            shapes.append(Line(c, base, c, ys[-1]))
+        for y in ys[1:]:
+            shapes += _leads(y, w, c, c)
+        return finish(shapes, w, line_pins(ys, w), style)
+
+    return draw
+
+
+def _foot(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
+    """Return a US foot switch: a blade over the line, with a flag on it.
+
+    The source is Table 1, "Foot Switches". Capital X 224/134 and 224/135
+    draw the same. An open blade leans up, and a closed one touches the post
+    from below. The flag stands square on the blade and points back toward
+    the hinge. It stands halfway along the blade, as the wedge of `_limit`
+    does, so that it is clear of the post. The table has it a little further
+    along.
+    """
+    k = style.sizes
+    shapes, _ = _blade(y, w, nc, k, -1)
+    blade = shapes[-1]
+    assert isinstance(blade, Line)
+    dx, dy = blade.x2 - blade.x1, blade.y2 - blade.y1
+    rise = k.pedal_height / math.hypot(dx, dy)
+    foot = (blade.x1 + dx / 2, blade.y1 + dy / 2)
+    top = (foot[0] + rise * dy, foot[1] - rise * dx)
+    return shapes + [Polyline((foot, top, (top[0] - dx / 3, top[1] - dy / 3)), "symbol")]
+
+
+def _maintained(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
+    """Return a US pushbutton that stays where it is pushed: a pushbutton whose rod has a flat head.
+
+    The source is the ANSI column of Siemens B.5, p. 366, "Switch, NO
+    contact by pressing". Table 1 has no drawing of one maintained button.
+    """
+    k = style.sizes
+    c, top = w / 2, y - k.bridge_rise - k.push_rod
+    return [*_push(y, w, nc, style), Line(c - k.cap_half, top, c + k.cap_half, top)]
+
+
+def _held(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
+    """Return a US limit switch that the machine holds: an NO one held closed, or an NC one held open.
+
+    The source is Table 1, "Limit Switches, Held Closed" and "Held Open". The
+    blade of the NO switch touches the post from below. The blade of the NC
+    switch stands over the post. The wedge is the one of `_limit`.
+    """
+    k = style.sizes
+    shapes, _ = _blade(y, w, not nc, k, -1)
+    return shapes + [_wedge(shapes[-1], k)]
+
+
+def _coiled(y: float, w: float, style: Style) -> list[Shape]:
+    """Return a winding of four half loops over the line."""
+    r = style.sizes.loop_radius
+    left = w / 2 - 4 * r
+    loops = [Arc(left + (2 * i + 1) * r, y, r, 180, 360) for i in range(4)]
+    return [*_leads(y, w, left, left + 8 * r), *loops]
+
+
+def _reactor(y: float, w: float, style: Style) -> list[Shape]:
+    """Return a US reactor: a winding, with the bar of its iron core over it.
+
+    The source is Table 1, "Inductors, Iron Core".
+    """
+    k = style.sizes
+    r, core = k.loop_radius, y - k.loop_radius - k.core_width
+    return [*_coiled(y, w, style), Line(w / 2 - 4 * r, core, w / 2 + 4 * r, core)]
+
+
+# How far the curved plate of a US capacitor turns to each side of its middle, in degrees,
+# measured on Table 1.
+_PLATE_SWEEP = 40
+
+
+def _capacitor(y: float, w: float, style: Style) -> list[Shape]:
+    """Return a US capacitor: a straight plate, and a curved one that bulges toward it.
+
+    The source is Table 1, "Capacitors, Fixed". The ANSI column of Siemens
+    B.5, p. 378, draws the same.
+    """
+    k = style.sizes
+    c, g, h = w / 2, k.inner_half_gap, k.plate_half_height
+    r = h / math.sin(math.radians(_PLATE_SWEEP))
+    return [
+        *_leads(y, w, c - g, c + g),
+        Line(c - g, y - h, c - g, y + h),
+        Arc(c + g + r, y, r, 180 - _PLATE_SWEEP, 180 + _PLATE_SWEEP),
+    ]
 
 
 # ── Cables ─────────────────────────────────────────────────────────────
@@ -2189,6 +2406,84 @@ def _iec_transformer(lines: int, nc: bool, style: Style) -> Drawing:
     return stubbed(found, "earth", low, style, max(cy + r, ys[-1] + k.round_margin))
 
 
+def _iec_resistor(y: float, w: float, style: Style) -> list[Shape]:
+    """Return an IEC resistor: an empty box three times as long as it is high.
+
+    The source is Siemens B.5, p. 378, "Resistor, general". The line of a
+    fuse runs through its box, and the line of a resistor stops at it.
+    """
+    k = style.sizes
+    c, hw, hh = w / 2, k.element_half_width, k.resistor_half_height
+    return [*_leads(y, w, c - hw, c + hw), Rect(c - hw, y - hh, 2 * hw, 2 * hh)]
+
+
+def _iec_heating(y: float, w: float, style: Style) -> list[Shape]:
+    """Return an IEC heating element: a resistor with three bars across it.
+
+    The source is Siemens B.5, p. 376, "Heater element". Capital X 225/81
+    draws the same.
+    """
+    k = style.sizes
+    c, hh = w / 2, k.resistor_half_height
+    bars = [c + i * k.element_half_width / 2 for i in (-1, 0, 1)]
+    return _iec_resistor(y, w, style) + [Line(x, y - hh, x, y + hh) for x in bars]
+
+
+def _iec_foot(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
+    """Return an IEC contact with a dashed link from its blade up to a pedal.
+
+    The source is Capital X 225/175 and 225/176. The pedal is a sloped bar
+    with a short heel at its far end. It is as long as the bar of a
+    pushbutton, and the link meets its middle.
+    """
+    k = style.sizes
+    shapes, (mx, my), _ = _lean(y, w, nc, k)
+    # The link of a pushbutton is exactly two dashes long. Rounding on the page then draws it as
+    # one stroke in one place, and as two dashes in another. This link is a little shorter, so it
+    # is always one stroke.
+    bar, a = y - (0 if nc else k.blade_tilt) - k.push_gap + k.hang / 2, k.push_half
+    pedal = ((mx - a, bar + a / 2), (mx + a, bar - a / 2), (mx + a / 2, bar - a))
+    return shapes + [Line(mx, my, mx, bar, "link"), Polyline(pedal, "symbol")]
+
+
+def _iec_maintained(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
+    """Return an IEC pushbutton that stays where it is pushed: its link has a notch.
+
+    The source is the IEC column of Siemens B.5, p. 366, "Switch, NO contact
+    by pressing". Capital X 225/131 and 225/132 draw the same. The link is
+    longer than the link of a momentary pushbutton by the length of the notch.
+    """
+    k = style.sizes
+    shapes, (mx, my), _ = _lean(y, w, nc, k)
+    a, t, d = k.push_half, k.push_tail, k.detent
+    bar = y - (0 if nc else k.blade_tilt) - k.push_gap - d
+    return shapes + [
+        Line(mx, my, mx, bar + 2 * d, "link"),
+        Polyline(((mx, bar + 2 * d), (mx + d, bar + 3 * d / 2), (mx, bar + d)), "symbol"),
+        Line(mx, bar + d, mx, bar, "link"),
+        Polyline(((mx - a, bar + t), (mx - a, bar), (mx + a, bar), (mx + a, bar + t)), "symbol"),
+    ]
+
+
+def _iec_reactor(y: float, w: float, style: Style) -> list[Shape]:
+    """Return an IEC reactor: a winding alone.
+
+    The source is Siemens B.5, p. 378, "Inductance / coil / winding / reactor".
+    """
+    return _coiled(y, w, style)
+
+
+def _iec_capacitor(y: float, w: float, style: Style) -> list[Shape]:
+    """Return an IEC capacitor: two straight plates.
+
+    The source is Siemens B.5, p. 378, "Capacitor, general". Capital X 226/3
+    draws the same.
+    """
+    k = style.sizes
+    c, g = w / 2, k.inner_half_gap
+    return [*_leads(y, w, c - g, c + g), *_plates(c, y, g, k.plate_half_height, False, k)]
+
+
 # ── The table ──────────────────────────────────────────────────────────
 
 _BOX = _box(_rect)
@@ -2218,9 +2513,10 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "pushbutton": Entry(_poles_nc(_push), per_line=True, nc=True),
         "mushroom": Entry(_poles_nc(_mushroom), per_line=True, nc=True),
         **_selectors(_bridged),
-        # The outside advisor of the ladder sheet found no mark for a speed switch on the
-        # Tumbler drawings or on the published packages that it compared.
-        "speed_switch": _CONTACT,
+        "limit_switch_held": Entry(_poles_nc(_held), per_line=True, nc=True),
+        "maintained_pushbutton": Entry(_poles_nc(_maintained), per_line=True, nc=True),
+        "foot_switch": Entry(_poles_nc(_foot), per_line=True, nc=True),
+        "speed_switch": Entry(_speed, per_line=False, nc=True),
         "prox": Entry(
             _returned(_prox_switch, lambda k, nc: k.diamond_half), per_line=True, nc=True
         ),
@@ -2252,6 +2548,16 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "shielded_cable": Entry(_evenly(_SHIELDED_CABLE), per_line=False, spread=_SHIELDED_CABLE),
         # The window of a sensor that the lines pass through, whatever the sensor puts out.
         "current_transformer": Entry(_spans(_window), per_line=False, rated=True),
+        "resistor": Entry(_poles(_element("RES"), link=False), per_line=True),
+        "potentiometer": Entry(
+            _potentiometer(_element("RES"), lambda k: k.element_half_height),
+            per_line=False,
+            partial=True,
+            outputs=1,
+        ),
+        "reactor": Entry(_poles(_reactor, link=False), per_line=True, rated=True),
+        "capacitor": Entry(_poles(_capacitor, link=False), per_line=True),
+        "heating_element": Entry(_poles(_element("H"), link=False), per_line=True),
         "coil": _COIL,
         # A US drawing marks the timer's contact, and prints the delay in words at the coil.
         "on_delay_coil": _COIL,
@@ -2306,6 +2612,11 @@ IEC: Mapping[str, Entry] = MappingProxyType(
         "temp_switch": Entry(_iec_temp_switch, per_line=True, nc=True),
         "pushbutton": Entry(_poles_nc(_iec_push), per_line=True, nc=True),
         "mushroom": Entry(_poles_nc(_iec_mushroom), per_line=True, nc=True),
+        # Sam ruled for the drawing of an ordinary limit switch here. IEC draws a held contact as
+        # the other form of the contact, so only the pin numbers would say that it is held.
+        "limit_switch_held": Entry(_poles_nc(_iec_limit), per_line=True, nc=True),
+        "maintained_pushbutton": Entry(_poles_nc(_iec_maintained), per_line=True, nc=True),
+        "foot_switch": Entry(_poles_nc(_iec_foot), per_line=True, nc=True),
         **_selectors(_iec_turned),
         "speed_switch": _process(_governor, iec=True),
         "prox": Entry(
@@ -2327,6 +2638,16 @@ IEC: Mapping[str, Entry] = MappingProxyType(
             per_line=True,
         ),
         "current_transformer": Entry(_spans(_iec_window), per_line=False, rated=True),
+        "resistor": Entry(_poles(_iec_resistor, link=False), per_line=True),
+        "potentiometer": Entry(
+            _potentiometer(_iec_resistor, lambda k: k.resistor_half_height),
+            per_line=False,
+            partial=True,
+            outputs=1,
+        ),
+        "reactor": Entry(_poles(_iec_reactor, link=False), per_line=True, rated=True),
+        "capacitor": Entry(_poles(_iec_capacitor, link=False), per_line=True),
+        "heating_element": Entry(_poles(_iec_heating, link=False), per_line=True),
         "coil": _IEC_COIL,
         "on_delay_coil": Entry(_iec_timer_coil("on"), per_line=False),
         "off_delay_coil": Entry(_iec_timer_coil("off"), per_line=False),

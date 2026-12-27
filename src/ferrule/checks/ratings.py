@@ -70,14 +70,14 @@ def rating_differs(model: Model) -> list[Finding]:
                     continue
                 shared = next(p for p in rating.parts if p in value.parts)
                 load = across.get((id(rec), shared))
-                compared = _compared(value.quantity, rating.quantity, load)
+                compared = _compared(value.quantity, rating.quantity, load, rec.resistive)
                 if compared is not None:
                     found.append(_differs(rec, value, rating, compared, load, names))
     return found
 
 
 def _compared(
-    stated: Quantity, rated: Quantity, load: Across | None
+    stated: Quantity, rated: Quantity, load: Across | None, resistive: bool
 ) -> tuple[float, float] | tuple[()] | None:
     """Return how *stated* and *rated* differ, or None when they are equal or can't be compared.
 
@@ -92,7 +92,7 @@ def _compared(
         return () if unequal else None
     if not all(isinstance(q, Watts | VA | Amps) for q in (stated, rated)):
         return None
-    a, b = current(stated, load), current(rated, load)
+    a, b = current(stated, load, resistive), current(rated, load, resistive)
     if not isinstance(a, float | int) or not isinstance(b, float | int) or _close(a, b):
         return None
     return float(a), float(b)

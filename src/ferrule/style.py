@@ -201,6 +201,22 @@ class SymbolSizes:
     delay_reach: float = _units(9)
     delay_box: float = _units(4)
 
+    # The curved arrow of a US speed switch: its radius, and the length of each of its heads.
+    turn_radius: float = _units(3.5)
+    turn_head: float = _units(2.5)
+    # A maintained pushbutton. The US rod ends in a flat head that reaches `cap_half` to each
+    # side. The link of an IEC one has a notch, `detent` long and `detent` deep.
+    cap_half: float = _units(4)
+    detent: float = _units(3)
+    # The flag on the blade of a US foot switch stands this far off the blade.
+    pedal_height: float = _units(4)
+    # A resistor or a heating element. Each is `element_half_width` to each side of the middle.
+    # The box of a US one is `element_half_height` to each side of the line, and the
+    # box of an IEC resistor `resistor_half_height`.
+    element_half_width: float = _units(9)
+    element_half_height: float = _units(6)
+    resistor_half_height: float = _units(3)
+
     # A proximity switch: a diamond, with a contact's plates inside it.
     diamond_half: float = _units(10)
     inner_half_gap: float = _units(3)
@@ -626,6 +642,14 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "lever_rod": (2 / 3, "M"),
     "lever": (11 / 12, "M"),
     "lever_head": (5 / 9, "M"),
+    "turn_radius": (5 / 9, "M"),
+    "turn_head": (2 / 5, "M"),
+    "cap_half": (3 / 4, "M"),
+    "detent": (1 / 2, "M"),
+    "pedal_height": (2 / 3, "M"),
+    "element_half_width": (3 / 2, "U"),
+    "element_half_height": (1, "M"),
+    "resistor_half_height": (2 / 3, "M"),
     "diamond_half": (3 / 2, "M"),
     "inner_half_gap": (1 / 3, "M"),
     "inner_half_height": (2 / 3, "M"),

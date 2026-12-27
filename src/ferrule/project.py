@@ -519,6 +519,7 @@ class DeviceRec:
     the part names and common pins that its entries name.
     `check` is the type's `check(view)` rule. `contactor` is True when the
     type is a contactor, `soft_starter` when it is a soft starter,
+    `resistive` when its loads are resistive, such as a heater's,
     `mech_interlock` when it is a mechanical interlock, and
     `estop` when it is an emergency stop. `groundable` is True when a panel
     may connect an output of the type to earth. `main` is True when the
@@ -674,6 +675,7 @@ class DeviceRec:
     part_symbols: dict[str, str] = field(default_factory=dict)
     contactor: bool = False
     soft_starter: bool = False
+    resistive: bool = False
     mech_interlock: bool = False
     groundable: bool = False
     estop: bool = False

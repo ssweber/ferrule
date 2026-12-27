@@ -647,20 +647,25 @@ def across(
     return tuple(each)
 
 
-def current(draw: Quantity, volts: Across | None) -> float | Unusable:
+def current(draw: Quantity, volts: Across | None, resistive: bool = False) -> float | Unusable:
     """Return the amps that *draw* takes across *volts*, or why the build can't tell them.
 
-    Watts need one DC voltage, and VA one AC voltage. On a three-phase part,
-    VA give I = VA ÷ (V × √3). Amps, such as `ma=` or `fla=`, are a current
+    Watts need one DC voltage, and VA one AC voltage. The watts of a
+    *resistive* load are its VA too. On a three-phase part, VA give
+    I = VA ÷ (V × √3). Amps, such as `ma=` or `fla=`, are a current
     already, so they need no voltage. *volts* is None when the build can't
     tell the voltage.
     """
     v = None if volts is None else volts.voltage
-    return normalize(draw, "A", v, volts is not None and volts.three_phase)
+    return normalize(draw, "A", v, volts is not None and volts.three_phase, resistive)
 
 
 def normalize(
-    stated: Quantity, unit: Literal["A", "VA"], volts: Voltage | None, three_phase: bool = False
+    stated: Quantity,
+    unit: Literal["A", "VA"],
+    volts: Voltage | None,
+    three_phase: bool = False,
+    resistive: bool = False,
 ) -> float | Unusable:
     """Return *stated*, a draw or a rating, in *unit* at *volts*, or an Unusable with the reason.
 
@@ -673,7 +678,8 @@ def normalize(
     - watts give VA on DC, where a watt is a volt-amp.
 
     Watts on AC give no current and no VA, because the power factor is not
-    known. VA on DC give neither. Each conversion needs one voltage, so a range
+    known. The power factor of a *resistive* load is 1, so its watts are its
+    VA. VA on DC give neither. Each conversion needs one voltage, so a range
     gives a reason too. *volts* is None when the build can't tell the
     voltage. A reason names *unit*: "current" for amps, and "VA" for VA.
     An `Ambiguous` value, two keywords for one draw or rating, gives its
@@ -682,6 +688,8 @@ def normalize(
     what = "current" if unit == "A" else "VA"
     if isinstance(stated, Ambiguous):
         return Unusable(stated.reason)
+    if resistive and isinstance(stated, Watts) and volts is not None and not volts.dc:
+        stated = VA(sealed=stated.watts)
     if unit == "VA" and isinstance(stated, VA):
         return float(stated.sealed)
     if isinstance(stated, Amps) and stated.amps is not None:
@@ -723,7 +731,10 @@ def keywords_for(
         if each != kind or not same or keyword not in NUMBERS:
             continue
         one = parse(keyword, 1.0, kind)
-        scale = None if isinstance(one, Wrong) else normalize(one, unit, volts)
+        resistive = kind == "draw" and rec.resistive
+        scale = None
+        if not isinstance(one, Wrong):
+            scale = normalize(one, unit, volts, resistive=resistive)
         if isinstance(scale, float):
             found.append((keyword, scale))
     return found
@@ -755,7 +766,7 @@ def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
                 continue
             pins = pins_of(rec, name)
             each = across(model, fed, rec, pins)
-            amps = None if draw is None else current(draw, lone(each))
+            amps = None if draw is None else current(draw, lone(each), rec.resistive)
             found.append(LoadVolts(rec, name, pins, each, draw, amps))
         for name, bus in rec.bus.items():
             _, draw = stated(rec, name)

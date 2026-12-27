@@ -129,8 +129,13 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
             (key,) = across.pairs
             if key in worked.lines:
                 continue
+            # A draw through a bus is that of a module's electronics.
+            resistive = load.rec.resistive and load.bus is None
+            volts = found[key].voltage
             share = (
-                None if load.draw is None else normalize(load.draw, unit[key], found[key].voltage)
+                None
+                if load.draw is None
+                else normalize(load.draw, unit[key], volts, resistive=resistive)
             )
             match share:
                 case int() | float():

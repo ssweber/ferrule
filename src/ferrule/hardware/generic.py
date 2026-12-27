@@ -16,7 +16,8 @@ function: 3-4 for a NO contact and 1-2 for an NC contact. So "NO NC" is
 13-14 and 21-22, and "DPDT" is 11-12-14 and 21-22-24. The positions of an
 `AuxBlock` start at 5, so its "NO NC" is 53-54 and 61-62. A `ContactBlock`
 marks only the function digit. Once the block is mounted, the build prints
-its position on the operator in front of that digit. `LimitSwitch` and
+its position on the operator in front of that digit. `FootSwitch` lists its
+contacts in `contacts=` too. `LimitSwitch` and
 `TempSwitch` have one contact, on 13-14 and on 11-12. A coil is A1-A2.
 
 A part class whose maker prints other numbers on the contacts writes a dict
@@ -39,12 +40,20 @@ a contact by that word, `SS1.hand`.
 The lamp of a `PilotLight` or an illuminated button is on X1-X2.
 
 `FloatSwitch` and `PressureSwitch` have a changeover contact on 1, 2 and 4.
-The one of `FlowSwitch` is on Red, Yellow and Blue.
+The one of `FlowSwitch` is on Red, Yellow and Blue. `SpeedSwitch` and
+`AntiPluggingSwitch` have one contact, on 1-2.
+
+`HeldLimitSwitch` is a `LimitSwitch` and `MaintainedPushbutton` a
+`Pushbutton`, each with a symbol of its own.
 
 The poles of `Breaker`, `Disconnect`,
 `FusedDisconnect` and `Fuse` are 1-2, 3-4 and 5-6.
 The main poles of `Overload` and `Contactor` are 1L1-2T1, 3L2-4T2
 and 5L3-6T3.
+
+`Reactor` stands in a row, as a fuse does. Its coils are A1-A2, B1-B2 and
+C1-C2. `HeatingElement` is a load on 1 and 2. `Potentiometer` has its ends
+on 3 and 1 and its wiper on 2.
 
 The leads of `Motor` are T1, T2 and T3, as US makers mark them, and its
 earth is PE. `PowerSupply` takes its input on L and N, or on L1, L2 and
@@ -121,6 +130,7 @@ __all__ = [
     "M8_3",
     "M8_4",
     "M12_4",
+    "AntiPluggingSwitch",
     "AuxBlock",
     "Breaker",
     "BreakoutCable",
@@ -137,23 +147,29 @@ __all__ = [
     "FieldBox",
     "FloatSwitch",
     "FlowSwitch",
+    "FootSwitch",
     "Fuse",
     "FusedDisconnect",
     "GasValve",
     "GroundFaultTransformer",
+    "HeatingElement",
+    "HeldLimitSwitch",
     "Horn",
     "IgnitionControl",
     "LimitSwitch",
+    "MaintainedPushbutton",
     "MechInterlock",
     "Motor",
     "Overload",
     "PilotLight",
     "PlcModule",
     "LoopTransmitter",
+    "Potentiometer",
     "PowerSupply",
     "PressureSwitch",
     "PremadeCable",
     "Pushbutton",
+    "Reactor",
     "RelayModule",
     "RelaySocket",
     "Rtd",
@@ -161,6 +177,7 @@ __all__ = [
     "Sensor",
     "Sensor2W",
     "SolenoidValve",
+    "SpeedSwitch",
     "Suppressor",
     "TempSwitch",
     "Thermocouple",
@@ -271,6 +288,43 @@ class Fuse(Device):
         parts = super().define()
         poles: int = self.option("poles")
         parts["poles"] = Through(*_POLES[:poles], symbol="fuse", protects="fuse", confirmed=False)
+        return parts
+
+
+# AutomationDirect, "LR(2) Series Line Reactors", PDF pages 1 and 5, read 2026-12-27. The wiring
+# diagrams mark the three coils A1-A2, B1-B2 and C1-C2. "For single-phase applications, use coils
+# A and C". https://cdn.automationdirect.com/static/specs/lr2linereactors.pdf
+_REACTOR_COILS = {
+    1: (("A1", "A2"),),
+    2: (("A1", "A2"), ("C1", "C2")),
+    3: (("A1", "A2"), ("B1", "B2"), ("C1", "C2")),
+}
+
+
+@dataclass(kw_only=True)
+class Reactor(Device):
+    """A line reactor, a load reactor or a DC choke, with a coil for each line (LR1).
+
+    It stands in the row of a drive: `with power(L1, L2, L3), wire(CB1, LR1):
+    load(VFD1)`. `poles=` is the number of its coils. Three coils are on
+    A1-A2, B1-B2 and C1-C2, and two are on A1-A2 and C1-C2. `amps=` is the
+    current that each coil may carry.
+
+    The labels come from a maker's sheet for AC line reactors. They are not
+    confirmed for a DC choke.
+
+    A reactor passes current as a wire does, so the supply behind it is the
+    supply in front of it. A reactor straight across two lines is a
+    `short-when-closed` warning.
+    """
+
+    takes = {"amps": ("rating", "poles")}
+    poles: PartOption[Literal[1, 2, 3]] = PartOption()
+
+    def define(self) -> dict[str, Decl]:
+        parts = super().define()
+        poles: int = self.option("poles")
+        parts["poles"] = Through(*_REACTOR_COILS[poles], symbol="reactor")
         return parts
 
 
@@ -1125,6 +1179,31 @@ class Motor(Device):
 
 
 @dataclass(kw_only=True)
+class SpeedSwitch(Device):
+    """A speed switch, or plugging switch, whose contact closes when the motor turns (SS1).
+
+    The shaft of the motor turns it. A contact that belongs to the motor
+    itself is `Motor(..., speed_switch="NO")`.
+
+    No source in the repo shows the labels 1 and 2, so they are marked
+    unconfirmed.
+    """
+
+    contact = Contact(no=("1", "2"), symbol="speed_switch", confirmed=False)
+
+
+@dataclass(kw_only=True)
+class AntiPluggingSwitch(SpeedSwitch):
+    """A speed switch whose contact opens when the motor turns (SS1).
+
+    It keeps the starter for the other direction off until the motor has
+    slowed down: `with power(P), wire(PB2, ~SS1): load(C2)`.
+    """
+
+    contact = Contact(nc=("1", "2"), symbol="speed_switch", confirmed=False)
+
+
+@dataclass(kw_only=True)
 class FloatSwitch(Device):
     """A float switch with one changeover contact. Pins 1 and 4 close when the level rises.
 
@@ -1168,6 +1247,39 @@ class LimitSwitch(Device):
     """A limit switch with one NO contact on 13-14, the standard marking of EN 50005."""
 
     contact = Contact(no=("13", "14"), symbol="limit_switch")
+
+
+@dataclass(kw_only=True)
+class HeldLimitSwitch(LimitSwitch):
+    """A limit switch that the machine holds in the position that the page draws (LS1).
+
+    It is wired as a `LimitSwitch`. The US symbol of its NO contact is drawn
+    closed, and that of an NC contact is drawn open. The IEC symbol is the
+    one of a `LimitSwitch`.
+
+    A switch with an NC contact is a class of your own:
+    `class HeldOpen(HeldLimitSwitch): contact = Contact(nc=("11", "12"),
+    symbol="limit_switch_held")`.
+    """
+
+    contact = Contact(no=("13", "14"), symbol="limit_switch_held")
+
+
+@dataclass(kw_only=True)
+class FootSwitch(Device):
+    """A foot switch, with the contacts that `contacts=` lists (FS1).
+
+    With no `contacts=`, it has one NO contact on 13-14, which rows name
+    `FS1`. `contacts="NO NC"` has 13-14 and 21-22, and a row writes `~FS1`
+    for the NC contact.
+    """
+
+    contact_list = ContactList("contacts", family="contact")
+    contacts: ContactsText = "NO"
+    contact = Each(symbol="foot_switch", indexed=False)
+
+    def define(self) -> dict[str, Decl]:
+        return super().define() | self.contact_parts()
 
 
 # Pepperl+Fuchs, "Sensor Types: Wire Colors and Plug Assignment According to EN 60947-5-2",
@@ -1438,6 +1550,42 @@ class Transmitter(Device):
     out = Source("OUT", confirmed=False)
 
 
+# AutomationDirect DURApulse GS20 Quick-Start Guide, Rev E, p. 1, "GS20 Control Terminal Wiring",
+# read 2026-12-27. A 5 kOhm potentiometer has 3 on +10V, 1 on ACM and its wiper 2 on AI1.
+# https://cdn.automationdirect.com/static/manuals/gs20m/inserts/gs20quick.pdf
+@dataclass(kw_only=True)
+class Potentiometer(Device):
+    """A potentiometer that sets an analog input, with its ends on 3 and 1 and its wiper on 2 (POT1).
+
+    Its ends are a load across the supply of the input, and a row starts at
+    the wiper:
+
+        with power(VFD1.v10, ret=VFD1.acm): load(POT1)
+        with power(POT1.wiper): sense(VFD1.ai1)
+
+    3 is the end on the plus of the supply, and 1 the end on its common.
+    `signal=` is the range that the wiper puts out, such as "0..10vdc". The
+    `signal-mismatch` check compares it with the input that the row reaches.
+    `ma=` is the current from end to end.
+
+    A rheostat uses one end and the wiper, and the wiper is tied to the other
+    end. Return the row to the wiper, and start the row of the load there:
+
+        with power(P, ret=POT1.wiper): load(POT1)
+        with power(POT1.wiper, ret=N): load(PL1)
+
+    The first row puts a wire from 2 to 1. The build does not add the current
+    of PL1 to a fuse in front of POT1, so state it as the `ma=` of POT1. When
+    1 is on the common of the supply, a wire from the wiper to that common is
+    a `two-sources` error.
+    """
+
+    takes = {"ma": ("draw", "track"), "volts": ("volts", "track"), "signal": ("signal", "wiper")}
+    signal: str | None = None
+    track = Transform("3", Return("1"), symbol="potentiometer", default=True, circuit="control")
+    wiper = Source("2")
+
+
 @dataclass(kw_only=True)
 class Rtd(Device):
     """A 3-wire resistance temperature detector, on A, B and B' (RT1).
@@ -1669,6 +1817,18 @@ class Pushbutton(_Operator):
 
 
 @dataclass(kw_only=True)
+class MaintainedPushbutton(Pushbutton):
+    """A pushbutton that stays where you push it, until you push it again (PB1).
+
+    It has what a `Pushbutton` has, and a symbol of its own. The page draws
+    it before the push. The contact blocks mounted on it draw the same
+    symbol.
+    """
+
+    contact = Each(symbol="maintained_pushbutton")
+
+
+@dataclass(kw_only=True)
 class EStop(_Operator):
     """An emergency stop: a mushroom head that stays pressed until it is pulled or turned (ES1).
 
@@ -1782,6 +1942,28 @@ class SolenoidValve(Device):
 @dataclass(kw_only=True)
 class GasValve(SolenoidValve):
     """A solenoid valve for a fuel gas (SV1). It is a `SolenoidValve` under a name of its own."""
+
+
+@dataclass(kw_only=True)
+class HeatingElement(Device):
+    """A heating element, on 1 and 2 (HTR1). A row heats it with `load(HTR1)`.
+
+    `volts=` is the voltage that it is made for. Write `watts=`, `va=` or
+    `amps=` for what it draws. An element is resistive, so its watts give a
+    current on AC too.
+
+    An element between two lines has one of them in `power()` and the other
+    in `ret=`: `with power(L1, ret=L2): load(HTR1)`. Three elements in delta
+    are three devices, with a row for each: L1 to L2, L2 to L3 and L3 to L1.
+    No source in the repo shows the labels 1 and 2, so they are marked
+    unconfirmed.
+    """
+
+    resistive = True
+    takes = _load_keywords("element") | {"amps": ("draw", "element")}
+    element = Load(
+        "1", Return("2"), symbol="heating_element", default=True, confirmed=False, circuit="power"
+    )
 
 
 @dataclass(kw_only=True)

@@ -26,7 +26,7 @@ from ferrule.grid.draw import draw
 from ferrule.grid.layers import layers
 from ferrule.grid.place import Placed, past, place, size
 from ferrule.grid.refs import Room, entries
-from ferrule.grid.symbol import prints, spreads, stubs
+from ferrule.grid.symbol import outputs, prints, spreads, stubs
 from ferrule.scene import Scene
 from ferrule.style import PAPERS, STYLE, Style
 
@@ -43,7 +43,9 @@ def composed(
     for it has a pin for the stub. Only a part whose symbol in *style* can
     spread over the rows joins a span (`ferrule.grid.symbol.spreads`). A
     device with the symbol of a PLC card on one part is a card on each row
-    where it would be a plain box (`ferrule.grid.symbol.prints`).
+    where it would be a plain box (`ferrule.grid.symbol.prints`). A load
+    with a `Return` pin and an output is a plain box, unless its symbol in
+    *style* has a place for the output (`ferrule.grid.symbol.outputs`).
     `Style.draw_spares` says whether the spare conductors are drawn. A
     style with a foot rail (`Style.foot`) draws one return rail for a block.
     *apart* keeps the rows that end at one place apart (`ferrule.grid.joined`).
@@ -57,6 +59,7 @@ def composed(
         style.foot is not None,
         lambda name: prints(name, style),
         apart,
+        lambda name: outputs(name, style),
     )
 
 
