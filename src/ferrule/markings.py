@@ -128,6 +128,30 @@ class GroupTerminalRef(TerminalRef):
         return Code(Named((rec, self.part), Code(rec.code, f".{self.name}")))
 
 
+class StartRef(TerminalRef):
+    """A bank, and the terminal where its count starts, as a row names it: `TB1["6.."]`.
+
+    `part` is the bank. `start` is the marking of the terminal, as text.
+    `spot_text` is what the row writes after the strip, such as `["6.."]`.
+    """
+
+    __slots__ = ("spot_text", "start")
+
+    def __init__(self, strip: Places, bank: str, start: str, written: str) -> None:
+        super().__init__(strip, bank)
+        self.start = start
+        self.spot_text = _bracket(written)
+
+    @property
+    def text(self) -> str:
+        return py_name(self.device._rec.tag) + self.spot_text
+
+    @property
+    def plain_code(self) -> Code:
+        rec = self.device._rec
+        return Code(Named((rec, self.part, self.spot_text), Code(rec.code, self.spot_text)))
+
+
 NOTE_HINT = "remove note=. It says what to do with a spare conductor: a core of a Cable, or a lead of a cordset or a pigtail"
 """The hint for a `note=` on something that is no conductor (`spare-note`)."""
 
@@ -181,20 +205,29 @@ class Places:
             ref = self._find(key)
             if ref is not None and (key.startswith("[") or self._names_place(number)):
                 return ref
-            if ref is None and isinstance(number, str) and (run := run_of(number)) and not run[0]:
-                return self._span(number, run[1], run[2])
+            if ref is None and isinstance(number, str) and ".." in number:
+                if (run := run_of(number)) and not run[0]:
+                    return self._span(number, run[1], run[2])
+                if (named := self._from_dots(number)) is not None:
+                    return named
         self._wrong(number)
 
-    def _span(self, text: str, low: int, high: int) -> tuple[Ref, ...]:
+    def _from_dots(self, text: str) -> Ref | tuple[Ref, ...] | None:
+        """Return what *text*, which has two dots and is no run of numbers, names, or None."""
+        return None
+
+    def _span(self, text: str, low: int, high: int, level: str = "") -> tuple[Ref, ...]:
         """Return the places of the run *text*, such as "1..3", from *low* to *high*.
 
-        `X1["1..3"]` is short for `X1[1, 2, 3]`.
+        `X1["1..3"]` is short for `X1[1, 2, 3]`. *level* is what follows each
+        number on a strip with levels, such as the ".3" of `X1["6.3..8.3"]`.
         """
         if low > high:
-            turned = Code(self._rec.code, f'["{high}..{low}"]')
+            turned = Code(self._rec.code, f'["{high}{level}..{low}{level}"]')
             hint = Hint("write the low end first: ", turned)
             raise UnknownName("unknown-part", where(), f'"{text}" counts down', hint)
-        refs = {n: self._find(self._key_of(n)) for n in range(low, high + 1)}
+        marks = [f"{n}{level}" if level else n for n in range(low, high + 1)]
+        refs = {mark: self._find(self._key_of(mark)) for mark in marks}
         if any(ref is None for ref in refs.values()):
             # The run says what the tuple of its numbers says, such as which levels to write.
             self._wrong(tuple(refs))

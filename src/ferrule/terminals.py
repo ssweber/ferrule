@@ -39,6 +39,15 @@ bank only when its own bank is full. The build counts the wires that come into a
 bank and the wires that leave it apart, so a feed can share the terminal of the
 first load.
 
+A name such as `TB2["6.."]` is the bank that holds terminal 6. Its terminals are
+then in the order 6, 7 and so on, and the ones before 6 come last. A single wire
+goes to the first of the terminals with the fewest wires that `TB2["6.."]` put
+there. Wires that another name put on a terminal only use up its room. The name
+has one count, wherever the file writes it, so a second block with it goes on
+where the first one stops. Its wires take their turn with the field lines: the
+rows that name it in `power()` or `wire()`, then the returns of `ret=`, each in the
+order of the file, and the `.pin()` lines last.
+
 When a bank and the banks that are joined to it accept one wire on each
 terminal, no wires can share one. Each wire is then a line of its own, and none
 counts as a field wire.
@@ -266,7 +275,8 @@ def _banks(
     named: dict[int, list[ModelWire]] = {}
     single: set[tuple[ModelWire, int]] = set()
     # How many wires come into the bank at each place, and how many others are there.
-    used = Counter[tuple[int, bool]]()
+    # A name that says where to start has its own numbers, under the marking of the start.
+    used = Counter[tuple[int, str | None, bool]]()
     # The names in `wire()` headers, and the first field wire that leaves from each of them.
     headers = {el for el, _, verb in col.lands if verb == "wire"}
     first: dict[object, tuple[ModelWire, int]] = {}
@@ -274,6 +284,8 @@ def _banks(
     panel_leaves: set[tuple[ModelWire, int]] = set()
     # The line of each wire end: such a name, or else the end alone.
     line_of: dict[tuple[ModelWire, int], object] = {}
+    # The marking of the start for each wire end whose name says one, such as `TB1["6.."]`.
+    start: dict[tuple[ModelWire, int], str] = {}
     # The keys that the lock may still hold from before a row named the terminal.
     old: list[str] = []
     for wire in model.wires:
@@ -292,9 +304,14 @@ def _banks(
                 # A wire that joins two banks stays on both of them.
                 joins.add(end)
                 others = []
-            lands[end] = sum((places_of[b] for b in others), places_of[bank])
+            by, own = c.a_by if at == c.a else c.b_by, places_of[bank]
+            if by is not None and by.start is not None:
+                # The count goes from the start to the end of the bank, and on at its first place.
+                turned = [str(marks[n]) for n in own].index(by.start)
+                own = own[turned:] + own[:turned]
+                start[end] = by.start
+            lands[end] = sum((places_of[b] for b in others), own)
             line_of[end] = end
-            by = c.a_by if at == c.a else c.b_by
             if by not in headers and end not in joins:
                 single.add(end)
             if all(of_node[b].wires == 1 for b in (bank, *others)):
@@ -321,7 +338,7 @@ def _banks(
             took = min(left, max(room[n], 0))
             room[n] -= took
             left -= int(took)
-        used.update((n, _arrives(wire, node)) for n in places for wire in wires)
+        used.update((n, None, _arrives(wire, node)) for n in places for wire in wires)
         if any(_in_field(model, wire, node) for wire in wires):
             fielded.update(places)
         if left:
@@ -335,7 +352,7 @@ def _banks(
 
     def put(end: tuple[ModelWire, int], place: int, origin: Origin) -> None:
         room[place] -= 1
-        used[place, _arrives(*end)] += 1
+        used.update((place, name, _arrives(*end)) for name in {None, start.get(end)})
         spots[line_of[end]].add(place)
         if end in from_field:
             fielded.add(place)
@@ -363,11 +380,12 @@ def _banks(
         if keys[end] in picks.ambiguous or keys[end] not in lock.terminals:
             lines[line_of[end]].append(end)
 
-    def turn(end: tuple[ModelWire, int]) -> tuple[bool, int]:
+    def turn(end: tuple[ModelWire, int]) -> tuple[bool, int, bool]:
         line = lines[line_of[end]]
         begun = spots[line_of[end]] or not joins.isdisjoint(line)
         after = 2 if end in single else 0
-        return end not in joins, 0 if begun else 1 + from_field.isdisjoint(line) + after
+        step = 1 if end in start else 1 + from_field.isdisjoint(line) + after
+        return end not in joins, 0 if begun else step, end not in start
 
     def settle(end: tuple[ModelWire, int]) -> None:
         bank = end[1]
@@ -375,9 +393,11 @@ def _banks(
         taken = set() if from_field.isdisjoint(left) else fielded
 
         def rank(n: int) -> tuple[float, ...]:
+            count = used[n, start.get(end), _arrives(*end)]
             if end in single:
-                return n not in own, used[n, _arrives(*end)]
-            return n not in near, -min(room[n], len(left)), n not in own, n in taken
+                return n not in own, count
+            avoid = count if end in start else n in taken
+            return n not in near, -min(room[n], len(left)), n not in own, avoid
 
         place = min((n for n in lands[end] if room[n] > 0), key=rank, default=None)
         left.remove(end)

@@ -19,7 +19,7 @@ from ferrule.declare import Cable, Location, Rail
 from ferrule.device import Device, Ref
 from ferrule.grammar import finish
 from ferrule.hints import Names, Unrecorded, is_name, py_name
-from ferrule.markings import Places
+from ferrule.markings import Places, StartRef
 from ferrule.names import bindings
 from ferrule.project import Point, RecordedProject, file_key, labels_code
 from ferrule.relays import RelayRef
@@ -170,6 +170,8 @@ def _things(value: object) -> list[object]:
             return [vars(value).get("_rec") or Unrecorded(value)]
         case RelayRef():
             return [value.relay] if value.plain else []
+        case StartRef():
+            return [(value.device._rec, value.part, value.spot_text)]
         case Ref() if value.part is not None and not value._nc:
             named = value.device._rec.named_part(value.part)
             calls = [labels_code(value.labels, value.details)]

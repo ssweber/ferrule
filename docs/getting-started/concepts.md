@@ -72,6 +72,8 @@ with panel:
 
 `P` is a bank: four terminals jumpered together, so they are one point. `T` is four separate terminals. A row names a bank, `TB1.P`, and the build picks the terminal. Or a row names the terminal itself, `TB1[5]`. A row never names the whole strip `TB1`. For a row of three lines, the run `TB1["5..7"]` names terminals 5 to 7, as `TB1[5, 6, 7]` does.
 
+To choose where the build starts in a bank, leave the end of the run open. `TB1["2.."]` names the bank that holds terminal 2. With `ret=TB1["2.."]`, the first return of the block lands on 2 and the next ones on 3 and 4. After the last terminal of the bank, the build goes on at the first. When you write `TB1["2.."]` again, the count goes on where it stopped. A terminal that is already in `ferrule.lock` stays, so free it with `ferrule unlock` to count again.
+
 ## Your own devices
 
 ```python

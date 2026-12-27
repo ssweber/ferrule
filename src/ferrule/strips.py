@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import math
+import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import MISSING, dataclass, field, fields, replace
@@ -54,6 +55,7 @@ from ferrule.markings import (
     GroupTerminalRef,
     PartLine,
     Places,
+    StartRef,
     TerminalRef,
     _bracket,
     _is_marking,
@@ -75,6 +77,9 @@ from ferrule.quantities import Wrong, number, one_line, shown
 
 WIRES = 2
 """How many wires a terminal accepts when neither the drawing nor its part says."""
+
+# A run on a strip with levels, such as "6.3..8.3": the position and the level of each end.
+_LEVEL_RUN = re.compile(r"^(\d+)\.(\d+)\.\.(\d+)\.(\d+)$")
 
 PLAIN_COLOR = "gray"
 """The color of a terminal block when the drawing writes none."""
@@ -1927,6 +1932,54 @@ class Strip(Places):
         if single in self._rec.parts and (single == key or key not in self._rec.parts):
             return GroupTerminalRef(self, single, key)
         return super()._find(key)
+
+    def _from_dots(self, text: str) -> Ref | tuple[Ref, ...] | None:
+        """Return the bank that `TB["6.."]` starts in, or the terminals of `X1["6.3..8.3"]`.
+
+        Return None for any other text with two ends. Any other text with an
+        open end is an error.
+        """
+        if self._blocks and (run := _LEVEL_RUN.match(text)):
+            low, level, high, other = run.groups()
+            if level == other:
+                return self._span(text, int(low), int(high), f".{level}")
+            label = f'"{text}" goes from level {level} to level {other}'
+            hint = "write the same level at both ends, or name each terminal in parentheses"
+            raise UnknownName("unknown-part", where(), label, hint)
+        name = text.strip(".")
+        if ".." in name:
+            return None
+        # A number in quotes is the number that the brackets name without the dots.
+        key = (name.isdecimal() and self._key_of(int(name))) or self._key_of(name)
+        key = self._dots.get(key, key)
+        part = self._rec.parts.get(key)
+        if not isinstance(part, Terminal) or part.bank:
+            marks = self._blocks.get(int(name), {}) if name.isdecimal() else {}
+            banked = {mark for bank in self._banks for mark in bank.marks}
+            if levels := [mark for _, mark in sorted(marks.items()) if mark in banked]:
+                label = f"{self.tag} has {count(len(marks), 'terminal')} at position {name}"
+                codes = [Code(self._rec.code, _bracket(f"{mark}..")) for mark in levels]
+                hint = Hint("start on one level: ", spread(codes, " or "))
+                raise UnknownName("unknown-part", where(), label, hint)
+            # The first and the last terminal of each bank.
+            ends = [
+                [
+                    Code(self._rec.code, _bracket(f"{self._as_written(m)}.."))
+                    for m in dict.fromkeys(b)
+                ]
+                for b in ((bank.marks[0], bank.marks[-1]) for bank in self._banks)
+            ]
+            runs = spread([spread(codes, " to ") for codes in ends])
+            hint = Hint("start at a terminal of a bank: ", runs) if ends else self._use()
+            self._unknown(_bracket(text), where(), hint)
+        code = self._part_code(key)
+        if part.in_bank is None:
+            label = f"{self._written(key)} is in no bank, and only a bank has a next terminal"
+            raise UnknownName("unknown-part", where(), label, Hint("write ", code))
+        if text != f"{name}..":
+            right = Code(self._rec.code, _bracket(f"{name}.."))
+            self._unknown(_bracket(text), where(), Hint("write ", right, " to start at ", code))
+        return StartRef(self, part.in_bank, part.pins[0].text, text)
 
     def _found(self) -> dict[str, str]:
         dots = {name: name for name in self._dots}

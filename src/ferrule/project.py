@@ -1107,6 +1107,8 @@ class Element:
     the labels.
     `relay` is the relay of a module that the row names alone, such as the
     R5 of `load(R5)`. `via` is then its name.
+    `start` is the marking of the terminal where the count starts in the bank
+    `part`, such as "6" for `TB1["6.."]`. `via` is then `TB1["6.."]`.
     """
 
     device: DeviceRec
@@ -1123,6 +1125,7 @@ class Element:
     doubt: Doubt | None = None
     details: Details = NONE_STATED
     relay: Relay | None = None
+    start: str | None = None
 
     @property
     def earth(self) -> str | None:
@@ -1180,7 +1183,10 @@ class Element:
             return self.device.part_code(self.part or "")
         rec = self.via_device or self.device
         if self.via is not None:
-            code = Code(rec.code, self.via.removeprefix(py_name(rec.tag)))
+            spot = self.via.removeprefix(py_name(rec.tag))
+            code = Code(rec.code, spot)
+            if self.start is not None:
+                return Code(Named((rec, self.part, spot), code))
         elif self.bare or self.part is None:
             return self.device.code
         else:

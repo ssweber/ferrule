@@ -493,7 +493,8 @@ class BuiltPick:
 class BuiltBankRef:
     """A bank of a strip that a row, a `power()`, a `ret=` or a `.pin()` names whole, such as `TB1.P`.
 
-    `device` is the strip's tag and `part` the bank's name. `text`,
+    `device` is the strip's tag and `part` the bank's name. `text` is the
+    name of the bank, such as `TB1.P`, also when the row writes `TB1["6.."]`.
     `written` and `labels` are as on a `BuiltPartRef`.
 
     `picks` lists each wire that starts or ends at the name, with the

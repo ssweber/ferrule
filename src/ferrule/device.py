@@ -520,6 +520,8 @@ class Ref(NoParts):
 
     # The relay that a `RelayRef` names, or whose contacts a `ContactRef` names.
     relay: Relay | None = None
+    # The marking of the terminal where a `StartRef` starts to count in its bank.
+    start: str | None = None
     spot: tuple[DeviceRec, str] | None
 
     def __init__(
@@ -6035,6 +6037,8 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
     on_host = (owner, key) != (rec, part)
     if relay is not None:
         via = relay.text
+    elif ref.start is not None:
+        via = ref.text
     elif isinstance(ref, ContactRef) and (ref.part is None or on_host):
         # The row can name the only contact of its kind, such as `~C1.aux` for `aux[3]`.
         via = ref.text.removeprefix("~")
@@ -6056,6 +6060,7 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
         labels_at=ref.where if ref.labels else None,
         details=ref.details,
         relay=relay,
+        start=ref.start,
     )
 
 

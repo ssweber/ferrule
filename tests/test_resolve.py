@@ -18,6 +18,7 @@ from typing import Any, get_args
 
 import pytest
 from crossed import cross
+from test_bank_start import GOOD as BANK_START_GOOD
 from test_bank_terminal import GOOD as BANK_TERMINAL_GOOD
 from test_bank_terminal import OR_ENDS as BANK_TERMINAL_OR
 from test_banks import GOOD as BANKS_GOOD
@@ -539,6 +540,7 @@ ORDERS = {
     **{f"one Or, {name}": text for name, text in PATHS_ONE_OR.items()},
     **{f"terminals, {name}": text for name, text in TERMINALS_GOOD.items()},
     **{f"banks, {name}": text for name, text in BANKS_GOOD.items()},
+    **{f"bank start, {name}": text for name, text in BANK_START_GOOD.items()},
     **{f"bank terminal, {name}": text for name, text in BANK_TERMINAL_GOOD.items()},
     **{f"bank terminal, {name}": text for name, text in BANK_TERMINAL_OR.items()},
     **{f"cable, {name}": text for name, text in CABLE_GOOD.items()},

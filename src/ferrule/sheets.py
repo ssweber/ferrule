@@ -58,6 +58,7 @@ from ferrule.project import (
     Switched,
     Windows,
     WireBlock,
+    part_name,
 )
 from ferrule.strips import Seat, TerminalPart
 
@@ -445,7 +446,8 @@ class Drawing:
         return BuiltBankRef(
             device=el.device.tag,
             part=el.part or "",
-            text=el.text,
+            # `TB1["6.."]` says where to count from, and the page draws the bank alone.
+            text=part_name(el.device.tag, el.part or ""),
             written=el.written,
             labels=el.labels,
             pins=tuple(pins),
