@@ -468,11 +468,13 @@ def test_not_started_covers_a_pin_that_a_joins_ties_to_the_load_side(tmp_path: P
 
 
 def test_a_pin_through_a_joins_starts_the_load_side(tmp_path: Path) -> None:
+    # D1 joins P to N2, a line of another supply.
+    meet = ("supplies-meet", "These lines come from N2 and P, and D1:9 can connect them.")
     _, built = build_text(tmp_path, TAIL_PINNED, "panel.py")
-    assert messages(built) == []
+    assert messages(built) == [meet]
     assert point_of(built, "D1:2") == point_of(built, "D1:9") == "N2"
     _, jumper = build_text(tmp_path, TAIL_PINNED.replace("Tail(", "TailJumper("), "panel.py")
-    assert messages(jumper) == []
+    assert messages(jumper) == [meet]
 
 
 # ── a Return pin that is also a Source pin ──────────────────────────────
@@ -486,7 +488,10 @@ BOTH_ALONE = typed('K = Both("K")', RET_ON_B2)
 
 def test_a_switched_return_that_is_a_source_keeps_its_row(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, BOTH_SWITCHED, "panel.py")
-    assert messages(built) == []
+    # K:0V is a source too. A wire from it to N1 would be `two-sources`.
+    assert messages(built) == [
+        ("supplies-meet", "These lines come from K:0V and N1, and TS1:12 can connect them.")
+    ]
     assert lands(built, "K:0V") == ["TS1:12"]
     assert point_of(built, "K:B2") == point_of(built, "TS1:12")
     assert "N1" not in lands(built, "K:B2")

@@ -55,7 +55,7 @@ STATES = {
     "two poles of one contactor": ("", "rows-joined!"),
     # Wires alone join them, or a part is on the way of one of them.
     "two supplies on one wire": ("two-sources!", "rows-joined!"),
-    "two supplies": ("", "supplies-meet"),
+    "two supplies": ("supplies-meet", "supplies-meet"),
     "two loops": ("", "rows-joined!"),
 }
 CODES = {code.rstrip("!") for each in STATES.values() for code in each if code} | {"contact-twice"}

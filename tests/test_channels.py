@@ -929,6 +929,21 @@ def test_the_channels_of_an_own_type_are_enough_for_the_rule(tmp_path: Path) -> 
     assert found.problem == "SR1:X1 is fed through a contact of ES1, and SR1:X2 is not."
 
 
+@pytest.mark.parametrize(
+    ("pin", "expected"), [("reset", ["supplies-meet"]), ("s12", ["wrong-test-output"])]
+)
+def test_two_test_outputs_that_meet_at_an_input_get_one_warning(
+    tmp_path: Path, pin: str, expected: list[str]
+) -> None:
+    """The reset input is in no channel, so `wrong-test-output` says nothing about it."""
+    rows = (
+        f"with power(SR1.s11), wire(~ES1.contact[1]): sense(SR1.{pin})\n"
+        f"with power(SR1.s21), wire(~ES1.contact[2]): sense(SR1.{pin})\n"
+    )
+    found = codes(tmp_path, drawing(ES1, rows))
+    assert [code for code in found if code in ("supplies-meet", "wrong-test-output")] == expected
+
+
 def test_a_type_with_no_channels_gets_no_rule(tmp_path: Path) -> None:
     assert codes(tmp_path, own("()", ES1_ONE, ONE_JUMPERED)) == []
 

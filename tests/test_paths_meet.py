@@ -456,7 +456,9 @@ def test_contacts_between_two_supplies_only_warn(tmp_path: Path, name: str) -> N
     found = [f for f in built.findings if f.code == "supplies-meet"]
     assert found
     assert {f.level for f in found} == {"warning"}
-    assert all(f.message.startswith("These lines come from N2 and P, and TB1:") for f in found)
+    # The two supplies meet at the coil when a wire brings the second one there.
+    place = "R1:" if name == "another rail at the coil" else "TB1:"
+    assert all(f.message.startswith(f"These lines come from N2 and P, and {place}") for f in found)
 
 
 @pytest.mark.parametrize("name", PAST_A_PART)
@@ -483,8 +485,9 @@ PINNED = {
     ),
 }
 PINNED_MEET = {
-    "a supply on the place": "PS1:+ and PS2:+",
-    "a fuse on a path": "N2 and P",
+    "a supply on the place": ("PS1:+ and PS2:+", ["TB1:4"]),
+    # LS1 and FU1 meet at TB1:5. LS2 and LS3 meet at TB1:4.
+    "a fuse on a path": ("N2 and P", ["TB1:4", "TB1:5"]),
 }
 
 
@@ -492,8 +495,9 @@ PINNED_MEET = {
 def test_a_pin_that_brings_a_second_supply_gets_the_warning(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, PINNED[name], "panel.py")
     assert built.errors == []
-    assert [f.message for f in built.findings if f.code == "supplies-meet"] == [
-        f"These lines come from {PINNED_MEET[name]}, and TB1:4 can connect them."
+    sources, places = PINNED_MEET[name]
+    assert sorted(f.message for f in built.findings if f.code == "supplies-meet") == [
+        f"These lines come from {sources}, and {place} can connect them." for place in places
     ]
 
 

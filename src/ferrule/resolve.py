@@ -941,8 +941,25 @@ class _Resolver:
                 else:
                     self.meets.append(meet)
         self.shared -= {id(c.element) for meet in self.meets for c in meet.rows}
+        self._supplies(body)
         if self.meets:
             self._leave_out({id(c) for meet in self.meets for c in meet.rows})
+
+    def _supplies(self, body: _UnionFind) -> None:
+        """Fill `supplies_meet` from `Feeders.supplies`, for each place where every row stands.
+
+        The check `wrong-test-output` reports test outputs at an input of their own relay.
+        """
+        out = {self.feeders.place(c) for meet in self.meets for c in meet.rows}
+        for at, (sources, starts) in sorted(self.feeders.supplies.items()):
+            rec, pin = self.nodes[at].device, self.nodes[at].pin
+            if rec is not None and all(self.nodes[n].device is rec for n in sources):
+                inputs = {name for channel in rec.channels for name in channel}
+                if pin in {rec.parts[name].pin_names[0] for name in inputs}:
+                    continue
+            if rows := [] if at in out else self.feeders.rows(at, starts):
+                circuits = tuple(body.find(c.a) for c in rows)
+                self.supplies_meet[Meet(tuple(rows), circuits, (), decided=True)] = sources
 
     def _terminals(
         self,
@@ -959,12 +976,12 @@ class _Resolver:
         Terminals that a comb or a row joins are one place. The rows of a
         place stand when they bring one circuit, when only contactors and soft
         starters feed the place (`Feeders.starters_meet`), or when
-        `Feeders.refuses` finds nothing against them, or when its rows from
-        different supplies are never closed together (an empty set in
-        `Feeders.clashes`). A place that stands is
+        `Feeders.refuses` finds nothing against them. A place that stands is
         joined to its rows. That can make two other rows one circuit, so this
-        repeats until nothing changes. The rows of every other place are left out, unless
-        `Feeders.clashes` has it. So are rows that wire two outputs in parallel for good.
+        repeats until nothing changes. A place where parts can join two
+        supplies stands too, but it makes no rows one circuit. The rows of
+        every other place are left out. So are rows that wire two outputs in
+        parallel for good.
 
         When the rows bring different circuits that lead back to one wire
         (`_paths`), the place goes into `paths_meet`, unless every row that
@@ -1029,13 +1046,10 @@ class _Resolver:
             if parallel[at].fixed or self.feeders.refuses(rows, terminal=False)
         }
         starters = {at for at in landed if self.feeders.starters_meet(landed[at][0].b)}
-        stand = {
-            at
-            for at, rows in landed.items()
-            # An empty set means that rows from different supplies are never closed together.
-            if not self.feeders.refuses(rows, terminal=True)
-            or self.feeders.clashes.get(rows[0].b) == set()
-        }
+        wrong = {at for at, rows in landed.items() if self.feeders.refuses(rows, terminal=True)}
+        soft = {at for at in landed if self.feeders.place(landed[at][0]) in self.feeders.supplies}
+        soft -= fixed | wrong
+        stand = landed.keys() - wrong - soft
         circuit, refused, met = first.copy(), set(landed), set[int]()
         while judged := refused - fixed:
             one = {at for at in judged if len({circuit.find(c.a) for c in landed[at]}) == 1}
@@ -1056,17 +1070,13 @@ class _Resolver:
         for each in sorted(whole.values()):
             rows = tuple(c for at in each for c in landed[at])
             found = parallel[each[0]]
-            if found.joints and refused.isdisjoint(each):
+            out = [at for at in each if at in refused - soft]
+            if found.joints and not out:
                 self.outputs_meet.append(OutputsMeet(rows, found.joints))
-            for some in [rows] if found.fixed else [landed[at] for at in each if at in refused]:
+            for some in [rows] if found.fixed else [landed[at] for at in out]:
                 circuits = tuple(circuit.find(c.a) for c in some)
                 past = self.feeders.past_parts(some)
-                meet = Meet(tuple(some), circuits, (), found.fixed, True, past)
-                clash = self.feeders.clashes.get(some[0].b)
-                if clash and not found.fixed:
-                    self.supplies_meet[meet] = clash
-                else:
-                    self.meets.append(meet)
+                self.meets.append(Meet(tuple(some), circuits, (), found.fixed, True, past))
         return sorted(c.b for at in landed.keys() - refused for c in landed[at]), circuit
 
     def _ways(self, rows: list[Connection]) -> list[_Way]:

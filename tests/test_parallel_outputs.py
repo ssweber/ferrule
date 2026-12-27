@@ -485,50 +485,44 @@ def test_the_hint_for_contacts_of_one_device_can_be_followed(tmp_path: Path) -> 
 
 # ── outputs on two supplies ─────────────────────────────────────────────
 
-# Each row is a rail and the parts after it. The rows meet at TB[1]. No position of S1 closes
-# both of its contacts.
+# Each row is a rail and the parts after it. The rows meet at a coil or at a terminal. No position
+# of S1 closes both of its contacts. Two outputs in parallel and two supplies that meet are two
+# facts, so each has its warning.
+BOTH = ["outputs-both-on", "supplies-meet"]
 TWO_SUPPLIES = {
-    "sensors on two supplies": (PX + LS, [("P", "PX1, LS1"), ("P2", "PX2, LS2")]),
-    "sensors on two supplies, and one switch": (PX + LS, [("P", "PX1, LS1"), ("P2", "PX2")]),
+    "sensors on two supplies": (PX + LS, [("P", "PX1, LS1"), ("P2", "PX2, LS2")], BOTH),
+    "sensors on two supplies, and one switch": (PX + LS, [("P", "PX1, LS1"), ("P2", "PX2")], BOTH),
     "sensors on two supplies, and a selector switch": (
         PX + SELECTOR,
         [("P", "PX1, S1.hand"), ("P2", "PX2, S1.auto")],
+        [],
     ),
-    "a selector switch on two supplies": (SELECTOR, [("P", "S1.hand"), ("P2", "S1.auto")]),
+    "a selector switch on two supplies": (SELECTOR, [("P", "S1.hand"), ("P2", "S1.auto")], []),
     "a sensor and a solid-state relay on two supplies": (
         PX + SSR + LS,
         [("P", "PX1, LS1"), ("P2", "S1, LS2")],
+        ["supplies-meet"],
     ),
 }
 
 
-def on_two_supplies(name: str, step: int) -> str:
-    """Return the drawing *name* of `TWO_SUPPLIES`, with its rows in reverse when *step* is -1."""
-    devices, lines = TWO_SUPPLIES[name]
-    header = [f"with power({s}), wire({way}): load(R2)\n" for s, way in lines if " as " in way]
-    lands = [
-        f"with power({s}){f', wire({way})' if way else ''}: feed(TB[1])\n"
-        for s, way in lines
-        if " as " not in way
-    ]
-    return drawing(
-        R1 + devices + TB, "".join(header + lands[::step]) + "with power(TB[1]): load(R1)\n"
-    )
-
-
 @pytest.mark.parametrize("step", [1, -1])
 @pytest.mark.parametrize("name", TWO_SUPPLIES)
-def test_outputs_and_contacts_that_join_two_supplies_get_one_warning(
+def test_outputs_and_contacts_that_join_two_supplies_get_a_warning(
     tmp_path: Path, name: str, step: int
 ) -> None:
-    _, built = build_text(tmp_path, on_two_supplies(name, step), "panel.py")
-    found = [
-        f.code
-        for f in built.findings
-        if f.level != "info" and f.code in (*ANSWERS, "supplies-meet")
-    ]
-    assert found == ([] if "selector" in name else ["supplies-meet"])
-    assert len([w for w in built.wires if str(w.end) == "TB:1"]) == 2
+    devices, lines, expected = TWO_SUPPLIES[name]
+    for end, after in (("load(R1)", ""), ("feed(TB[1])", "with power(TB[1]): load(R1)\n")):
+        lands = [f"with power({s}), wire({way}): {end}\n" for s, way in lines]
+        text = drawing(R1 + devices + TB, "".join(lands[::step]) + after)
+        built = build_text(tmp_path, text, "panel.py")[1]
+        found = [f.code for f in built.findings if f.code in (*ANSWERS, "supplies-meet")]
+        assert sorted(found) == expected
+        # Each row keeps its wire.
+        last = {way.split(", ")[-1].split(".")[0] for _, way in lines}
+        place = "TB:1" if after else "R1:A1"
+        starts = {str(w.start).split(":")[0] for w in built.wires if str(w.end) == place}
+        assert starts == last
 
 
 @pytest.mark.parametrize("two", ["LT2", "LS1"])
@@ -543,9 +537,9 @@ def test_a_loop_transmitter_shares_no_terminal(tmp_path: Path, two: str) -> None
 # Two rows from two supplies, or from two lines of one supply, each with a contact, and the
 # findings at a coil and at a terminal.
 TWO_LINES_MEET = {
-    "switches on two supplies": (LS, "P:LS1", "P2:LS2", [[], ["supplies-meet"]]),
+    "switches on two supplies": (LS, "P:LS1", "P2:LS2", [["supplies-meet"]] * 2),
     "switches on two lines": (LS, "L1:LS1", "L2:LS2", [["short-when-closed"]] * 2),
-    "solid-state relays on two supplies": (SSR, "P:S1", "P2:S2", [[], ["supplies-meet"]]),
+    "solid-state relays on two supplies": (SSR, "P:S1", "P2:S2", [["supplies-meet"]] * 2),
     "a PNP sensor and an NPN sensor": (
         PX.splitlines()[0] + "\n" + NPN.splitlines()[1] + "\n" + LS,
         "P:PX1, LS1",
@@ -557,7 +551,7 @@ TWO_LINES_MEET = {
 
 @pytest.mark.parametrize("step", [1, -1])
 @pytest.mark.parametrize("name", TWO_LINES_MEET)
-def test_rows_from_two_supplies_get_a_warning_only_at_a_terminal(
+def test_rows_from_two_supplies_get_one_answer_at_a_coil_and_at_a_terminal(
     tmp_path: Path, name: str, step: int
 ) -> None:
     devices, one, two, expected = TWO_LINES_MEET[name]

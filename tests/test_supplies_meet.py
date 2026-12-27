@@ -1,8 +1,8 @@
-"""Two supplies that parts join at a terminal, a bank or a core.
+"""Two supplies that parts join at a load, a terminal, a bank or a core, or in an `Or`.
 
-Each place that `Feeders` refuses gets one finding, whatever the other places
-do. It is an error when wires alone join the supplies, and else a warning. The
-contacts of one device that are never closed together take that finding away.
+Each place gets one finding, unless every way back to the supplies passes one earlier place.
+It is an error when wires alone join the supplies at a terminal, a bank or a core, and else a
+warning. The contacts of one device that are never closed together take that finding away.
 `paths-meet` is also silent there, because the rows don't lead back to one wire.
 The place keeps its other findings.
 """
@@ -20,6 +20,7 @@ from ferrule.built import BuiltProject
 HEAD = """
 from ferrule import *
 from ferrule.device import Device
+from ferrule.hardware.automationdirect import C0_10DD2E_D
 from ferrule.hardware.generic import *
 from ferrule.parts import *
 
@@ -53,6 +54,8 @@ with TUBE:
     S2 = Selector("S2", positions="HAND AUTO", contacts="HAND HAND AUTO")
     PX1, PX2 = (Sensor(f"PX{n}").pin("BU", N) for n in (1, 2))
     K1 = ControlRelay("K1", contacts="NO NC NO NO").pin(Return, N)
+    R7 = ControlRelay("R7").pin(Return, N)
+    PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P})
     K2, K3 = (ControlRelay(f"K{n}", contacts="NO NC NC").pin(Return, N) for n in (2, 3))
     FU1, FU2 = Fuse("FU1"), Fuse("FU2")
     CB1 = Breaker("CB1", poles=1)
@@ -239,7 +242,7 @@ PLACES: dict[str, tuple[str, int, list[str]]] = {
         1,
         [meet("TB:1", "H", "P", "P2")],
     ),
-    # A row starts where ways join, so the build reads no contact behind that point.
+    # P also comes through LS3, so S1.hand is not on every way.
     "HAND behind a point that two rows feed": (
         "with power(P), wire(S1.hand) as A: ...\n"
         "with power(P), wire(LS3) as B: ...\n"
@@ -314,25 +317,170 @@ def test_wires_alone_that_join_two_supplies_are_an_error(
         assert said(built) == [("error", text)]
 
 
-# The rows meet at a load, where two supplies have no finding.
-AT_A_LOAD = {
-    "two switches": "with power(P), wire(LS1): load(K1)\nwith power(P2), wire(LS2): load(K1)\n",
-    "a main breaker each": (
-        "with power(L1, L2, L3), wire(CBU): load(M1)\nwith power(G1, G2, G3), wire(CBG): load(M1)\n"
+A_LOAD = "give each supply a load of its own"
+AN_INPUT = "give each supply an input of its own"
+A_TERMINAL = "give each supply a terminal of its own"
+ONE_SUPPLY = "start the branches from one supply"
+IN_OR = "The branches come from P and P2, and this Or can connect them."
+K1_COIL = meet("K1:A1", "P", "P2")
+FUSED = (", wire(FU1)", ", wire(FU2)")
+POINTS = "with power(P), wire(LS1) as X: ...\nwith power(P2), wire(LS2) as Y: ...\n"
+
+# The rows, and the message and the start of the hint of each warning. The rows meet at a load, in
+# an `Or`, or at two places that a wire joins.
+ANYWHERE: dict[str, tuple[str, list[tuple[str, str]]]] = {
+    "two switches": (
+        "with power(P), wire(LS1): load(K1)\nwith power(P2), wire(LS2): load(K1)\n",
+        [(K1_COIL, A_LOAD)],
     ),
+    "a switch and a wire": (
+        "with power(P), wire(LS1): load(K1)\nwith power(P2): load(K1)\n",
+        [(K1_COIL, A_LOAD)],
+    ),
+    "a main breaker each": (
+        "with power(L1, L2, L3), wire(CBU): load(M1)\nwith power(G1, G2, G3), wire(CBG): load(M1)\n",
+        [(meet("M1:T1", "G1", "L1"), A_LOAD)],
+    ),
+    # K2 and K3 are on in AUTO only, but the rule doesn't look at what feeds their coils.
     "HAND, and AUTO with an Or": (
         "with power(P), wire(S1.auto) as A: ...\n"
         "with power(A), wire(LS1): load(K2)\nwith power(A), wire(LS2): load(K3)\n"
         "with power(P2), wire(S1.hand): load(K1)\n"
-        "with power(P), wire(Or(K2.contact[1], K3.contact[1]), LS3): load(K1)\n"
+        "with power(P), wire(Or(K2.contact[1], K3.contact[1]), LS3): load(K1)\n",
+        [(K1_COIL, A_LOAD)],
+    ),
+    "HAND and AUTO": (
+        "with power(P), wire(S1.hand): load(K1)\nwith power(P2), wire(S1.auto): load(K1)\n",
+        [],
+    ),
+    "an Or": (f"{POINTS}with power(P), wire(Or(X, Y)): load(K1)\n", [(IN_OR, ONE_SUPPLY)]),
+    "two Ors": (
+        f"{POINTS}with power(P), wire(Or(X, Y)): load(K1)\n"
+        "with power(P), wire(LS3) as V: ...\nwith power(P2), wire(LS4) as W: ...\n"
+        "with power(P), wire(Or(V, W)): load(K2)\n",
+        [(IN_OR, ONE_SUPPLY)] * 2,
+    ),
+    "an Or of three branches, one with a terminal": (
+        f"{POINTS}with power(P), wire(Or(And(X, TB[1]), LS3, Y)): load(K1)\n",
+        [(PP2, A_TERMINAL)],
+    ),
+    "a terminal and the coil that it feeds": (
+        onto("TB[1]", "P: LS1", "P: LS2")
+        + "with power(TB[1]): load(K1)\nwith power(P2), wire(LS3): load(K1)\n",
+        [(K1_COIL, A_LOAD)],
+    ),
+    "a terminal with the same supplies as the coil that it feeds": (
+        onto("TB[1]", "P: LS1", "P2: LS2")
+        + "with power(TB[1]): load(K1)\nwith power(P2), wire(LS3): load(K1)\n",
+        # LS3 joins P2 to P without the row from P2 to the terminal.
+        [(PP2, A_TERMINAL), (K1_COIL, A_LOAD)],
+    ),
+    **{
+        f"two changeovers into {name}": (
+            onto(one, "P: K1.contact[1]", "P2: ~K1.contact[2]")
+            + onto(two, "P: K2.contact[1]", "P2: ~K2.contact[2]")
+            + f"with power({one}){parts[0]}: {end}\nwith power({two}){parts[1]}: {end}\n",
+            [(meet(at, "P", "P2"), hint)],
+        )
+        for name, one, two, parts, end, at, hint in (
+            ("a coil", "TB[1]", "TB[2]", ("", ""), "load(R7)", "R7:A1", A_LOAD),
+            ("an input", "W1[1]", "W1[2]", ("", ""), "sense(PLC1.x[1])", "PLC1:X1", AN_INPUT),
+            ("a coil, a fuse each", "TB[1]", "TB[2]", FUSED, "load(R7)", "R7:A1", A_LOAD),
+            ("a terminal", "TB[1]", "TB[2]", FUSED, "feed(TB[3])", "TB:3", A_TERMINAL),
+        )
+    },
+    # P and P2 leave TB[1] by two ways, and no position of K1 brings both of them there.
+    "one changeover, and two ways to a coil": (
+        CHANGEOVER
+        + "with power(TB[1]), wire(LS1): load(R7)\nwith power(TB[1]), wire(LS2): load(R7)\n",
+        [],
+    ),
+    "a row that no supply reaches": (
+        "with power(P), wire(LS1): load(K1)\nwith power(P2), wire(LS2): load(K1)\n"
+        "with power(TB[7]), wire(LS3): load(K1)\nTB.spare(7)\n",
+        [(K1_COIL, A_LOAD)],
+    ),
+    "a .pin() and a row": (
+        'LS1.pin("13", P).pin("14", TB[1])\n' + onto("TB[1]", "P2: LS2"),
+        [(PP2, A_TERMINAL)],
+    ),
+    "two .pin()s": (
+        'LS1.pin("13", P).pin("14", TB[1])\nLS2.pin("13", P2).pin("14", TB[1])\n'
+        "with power(TB[1]): load(R7)\n",
+        [(PP2, A_TERMINAL)],
+    ),
+    "a mistake behind two diodes": (
+        onto("TB[1]", "P: D1", "P2: D2")
+        + "with power(TB[1]): load(K1)\nwith power(P2), wire(LS3): load(K1)\n",
+        [(PP2, A_TERMINAL), (K1_COIL, A_LOAD)],
+    ),
+    "an input": (
+        "with power(P), wire(LS1): sense(PLC1.x[1])\nwith power(P2), wire(LS2): sense(PLC1.x[1])\n",
+        [(meet("PLC1:X1", "P", "P2"), AN_INPUT)],
+    ),
+    # Both branches come from P. The names of the relays don't change the place.
+    **{
+        f"an Or of one supply, and another supply at {tag}": (
+            f"with power(P), wire(Or(LS1, LS2)): load({tag})\n"
+            f"with power(P2), wire(LS3): load({tag})\n",
+            [(meet(f"{tag}:A1", "P", "P2"), A_LOAD)],
+        )
+        for tag in ("K1", "R7")
+    },
+    "an Or of one supply, and another supply at two loads": (
+        "with power(P), wire(Or(LS1, LS2)):\n    load(K1)\n    load(R7)\n"
+        "with power(P2), wire(LS3): load(K1)\nwith power(P2), wire(LS4): load(R7)\n",
+        [(K1_COIL, A_LOAD), (meet("R7:A1", "P", "P2"), A_LOAD)],
+    ),
+    "an Or of one supply at a terminal, and another supply at the coil": (
+        onto("TB[1]", "P: Or(LS1, LS2)")
+        + "with power(TB[1]): load(K1)\nwith power(P2), wire(LS3): load(K1)\n",
+        [(K1_COIL, A_LOAD)],
+    ),
+    "HAND and AUTO, and an Or after AUTO": (
+        "with power(P), wire(S1.hand): load(K1)\n"
+        "with power(P2), wire(S1.auto, Or(LS1, LS2)): load(K1)\n",
+        [],
+    ),
+    "HAND and AUTO, and an Or before AUTO": (
+        "with power(P), wire(S1.hand): load(K1)\n"
+        "with power(P2), wire(Or(LS1, LS2), S1.auto): load(K1)\n",
+        [],
+    ),
+    "a terminal, and a coil behind a switch": (
+        onto("TB[1]", "P: LS1", "P2: LS2")
+        + "with power(TB[1]), wire(LS4): load(K1)\nwith power(P2), wire(LS3): load(K1)\n",
+        [(PP2, A_TERMINAL), (K1_COIL, A_LOAD)],
     ),
 }
 
 
-@pytest.mark.parametrize("name", AT_A_LOAD)
-def test_two_supplies_that_meet_at_a_load_get_no_finding(tmp_path: Path, name: str) -> None:
-    for built in build(tmp_path, AT_A_LOAD[name]):
-        assert said(built) == []
+@pytest.mark.parametrize("name", ANYWHERE)
+def test_two_supplies_that_meet_get_one_warning_at_any_place(tmp_path: Path, name: str) -> None:
+    rows, expected = ANYWHERE[name]
+    rest = ", or use contacts of one device that are never closed together"
+    for built in build(tmp_path, rows):
+        found = [f for f in built.findings if f.code == "supplies-meet"]
+        assert sorted((f.message, f.hint) for f in found) == sorted(
+            (message, first + rest) for message, first in expected
+        )
+        assert {f.level for f in found} <= {"warning"}
+        for f in found:
+            # An `Or` is one place in the file. Any other warning shows a row of each supply.
+            assert len(f.frames) == (1 if f.message == IN_OR else 2)
+
+
+def test_a_switch_from_one_supply_to_another_gets_the_warning(tmp_path: Path) -> None:
+    dc = 'with TUBE: PS1 = PowerSupply("PS1")\n'
+    for end, expected in (
+        ("P2", [meet("LS1:14", "P", "P2")]),
+        ('PS1.pos("24vdc")', [meet("LS1:14", "24vdc (PS1:+)", "P")]),
+        ("N2", []),
+        ("PE", []),
+    ):
+        for built in build(tmp_path, f'{dc}LS1.pin("13", P).pin("14", {end})\n'):
+            found = [f.message for f in built.findings if f.code == "supplies-meet"]
+            assert found == expected
 
 
 # P2 comes through the other throw of S2 or K1, so it never meets P at TB:1. The two rows from P

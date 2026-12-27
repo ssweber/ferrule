@@ -34,7 +34,7 @@ from ferrule.findings import Finding, Where, finding, site
 from ferrule.hints import Code, Hint, Words, code_list, spread
 from ferrule.markings import NOTE_HINT
 from ferrule.mount import pair
-from ferrule.parts import Contact, Through
+from ferrule.parts import Contact, Input, Through
 from ferrule.project import (
     DeviceRec,
     Element,
@@ -674,7 +674,7 @@ def _arrivals(model: Model, meet: Meet) -> list[_Arrival]:
     arrivals = [
         _Arrival(
             circuit,
-            id(c.element),
+            id(c.element or c.joins or c.decl or c),
             c.where,
             c.element if c.line and c.b not in col.terminals else None,
             _bridged(model, c),
@@ -760,17 +760,22 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
         return _wire_past_parts(model, at, past)
     terminals = any(c.b in model.collected.terminals for m, _ in meets for c in m.rows)
     soft = model.supplies_meet
-    ends = {n for m, _ in meets for c in m.rows for n in soft.get(m, sources_at(model, c.a))}
+    # The message names one pin of a load, so it names only the sources that meet there.
+    shown = [m for m, _ in meets if terminals or _meeting_place(model, [m]) == pin]
+    ends = {n for m in shown for c in m.rows for n in soft.get(m, sources_at(model, c.a))}
     names = joined(sorted({source_text(model, n) for n in ends}, key=name_order))
     points = names if len({supply_of(nodes[n]) for n in ends}) > 1 else "different points"
     warn = all(m in soft for m, _ in meets)
     who, place = ("The branches", "this Or") if in_or else ("These lines", pin)
     problem = f"{who} come from {points}, and {place} {'can' if warn else 'would'} connect them."
     if warn:
-        hint = (
-            "give each supply a terminal of its own, or use contacts of one device that are never"
-            " closed together"
-        )
+        els = [c.element for m, _ in meets for c in m.rows if c.element is not None]
+        read = any(isinstance(el.device.parts.get(el.part or ""), Input) for el in els)
+        own = "a terminal" if terminals else "an input" if read else "a load"
+        first = f"give each supply {own} of its own"
+        if in_or:
+            first = "start the branches from one supply"
+        hint = f"{first}, or use contacts of one device that are never closed together"
         return finding("supplies-meet", *at, problem=problem, hint=hint, level="warning")
     if in_or:
         hint = "start the branches from one point"
@@ -844,7 +849,9 @@ def _grounding(model: Model, rows: list[Connection], place: str) -> Hint | None:
 def _meeting_place(model: Model, meets: list[Meet]) -> str:
     """Return the name of the terminals that the rows of *meets* land on, or of the first pin."""
     col = model.collected
-    on = {c.b for meet in meets for c in meet.rows}
+    # Of a wire to a source, name the pin that it comes from.
+    sources = {n.index for n in col.nodes if n.source or n.kind == "supply"}
+    on = {c.a if c.b in sources else c.b for meet in meets for c in meet.rows}
     # Lines that land on several terminals meet through a comb or a row between them. Rows that
     # meet on a bank, whether they name the bank or its terminals, meet on its bar, so the text
     # names the bank once.

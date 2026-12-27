@@ -375,8 +375,8 @@ SILENT: dict[str, tuple[str, list[str]]] = {
         ),
         ["contact-twice"],
     ),
-    # Two rows that land on TB[1] are left out. Without them, R1 reaches P only, and nothing says
-    # that its two rows start at different supplies.
+    # Two rows that land on TB[1] are left out. Without them, R1 reaches P only. The warning about
+    # R1 comes from the rows as written.
     "another finding: left-out rows on a terminal": (
         panel(
             f"{TB}\n{LS1}\n{LS3}\n{R1}",
@@ -386,7 +386,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
             "with power(N2): feed(TB[1])\n"
             "R1.pin(Return, P)",
         ),
-        ["ends-meet", "rows-joined"],
+        ["rows-joined", "supplies-meet"],
     ),
     # The drawing does not say where R2 returns. It may be N1.
     "another finding: open load on the point": (

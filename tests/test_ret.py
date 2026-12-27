@@ -895,7 +895,10 @@ BOTH_ITSELF = typed(f'K = Both("K")\n{R1}', "with power(P, ret=K.neg): load(K); 
 
 def test_a_switched_return_on_a_source_pin_keeps_its_row(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, BOTH_SWITCHED, "panel.py")
-    assert messages(built) == []
+    # K:0V is a source too. A wire from it to N1 would be `two-sources`.
+    assert messages(built) == [
+        ("supplies-meet", "These lines come from K:0V and N1, and TS1:12 can connect them.")
+    ]
     assert lands(built, "K:0V") == ["TS1:12"]
 
 
