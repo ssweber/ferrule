@@ -226,7 +226,7 @@ A relay is a coil and a contact, drawn apart. The bare name is the part that fit
 
 `~` picks the normally closed contact. It is not "not". The stop button in the quickstart is `~stop` because the button has a normally closed contact.
 
-Contacts in series are separated by commas. Contacts in parallel go in `Or(...)`.
+Contacts in series are separated by commas. Contacts in parallel go in `Or(...)`. When two contacts switch one coil or input, write one row with an `Or`, not two rows.
 
 ## Several contacts
 

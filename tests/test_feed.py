@@ -958,10 +958,16 @@ def test_a_wrong_pin_does_not_make_two_rows_one_point(tmp_path: Path) -> None:
     ]
 
 
-@pytest.mark.parametrize(("text", "code"), list(OTHER_JOINS.values()), ids=list(OTHER_JOINS))
-def test_another_finding_covers_the_rows(tmp_path: Path, text: str, code: str) -> None:
+# Two rows end at one coil in these drawings, also in the one that follows the hints.
+ENDS_MEET = {"bridged pole, joined", "jumpered load pins, none started"}
+
+
+@pytest.mark.parametrize("name", OTHER_JOINS)
+def test_another_finding_covers_the_rows(tmp_path: Path, name: str) -> None:
+    text, code = OTHER_JOINS[name]
     _, built = build_text(tmp_path, text, "panel.py")
-    assert [f.code for f in built.findings] == [code]
+    more = ["ends-meet"] if name in ENDS_MEET else []
+    assert sorted(f.code for f in built.findings) == sorted([code, *more])
 
 
 def test_poles_in_a_ring_bring_no_second_circuit(tmp_path: Path) -> None:
@@ -1236,19 +1242,17 @@ STARTS = {
 MOUNTED_START = starter(f"with power(OL1.poles): load(MTR1)\n{STRAY2}")
 
 
-@pytest.mark.parametrize(
-    ("text", "hints", "rows", "device"), list(STARTS.values()), ids=list(STARTS)
-)
-def test_following_a_not_started_hint_builds_clean(
-    tmp_path: Path, text: str, hints: list[str], rows: str | None, device: str
-) -> None:
+@pytest.mark.parametrize("name", STARTS)
+def test_following_a_not_started_hint_builds_clean(tmp_path: Path, name: str) -> None:
+    text, hints, rows, device = STARTS[name]
     _, built = build_text(tmp_path, text, "panel.py")
     assert [f.code for f in built.findings] == ["not-started"] * len(hints)
     assert [f.hint for f in built.findings] == hints
     if rows is not None:
         more = f'with MAIN:\n    {device}\nwith Sheet("T"):\n{rows}'
         _, started = build_text(tmp_path, text + more, "started.py")
-        assert without_ratings(started.findings) == []
+        meet = ["ends-meet"] if name in ENDS_MEET else []
+        assert [f.code for f in without_ratings(started.findings)] == meet
     declared = {m[1] for m in (re.search(r"declare (.*) if", hint) for hint in hints) if m}
     if declared:
         _, opened = build_text(tmp_path, text + "\n".join(sorted(declared)) + "\n", "open.py")

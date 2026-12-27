@@ -244,8 +244,8 @@ FREE = "if you'd rather not chain these wires, "
     [
         (
             f"{START}, TB.A",
-            "write Or(And(PB1, TB.A), And(PB2, TB.A), And(R1.contact, TB.A)) in place of this Or "
-            "and TB.A",
+            "write Or(And(PB1, TB.A), And(PB2, TB.A), And(R1.contact[1], TB.A)) in place of this "
+            "Or and TB.A",
         ),
         (START, "end each branch of this Or at a Bank"),
         (f"{START}, TC[1]", "end each branch of this Or at a Bank"),

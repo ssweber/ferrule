@@ -36,6 +36,7 @@ CHOICES = {
     ): "the reader picks the contact or the block",
     ("contact-twice", "contact in two rows"): "the reader names the end of the first row",
     ("endpoint-outside-row", "load"): BLOCK,
+    ("ends-meet", "two switches"): "the code replaces two headers, and the reader moves their rows",
     ("guard-not-in-series", "overload"): BLOCK,
     ("line-count", "too few terminals"): "the reader picks the terminal to add",
     ("mount-misfit", "socket"): "the code is one line of a class that the reader writes",

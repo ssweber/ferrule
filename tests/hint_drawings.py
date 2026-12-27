@@ -21,6 +21,18 @@ L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="208y/120vac")
 
 DRAWINGS: list[tuple[str, str, str]] = [
     (
+        "ends-meet",
+        "two switches",
+        """\
+with MAIN: CR1 = ControlRelay("CR1").spare("contact")
+with FIELD: LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
+with Sheet("S"):
+    with power(L1, ret=N):
+        with wire(LS1): load(CR1)
+        with wire(LS2): load(CR1)
+""",
+    ),
+    (
         "unconnected-pin",
         "earth pin",
         """\

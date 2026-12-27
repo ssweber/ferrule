@@ -424,7 +424,8 @@ def test_a_push_to_test_lamp_at_the_terminal_of_two_contactors_changes_nothing(
     parts = [TO_TB + COILS, LAMP_ROWS.format("TB[1]")]
     built = build(tmp_path, drawing("".join(parts[:: -1 if swapped else 1]), ol=TB, more=LAMP))
     assert built.errors == []
-    assert codes(built) == ["contactors-both-on"]
+    # The two rows of the lamp have a finding of their own.
+    assert sorted(codes(built)) == ["contactors-both-on", "ends-meet"]
 
 
 @pytest.mark.parametrize("name", NOT_CONTACTORS)

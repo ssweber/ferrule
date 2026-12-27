@@ -302,13 +302,18 @@ MEET |= {
 MEET_TEXTS = {name: case[0] for name, case in MEET.items()}
 
 
+# Several rows end at one coil in these drawings.
+ENDS_MEET = {"a terminal before the coil", "two places at one coil"}
+
+
 @pytest.mark.parametrize("name", MEET)
 def test_paths_from_one_wire_are_a_warning(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, MEET[name][0], "panel.py")
-    assert [f.problem for f in without_ratings(built.findings)] == MEET[name][1]
-    assert {(f.code, f.level) for f in without_ratings(built.findings)} == {
-        ("paths-meet", "warning")
-    }
+    findings = without_ratings(built.findings)
+    if name in ENDS_MEET:
+        findings.remove(next(f for f in findings if f.code == "ends-meet"))
+    assert [f.problem for f in findings] == MEET[name][1]
+    assert {(f.code, f.level) for f in findings} == {("paths-meet", "warning")}
 
 
 def test_the_example_has_every_wire_and_a_frame_at_each_row(tmp_path: Path) -> None:

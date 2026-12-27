@@ -149,19 +149,20 @@ def _nested(item: object) -> Iterator[Or]:
             yield from _nested(inner)
 
 
-def _code(item: object, end: Code | None = None) -> Code:
+def code_in(item: object, end: Code | None = None) -> Code:
     """Return *item* of a header as code. With *end*, each of its branches ends at that place too."""
     match item:
         case Or():
-            return Code("Or(", code_list([_code(branch, end) for branch in item.branches]), ")")
+            return Code("Or(", code_list([code_in(branch, end) for branch in item.branches]), ")")
         case And(items=[*before, Or() | And() as last]):
-            return Code("And(", code_list([*map(_code, before), _code(last, end)]), ")")
+            return Code("And(", code_list([*map(code_in, before), code_in(last, end)]), ")")
         case And():
-            places = [*map(_code, item.items)]
+            places = [*map(code_in, item.items)]
             if end is not None and places[-1] != end:
                 places.append(end)
             return Code("And(", code_list(places), ")")
-    code = code_of(item)
+    # The code replaces the header, so it repeats the words of the file, such as `relays[0]`.
+    code = item.words if isinstance(item, Element) else code_of(item)
     return code if end is None else Code("And(", code_list([code, end]), ")")
 
 
@@ -252,8 +253,8 @@ def bank_for_each(model: Model, group: Or, after: object, ends: Iterable[int]) -
         return None
     if not all(isinstance(spot, Element) and spot.device.tag in strips for spot in spots):
         return None
-    end = code_of(after)
-    return Hint("write ", _code(group, end), " in place of this Or and ", end)
+    end = code_in(after)
+    return Hint("write ", code_in(group, end), " in place of this Or and ", end)
 
 
 def or_jumpered(model: Model) -> list[Finding]:

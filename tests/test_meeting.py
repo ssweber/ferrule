@@ -446,7 +446,7 @@ def test_the_lock_records_the_jumpers_and_can_change_their_order(tmp_path: Path)
     lock.write_text('[chains]\n"PL1:X1" = ["K2:14", "K1:14"]\n', encoding="utf-8")
     other = ferrule.build(ferrule.record(path))
     assert set(on_screws(other)) == {("K2:14", "PL1:X1"), ("K1:14", "K2:14")}
-    assert [f.code for f in other.findings] == ["chained"]
+    assert sorted(f.code for f in other.findings) == ["chained", "ends-meet"]
 
 
 def test_a_lock_entry_that_lacks_a_device_is_reported(tmp_path: Path) -> None:
@@ -511,7 +511,7 @@ def test_a_full_screw_whose_meeting_does_not_fit_gets_one_chain(tmp_path: Path) 
     assert printed([c.path for c in built.chains]) == [
         ("LS1:14", "LS2:14", "LS3:14", "K1:14", "K2:14")
     ]
-    assert [f.code for f in built.findings] == ["chained"]
+    assert sorted(f.code for f in built.findings) == ["chained", "ends-meet"]
 
 
 # ── the lists ───────────────────────────────────────────────────────────

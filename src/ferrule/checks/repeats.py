@@ -1,11 +1,16 @@
-"""The check on a row that the drawing has twice."""
+"""The checks on a row that the drawing has twice, and on rows that end at one load or input."""
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Sequence
+import re
+from collections.abc import Hashable, Iterator, Sequence
+from itertools import chain
 
-from ferrule.findings import Finding, Where, finding
-from ferrule.grammar import And, Or
+from ferrule.checks._common import joined, sources_at
+from ferrule.checks.headers import code_in
+from ferrule.findings import Finding, finding
+from ferrule.grammar import And, Or, elements
+from ferrule.hints import Code, Hint, code_list
 from ferrule.parts import Terminal, Through
 from ferrule.project import (
     Element,
@@ -15,8 +20,12 @@ from ferrule.project import (
     PowerBlock,
     Windows,
     WireBlock,
+    name_order,
 )
 from ferrule.resolve import Model
+
+_Row = tuple[Endpoint, tuple[PowerBlock | WireBlock, ...]]
+"""The end of a row, and the blocks around it from the outside in."""
 
 
 def row_twice(model: Model) -> list[Finding]:
@@ -30,23 +39,13 @@ def row_twice(model: Model) -> list[Finding]:
     check leaves those rows out.
     """
     rows: dict[Hashable, list[Endpoint]] = {}
-
-    def walk(
-        items: Sequence[PowerBlock | WireBlock | Endpoint], path: tuple[Hashable, ...]
-    ) -> None:
-        for item in items:
-            if not isinstance(item, Endpoint):
-                walk(item.body, path + _block(item))
-            elif not _told(model, item):
-                rows.setdefault((*path, item.verb, item.comment, _key(item.element)), []).append(
-                    item
-                )
-
-    for sheet in model.project.sheets:
-        walk(sheet.body, ())
+    for row, blocks in _rows(model):
+        if not _told(model, row):
+            path = (*chain(*map(_block, blocks)), row.verb, row.comment, _key(row.element))
+            rows.setdefault(path, []).append(row)
     found = []
     for same in rows.values():
-        first, *others = sorted(same, key=lambda row: _spot(row.where))
+        first, *others = sorted(same, key=_spot)
         for row in others:
             # A loop can write both rows with one line.
             at = dict.fromkeys((row.where, first.where))
@@ -61,6 +60,109 @@ def row_twice(model: Model) -> list[Finding]:
                 )
             )
     return found
+
+
+_MEET = {"contact-twice", "rows-joined", "supplies-meet", "paths-meet", "outputs-both-on"}
+_MEET |= {"bypassed", "short-when-closed"}
+"""The findings that already say that some rows meet."""
+
+
+def ends_meet(model: Model, found: Sequence[Finding]) -> list[Finding]:
+    """Warn about each load or input of one line that wires from several headers land on.
+
+    The sheets draw it once for each row, so it looks like several devices.
+    All such ends on one point get one finding, in the second header, because
+    one `Or` can replace their headers. Rows of several lines and rows to a
+    terminal don't count. An end that a row feeds with no contact gets no
+    finding. Neither do rows that start at different sources, or rows that
+    *found*, the findings of the other checks, reports together.
+    """
+    pins: dict[int, set[int]] = {}
+    wires: dict[int, set[int]] = {}
+    for c in model.collected.connections:
+        if c.kind == "row":
+            pins.setdefault(id(c.element), set()).add(c.b)
+            wires.setdefault(c.b, set()).add(c.a)
+    points: dict[int, list[_Row]] = {}
+    for row in sorted(_rows(model), key=lambda row: _spot(row[0])):
+        on = pins.get(id(row[0].element), set())
+        if row[0].verb != "feed" and len(on) == 1 and len(wires[pin := min(on)]) > 1:
+            if pin in model.point_of and not sources_at(model, pin):
+                points.setdefault(model.point_of[pin], []).append(row)
+    meet = []
+    for rows in points.values():
+        ways = [*{id(blocks[-1]): blocks for _, blocks in rows}.values()]
+        places = {el.where for *_, block in ways for el in elements(block)}
+        told = any({at.where for at in f.frames} <= places for f in found if f.code in _MEET)
+        powers = [[b for b in blocks if isinstance(b, PowerBlock)][-1] for blocks in ways]
+        begun = {n for power in powers for n in model.collected.begun(power) if n is not None}
+        sources = {at for n in begun if (at := sources_at(model, n))}
+        if told or len(ways) < 2 or len(sources) > 1:
+            continue
+        names = {_key(el): el.text for end, _ in rows for el in elements(end)}
+        problem = (
+            f"More than one row ends at {joined([*names.values()])}. The sheets draw the end of "
+            "each row, so one device looks like several."
+        )
+        ends = [row for *_, block in ways for row in block.body if isinstance(row, Endpoint)]
+        if more := {el.text for end in ends for el in elements(end) if _key(el) not in names}:
+            text = joined(sorted(more, key=name_order))
+            problem += f" One wire joins these rows, so each of their contacts switches {text} too."
+        hint = _one_header(ways) or (
+            "write one header with an Or that has a branch for each of these rows, such as "
+            "Or(LS1, And(A, LS2)), and put each of their rows in it once. Begin a branch with a name "
+            "from `as` when its row starts at another point, or when other rows use that point too"
+        )
+        second = next(end for end, blocks in rows if blocks[-1] is not ways[0][-1])
+        at = dict.fromkeys([second.where, *(end.where for end, _ in rows)])
+        meet.append(finding("ends-meet", *at, problem=problem, hint=hint, level="warning"))
+    return meet
+
+
+def _one_header(ways: Sequence[tuple[PowerBlock | WireBlock, ...]]) -> Hint | None:
+    """Return the hint with the header that replaces the innermost ones of *ways*, or None.
+
+    They must stand in one block, with no name after `as`. A sensor can't end
+    a branch of an `Or`. A loop writes several headers with the same words. A
+    name that the file binds twice can stand for two devices in these headers,
+    and in one line it can't.
+    """
+    branches = []
+    for *_, block in ways:
+        if isinstance(block, PowerBlock) or block.points or isinstance(block.header[-1], Windows):
+            return None
+        codes = [code_in(item) for item in block.header]
+        branches.append(codes[0] if len(codes) == 1 else Code("And(", code_list(codes), ")"))
+    if len({bs[:-1] for bs in ways}) > 1 or len({bs[-1].where for bs in ways}) < len(ways):
+        return None
+    named: dict[tuple[str, str], set[Hashable]] = {}
+    ends = {
+        id(row.element) for *_, block in ways for row in block.body if isinstance(row, Endpoint)
+    }
+    for el in (el for *_, block in ways for el in elements(block)):
+        text = str(el.words).lstrip("~")
+        # In `SW[0].contact[1]`, the device is `SW[0]`.
+        device = re.split(r"(?<=\])|[.(]", text)[0]
+        # A bare `K1` is the contact in a header, and the coil at an end.
+        place = "end" if id(el) in ends else "header"
+        named.setdefault((place, text), set()).add((id(el.device), el.part))
+        named.setdefault(("device", device), set()).add(id(el.device))
+    if any(len(things) > 1 for things in named.values()):
+        return None
+    code = Code("wire(Or(", code_list(branches), "))")
+    return Hint("write ", code, " in place of these headers, and put each of their rows in it once")
+
+
+def _rows(model: Model) -> Iterator[_Row]:
+    """Yield each row of the drawing."""
+    todo: list[tuple[PowerBlock | WireBlock, ...]]
+    todo = [(block,) for sheet in model.project.sheets for block in sheet.body]
+    for blocks in todo:
+        for item in blocks[-1].body:
+            if isinstance(item, Endpoint):
+                yield item, blocks
+            else:
+                todo.append((*blocks, item))
 
 
 def _block(block: PowerBlock | WireBlock) -> tuple[Hashable, ...]:
@@ -121,5 +223,5 @@ def _told(model: Model, row: Endpoint) -> bool:
     return fed and id(end) not in model.shared
 
 
-def _spot(where: Where) -> tuple[str, int, int]:
-    return where.file, where.line, where.col
+def _spot(row: Endpoint) -> tuple[str, int, int, int]:
+    return row.where.file, row.where.line, row.where.col, row.seq

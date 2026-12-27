@@ -6,8 +6,10 @@ check reads the Model only, so a test can run one alone:
 
     findings = two_sources(resolve(project, collect(project), lock))
 
-The exception is `data_file`, which reads the data files of ferrule.data
-and returns the same findings for every model.
+Two checks are exceptions. `data_file` reads the data files of ferrule.data
+and returns the same findings for every model. `ends_meet` is not in
+`CHECKS`. `run_checks` runs it after them, because it leaves out the rows
+that they report.
 """
 
 from __future__ import annotations
@@ -69,7 +71,7 @@ from ferrule.checks.protection import protection_current, wire_gauge
 from ferrule.checks.rated import rated_current
 from ferrule.checks.ratings import part_twice, rating_differs
 from ferrule.checks.references import reference_supply
-from ferrule.checks.repeats import row_twice
+from ferrule.checks.repeats import ends_meet, row_twice
 from ferrule.checks.sheets import block_sheet, sheet_clash, symbol_unknown
 from ferrule.checks.shorts import short_when_closed
 from ferrule.checks.signals import signal_mismatch
@@ -190,6 +192,7 @@ def run_checks(model: Model, others: Sequence[Finding] = ()) -> list[Finding]:
     An error among them, or from a check in `CHECKS`, leaves out `ADVICE`.
     """
     found = [each for check in CHECKS for each in check(model)]
+    found += ends_meet(model, found)
     if any(each.level == "error" for each in (*others, *found)):
         return found
     return found + [each for check in ADVICE for each in check(model)]

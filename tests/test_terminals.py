@@ -277,7 +277,7 @@ def test_a_wire_between_banks_stays_on_both(tmp_path: Path) -> None:
 def test_a_full_bank(tmp_path: Path) -> None:
     # Nothing joins the two banks, so the bank B has no wire.
     path, built = build_text(tmp_path, SEPARATE, "panel.py")
-    assert codes(built) == [("strip-too-small", 18)]
+    assert codes(built) == [("strip-too-small", 18), ("ends-meet", 18)]
     finding = found(built.findings, "strip-too-small", path, 18)
     assert finding.problem == "TB:A has no room for 1 wire."
     assert ("TB:A", "LS2:13", "P") in wires(built)
