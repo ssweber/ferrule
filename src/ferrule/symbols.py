@@ -383,7 +383,8 @@ def symbol(
         straight = [Line(0, y, w, y) for i, y in enumerate(ys) if i != loop]
         around = [move(shape, 0, ys[loop]) for shape in drawing.shapes]
         drawing = finish([*straight, *around], w, line_pins(ys, w), style)
-    if found.partial and terminals is not None:
+    # The build names no pin of a part when the row has a mistake there. Every lead stays then.
+    if found.partial and terminals:
         drawing = _without_leads(drawing, terminals, style)
     return _symbol(drawing, plugs, style, terminals)
 

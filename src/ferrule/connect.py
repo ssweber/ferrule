@@ -1989,17 +1989,18 @@ class _Collector:
         self._label_endpoint(
             el, "move the number to the last part of the wire header, or to the source in power()"
         )
-        if len(lines) != len(ins) and not _any_dead(lines):
-            self._line_count(el, part, len(ins), len(lines))
-            self._fail(el, part, lines, 0)
-            return
-        self.out.endpoints.append(el)
         paths: list[tuple[int, ...]] = [(self.out.pin(rec, name),) for name in ins]
         if isinstance(part, Load):
             # Each input's line lists the Return pins, even a pin that the inputs share.
             returns = tuple(self.out.pin(rec, name) for name in part.returns)
             paths = [path + returns for path in paths]
+        # The page draws the part with its pins, even when the row brings another number of lines.
         self._path(el, paths)
+        if len(lines) != len(ins) and not _any_dead(lines):
+            self._line_count(el, part, len(ins), len(lines))
+            self._fail(el, part, lines, 0)
+            return
+        self.out.endpoints.append(el)
         for line, name in zip(lines, ins, strict=False):
             node = self.out.pin(rec, name)
             if line is None:
