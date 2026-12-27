@@ -1499,13 +1499,14 @@ class _Collector:
 
         A branch that holds terminals only bypasses the others. So does a
         branch that ends on the place that it starts from. Such a branch is
-        reported, and its end is left out.
+        reported, and its wires are left out.
         """
         out = self.out
         branches: list[_Ends] = []
         written: list[Any] = []
         bypasses: list[tuple[Element, _Ends, bool]] = []
         bypassing: list[Any] = []
+        wires: list[Connection] = []
         for k, branch in enumerate(item.branches):
             start, landed = len(out.connections), len(out.lands)
             passed = len(out.passes)
@@ -1525,12 +1526,17 @@ class _Collector:
             ):
                 bypasses.append((out.lands[-1][0], ends, len(out.passes) > passed))
                 bypassing.append(branch)
+                wires += out.connections[start:]
             else:
                 branches.append(ends)
                 written.append(branch)
         if not branches:
             # Every branch is of this kind, so there is no other branch to bypass.
             return self._gather(item, [ends for _, ends, _ in bypasses], bypassing)
+        out.connections = [c for c in out.connections if c not in wires]
+        wired = {n for c in out.connections for n in (c.a, c.b)}
+        # What the branch leads to is not known. Its start keeps its other findings.
+        self._unresolved([c.b for c in wires] + [c.a for c in wires if c.a not in wired])
         for el, _, part in bypasses:
             fix = "add the contact that the branch needs"
             if part:

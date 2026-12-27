@@ -915,10 +915,12 @@ class _Resolver:
         self.feeders = Feeders(self.project, col)
         loads: dict[int, list[Connection]] = {}
         ors: dict[int, list[Connection]] = {}
+        # `_terminals` judges an `Or` that has a branch on a terminal.
+        landed = {self.feeders.place(c) for c in drawn if c.line and c.b in col.terminals}
         for c in drawn:
             if c.kind == "row" and not c.line and c.b not in col.terminals:
                 loads.setdefault(body.find(c.b), []).append(c)
-            elif c.kind == "or" and not self._or_at_terminal(c):
+            elif c.kind == "or" and self.feeders.place(c) not in landed:
                 ors.setdefault(self.feeders.place(c), []).append(c)
         for _, ends in [*sorted(loads.items()), *sorted(ors.items())]:
             parallel = self.feeders.parallel(ends)
@@ -1084,16 +1086,22 @@ class _Resolver:
             said = meet and (meet.outputs or one_or(at) or meet.one_contact)
             if meet and not (said or parallel[at].joints):
                 self.paths_meet.append(meet)
-        for each in sorted(whole.values()):
-            rows = tuple(c for at in each for c in landed[at])
+        for key, each in sorted(whole.items()):
+            # The branches of the `Or` that end at a device.
+            wires = [c for c in rest if c.kind == "or" and not self._or_at_terminal(c)]
+            wires = [c for c in wires if self.feeders.place(c) == key]
+            rows = (*(c for at in each for c in landed[at]), *wires)
             found = parallel[each[0]]
             out = [at for at in each if at in refused - soft]
-            if found.joints and not out:
+            # Rows that are left out bring no outputs together, but the wires of the `Or` can.
+            if found.joints and (wires or not out):
                 self.outputs_meet.append(OutputsMeet(rows, found.joints))
-            for some in [rows] if found.fixed else [landed[at] for at in out]:
-                circuits = tuple(circuit.find(c.a) for c in some)
-                past = self.feeders.past_parts(some)
-                self.meets.append(Meet(tuple(some), circuits, (), found.fixed, True, past))
+            if found.fixed or out:
+                if not found.fixed:
+                    rows = (*(c for at in out for c in landed[at]), *wires)
+                circuits = tuple(circuit.find(c.a) for c in rows)
+                past = self.feeders.past_parts(rows)
+                self.meets.append(Meet(rows, circuits, (), found.fixed, True, past))
         return sorted(c.b for at in landed.keys() - refused for c in landed[at]), circuit
 
     def _ways(self, rows: list[Connection]) -> list[_Way]:

@@ -529,8 +529,8 @@ JOINS = {
     "branches of an Or": (
         CONTACTORS,
         THREE + "    with wire(Or(And(C1, C[1, 2, 3]), And(C2, C[2, 3, 1]))): load(MTR1)",
-        ["C:1", "C:2", "C:3"],
-        2,
+        ["C:1, C:2 and C:3"],
+        6,
     ),
 }
 # The places of each form: cores of one cable, terminals of one strip, and both.
