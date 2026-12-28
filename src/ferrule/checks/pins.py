@@ -22,8 +22,8 @@ from ferrule.checks.devices import blocks_on
 from ferrule.checks.grounding import (
     ONE_FEED,
     ONE_LINE,
+    left_to_earth,
     lines_to_ground,
-    serves_only_earth,
     shorts_on_earth,
 )
 from ferrule.checks.headers import bank_for_each, chained_or, or_jumpers
@@ -840,7 +840,7 @@ def _grounding(model: Model, rows: list[Connection], place: str) -> Hint | None:
     rail, others = lines
     if shorts_on_earth(model, others):
         return Hint(ONE_LINE)
-    if not all(serves_only_earth(model, c.b, rows) for c in rows):
+    if not all(left_to_earth(model, c.b, rows) for c in rows):
         return Hint(ONE_FEED)
     its, it = ("its row", "it") if len(others) == 1 else ("each row", "them")
     end = f"to ground {joined([bond_text(model, n) for n in others])}, end {its} with "

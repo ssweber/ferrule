@@ -378,7 +378,9 @@ class Collected:
     separate terminals. The `Or` around it joins them.
     `grounds` lists the `order` of each connection of a `feed(PE)` that bonds
     a supply to earth. `groundable` holds the output pins that a panel may
-    connect to earth. Each is None until the resolver has worked it out.
+    connect to earth. `at_ground_terminals` lists the `order` of each
+    `.pin()` that lands such an output on a ground terminal. Each is None
+    until the resolver has worked it out.
     """
 
     nodes: list[Node] = field(default_factory=list)
@@ -423,6 +425,7 @@ class Collected:
     apart: dict[int, set[int]] = field(default_factory=dict)
     grounds: frozenset[int] | None = None
     groundable: frozenset[int] | None = None
+    at_ground_terminals: frozenset[int] | None = None
     findings: list[Finding] = field(default_factory=list)
 
     def begun(self, block: PowerBlock) -> list[int | None]:

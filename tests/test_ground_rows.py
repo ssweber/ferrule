@@ -7,6 +7,7 @@ that the build reports, with the message, the caret and the fix of each.
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
@@ -556,10 +557,6 @@ TO_THE_PIN = (
     "a ground line starts at the earth rail: with power(PE): feed(M1.earth). "
     "Name the terminals and cores that it passes in a wire() header"
 )
-GROUND_T1 = (
-    'to ground T1:X2, one row is enough: with power(T1["X2"]): feed(PE). '
-    "Remove its .pin(), and the row to this terminal if nothing else uses it"
-)
 LAMP = f"{MOTOR}\nwith MAIN: LT1 = PilotLight('LT1')"
 # T1 with a bank, and the rows of T1 and its lamp, which returns at the bank.
 T1_BANK = f"{T1}\nwith MAIN: B1 = Strip('B1', G=Bank(4))"
@@ -607,14 +604,6 @@ TURNED = {
         PIN_THE_SHIELD,
         f'{SHIELDED}\nE1.pin("SH", X1.PE)',
         f"{SHIELDED_ROW}\nwith power(PE): feed(X1.PE)",
-    ),
-    "a .pin() that grounds a transformer at a terminal": (
-        f'{T1}\nT1.pin("X2", X1.PE)',
-        f"{T1_ROWS}\nwith power(PE): feed(X1.PE)",
-        ["two-sources"],
-        GROUND_T1,
-        T1,
-        f'{T1_ROWS}\nwith power(T1["X2"]): feed(PE)',
     ),
     "a .pin() to a terminal that a row takes to the earth rail": (
         f'{T1}\nT1.pin("X2", X1.PE)',
@@ -674,7 +663,7 @@ TURNED = {
         f'{T1}\nT1.pin("X2", X1.PE)',
         f'{T1_ROWS}\nwith power(T1["X1"]): feed(PE)\nwith power(PE): feed(X1.PE)',
         ["two-sources"],
-        ONE_LINE,
+        "ground only one of them, and remove the other connection to earth",
         T1,
         f'{T1_ROWS}\nwith power(T1["X1"]): feed(PE)',
     ),
@@ -744,12 +733,74 @@ def test_a_ground_line_written_the_wrong_way_says_what_to_write(
     assert reported(build(tmp_path, drawing(*right))) == []
 
 
-def test_the_hint_for_a_pin_beside_a_ground_row_asks_for_the_row_alone(tmp_path: Path) -> None:
-    """The drawing has the row that the hint gives already, so the hint can't ask for another."""
+SUPPLY = (
+    "with MAIN: PWS1 = PowerSupply('PWS1', volts_out='24vdc', phases=3)\n"
+    "with MAIN: LT1 = PilotLight('LT1')\nwith MAIN: B1 = Strip('B1', G=Bank(4))"
+)
+SUPPLY_ROWS = (
+    "with power(L1, L2, L3): load(PWS1)\nwith power(PWS1.pos('24'), ret=PWS1.neg('0')): load(LT1)"
+)
+
+
+@pytest.mark.parametrize("turned", [False, True], ids=["in order", "reversed"])
+@pytest.mark.parametrize(
+    ("devices", "rows", "bonds"),
+    [
+        (
+            f'{SUPPLY}\nPWS1.pin("-", B1.G).pin(Earth, B1.G)',
+            f"{SUPPLY_ROWS}\nwith power(PE): feed(B1.G)",
+            ["0 is bonded to PE"],
+        ),
+        (
+            f'{T1}\nT1.pin("X2", X1.PE)',
+            f"{T1_ROWS}\nwith power(PE): feed(X1.PE)",
+            ["T1:X2 is bonded to PE"],
+        ),
+        # The ground terminal also feeds the earth pin of a motor.
+        (
+            f'{T1_BANK}\n{MOTOR}\nT1.pin("X2", B1.G)',
+            f"{FED}\n{T1_ROWS}\nwith power(PE), wire(B1.G): feed(M1.earth)",
+            ["T1:X2 is bonded to PE"],
+        ),
+    ],
+    ids=["a supply at a bank", "a terminal", "beside an earth pin"],
+)
+def test_a_pin_on_a_ground_terminal_bonds_a_supply(
+    tmp_path: Path, devices: str, rows: str, bonds: list[str], turned: bool
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(drawing(devices, rows), encoding="utf-8")
+    project = ferrule.record(path)
+    built = ferrule.build(reverse(project) if turned else project)
+    assert reported(built) == []
+    assert [f.message for f in built.findings if f.code == "earth-bond"] == bonds
+    # The bond joins no points, and its wire is a ground wire that lands on the terminal.
+    (bond,) = built.bonds
+    assert str(bond.earth) == "PE" != str(bond.point)
+    pin = re.compile(r"(PWS1:-|T1:X2)")
+    wires = [w for w in built.wires if any(pin.fullmatch(str(end)) for end in (w.start, w.end))]
+    grounds = [w for w in wires if re.match("(B1|X1):", f"{w.start}")]
+    assert [str(w.point) for w in grounds] == ["PE"]
+
+
+def test_a_pin_and_a_row_that_ground_one_output_are_one_bond(tmp_path: Path) -> None:
     rows = f'{T1_ROWS}\nwith power(PE): feed(X1.PE)\nwith power(T1["X2"]): feed(PE)'
     built = build(tmp_path, drawing(f'{T1}\nT1.pin("X2", X1.PE)', rows))
-    (found,) = [f for f in built.findings if f.code == "two-sources"]
-    assert found.hint == GROUND_T1
+    # X2 has a wire to the lamp, one to the terminal and one to the rail.
+    assert reported(built) == ["screw-full"]
+    assert len(built.bonds) == 1
+
+
+def test_a_pin_on_the_0_v_bank_stays_on_its_supply(tmp_path: Path) -> None:
+    """A load returns to the bank, and a row grounds it. So the bank is no ground terminal."""
+    rows = (
+        "with power(L1, L2, L3): load(PWS1)\nwith power(PWS1.pos('24'), ret=B1.G): load(LT1)\n"
+        "with power(PWS1.neg('0')), wire(B1.G): feed(PE)"
+    )
+    built = build(tmp_path, drawing(f"{SUPPLY}\nPWS1.pin(Earth, PE)", rows))
+    assert reported(built) == []
+    (bond,) = built.bonds
+    assert str(bond.point) == "PWS1:-"
 
 
 @pytest.mark.parametrize(

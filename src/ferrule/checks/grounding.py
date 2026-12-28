@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from itertools import combinations, product
 
-from ferrule.bonds import groundable
+from ferrule.bonds import groundable, serves_only_earth
 from ferrule.checks._common import sources_at
 from ferrule.collected import Connection
 from ferrule.declare import Rail
@@ -63,30 +63,12 @@ def shorts_on_earth(model: Model, outputs: Iterable[int]) -> bool:
     return any(len(pair) == 2 and pair <= earth and pair & added for pair in pairs)
 
 
-def serves_only_earth(model: Model, node: int, without: Iterable[Connection]) -> bool:
-    """Say whether the terminal *node* leads only to earth pins, shield pins and the earth rail.
+def left_to_earth(model: Model, node: int, without: Iterable[Connection]) -> bool:
+    """Say whether the terminal *node* serves only earth once a hint takes *without* off it.
 
-    The connections *without* are the ones that a hint takes off the
-    terminal. A terminal that serves anything else, such as the `ret=` of a
-    load, needs the line of a supply.
+    Then a row from the line to the earth rail can leave the terminal out.
     """
-    col = model.collected
-    left = {c.order for c in without}
-    # A row to the earth rail leads to every other ground, so the search ends there.
-    place = groups(
-        [
-            (c.a, c.b)
-            for c in (*col.connections, *(ret.connection for ret in col.rets))
-            if c.order not in left and col.earth.isdisjoint((c.a, c.b))
-        ]
-    )
-    return all(
-        n.device is not None
-        and n.pin is not None
-        and n.device.pins[n.pin].function in ("Earth", "Shield")
-        for n in col.nodes
-        if n.index not in col.terminals and place(n.index) == place(node)
-    )
+    return serves_only_earth(model.collected, {c.order for c in without})(node)
 
 
 def screws(model: Model) -> Callable[[int], int]:

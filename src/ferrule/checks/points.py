@@ -18,17 +18,14 @@ from ferrule.checks._common import (
 )
 from ferrule.checks.grounding import (
     ONE_FEED,
-    ONE_LINE,
     screws,
-    serves_only_earth,
     shorted_bonds,
-    shorts_on_earth,
 )
 from ferrule.collected import Connection, Node
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.grammar import code_of
 from ferrule.groups import groups
-from ferrule.hints import Code, Hint, Words
+from ferrule.hints import Hint, Words
 from ferrule.model import Bond, Conflict, Model, ModelPoint
 from ferrule.parts import Through
 from ferrule.project import (
@@ -54,15 +51,16 @@ def two_sources(model: Model) -> list[Finding]:
         if pin is None:
             where, hint = _joined_at(model, point), _short_hint(model, point)
         else:
-            where, hint = connection_at(pin), _row_to_ground(model, pin)
+            where, hint = connection_at(pin), ONE_FEED
         found.append(finding("two-sources", site(where, f"shorts {joined(texts)}"), hint=hint))
     return found
 
 
 def _grounding_pin(model: Model, point: ModelPoint) -> Connection | None:
-    """Return the `.pin()` that connects a groundable output to a terminal of a ground row.
+    """Return the `.pin()` that connects a groundable output to a terminal of a ground row, or None.
 
-    The output and the earth rail are two points, so the terminal can't join them.
+    The terminal also serves a load, or the `.pin()` would be a bond
+    (bonds.py). The current of the load would return through earth.
     """
     col = model.collected
     others = [n for n in point.sources if n not in col.earth]
@@ -80,26 +78,6 @@ def _grounding_pin(model: Model, point: ModelPoint) -> Connection | None:
         if c.kind == "pin" and c.a in col.terminals and screw(c.b) == output and past(c.a) in earth
     )
     return min(pins, key=lambda c: c.order, default=None)
-
-
-def _row_to_ground(model: Model, pin: Connection) -> Hint:
-    """Return the hint that writes the row to the earth rail for the output that *pin* connects.
-
-    The drawing can have that row already, beside the `.pin()`. The hint is a
-    fixed sentence when the row would short the supply, or when the terminal
-    serves a load, which would then return through earth.
-    """
-    if shorts_on_earth(model, [pin.b]):
-        return Hint(ONE_LINE)
-    if not serves_only_earth(model, pin.a, [pin]):
-        return Hint(ONE_FEED)
-    nodes = model.collected.nodes
-    source = nodes[pin.b]
-    rail = next(nodes[n].rail for n in model.points[model.point_of[pin.b]].sources if nodes[n].rail)
-    assert source.device is not None and source.pin is not None and rail is not None
-    row = Code("with power(", source.device.screw_code(source.pin), "): feed(", rail.code, ")")
-    rest = ". Remove its .pin(), and the row to this terminal if nothing else uses it"
-    return Hint(f"to ground {bond_text(model, pin.b)}, one row is enough: ", row, rest)
 
 
 def _short_hint(model: Model, point: ModelPoint) -> str:

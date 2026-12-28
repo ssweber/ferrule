@@ -220,7 +220,7 @@ class _Resolver:
         wires = [
             ModelWire(c, point_of[self._wire_node(c)], drawn=drawn_as) for c, drawn_as in wire_list
         ]
-        bonds = self._bonds(standing, point_of)
+        bonds = self._bonds(standing, points, point_of)
         connected = {c.a for c in drawn} | {c.b for c in drawn} | col.ports
         connected = {n for n in connected if self.nodes[n].kind == "pin"}
         wired = {n for c in drawn if c.kind != "join" for n in (c.a, c.b)} | col.ports
@@ -1347,7 +1347,7 @@ class _Resolver:
     def _wire_node(self, c: Connection) -> int:
         """Return the end of *c* whose point names the wire: the earth end of a bond.
 
-        Between two earth rails, that is the rail that the row ends on.
+        A `.pin()` has its rail or its terminal first. Between two earth rails, that is the rail that the row ends on.
         """
         if is_bond(self.col, c) and c.b in self.col.earth:
             return c.b
@@ -1474,7 +1474,10 @@ class _Resolver:
                 found.setdefault(self.joined.get(n, n), n)
         return tuple(sorted(found.values(), key=lambda n: self.nodes[n].key))
 
-    def _bonds(self, standing: list[Connection], point_of: dict[int, int]) -> list[Bond]:
+    def _bonds(
+        self, standing: list[Connection], points: list[ModelPoint], point_of: dict[int, int]
+    ) -> list[Bond]:
+        """Return each bond in *standing*, one for each two points that bonds connect."""
         bonds: dict[tuple[int, int], Bond] = {}
         earth = self.col.earth
         for c in standing:
@@ -1484,6 +1487,9 @@ class _Resolver:
             pe, po = point_of.get(earth_node), point_of.get(other)
             if pe is None or po is None or pe == po:
                 continue
+            if earth_node not in earth:
+                # The wire lands on a ground terminal. The bond names the rail behind it.
+                earth_node = points[pe].sources[0]
             bonds.setdefault((po, pe), Bond(pe, po, earth_node, other, c))
         return list(bonds.values())
 
