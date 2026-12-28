@@ -545,7 +545,9 @@ class Overload(Device):
     The trip contact is NC on 95-96 and NO on 97-98, from the Tumbler README.
     The PDF draws it as NC on 97-98, which is wrong. The trip contact guards
     the coil of the contactor on its face `top`, so its NC side must be in
-    series with that coil.
+    series with that coil. When two contactors feed the motor through the
+    overload, as in a reversing starter, a trip must stop both. One NC
+    contact ahead of both coils does that.
 
     When that contactor sets `single_phase=True`, a jumper runs from 4T2 to
     the contactor's 5L3. Line 2 then passes through pole 2 and pole 3 in series, so

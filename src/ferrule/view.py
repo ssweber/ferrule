@@ -54,6 +54,10 @@ class Circuit:
 
     def powered(self, ends: Set[int], opened: Set[Side] = frozenset()) -> bool:
         """Say whether a source reaches every point in *ends* through poles not in *opened*."""
+        return ends <= self.reached(opened)
+
+    def reached(self, opened: Set[Side] = frozenset()) -> set[int]:
+        """Return the points that a source reaches through poles not in *opened*."""
         links: dict[int, list[int]] = {}
         for a, b, side, _ in self.edges:
             if side not in opened:
@@ -66,7 +70,7 @@ class Circuit:
                 if nxt not in reached:
                     reached.add(nxt)
                     queue.append(nxt)
-        return ends <= reached
+        return reached
 
 
 def through_poles(model: Model) -> Iterator[tuple[frozenset[int], Edge]]:

@@ -460,6 +460,25 @@ with Sheet("S"):
 """,
     ),
     (
+        "guard-not-in-series",
+        "two contactors",
+        """\
+PE = Rail.earth("PE")
+with MAIN:
+    OL1 = Overload("OL1")
+    M1 = Contactor("M1", aux="NC").mount(OL1)
+    M2 = Contactor("M2", aux="NC")
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3), wire(M1.poles): feed(OL1.poles)
+    with power(L3, L2, L1), wire(M2.poles): feed(OL1.poles)
+    with power(OL1.poles): load(MTR1)
+    with power(L1, ret=N):
+        with wire(~M2.aux, ~OL1.trip): load(M1)
+        with wire(~M1.aux): load(M2)
+""",
+    ),
+    (
         "line-count",
         "too few terminals",
         """\
