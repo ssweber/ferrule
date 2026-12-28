@@ -13,6 +13,7 @@ package, and writes only the drawing.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import unicodedata
@@ -108,7 +109,9 @@ def start() -> int:
             print(f"Could not write {name}: {err.strerror}.")
             return 1
         print(f"Wrote {name}.")
-    print(f"\nNext, draw the pages:\n\n    ferrule build {drawing}")
+    # In a uv project the command `ferrule` is not on the path. `uv run` sets this variable.
+    run = "uv run " if "UV_RUN_RECURSION_DEPTH" in os.environ else ""
+    print(f"\nNext, draw the pages:\n\n    {run}ferrule build {drawing}")
     return 0
 
 

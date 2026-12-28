@@ -145,12 +145,14 @@ def test_the_steps_of_the_quickstart_work_in_order(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     page = QUICKSTART.read_text("utf-8")
-    steps = [step.split()[1:] for step in blocks(QUICKSTART, "bash") if step.startswith("ferrule")]
+    monkeypatch.setenv("UV_RUN_RECURSION_DEPTH", "1")
+    run = "uv run ferrule "
+    steps = [s.removeprefix(run).split() for s in blocks(QUICKSTART, "bash") if s.startswith(run)]
     first, second, check, build = steps
     assert "Type `Pump` as the name of the package, and press Enter at each other question." in page
     monkeypatch.setattr("sys.stdin", io.StringIO("Pump\n" + 5 * "\n"))
     assert main(first) == 0
-    assert capsys.readouterr().out.endswith(f"\n    ferrule {' '.join(second)}\n")
+    assert capsys.readouterr().out.endswith(f"\n    {run}{' '.join(second)}\n")
     comment, *lines = (tmp_path / "ferrule.toml").read_text("utf-8").splitlines(keepends=True)
     assert ["".join(lines)] == blocks(QUICKSTART, "toml")
     # The comment links to a page of these docs.

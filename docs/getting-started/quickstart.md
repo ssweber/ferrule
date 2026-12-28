@@ -4,18 +4,24 @@ Draw a pump panel: a motor starter with stop and start buttons.
 
 ## Install
 
-You need Python 3.11 or later, and Git. The `ferrule` on PyPI is only a placeholder, so install from GitHub.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/). It installs Python for you. Then make a folder for the drawing and add ferrule to it:
 
 ```bash
-pip install git+https://github.com/ssweber/ferrule
+uv init --bare pump
+cd pump
+uv add ferrule
 ```
+
+uv writes the version of ferrule in `uv.lock`. Keep that file and `pyproject.toml` with the drawing, and a newer ferrule never changes the pages of an old job until you ask for it with `uv lock --upgrade`.
+
+To use pip instead, you need Python 3.11 or later. Run `pip install ferrule`, make an empty folder, and leave `uv run` out of the commands below.
 
 ## Start a project
 
-Run this in an empty folder:
+Run this in the new folder:
 
 ```bash
-ferrule init
+uv run ferrule init
 ```
 
 Type `Pump` as the name of the package, and press Enter at each other question. The command writes two files. `ferrule.toml` sets [the look of the pages](look.md). This line picks US symbols:
@@ -27,7 +33,7 @@ style = "us"
 `pump.py` is a first drawing. Draw its pages with the command that `ferrule init` prints:
 
 ```bash
-ferrule build pump.py
+uv run ferrule build pump.py
 ```
 
 Open `pump.package.pdf`. It has a cover and one page, with a relay, two buttons and a light.
@@ -77,7 +83,7 @@ Declare each device once, with its tag. Then read each row left to right, like t
 ## Check it
 
 ```bash
-ferrule check pump.py
+uv run ferrule check pump.py
 ```
 
 ```text
@@ -109,7 +115,7 @@ Each info says that a part has no rating yet. You can draw first and rate the pa
 ## Build it
 
 ```bash
-ferrule build pump.py
+uv run ferrule build pump.py
 ```
 
 `pump.package.pdf` has all the pages, to print or to send. Each page is also an SVG file. Open `pump.page-3.svg` in a browser. This is its top left corner:

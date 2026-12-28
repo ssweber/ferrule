@@ -73,7 +73,7 @@ def test_each_look_builds_clean_on_each_paper(
 
 
 def test_the_files_say_what_the_user_chose_and_no_more(
-    folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert init(monkeypatch, "", "Filler and capper", "", "J. Smith", "", "") == 0
     drawing = (folder / "bottling_line_2.py").read_text("utf-8")
@@ -85,7 +85,19 @@ def test_the_files_say_what_the_user_chose_and_no_more(
     comment, *lines = (folder / "ferrule.toml").read_text("utf-8").splitlines()
     assert comment.startswith("# ")
     assert lines == ['style = "us"']
-    assert capsys.readouterr().out.endswith("\n    ferrule build bottling_line_2.py\n")
+
+
+@pytest.mark.parametrize("uv", [False, True])
+def test_the_command_at_the_end_runs_as_it_is_printed(
+    uv: bool, folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`uv run` starts a command of a project, and says so in the environment."""
+    monkeypatch.delenv("UV_RUN_RECURSION_DEPTH", raising=False)
+    if uv:
+        monkeypatch.setenv("UV_RUN_RECURSION_DEPTH", "1")
+    assert init(monkeypatch, *6 * [""]) == 0
+    run = "uv run ferrule" if uv else "ferrule"
+    assert capsys.readouterr().out.endswith(f"\n    {run} build bottling_line_2.py\n")
 
 
 @pytest.mark.parametrize(

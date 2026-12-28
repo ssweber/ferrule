@@ -38,11 +38,16 @@ The examples show how ferrule reads. They are not designs to build from.
 
 ## Install
 
-You need Python 3.11 or later, and Git. The `ferrule` on PyPI is only a placeholder, so install from GitHub:
+With [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs Python too:
 
 ```bash
-pip install git+https://github.com/ssweber/ferrule
+uv init --bare pump
+cd pump
+uv add ferrule
+uv run ferrule init
 ```
+
+`ferrule init` writes a first drawing and prints the command that draws its pages. The [quickstart](docs/getting-started/quickstart.md) goes on from there. With pip and Python 3.11 or later, run `pip install ferrule` and then `ferrule init`.
 
 ## Layout
 
