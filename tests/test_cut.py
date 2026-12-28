@@ -1775,7 +1775,7 @@ def test_the_pages_draw_and_join_the_same_with_the_blocks_in_reverse_order(name:
         assert sorted(f.code for f in one.findings) == sorted(f.code for f in two.findings)
 
 
-# A page of this drawing gives up the room that a lane can spare.
+# One page of this drawing fits only when a lane gives up its room on one side.
 CLOSE = "a name of several points, a nested and and or, on the block, 1 lines"
 
 

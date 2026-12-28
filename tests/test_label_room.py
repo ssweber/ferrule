@@ -728,8 +728,8 @@ LONG_ROWS = {
 }
 """Drawings with a row longer than an upright page, and the pages that each takes in the `iec` preset.
 
-Level names at the cuts spread the lines, and each drawing then took at
-least two pages more.
+Level names at the cuts spread the lines, and a drawing can then take more
+pages.
 """
 
 SHAPES: dict[str, str] = {str(case.id): case.values[0] for case in cast(list[Any], shapes._cases())}

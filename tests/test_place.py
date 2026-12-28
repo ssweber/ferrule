@@ -61,7 +61,7 @@ from ferrule.grid.layers import (
 )
 from ferrule.grid.nets import check
 from ferrule.grid.overlaps import overlaps
-from ferrule.grid.place import place, reworded
+from ferrule.grid.place import _spaced, place, reworded
 from ferrule.grid.placed import Placed, wires
 from ferrule.grid.sheet import placed, scene
 from ferrule.grid.symbol import NAME_MARKS, name_mark
@@ -181,8 +181,9 @@ def reaches_its_open_sides(found: Placed, track: int, column: int) -> None:
     It ends free there, so it stops short of the middle
     of that side by `Style.free_end`.
 
-    The lines of a wire join in the middle of its cell. That middle stands
-    on the edge of the cell where a lane has given up its room on one side.
+    The lines of a wire cell meet in the middle of the cell. When a lane has
+    given up its room on one side, that middle is on the edge of the cell,
+    so a line may end there too.
     """
     held = found.grid.cells[track, column]
     box = found.box(track, column)
@@ -197,11 +198,15 @@ def reaches_its_open_sides(found: Placed, track: int, column: int) -> None:
         assert any(close(at, (stop.x2, stop.y2)) for at in drawn), (track, column, held)
         if found.style.free_end == 0:
             open_sides.append(free)
-    joint = [found.middle(track, column)] if held.token == "wire" else []
+    middle = found.middle(track, column)
+    # A lane gives up its room along the lines only, so at its W or its E side.
+    tight = held.token == "wire" and any(close(middle, found.side(track, column, s)) for s in "WE")
     for end in ends:
-        assert any(close(end, at) for at in open_sides + joint), (track, column, held)
-    if box.w > 0 and box.h > 0:
-        for side in open_sides:
+        at_side = any(close(end, side) for side in open_sides)
+        assert at_side or (tight and close(end, middle)), (track, column, held)
+    for side in open_sides:
+        # A line that runs from the middle to a side at the same place has no length.
+        if (box.w > 0 and box.h > 0) or (tight and not close(side, middle)):
             assert any(close(end, side) for end in ends), (track, column, held)
 
 
@@ -235,6 +240,25 @@ def test_a_crossing_hops_or_crosses_plain_as_the_style_says(
     assert sum(isinstance(shape, Arc) for shape in shapes) == arcs
     assert not any(isinstance(shape, Circle) for shape in shapes)
     reaches_its_open_sides(found, 1, 1)
+
+
+@WAYS
+@pytest.mark.parametrize("beside", [0, 2])
+def test_a_lane_with_a_crossing_keeps_the_room_of_its_hop(beside: int, flow: Flow) -> None:
+    """Place a crossing with closer lanes, beside a contact on another track, and check its lines."""
+    glyph = Glyph("part", "contact", 0, beside, 1, "K1")
+    cells = {
+        (0, beside): Cell("part", "EW", 0, 0),
+        (1, 1): Cell("wire", "NS"),
+        (2, 0): Cell("wire", "EW"),
+        (2, 1): Cell("crossing", "NESW"),
+        (2, 2): Cell("wire", "EW"),
+    }
+    page = Grid("1", "", (Track("row"),) * 4, 3, cells, (glyph,), 2, 2)
+    _, found = _spaced(page, (), directed(STYLE, flow), None, False, close=True)
+    assert found is not None
+    for at in cells:
+        reaches_its_open_sides(found, *at)
 
 
 def test_every_token_has_a_cell_among_the_single_cells() -> None:

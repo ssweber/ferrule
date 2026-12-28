@@ -86,7 +86,8 @@ A lane is a column where lines turn, join or cross, and that holds no
 symbol and no name. It has half of `Style.lane` before those lines and half
 after them. It can spare one of the two halves when the next column on that
 side holds symbols and none of them stands on a track of the lane
-(`_Placer._spare`). When a page is too long along its lines, `_fitting()`
+(`_Placer._spare`). A lane with a crossing keeps both halves, because the
+hop needs them. When a page is too long along its lines, `_fitting()`
 places it without those halves, and keeps the shorter page when it fits.
 
 The last run of each row is long, so the loads stand in line at the
@@ -1172,7 +1173,11 @@ class _Placer:
         what stands in the next column that has a width. The lane can spare
         that room when the next column holds symbols and none of them stands on
         a track of the lane. Those symbols have room of their own around them.
+
+        A lane with a crossing keeps its room, because the hop of one line over
+        the other needs `Style.hop` on each side.
         """
+        crossed = {at for (_, at), cell in self.grid.cells.items() if cell.token == "crossing"}
         lanes: dict[int, set[int]] = {}
         held: dict[int, set[int]] = {}
         names: set[int] = set()
@@ -1185,7 +1190,7 @@ class _Placer:
                 lanes.setdefault(column, set()).add(track)
 
         def spares(lane: int, other: int) -> bool:
-            if lane in held or other not in held or other in names:
+            if lane in held or lane in crossed or other not in held or other in names:
                 return False
             return lanes[lane].isdisjoint(held[other])
 
