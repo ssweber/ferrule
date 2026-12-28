@@ -18,6 +18,7 @@ import pytest
 from test_build import TUMBLER, build_text
 from test_resolve import reverse, shuffle
 from test_symbols import boxed, use_flipped, whole_units
+from test_wirelist import without_supply_terminals
 
 import ferrule
 from ferrule import symbols
@@ -228,23 +229,34 @@ def test_every_wire_has_an_id_that_no_other_wire_has(small: BuiltProject) -> Non
     assert str(fuse.id) == "L1>FU1:1"
 
 
-def test_wire_ids_and_places_do_not_change_when_the_rows_and_declarations_are_reordered() -> None:
-    wires = ferrule.build(ferrule.record(TUMBLER)).wires
+def test_wire_ids_and_places_do_not_change_when_the_rows_and_declarations_are_reordered(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "tumbler.py"
+    path.write_text(TUMBLER.read_text(encoding="utf-8"), encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    # The order may change which terminal of a bank a wire gets, until the lock holds it.
+    ferrule.write_lock(built)
+    wires = built.wires
     forward = {w.id: (w.file, w.line) for w in wires}
     assert len(forward) == len(wires)
-    for other in (reverse(ferrule.record(TUMBLER)), shuffle(ferrule.record(TUMBLER), 3)):
+    for other in (reverse(ferrule.record(path)), shuffle(ferrule.record(path), 3)):
         assert {w.id: (w.file, w.line) for w in ferrule.build(other).wires} == forward
+    # Without the lock, only the terminals of the supplies may differ.
+    no_lock = tmp_path / "none" / "ferrule.lock"
+    for other in (reverse(ferrule.record(path)), shuffle(ferrule.record(path), 3)):
+        free = ferrule.build(other, lock=no_lock)
+        assert sorted(without_supply_terminals(free)) == sorted(without_supply_terminals(built))
 
 
 def test_a_wire_that_a_row_and_a_declaration_ask_for_keeps_the_row_sheet() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
     # A `.pin()` earlier in the file asks for each of these wires too.
     expected = {
-        "PWS1:+>24vdc": 4,
-        "24vdc>PLC1:V1": 4,
-        "T1:X1-1>24vac-A": 6,
-        "24vac-A>R5-8:15": 6,
-        "PWS1:->0vdc": 7,
+        "PWS1:+>24vdc": 3,
+        "TB2:2>PLC1:V1": 4,
+        "TB3:2>R5-8:15": 6,
+        "PWS1:->0vdc": 3,
     }
     sheets = {str(w.id): w.sheet for w in built.wires}
     assert {wire: sheets[wire] for wire in expected} == expected
@@ -965,11 +977,13 @@ def test_tumbler_burner_loop_draws_its_parts_and_terminals(tumbler: BuiltProject
         "R3.valve",
         "SV1.coil",
     }
-    assert set(by_ref(scene, "terminal")) == {"TB4:1", "TB4:2", "TB4:3", "TB4:4"}
+    # The returns of R4 and R3 end on TB3.
+    terminals = {"TB3:3", "TB3:6", "TB4:1", "TB4:2", "TB4:3", "TB4:4"}
+    assert set(by_ref(scene, "terminal")) == terminals
     # A part drawn as a box with one pin prints its tag and its pin once, and then its description.
     said = text_in(by_ref(scene, "part")["R3.valve"])
     assert (said[0], " ".join(said[1:])) == ("R3:2", "Intermittent Burner Control")
-    assert {"LS3:1", "LS3:2", "T1:24v-3", "R3:2"} <= set(by_ref(scene, "point"))
+    assert {"LS3:1", "LS3:2", "R3:2"} <= set(by_ref(scene, "point"))
 
 
 def test_tumbler_draws_plc1_on_sheet_4_as_two_boxes_and_v1_once(tumbler: BuiltProject) -> None:

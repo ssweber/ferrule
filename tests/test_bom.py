@@ -37,6 +37,46 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
             "AI2",
         ),
         (
+            "SC-E04P-24VAC",
+            "Contactor",
+            "Fuji Electric",
+            "SC-E04P series IEC contactor, 18 A, 24 VAC (60 Hz) coil",
+            "2",
+            "C1, C2",
+        ),
+        (
+            "GMCB-3D-1",
+            "Breaker",
+            "Gladiator",
+            "Miniature supplementary protector, 1 A, 3-pole, D curve",
+            "1",
+            "CB1",
+        ),
+        (
+            "CM5-T4W",
+            "HMI",
+            "AutomationDirect",
+            "C-more CM5 series touch screen HMI, 4 in color TFT LCD",
+            "1",
+            "HMI1",
+        ),
+        (
+            "TK26E-005",
+            "Overload",
+            "Fuji Electric",
+            "TK26E series thermal overload relay, 5.0-7.5 A",
+            "1",
+            "OL1",
+        ),
+        (
+            "TK26E-1P7",
+            "Overload",
+            "Fuji Electric",
+            "TK26E series thermal overload relay, 1.7-2.6 A",
+            "1",
+            "OL2",
+        ),
+        (
             "C0-10DD2E-D",
             "PlcModule",
             "AutomationDirect",
@@ -51,6 +91,14 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
             "PSR Series DC switching power supply, 3-phase input, 24 VDC @ 5A/120W",
             "1",
             "PWS1",
+        ),
+        (
+            "KPR-SCE-24VAC/DC-1C",
+            "ControlRelay",
+            "Klemsan",
+            "Interface relay, 24 VAC/VDC coil, SPDT, 6 A",
+            "1",
+            "R4",
         ),
         (
             "RS4N-DE",
@@ -85,19 +133,19 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
     # of each bank and each cable. The lines come in the order of the tags, and the line of
     # the included relays comes after the line of the device that includes them.
     assert [line[5] for line in lines] == [
-        "AI2", "AS1", "AUX1", "AUX2", "C1", "C2", "CB1", "FU1", "HMI1", "LS1", "LS2", "LS3",
+        "AI2", "AS1", "AUX1", "AUX2", "C1, C2", "CB1", "FU1", "HMI1", "LS1", "LS2", "LS3",
         "LS4", "MTR1", "MTR2", "OL1", "OL2", "PLC1", "PWS1", "R3", "R4", "R5-8",
         "4 included with R5-8", "SV1", "T1",
-        "TB1", "TB2", "TB3", "TB4", "TB5", "TB5:N", "TH1", "TS1", "TS2", "cbl1", "cbl2", "eth1",
+        "TB1", "TB1:L1", "TB1:L2", "TB1:L3", "TB2", "TB2:N", "TB2:P", "TB3", "TB3:A", "TB3:B",
+        "TB4", "TB5", "TB5:N", "TH1", "TS1", "TS2", "cbl1", "cbl2", "eth1",
     ]  # fmt: skip
     assert ("", "Sensor", "", "", "1", "LS4") in lines
     # A stand-in states no part number, so the Type column names it.
     assert ("", "TumblerLimitSwitch", "", "", "1", "LS1") in lines
-    assert ("", "TumblerBreaker", "", "", "1", "CB1") in lines
     assert ("", "TumblerFuse", "", "", "1", "FU1") in lines
     # A strip's line counts the terminals that its declaration lists.
-    assert ("", "Strip", "", "", "", "TB1") in lines
-    assert ("", "Strip", "", "", "4", "TB5") in lines
+    assert ("", "Strip", "", "", "10", "TB2") in lines
+    assert ("", "Strip", "", "", "6", "TB5") in lines
     assert ("", "Jumper bars", "", "", "1", "TB5:N") in lines
     assert ("", "Cable", "", "", "1", "eth1") in lines
 

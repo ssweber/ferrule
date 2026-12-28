@@ -893,8 +893,23 @@ def test_each_sheet_of_tumbler_and_the_pump_cuts_to_small_pages_that_check_clean
     assert max(counts) > 1
 
 
+@pytest.fixture(scope="module")
+def tumbler_from_pws1() -> BuiltProject:
+    """Return Tumbler with the rows of sheet 4 fed from PWS1, and not from the terminals of TB2.
+
+    Its rows are shorter, so each one fits on a small page.
+    """
+    head, sheet, rest = TUMBLER.read_text(encoding="utf-8").partition('with Sheet("PLC"):')
+    fed = head.replace('("V1", "V2"):        TB2.P', '("V1", "V2"):        DC_24V')
+    rows = rest.replace("with power(TB2.P):", "with power(DC_24V):", 1)
+    assert fed != head and rows != rest
+    return ferrule.build(ferrule.record(TUMBLER, source=fed + sheet + rows))
+
+
 @WAYS
-def test_a_cut_between_the_rows_of_a_span_gives_each_page_its_own_span(tumbler, flow: Flow) -> None:
+def test_a_cut_between_the_rows_of_a_span_gives_each_page_its_own_span(
+    tumbler_from_pws1: BuiltProject, flow: Flow
+) -> None:
     # A low level page and the small upright page break the outputs of PLC1 on Tumbler sheet 4,
     # Y1 to Y4, over two pages: the outputs are one Group, too tall for the page, so the cut
     # breaks them between rows. Each page draws its outputs as one box, or as a part when one
@@ -902,7 +917,7 @@ def test_a_cut_between_the_rows_of_a_span_gives_each_page_its_own_span(tumbler, 
     # draws no V1. The level page is a little taller than LOW, so that two rows of outputs fit
     # with the ends of their box. The page has no box around a location, because that box takes
     # some of the room.
-    tumbler = replace(tumbler, panels=())
+    tumbler = replace(tumbler_from_pws1, panels=())
     low = sized(LOW, height=264)
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
     found = cut_clean(tumbler, sheet, directed(SMALL if flow == UPRIGHT else low, flow))
@@ -2311,13 +2326,15 @@ def test_a_row_with_no_group_between_two_groups_keeps_the_boundary() -> None:
     assert found.findings == ()
 
 
-def test_the_warning_speaks_of_the_rows_between_boundaries_and_lists_every_page(tumbler) -> None:
+def test_the_warning_speaks_of_the_rows_between_boundaries_and_lists_every_page(
+    tumbler_from_pws1: BuiltProject,
+) -> None:
     # Rule 3: the inputs of PLC1 on Tumbler sheet 4 fit on no small page, and the block
     # holds the boundary before the outputs. So the warning speaks of the rows between the
     # boundaries, not of the block, and it lists each page that the rows go on to between
     # two rows, in one warning. A box around a location takes some of the room, so the page
     # has none.
-    tumbler = replace(tumbler, panels=())
+    tumbler = replace(tumbler_from_pws1, panels=())
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
     whole = composed(tumbler, sheet, SMALL)
     found = cut_clean(tumbler, sheet, SMALL_UPRIGHT)

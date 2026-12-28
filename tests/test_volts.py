@@ -2531,8 +2531,9 @@ def test_tumbler_shows_the_voltage_of_each_supply_on_its_points() -> None:
         assert volts[name] == pws1, name
     for name in ("24vac-A", "24vac-B", "13", "14", "15", "17", "18", "24", "25", "26", "27"):
         assert volts[name] == t1, name
-    # MTR2's row swaps L2 and L3, so L8 is on L3 and L9 on L2.
-    for n, line in enumerate(("L1", "L2", "L3", "L1", "L3", "L2", "L1", "L2", "L3"), start=4):
+    # The PDF feeds C2 with L1, L3 and L2. The transcription feeds it with L1, L2 and L3, as the
+    # box of the 480 V machine does.
+    for n, line in enumerate(("L1", "L2", "L3") * 3, start=4):
         assert volts[f"L{n}"] == ("480 VAC", (line,)), n
     # R3's valve output is not a supply with a stated voltage, nor is the thermocouple.
     assert volts["8"] == volts["21"] == volts["22"] == volts["PE"] == ("None", ())

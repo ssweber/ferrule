@@ -704,11 +704,16 @@ def test_a_motor_with_no_hp_has_no_table_current(tmp_path: Path) -> None:
 def test_tumbler_lists_its_motors_without_a_table_current() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
     assert [(m.device, m.hp, m.flc, m.contactors, m.overloads) for m in built.motors] == [
-        ("MTR1", None, None, ("C1",), ()),
-        ("MTR2", None, None, ("C2",), ()),
+        ("MTR1", None, None, ("C1",), ("OL1",)),
+        ("MTR2", None, None, ("C2",), ("OL2",)),
     ]
+    # The part classes state the ratings of C1, C2, OL1 and OL2. The PDF gives no size for the
+    # motors, so the build has nothing to compare them with.
     codes = ("contactor-hp", "contactor-unchecked", "overload-range", "overload-unchecked")
-    assert [f for f in built.findings if f.code in codes] == []
+    assert sorted(f.code for f in built.findings if f.code in codes) == [
+        *["contactor-unchecked"] * 2,
+        *["overload-unchecked"] * 2,
+    ]
 
 
 # ── Contactors ──────────────────────────────────────────────────────────

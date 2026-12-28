@@ -1,7 +1,7 @@
 """Draws, ratings and voltages that a drawing states, and the line that states each one.
 
-Every number in these tests is made up. Tumbler gives no ratings, except the 480 VAC of its
-incoming lines, which its drawing prints.
+Every number in these tests is made up except those of Tumbler. Its drawing prints the 480 VAC of
+its incoming lines, and its part classes state the ratings of its parts.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from ferrule.parts import Load, Through
 from ferrule.quantities import (
     HP,
     VA,
+    AmpRange,
     Amps,
     Quantity,
     Tolerance,
@@ -643,10 +644,10 @@ def test_the_record_keeps_only_the_parsed_voltage_of_an_option(tmp_path: Path) -
 def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
     assert {(r.name, r.voltage, r.line) for r in built.rails} == {
-        ("L1", ac(480), 52),
-        ("L2", ac(480), 52),
-        ("L3", ac(480), 52),
-        ("PE", None, 53),
+        ("L1", ac(480), 83),
+        ("L2", ac(480), 83),
+        ("L3", ac(480), 83),
+        ("PE", None, 84),
     }
     listed = {d.tag: [(v.parts, v.kind, v.quantity) for v in d.values] for d in built.devices}
     # R5-8 states nothing itself. Each relay in it is a device of its own.
@@ -655,9 +656,11 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
     # The generic Contactor and Motor give each coil and winding the tolerance of its data row.
     # The part classes C0_10DD2E_D, C0_04THM and RB105_DE state draws, the voltage of the PLC's
     # inputs and the coil voltage.
-    # The stand-in for C1 and C2 states the draw of a WEG coil.
-    coil = [
-        (("coil",), "draw", VA(7.5, inrush=75)),
+    # The part classes of tumbler.py state the ratings of CB1, OL1, OL2, C1, C2, R4 and HMI1.
+    contactor = [
+        (("coil",), "volts", ac(24)),
+        (("poles",), "rating", HP(10)),
+        (("coil",), "draw", VA(9, inrush=95)),
         (("coil",), "tolerance", Tolerance(0.15, 0.10)),
     ]
     windings = [(("windings",), "tolerance", Tolerance(0.10, 0.10))]
@@ -674,8 +677,19 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
             (("x1", "x2"), "volts", ac(24)),
             (("x1", "x2"), "inrush", VA(259)),
         ],
-        "C1": coil,
-        "C2": coil,
+        "CB1": [(("poles",), "rating", Amps(1))],
+        "OL1": [(("poles",), "setting", AmpRange(5, 7.5))],
+        "OL2": [(("poles",), "setting", AmpRange(1.7, 2.6))],
+        "C1": contactor,
+        "C2": contactor,
+        "R4": [
+            (("coil",), "draw", VA(0.2)),
+            (("coil",), "volts", Voltage(24, 24, ac=True, dc=True)),
+        ],
+        "HMI1": [
+            (("power",), "draw", Watts(8)),
+            (("power",), "volts", Voltage(10.2, 26.4, ac=False, dc=True)),
+        ],
         "MTR1": windings,
         "MTR2": windings,
         "PLC1": [
@@ -693,7 +707,7 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
         "kind": "volts",
         "quantity": {"low": 24, "high": 24, "ac": False, "dc": True},
         "file": str(TUMBLER),
-        "line": 58,
+        "line": 94,
         "keyword": "volts_out",
         "part_class": None,
     }

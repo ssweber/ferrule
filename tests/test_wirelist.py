@@ -4,15 +4,21 @@ PDF_WIRES was read from the Tumbler PDF, sheet by sheet. The test does not
 need the PDF. Each entry is (wire number, from, to). A pin is "TAG:PIN". A
 wire that the PDF draws through a cable core skips the core, because tumbler.py
 names no core. The terminals that tumbler.py names are in
-PDF_WIRES. Their numbers come from the strip tables on sheets 7 and 8. A wire
-that the PDF draws through any other terminal skips it. If that wire comes
-from a rail, it is written from the rail's name. The PDF's TB1 on sheet 7 is
-written TB5 (README).
+PDF_WIRES, except those of a supply. Their numbers come from the strip tables
+on sheets 7 and 8. A wire that the PDF draws through any other terminal skips
+it. If that wire comes from a rail, it is written from the rail's name. The
+PDF's TB1 on sheet 7 is written TB5 (README).
+
+The marks of the PDF on the wires of a supply give no terminal. So the
+comparison writes the terminals of the supplies, such as TB2-1, as the name of
+the supply too (`without_supply_terminals`). BOX_TERMINALS has what the box of
+the 480 V machine shows about them.
 
 CORRECTED lists each wire where the derived list differs from the PDF, and
-says why. Most entries are corrections from examples/tumbler/README.md. One
-is a choice in tumbler.py (PWS1's earth). One is the number that the build
-derives for a wire that the PDF leaves unnumbered.
+says why. Most entries are corrections from examples/tumbler/README.md, or
+places from its table of the box of the 480 V machine. Two are choices in
+tumbler.py. One is the number that the build derives for a wire that the PDF
+leaves unnumbered.
 """
 
 from __future__ import annotations
@@ -148,6 +154,26 @@ CORRECTED: list[tuple[Wire | None, Wire | None, str]] = [
     (("24vdc", "24vdc", "PLC1:C0"), ("0vdc", "0vdc", "PLC1:C0"), "README: PLC1 C0"),
     # tumbler.py pins PWS1's earth to PE. The PDF draws no earth on PWS1.
     (None, ("PE", "PE", "PWS1:PE"), "tumbler.py: PWS1 earth"),
+    # README, "Where the box of the 480 V machine differs from the PDF". The transcription
+    # follows the box.
+    (("L3", "L3", "C2:3L2"), ("L2", "L2", "C2:3L2"), "box: C2 on L1, L2, L3"),
+    (("L2", "L2", "C2:5L3"), ("L3", "L3", "C2:5L3"), "box: C2 on L1, L2, L3"),
+    (("L11", "CB1:4T2", "T1:H1"), ("L12", "CB1:6T3", "T1:H1"), "box: T1 on L10 and L12"),
+    (("24vdc", "24vdc", "R4:1"), ("24vdc", "24vdc", "R4:11"), "box: R4 is on 11 and 14"),
+    (("3", "R4:2", "PLC1:X3"), ("3", "R4:14", "PLC1:X3"), "box: R4 is on 11 and 14"),
+    (("24vdc", "24vdc", "C1:54"), ("24vdc", "24vdc", "C1:53"), "box: 24vdc on 53"),
+    (("5", "C1:53", "PLC1:X5"), ("5", "C1:54", "PLC1:X5"), "box: 5 on 54"),
+    (("24vdc", "24vdc", "C2:54"), ("24vdc", "24vdc", "C2:53"), "box: 24vdc on 53"),
+    (("6", "C2:53", "PLC1:X6"), ("6", "C2:54", "PLC1:X6"), "box: 6 on 54"),
+    (("24vdc", "TB5:1", "HMI1:1"), ("24vdc", "TB5:1", "HMI1:+"), "box: the marks of HMI1"),
+    (("0vdc", "0vdc", "HMI1:2"), ("0vdc", "0vdc", "HMI1:-"), "box: the marks of HMI1"),
+    (("PE", "PE", "HMI1:3"), ("PE", "PE", "HMI1:GND"), "box: the marks of HMI1"),
+    # The PDF joins the returns of R3 and SV1 on the machine. tumbler.py puts the joint on R3:A2.
+    (
+        ("24vac-B", "24vac-B", "SV1:2"),
+        ("24vac-B", "R3:A2", "SV1:2"),
+        "tumbler.py: the return of SV1",
+    ),
     # The PDF prints no number on this wire. The build derives the next one,
     # after the highest number written in the rows (26).
     (("", "TS2:2", "R3:A1"), ("27", "TS2:2", "R3:A1"), "derived number"),
@@ -170,11 +196,78 @@ def expected() -> set[Wire]:
     return wires
 
 
+# The terminals that a wire of a supply lands on.
+SUPPLY_TERMINALS = {
+    *(f"TB1:{n}" for n in range(1, 7)),
+    *(f"TB2:{n}" for n in range(1, 11)),
+    *(f"TB3:{n}" for n in range(1, 7)),
+    *("TB5:2", "TB5:3", "TB5:PE1"),
+}
+
+
+def without_supply_terminals(built: BuiltProject) -> list[Wire]:
+    """Return each wire of *built*, with the supply's name in place of a terminal of a supply.
+
+    A jumper of a bank, and a wire from a supply to a bank or from bank to
+    bank, then has one name at both ends. The PDF lists no such wire.
+    """
+    points = {p.id: p.name or "" for p in built.points}
+    names = {
+        f"{strip.tag}:{terminal.marking}": points[terminal.point]
+        for strip in built.strips
+        for terminal in strip.terminals
+        if terminal.point is not None
+    }
+
+    def end(text: str) -> str:
+        return names[text] if text in SUPPLY_TERMINALS else text
+
+    wires = [(w.number or "", end(str(w.start)), end(str(w.end))) for w in built.wires]
+    return [wire for wire in wires if wire[1] != wire[2]]
+
+
 def test_tumbler_wire_list_matches_the_pdf(built: BuiltProject) -> None:
-    derived = [(w.number or "", str(w.start), str(w.end)) for w in built.wires]
+    derived = without_supply_terminals(built)
     assert len(derived) == len(set(derived)), "a wire is listed twice"
     assert set(derived) - expected() == set()
     assert expected() - set(derived) == set()
+
+
+# What the box of the 480 V machine shows about the terminals of the supplies. Which contactor is
+# on which terminal of TB1 can't be seen, so C1 and C2 are not here. The numbers are ferrule's: on
+# TB1, the pair of each phase has its odd number on the left in the box.
+BOX_TERMINALS: set[tuple[str, str]] = {
+    # The incoming feeder and CB1 on TB1.
+    *(("L1", "TB1:2"), ("L2", "TB1:4"), ("L3", "TB1:6")),
+    *(("TB1:1", "CB1:1L1"), ("TB1:3", "CB1:3L2"), ("TB1:5", "CB1:5L3")),
+    # The HMI panel. The PDF puts AS1's 0 V on TB5-2.
+    *(("PE", "TB5:PE1"), ("TB5:PE1", "HMI1:GND")),
+    *(("TB5:2", "HMI1:-"), ("TB5:3", "AS1:A2")),
+}
+
+
+def test_the_supply_terminals_of_tumbler_have_the_wires_of_the_box(built: BuiltProject) -> None:
+    wires = [w for w in built.wires if w.kind == "wire"]
+    ends = [(str(w.start), str(w.end)) for w in wires]
+    assert BOX_TERMINALS - set(ends) == set()
+    (cable,) = [start for start, end in ends if end == "TB5:2"]
+    assert cable.startswith("TB2:")
+    held = {t: sum(t in pair for pair in ends) for t in SUPPLY_TERMINALS}
+    # Each terminal of TB1 has two wires in the box. On TB2 and TB3 the wires of each group are
+    # counted, because their sleeves give no terminal. The counts follow from the wires that the
+    # PDF draws, after CORRECTED: the wire from the supply, and each wire that the group feeds.
+    # The box has the two counts of TB3. Nobody has counted the wires of TB2 in the box.
+    assert {n for t, n in held.items() if t.startswith("TB1:")} == {2}
+    groups = {
+        "24vdc": [f"TB2:{n}" for n in range(1, 7)],
+        "0vdc": [f"TB2:{n}" for n in range(7, 11)],
+        "24vac-A": [f"TB3:{n}" for n in (1, 2)],
+        "24vac-B": [f"TB3:{n}" for n in range(3, 7)],
+    }
+    counts = {name: sum(held[t] for t in group) for name, group in groups.items()}
+    assert counts == {"24vdc": 10, "0vdc": 7, "24vac-A": 2, "24vac-B": 5}
+    # The rows pass every terminal, so none is spare.
+    assert 0 not in held.values()
 
 
 def test_tumbler_supplied_jumpers(built: BuiltProject) -> None:
@@ -202,9 +295,10 @@ def test_tumbler_mounting_makes_points_without_numbers(built: BuiltProject) -> N
 
 
 def test_tumbler_spares(built: BuiltProject) -> None:
-    assert printed(built.spares[:7]) == [
+    assert printed(built.spares[:8]) == [
         "T1:240v-7",  # taps that primary="480vac", secondary="24vac" don't use
-        "T1:2",
+        "T1:208v-2",
+        "T1:2",  # terminal 2 of the secondary, which has no voltage
         "T1:115v-4",
         "OL1:97",  # the NO side of a trip contact whose NC side is wired
         "OL1:98",
@@ -215,10 +309,10 @@ def test_tumbler_spares(built: BuiltProject) -> None:
 
 def test_wire_list_rows_and_csv(built: BuiltProject) -> None:
     rows = wire_list(built)
-    assert rows[0] == ("L1", "L1", "C1:1L1", "BLK", "", "", "2", "tumbler.py:120")
-    assert ("27", "TS2:2", "R3:A1", "VIO", "", "", "8", "tumbler.py:172") in rows
+    assert rows[0] == ("L1", "L1", "TB1:2", "BLK", "", "", "2", "tumbler.py:153")
+    assert ("27", "TS2:2", "R3:A1", "VIO", "", "", "8", "tumbler.py:211") in rows
     # A wire that a declaration asks for has no sheet.
-    assert ("PE", "PE", "PWS1:PE", "GRN", "", "", "", "tumbler.py:58") in rows
+    assert ("PE", "PE", "PWS1:PE", "GRN", "", "", "", "tumbler.py:94") in rows
     text = wire_list_csv(built)
     assert text.splitlines()[0] == ",".join(COLUMNS)
     assert len(text.splitlines()) == len(rows) + 1

@@ -1008,14 +1008,14 @@ def test_the_numbers_of_the_lines_of_one_glyph_stand_one_over_the_other(tumbler)
         for put in found.puts
         if found.entries[put.entry].at in (AtLead(t1, 0), AtLead(t1, 1))
     )
-    assert (first, second) == ("L10", "L11")
+    assert (first, second) == ("L10", "L12")
     assert x == same
 
 
 def test_the_name_at_an_arrow_keeps_its_wire_number(tumbler) -> None:
     found = sheet_of(tumbler, 6)
-    names = {e.text for e in found.entries if e.at in [AtSlot(i, "rail") for i in range(13)]}
-    assert {"CALL_HEAT 15", "HORN 16", "T1 / 24vac-A"} <= names
+    names = {e.text for e in found.entries if e.at in [AtSlot(i, "rail") for i in range(17)]}
+    assert {"CALL_HEAT 15", "HORN 16", "TB3 / 24vac-A"} <= names
     assert {"15", "16"} <= {e.text for e in found.entries if e.layer == "numbers"}
 
 

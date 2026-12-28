@@ -599,14 +599,16 @@ class PH50MLI(Transformer):
     # to 1 and 2 for 208 or 200 V. Load lines connect to 1 and 4 for 120, 115 or 110 V, and to
     # 1 and 3 for 25, 24 or 23 V.
     # The labels are those that the Tumbler PDF prints on T1, sheet 2. H1 is terminal 1 of the
-    # primary, and X1-1 is terminal 1 of the secondary. The PDF prints "2" beside the secondary,
-    # which has no terminal 2. The class reads it as terminal 2 of the primary, the 208 V tap on
-    # the sheet.
-    terminals = ("240v-7", "480v-3", "H1", "X1-1", "2", "24v-3", "115v-4")
+    # primary, and X1-1 is terminal 1 of the secondary. The PDF prints "2" beside the secondary.
+    # That is terminal 2 of the secondary. The label on the transformer shows it as a dot with no
+    # voltage, and the schematic on page tTXF-12 leaves it out. The PDF does not draw terminal 2
+    # of the primary, the 208 V tap on the sheet. "208v-2" names it as the PDF names the other
+    # taps.
+    terminals = ("240v-7", "480v-3", "208v-2", "H1", "X1-1", "2", "24v-3", "115v-4")
     primaries = {
         **dict.fromkeys((480, 460, 440), Tap("480v-3", "H1")),
         **dict.fromkeys((240, 230, 220), Tap("240v-7", "H1")),
-        **dict.fromkeys((208, 200), Tap("2", "H1")),
+        **dict.fromkeys((208, 200), Tap("208v-2", "H1")),
     }
     secondaries = {
         **dict.fromkeys((120, 115, 110), Tap("X1-1", "115v-4")),

@@ -1323,9 +1323,10 @@ def weight_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
     of a spare core ends at a pin of its capsule, so it has that width too.
 
     The check leaves out a dashed line, which is a mechanical link or a
-    shield, and the lines of the border. But no line of a wire, a point or
-    a terminal may be dashed, and neither may a stub or a jumper of a
-    figure, because those lines carry a connection.
+    shield, and the lines of the border. It leaves out the rules between
+    the cells of a strip's table too, because they carry no connection. But
+    no line of a wire, a point or a terminal may be dashed, and neither may
+    a stub or a jumper of a figure, because those lines carry a connection.
     """
     out: list[str] = []
     wire = style.pens.line.width
@@ -1378,10 +1379,12 @@ def _connected(items: Iterable[Item]) -> Iterator[Group]:
 
 
 def _strokes(items: Iterable[Item]) -> Iterator[Shape]:
-    """Yield each line and outline of *items*, without those of the border."""
+    """Yield each line and outline of *items*, without the border and the rules of a strip's table."""
     for item in items:
         if isinstance(item, Group):
-            if "border" not in item.classes:
+            if "strip" in item.classes:
+                yield from (s for s in _strokes(item.items) if s.role != "grid")
+            elif "border" not in item.classes:
                 yield from _strokes(item.items)
         elif not isinstance(item, Text):
             yield item

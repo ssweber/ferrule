@@ -901,28 +901,26 @@ def test_the_order_of_rows_and_devices_changes_no_total(tmp_path: Path) -> None:
 
 def test_tumbler_supplies_carry_the_plc_and_the_relay_coils() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
-    # 120 mA for the CPU, 25 mA for AI2 through PLC1's bus, and 200 mW at 24 VDC
+    # 120 mA for the CPU, 25 mA for AI2 through PLC1's bus, 8 W for HMI1 and 200 mW at 24 VDC
     # for each relay coil. The diode and LED of R5-8 across each coil state no draw, and
     # so does LS4's own power, because the PDF gives the prox no current.
     assert facts(built, "PWS1") == (
-        round(0.12 + 0.025 + 4 * 0.2 / 24, 9),
-        ("AI2.logic", "PLC1.logic", *(f"R{n}.coil" for n in range(5, 9))),
+        round(0.12 + 0.025 + 8 / 24 + 4 * 0.2 / 24, 9),
+        ("AI2.logic", "HMI1.power", "PLC1.logic", *(f"R{n}.coil" for n in range(5, 9))),
         (
             "AS1.horn: states no draw",
-            "HMI1.power: states no draw",
             "LS4.power: states no draw",
             *(f"R5-8.suppressor[{n}]: states no draw" for n in range(1, 5)),
         ),
     )
-    assert round(supply(built, "PWS1").total, 4) == 0.1783
+    assert round(supply(built, "PWS1").total, 4) == 0.5117
     assert (supply(built, "PWS1").rating, supply(built, "T1").rating) == (5.0, 50.0)
-    # 7.5 VA sealed for each contactor coil.
+    # 9 VA sealed for each contactor coil, and 0.2 VA for R4.
     assert facts(built, "T1") == (
-        15.0,
-        ("C1.coil", "C2.coil"),
+        18.2,
+        ("C1.coil", "C2.coil", "R4.coil"),
         (
             "R3.call: states no draw",
-            "R4.coil: states no draw",
             "SV1.coil: the build can't tell the voltage across it",
         ),
     )

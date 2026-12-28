@@ -157,6 +157,7 @@ def test_tumbler_draws_each_block_on_each_page_whose_rows_draw_it(
     assert {page.label: [f.device for f in page.figures] for page in found.pages} == {
         "2": ["PWS1"],
         "3": [],
+        "3.1": [],
         "4": ["PLC1", "R5-8"],
         "5": ["AI2"],
         "6": ["R5-8"],
@@ -198,9 +199,9 @@ def test_a_terminal_prints_its_points_name_and_the_zone_of_the_row_that_draws_it
     # A row of sheet 4 draws X1 and Y4.
     assert beside(plc, "X1") == ["1", "(4-B-7)"]
     # This zone is a copy of the grid's own output, not a value read from the PDF.
-    assert beside(plc, "Y4") == ["12", "(4-H-2)"]
+    assert beside(plc, "Y4") == ["12", "(4-H-3)"]
     # The rows draw V1 in four places. The figure names the first.
-    assert beside(plc, "V1") == ["24vdc", "(4-G-2)"]
+    assert beside(plc, "V1") == ["24vdc", "(4-F-3)"]
     # `.pin()` wires C1, and no row draws it.
     assert beside(plc, "C1") == ["0vdc"]
     # `.spare()` leaves X7 open.
@@ -210,7 +211,7 @@ def test_a_terminal_prints_its_points_name_and_the_zone_of_the_row_that_draws_it
     assert beside(plc, "GRD") == [] and terminal_of(plc, "GRD").earth
     relays = figure(found, "4", "R5-8")
     # Sheet 4 draws the coil on 5, and sheet 6 the contact on 9 and 13.
-    assert beside(relays, "5") == ["9", "(4-G-7)"]
+    assert beside(relays, "5") == ["9", "(4-F-7)"]
     assert beside(relays, "13") == ["24vac-A", "(6-B-2)"]
 
 
@@ -235,7 +236,7 @@ def test_a_terminal_names_a_row_of_its_own_page_first(
     contacts = figure(found, "6", "R5-8")
     assert on_sheet(contacts, "6") == [*("9", "13", "10", "14", "11", "15", "12", "16")]
     # No row on sheet 6 draws pin 5, so both figures name its row on sheet 4.
-    assert beside(contacts, "5") == beside(relays, "5") == ["9", "(4-G-7)"]
+    assert beside(contacts, "5") == beside(relays, "5") == ["9", "(4-F-7)"]
     supply = figure(found, "2", "PWS1")
     assert on_sheet(supply, "2") == ["L1", "L2", "L3"]
 
@@ -263,9 +264,10 @@ def test_the_types_side_lists_put_each_terminal_on_its_face(
     # The HMI states no side lists, so every terminal is on the west face, in module order.
     hmi = figure(found, "7", "HMI1")
     assert [(t.pin, t.side) for t in hmi.terminals] == [
-        ("1", "west"),
-        ("2", "west"),
-        ("3", "west"),
+        ("+", "west"),
+        ("-", "west"),
+        ("PF", "west"),
+        ("GND", "west"),
         ("ETH", "west"),
     ]
 
@@ -318,22 +320,32 @@ def test_a_part_with_the_lines_of_a_coil_or_a_contact_prints_no_line_to_its_figu
     assert lines and not any(lines)
     # The references of the coil stand in its contact list, and nothing stands under the coil.
     assert figure_lines(found.page("4"), "R5-8", "coil[1]") == []
-    assert [page.label for page in found.pages] == ["2", "3", "4", "5", "6", "7", "8", "9"]
+    labels = [page.label for page in found.pages]
+    assert labels == ["2", "3", "3.1", "4", "5", "6", "7", "8", "9"]
 
 
 def test_a_rails_name_goes_on_with_the_zone_of_its_supply_output(
     tumbler: tuple[BuiltProject, Package],
 ) -> None:
     _, found = tumbler
-    assert rail_zones(found.page("4")) == ["PWS1 / 24vdc (2-A-13)"]
-    assert rail_zones(found.page("7")) == [
-        "PWS1 / 24vdc (2-A-13)",
-        "PWS1 / 0vdc (2-A-13)",
-        "PWS1 / 0vdc (2-A-13)",
-    ]
-    # T1 has no figure. The rails from its secondary print the zones of the arrows at its symbol.
-    zones = [text for text in rail_zones(found.page("6")) if text.startswith("T1")]
-    assert zones == ["T1 / 24vac-A (2-E-8)", "T1 / 24vac-B (2-E-8)"]
+    assert rail_zones(found.page("3")) == ["PWS1 / 24vdc (2-A-13)", "PWS1 / 0vdc (2-A-13)"]
+    # A rail that starts at a bank names the strip, and no supply output.
+    assert rail_zones(found.page("4")) == []
+    # T1 has no figure, and its outputs feed TB3 on their own sheet.
+    assert rail_zones(found.page("2")) == []
+
+
+def fed_from_t1() -> BuiltProject:
+    """Return Tumbler with the rows of sheet 6 fed from the outputs of T1, and not from TB3."""
+    text = TUMBLER.read_text(encoding="utf-8")
+    fed = text.replace("with power(TB3.A, ret=TB3.B):", "with power(AC_24V_A, ret=AC_24V_B):")
+    assert fed != text
+    return ferrule.build(ferrule.record(TUMBLER, source=fed))
+
+
+def test_the_rails_of_a_transformer_print_the_zones_of_the_arrows_at_its_symbol() -> None:
+    zones = [z for z in rail_zones(package(fed_from_t1(), ZONES).page("6")) if z.startswith("T1")]
+    assert zones == ["T1 / 24vac-A (2-F-8)", "T1 / 24vac-B (2-G-8)"]
 
 
 TWO_SUPPLIES = """\

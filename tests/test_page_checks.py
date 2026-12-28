@@ -22,6 +22,7 @@ import probes
 import pytest
 from page_drawings import TWO_SHEETS
 from test_build import build_text
+from test_figures import fed_from_t1
 from test_grid import SHAPES, TUMBLER
 from test_ladder import DEFECT_HEAD
 from test_shapes import SHAPES as COMPOSED
@@ -186,10 +187,8 @@ def test_each_part_of_tumbler_with_its_references_blanked_is_reported(
     assert count > 20
 
 
-def test_each_arrow_of_tumbler_with_its_reference_blanked_is_reported(
-    tumbler: tuple[BuiltProject, Package],
-) -> None:
-    built, found = tumbler
+def blanked_arrows(built: BuiltProject, found: Package) -> int:
+    """Check that each arrow of *found* with its reference blanked is reported, and return how many there are."""
     count = 0
     for page in found.pages:
         grid = page.placed.grid
@@ -197,8 +196,20 @@ def test_each_arrow_of_tumbler_with_its_reference_blanked_is_reported(
             faults = page_checks.unnamed_references(built, blanked(found, page.label, index))
             assert any("prints 0 references" in fault for fault in faults), page.label
             count += 1
-    # Two names go on to another sheet. The secondary of T1 has two arrows and four rails.
-    assert count == 2 * 2 + 2 + 4
+    return count
+
+
+def test_each_arrow_of_tumbler_with_its_reference_blanked_is_reported(
+    tumbler: tuple[BuiltProject, Package],
+) -> None:
+    # Two names go on to another sheet.
+    assert blanked_arrows(*tumbler) == 2 * 2
+
+
+def test_each_arrow_at_the_secondary_of_t1_with_its_reference_blanked_is_reported() -> None:
+    built = fed_from_t1()
+    # The secondary of T1 has two arrows here, and sheet 6 has a rail for each.
+    assert blanked_arrows(built, package(built)) == 2 * 2 + 2 + 2
 
 
 def test_an_arrow_whose_reference_names_another_place_is_reported(
@@ -399,7 +410,7 @@ def test_a_rail_of_a_supply_output_that_names_another_place_or_none_is_reported(
     def change(page: Page) -> Page:
         return patched_entry(page, references_of_kind(page, {"rail"}), text)
 
-    patched = patched_page(found, "4", change)
+    patched = patched_page(found, "3", change)
     assert any("PWS1 / 24vdc" in f for f in page_checks.line_end_faults(built, patched))
 
 
@@ -419,8 +430,8 @@ def test_a_rail_whose_reference_names_another_figure_is_reported(
 ) -> None:
     built, found = two_supplies
     assert page_checks.figure_faults(built, found) == []
-    pick_rail = references_of_kind(found.page("4"), {"rail"})
-    (entry, *_) = (e for e in found.page("4").placed.entries if pick_rail(e))
+    pick_rail = references_of_kind(found.page("3"), {"rail"})
+    (entry, *_) = (e for e in found.page("3").placed.entries if pick_rail(e))
     assert page_checks.cites(entry.text) == [entry.text] and entry.text.startswith("(2-")
     # Sheet 6 draws the same terminal on a figure of its own.
     (first,) = (figure for figure in found.page("2").figures if figure.device == "PWS1")
@@ -432,7 +443,7 @@ def test_a_rail_whose_reference_names_another_figure_is_reported(
     def change(page: Page) -> Page:
         return patched_entry(page, references_of_kind(page, {"rail"}), text)
 
-    faults = page_checks.line_end_faults(built, patched_page(found, "4", change))
+    faults = page_checks.line_end_faults(built, patched_page(found, "3", change))
     assert any(f"reads {other}, which it does not stand for" in fault for fault in faults), faults
 
 

@@ -4,9 +4,9 @@
 the two presets, the IEC symbols on level pages, and the us preset with
 upright pages. Each list but the last holds Tumbler, the pump and the
 drawings of `tests/test_shapes.py`. The two level lists leave out a
-drawing that has a sheet on several pages. The list of the iec preset
-holds those too, because the cut of an upright page differs most from the
-cut of a level one. The last list holds only Tumbler and the pump. It is
+drawing of `tests/test_shapes.py` that has a sheet on several pages. The
+list of the iec preset holds those too, because the cut of an upright page
+differs most from the cut of a level one. The last list holds only Tumbler and the pump. It is
 there for the hops, because the iec preset draws a crossing without one.
 The file holds the first 16 hex digits of the SHA-256 of each page's SVG.
 Each page is a page of the package that `ferrule.grid.page` draws, without
@@ -98,7 +98,8 @@ if __name__ == "__main__":
             out[way] = {}
             for name in names(way):
                 found, plain = hashes(texts_by_id[name], Path(folder), way)
-                if plain or style.circuits == UPRIGHT:
+                # Sheet 3 of Tumbler has a row and tables, so it has two pages on any paper.
+                if plain or style.circuits == UPRIGHT or name in EXAMPLES:
                     out[way][name] = found
     with PINNED.open("w", encoding="utf-8", newline="\n") as f:
         json.dump(out, f, indent=1, sort_keys=True)

@@ -14,6 +14,7 @@ from typing import Any, NamedTuple
 
 import pytest
 from test_build import TUMBLER, build_text
+from test_wirelist import without_supply_terminals
 from texts import printed
 
 import ferrule
@@ -37,6 +38,7 @@ from ferrule.built import (
     _plain,
 )
 from ferrule.ids import NodeId, PinId, RailId, WireId
+from ferrule.project import RecordedProject
 
 
 def text(item: BuiltItem) -> str:
@@ -86,27 +88,42 @@ TUMBLER_SHEETS = [
         "AC Power",
         [],
         [
-            ["power(L1, L2, L3)", [['wire(C1, OL1("L4,L5,L6"))', ["load(MTR1)"]]]],
-            ["power(L1, L3, L2)", [['wire(C2, OL2("L7,L8,L9"))', ["load(MTR2)"]]]],
+            ["power(L1, L2, L3)", ["feed((TB1[2], TB1[4], TB1[6]))"]],
             [
-                "power(L1, L2, L3)",
+                "power(TB1.L1, TB1.L2, TB1.L3)",
+                [
+                    ['wire(C1, OL1("L4,L5,L6"))', ["load(MTR1)"]],
+                    ['wire(C2, OL2("L7,L8,L9"))', ["load(MTR2)"]],
+                ],
+            ],
+            [
+                "power((TB1[1], TB1[3], TB1[5]))",
                 [
                     [
                         'wire(CB1("L10,L11,L12")) as L10, L11, L12',
-                        ["load(PWS1)", ["power(L10, L11)", ["load(T1)"]]],
+                        ["load(PWS1)", ["power(L10, L12)", ["load(T1)"]]],
                     ]
                 ],
             ],
+            [
+                'power(T1.x1("24vac-A"), T1.x2("24vac-B"))',
+                ["feed((TB3.A, TB3.B))"],
+            ],
         ],
     ],
-    [3, "DC & TB Blocks", ["TB1", "TB2", "TB3"], []],
+    [
+        3,
+        "DC & TB Blocks",
+        ["TB1", "TB2", "TB3"],
+        [['power(PWS1.pos("24vdc"), PWS1.neg("0vdc"))', ["feed((TB2.P, TB2.N))"]]],
+    ],
     [
         4,
         "PLC",
         [],
         [
             [
-                'power(PWS1.pos("24vdc"))',
+                "power(TB2.P)",
                 [
                     [
                         'wire(FU1("20"))',
@@ -134,14 +151,14 @@ TUMBLER_SHEETS = [
         [],
         [
             [
-                'power(T1.x1("24vac-A"), ret=T1.x2("24vac-B"))',
+                "power(TB3.A, ret=TB3.B)",
                 [
                     ['wire(R5("13"), ~OL1.trip("17"))', ["load(C1)"]],
                     ['wire(R6("14"), ~OL2.trip("18"))', ["load(C2)"]],
                     ['wire(R7("15")) as CALL_HEAT', []],
                 ],
             ],
-            ['power(PWS1.pos("24vdc"))', [['wire(R8("16")) as HORN', []]]],
+            ["power(TB2.P)", [['wire(R8("16")) as HORN', []]]],
         ],
     ],
     [
@@ -149,8 +166,10 @@ TUMBLER_SHEETS = [
         "HMI",
         [],
         [
-            ['power(PWS1.pos("24vdc"), ret=PWS1.neg("0vdc"))', [["wire(TB5[1])", ["load(HMI1)"]]]],
-            ['power(HORN, ret=PWS1.neg("0vdc"))', [["wire(TB5[4])", ["load(AS1)"]]]],
+            ["power(TB2.P, ret=TB5[2])", [["wire(TB5[1])", ["load(HMI1)"]]]],
+            ["power(HORN, ret=TB5[3])", [["wire(TB5[4])", ["load(AS1)"]]]],
+            ["power(TB2.N)", ["feed(TB5[2])"]],
+            ["power(PE)", [["wire(TB5.PE1)", ["feed(HMI1.earth)"]]]],
         ],
     ],
     [
@@ -159,7 +178,7 @@ TUMBLER_SHEETS = [
         [],
         [
             [
-                'power(CALL_HEAT, ret=T1.x2("24vac-B"))',
+                "power(CALL_HEAT, ret=TB3.B)",
                 [
                     [
                         'wire(TB4[1], LS3("24"), TB4[2])',
@@ -173,7 +192,7 @@ TUMBLER_SHEETS = [
                     ]
                 ],
             ],
-            ['power(R3.valve("8"), ret=T1.x2("24vac-B"))', ["load(SV1)"]],
+            ['power(R3.valve("8"), ret=R3["A2"])', ["load(SV1)"]],
         ],
     ],
     [9, "Cables", ["cbl1", "cbl2"], []],
@@ -200,13 +219,13 @@ def test_tumbler_lists_its_sheets_in_order_with_their_rows(built: BuiltProject) 
 
 def test_each_block_points_at_the_line_that_writes_it(built: BuiltProject) -> None:
     (control,) = [s for s in built.sheets if s.title == "Control"]
-    assert control.line == 152
-    assert [b.line for b in control.blocks] == [153, 158]
+    assert control.line == 188
+    assert [b.line for b in control.blocks] == [189, 194]
     first = control.blocks[0]
-    assert [b.line for b in first.body] == [154, 155, 156]
+    assert [b.line for b in first.body] == [190, 191, 192]
     row = first.body[0]
     assert isinstance(row, BuiltRow)
-    assert [b.line for b in row.body] == [154]
+    assert [b.line for b in row.body] == [190]
     assert Path(control.file).resolve() == TUMBLER.resolve()
 
 
@@ -294,17 +313,17 @@ def test_each_end_of_a_wire_lists_the_places_that_put_it_there(built: BuiltProje
     row = ("row", 8, line("with wire(TB4[1], LS3"))
     assert places(built, "R5-8:11>TB4:1") == [[("as", 6, line("as CALL_HEAT")), row], [row]]
     # A ret= puts both ends of its wire on its own place.
-    assert places(built, "T1:24v-3>24vac-B")[0] == [
-        ("ret", 6, line("with power(AC_24V_A, ret=AC_24V_B)")),
-        ("ret", 8, line("with power(CALL_HEAT")),
-        ("ret", 8, line("with power(R3.valve")),
-    ]
+    ret = ("ret", 6, line("with power(TB3.A, ret=TB3.B)"))
+    assert places(built, "TB3:4>C1:A2") == [[ret], [ret]]
+    # The row that ends at R3:A2 draws the end there of the wire from R3 to SV1.
+    ret = ("ret", 8, line("with power(R3.valve"))
+    assert places(built, "R3:A2>SV1:2") == [[("row", 8, line("load(R3.call)")), ret], [ret]]
     # A .pin() is on no sheet, so it is drawn with the rows that name its own pin: the coils of
     # R5-8 on the PLC sheet, whose Return pins are its jumpered commons.
     rows = [("row", 4, line(f"load(R{n})")) for n in (5, 6, 7, 8)]
-    assert places(built, "0vdc>R5-8:1") == [[*rows, ("pin", None, line('.pin("1..4"'))]] * 2
+    assert places(built, "TB2:9>R5-8:1") == [[*rows, ("pin", None, line('.pin("1..4"'))]] * 2
     # No row names an earth pin, nor a pin that only the figure of the PLC draws.
-    for wire in ("PE>PWS1:PE", "PE>MTR1:E", "24vdc>PLC1:V2", "0vdc>PLC1:C0"):
+    for wire in ("PE>PWS1:PE", "PE>MTR1:E", "TB2:4>PLC1:V2", "TB2:8>PLC1:C0"):
         assert {str(w.id): w.sheets for w in built.wires}[wire] == (), wire
 
 
@@ -361,15 +380,17 @@ def test_pin_entries_are_listed_with_their_targets(built: BuiltProject) -> None:
         ]
 
     assert pins("PLC1") == [
-        ('("C1", "C2", "C0", "0V")', ("C1", "C2", "C0", "0V"), 'PWS1.neg("0vdc")', False, 69),
-        ('("V1", "V2", "24vdc")', ("V1", "V2", "24vdc"), 'PWS1.pos("24vdc")', False, 69),
-        ("Earth", ("GRD",), "PE", False, 69),
+        ('("C1", "C2", "C0")', ("C1", "C2", "C0"), "TB2.N", False, 105),
+        ('("V1", "V2")', ("V1", "V2"), "TB2.P", False, 105),
+        ('"0V"', ("0V",), 'PWS1.neg("0vdc")', False, 105),
+        ('"24vdc"', ("24vdc",), 'PWS1.pos("24vdc")', False, 105),
+        ("Earth", ("GRD",), "PE", False, 105),
     ]
     assert pins("R5-8") == [
-        ('"1..4"', ("1", "2", "3", "4"), 'PWS1.neg("0vdc")', True, 75),
-        ('("15", "14", "13")', ("15", "14", "13"), 'T1.x1("24vac-A")', True, 76),
+        ('"1..4"', ("1", "2", "3", "4"), "TB2.N", True, 113),
+        ('("15", "14", "13")', ("15", "14", "13"), "TB3[2]", True, 114),
     ]
-    assert pins("LS4") == [("Return", ("BU",), 'PWS1.neg("0vdc")', False, 97)]
+    assert pins("LS4") == [("Return", ("BU",), "TB2.N", False, 130)]
     assert pins("LS1") == []
 
 
@@ -379,7 +400,7 @@ def test_cables_are_listed_with_their_ends_and_cores(built: BuiltProject) -> Non
         ("cbl2", None, False, ("MainPanel", "HMIPanel"), ("1", "2", "3", "4"), None),
         ("eth1", "Cat6 patch", True, ("PLC1.ethernet", "HMI1.ethernet"), (), None),
     ]
-    assert [c.line for c in built.cables] == [112, 113, 114]
+    assert [c.line for c in built.cables] == [146, 147, 148]
 
 
 def test_the_built_project_round_trips_through_json(built: BuiltProject) -> None:
@@ -390,11 +411,14 @@ def test_the_built_project_round_trips_through_json(built: BuiltProject) -> None
     first = back["sheets"][0]["blocks"][0]
     assert first["kind"] == "power"
     assert first["sources"][0] == {"name": "L1", "kind": "rail"}
-    assert first["body"][0]["kind"] == "wire"
-    assert first["body"][0]["body"][0]["kind"] == "load"
+    assert first["body"][0]["kind"] == "feed"
+    second = back["sheets"][0]["blocks"][1]
+    assert second["sources"][0]["kind"] == "bank"
+    assert second["body"][0]["kind"] == "wire"
+    assert second["body"][0]["body"][0]["kind"] == "load"
     plc1 = next(d for d in back["devices"] if d["tag"] == "PLC1")
     assert plc1["drawn_as"] == "block"
-    assert plc1["pinned"][2]["target"] == {"name": "PE", "kind": "rail"}
+    assert plc1["pinned"][4]["target"] == {"name": "PE", "kind": "rail"}
     assert back["cables"][2]["ends"] == ["PLC1.ethernet", "HMI1.ethernet"]
 
 
@@ -458,23 +482,34 @@ def render_data(built: BuiltProject) -> dict[str, Any]:
     }
 
 
-def test_reordering_declarations_gives_the_same_result(tmp_path: Path, built: BuiltProject) -> None:
+def test_reordering_declarations_gives_the_same_result(tmp_path: Path) -> None:
     lines = TUMBLER.read_text(encoding="utf-8").splitlines(keepends=True)
-    assert lines[84] == "with MACH:\n"
-    assert lines[103] == "with HMIP:\n"
+    assert lines[117] == "with MACH:\n"
+    assert lines[136] == "with HMIP:\n"
     # Declare the HMI panel before the machine. The two blocks swap places, so the rows
     # keep their lines.
-    swapped = "".join(lines[:84] + lines[103:108] + lines[84:103] + lines[108:])
+    swapped = "".join(lines[:117] + lines[136:142] + lines[117:136] + lines[142:])
     path = tmp_path / "tumbler.py"
+    # The order of the .pin()s may change which terminal of a bank a wire gets, until the lock
+    # holds it. So both builds read the lock of the first one.
+    ferrule.write_lock(build_text(tmp_path, "".join(lines))[1])
+    built = ferrule.build(ferrule.record(path))
     path.write_text(swapped, encoding="utf-8")
-    project = ferrule.record(path)
-    assert project.findings == []
-    project.pin_decls.reverse()
-    project.spare_decls.reverse()
-    project.cables.reverse()
-    mixed = ferrule.build(project, lock=TUMBLER.parent / "ferrule.lock")
+
+    def reordered() -> RecordedProject:
+        project = ferrule.record(path)
+        assert project.findings == []
+        project.pin_decls.reverse()
+        project.spare_decls.reverse()
+        project.cables.reverse()
+        return project
+
+    mixed = ferrule.build(reordered())
     assert [d.tag for d in mixed.devices][-3:] != [d.tag for d in built.devices][-3:]
     assert render_data(built) == render_data(mixed)
+    # Without the lock, only the terminals of the supplies may differ.
+    free = ferrule.build(reordered(), lock=tmp_path / "none" / "ferrule.lock")
+    assert sorted(without_supply_terminals(free)) == sorted(without_supply_terminals(built))
 
 
 # ── short drawings ──────────────────────────────────────────────────────
@@ -852,7 +887,7 @@ def pins(built: BuiltProject, ref: BuiltItem | BuiltPower | BuiltRow | BuiltEnd)
 
 def test_each_part_in_a_row_lists_its_pins_and_their_points(built: BuiltProject) -> None:
     # Control: with wire(R5("13"), ~OL1.trip("17")): load(C1)
-    row = find_row(built, 154)
+    row = find_row(built, 190)
     contact, trip = row.items
     assert pins(built, contact) == [[("R5-8:13", "24vac-A"), ("R5-8:9", "13")]]
     # The NC side of the trip contact is 95-96 (README). Its NO side, 97-98, is spare.
@@ -861,14 +896,13 @@ def test_each_part_in_a_row_lists_its_pins_and_their_points(built: BuiltProject)
     # A load with one input runs on to its Return pin, which ret= lands on 24vac-B.
     assert pins(built, coil) == [[("C1:A1", "17"), ("C1:A2", "24vac-B")]]
     # A supply output lists its one pin.
-    (hmi,) = [s for s in built.sheets if s.title == "HMI"]
-    (source,) = hmi.blocks[0].sources
-    assert pins(built, source) == [[("PWS1:+", "24vdc")]]
+    (dc,) = [s for s in built.sheets if s.title == "DC & TB Blocks"]
+    assert pins(built, dc.blocks[0].sources[0]) == [[("PWS1:+", "24vdc")]]
     # A terminal that a row names lists the terminal.
-    terminal = find_row(built, 169).items[0]
+    terminal = find_row(built, 208).items[0]
     assert pins(built, terminal) == [[("TB4:1", "15")]]
     # Each line of a three-pole part lists its own pole.
-    assert pins(built, find_row(built, 120).items[0]) == [
+    assert pins(built, find_row(built, 156).items[0]) == [
         [("C1:1L1", "L1"), ("C1:2T1", None)],
         [("C1:3L2", "L2"), ("C1:4T2", None)],
         [("C1:5L3", "L3"), ("C1:6T3", None)],
@@ -1201,10 +1235,29 @@ def test_tumbler_lists_its_strips_with_the_point_of_each_terminal(built: BuiltPr
         for s in built.strips
     }
     assert strips == {
-        # Sheet 3 shows TB1, TB2 and TB3. Tumbler declares them with no terminals (README).
-        "TB1": ("MainPanel", []),
-        "TB2": ("MainPanel", []),
-        "TB3": ("MainPanel", []),
+        # ferrule numbers TB1, TB2 and TB3, and sheet 3 of the PDF has other numbers (README). The
+        # box of the 480 V machine has this many terminals for each supply.
+        "TB1": (
+            "MainPanel",
+            [
+                ("1", "L1", "L1", "L1"),
+                ("2", "L1", "L1", "L1"),
+                ("3", "L2", "L2", "L2"),
+                ("4", "L2", "L2", "L2"),
+                ("5", "L3", "L3", "L3"),
+                ("6", "L3", "L3", "L3"),
+            ],
+        ),
+        "TB2": (
+            "MainPanel",
+            [(str(n), "P", "P", "24vdc") for n in range(1, 7)]
+            + [(str(n), "N", "N", "0vdc") for n in range(7, 11)],
+        ),
+        "TB3": (
+            "MainPanel",
+            [(str(n), "A", "A", "24vac-A") for n in (1, 2)]
+            + [(str(n), "B", "B", "24vac-B") for n in range(3, 7)],
+        ),
         "TB4": (
             "MainPanel",
             [
@@ -1214,13 +1267,15 @@ def test_tumbler_lists_its_strips_with_the_point_of_each_terminal(built: BuiltPr
                 ("4", "[4]", None, "26"),
             ],
         ),
-        # No row lands on bank N, so nothing connects it.
+        # The second ground block is empty, so nothing connects it.
         "TB5": (
             "HMIPanel",
             [
+                ("PE1", "PE1", None, "PE"),
+                ("PE2", "PE2", None, None),
                 ("1", "[1]", None, "24vdc"),
-                ("2", "N", "N", None),
-                ("3", "N", "N", None),
+                ("2", "N", "N", "0vdc"),
+                ("3", "N", "N", "0vdc"),
                 ("4", "[4]", None, "16"),
             ],
         ),

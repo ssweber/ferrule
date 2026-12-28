@@ -779,15 +779,16 @@ def test_a_wrong_ret_leaves_a_jumpered_run_whole(tmp_path: Path) -> None:
 def test_ret_by_another_name_adds_no_wire_to_tumblers_run(tmp_path: Path) -> None:
     # Coil commons 1 to 4 of R5-8 are jumpered to 0vdc, and the PLC's block names it as well.
     text = tumbler()
-    assert text.count("with power(DC_24V):") > 1
+    assert text.count("with power(TB2.P):") > 1
     lines = text.splitlines(keepends=True)
     row = next(i for i, line in enumerate(lines) if "load(R5)" in line)
-    block = max(i for i in range(row) if lines[i].lstrip().startswith("with power(DC_24V):"))
-    lines[block] = lines[block].replace("power(DC_24V)", "power(DC_24V, ret=DC_0V)")
+    block = max(i for i in range(row) if lines[i].lstrip().startswith("with power(TB2.P):"))
+    lines[block] = lines[block].replace("power(TB2.P)", "power(TB2.P, ret=TB2.N)")
     _, built = build_text(tmp_path, "".join(lines))
     _, same = build_text(tmp_path, text)
     wires = [[(w.number, w.start, w.end) for w in b.wires] for b in (built, same)]
-    assert sorted(wires[0]) == sorted(wires[1])
+    # A bar of a bank has no number, so the sort goes by text.
+    assert sorted(wires[0], key=str) == sorted(wires[1], key=str)
 
 
 # A row's line runs through the junction that the block's return is tied to.

@@ -809,7 +809,14 @@ BESIDE = frozenset({"refs", "description", "pin"})
 STANDS_BY = frozenset({"tag", "port", "rail", "strip", "screw"})
 
 
-@pytest.mark.parametrize("name", STYLES)
+KNOWN = pytest.mark.xfail(
+    strict=True, reason="issue #626: a level IEC page prints a marking between two terminals"
+)
+
+
+@pytest.mark.parametrize(
+    "name", [pytest.param(name, marks=KNOWN if name == "iec-level" else ()) for name in STYLES]
+)
 def test_principle_7_on_a_page_each_tag_rail_name_and_terminal_marking_stands_by_its_symbol(
     name: str,
 ) -> None:

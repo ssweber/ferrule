@@ -452,12 +452,12 @@ K20 = ControlRelay("K20", va=5)
 
 def test_tumbler_closes_one_contactor_at_a_time() -> None:
     found = note(ferrule.build(ferrule.record(TUMBLER)))
-    # 75 VA for one contactor and 7.5 VA for the other one. T1 is a 50 VA transformer.
+    # 95 VA for one contactor, 9 VA for the other one and 0.2 VA for R4. T1 is a 50 VA transformer.
     assert found.level == "info"
     assert found.problem == (
-        "T1: one coil closing takes 82.5 VA for a moment (C1, with everything else on). "
-        "All coils at once take 150 VA. T1 can give 259 VA for a moment. "
-        "R3.call and R4 state no draw. "
+        "T1: one coil closing takes 104.2 VA for a moment (C1, with everything else on). "
+        "All coils at once take 190.2 VA. T1 can give 259 VA for a moment. "
+        "R4 states no inrush. R3.call states no draw. "
         "The build did not count SV1: the build can't tell the voltage across it. "
         "So both figures can be higher."
     )

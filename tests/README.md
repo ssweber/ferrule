@@ -36,7 +36,7 @@ The 150 are the same on every run. `make test-hypothesis` draws 2000 more, and o
 
 ## The tables of strips
 
-`tests/test_striptable.py` reads the table of each strip in a `show=` back from the drawn shapes, and compares it with the terminal list: each terminal once, with its wires, its far ends and its jumpers. It does so on each paper in both layouts and in each preset, with levels, bars, a comb, a ground block, spares and a strip that runs over to more pages. The tables of TB4 and TB5 of Tumbler have what its PDF prints. Each reference names a line where the page of the rows prints the name of the terminal. No text leaves the page, touches another text or stands on a line.
+`tests/test_striptable.py` reads the table of each strip in a `show=` back from the drawn shapes, and compares it with the terminal list: each terminal once, with its wires, its far ends and its jumpers. It does so on each paper in both layouts and in each preset, with levels, bars, a comb, a ground block, spares and a strip that runs over to more pages. The tables of Tumbler's strips have what its PDF prints, or what the box of the 480 V machine has where that differs. Each reference names a line where the page of the rows prints the name of the terminal. No text leaves the page, touches another text or stands on a line.
 
 ## Figures
 

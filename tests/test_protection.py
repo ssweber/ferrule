@@ -261,10 +261,11 @@ def test_a_breaker_does_not_protect_the_output_of_the_supply_it_feeds() -> None:
     }
 
 
-def test_tumbler_states_no_protection_rating_and_gets_no_finding() -> None:
+def test_tumbler_states_the_rating_of_its_breaker_and_gets_no_finding() -> None:
+    # The label of CB1 in the box of the 480 V machine gives 1 A. The PDF gives no rating.
     tumbler = ferrule.build(ferrule.record(TUMBLER))
     assert [(p.device, p.rating, p.gauge) for p in tumbler.protections] == [
-        ("CB1", None, None),
+        ("CB1", 1.0, "18"),
         ("FU1", None, None),
     ]
     assert found(tumbler, *CHECKED) == []

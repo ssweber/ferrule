@@ -25,7 +25,7 @@ from ferrule.hardware.automationdirect import (
     RS4N_DE,
 )
 from ferrule.hardware.generic import GasValve, Transformer
-from ferrule.quantities import VA, Amps, Quantity, Voltage, Watts
+from ferrule.quantities import HP, VA, AmpRange, Amps, Quantity, Tolerance, Voltage, Watts
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 DC24 = Voltage(24, 24, ac=False, dc=True)
@@ -221,7 +221,34 @@ def test_tumbler_lists_the_ratings_of_its_part_classes() -> None:
     outputs = tuple(f"y[{n}]" for n in range(1, 7))
     inputs = Voltage(21.6, 26.4, ac=False, dc=True)
     pair = ("pos", "neg")
+    # A class that tumbler.py declares itself.
+    own = "tumbler."
+    contactor = {
+        (("poles",), "rating", HP(10), "hp", own + "SC_E04P_24VAC"),
+        (("coil",), "volts", Voltage(24, 24, ac=True, dc=False), "volts", own + "SC_E04P_24VAC"),
+        (("coil",), "draw", VA(9, inrush=95), None, own + "SC_E04P_24VAC"),
+        (("coil",), "tolerance", Tolerance(0.15, 0.10), None, own + "SC_E04P_24VAC"),
+    }
     assert ratings == {
+        "CB1": {(("poles",), "rating", Amps(1), "amps", own + "GMCB_3D_1")},
+        "OL1": {(("poles",), "setting", AmpRange(5, 7.5), "amps", own + "TK26E_005")},
+        "OL2": {(("poles",), "setting", AmpRange(1.7, 2.6), "amps", own + "TK26E_1P7")},
+        "C1": contactor,
+        "C2": contactor,
+        "R4": {
+            (("coil",), "draw", VA(0.2), "va", own + "KPR_SCE_24"),
+            (("coil",), "volts", Voltage(24, 24, ac=True, dc=True), "volts", own + "KPR_SCE_24"),
+        },
+        "HMI1": {
+            (("power",), "draw", Watts(8), "watts", own + "CM5_T4W"),
+            (
+                ("power",),
+                "volts",
+                Voltage(10.2, 26.4, ac=False, dc=True),
+                "volts",
+                own + "CM5_T4W",
+            ),
+        },
         "AI2": {(("logic",), "draw", Amps(0.025), None, AD + "C0_04THM")},
         "PLC1": {
             (("logic",), "draw", Amps(0.12), None, AD + "C0_10DD2E_D"),
@@ -244,8 +271,15 @@ def test_tumbler_lists_the_ratings_of_its_part_classes() -> None:
     }
     assert sorted((rec.tag, rec.part_class) for rec in project.devices if rec.part) == [
         ("AI2", AD + "C0_04THM"),
+        ("C1", own + "SC_E04P_24VAC"),
+        ("C2", own + "SC_E04P_24VAC"),
+        ("CB1", own + "GMCB_3D_1"),
+        ("HMI1", own + "CM5_T4W"),
+        ("OL1", own + "TK26E_005"),
+        ("OL2", own + "TK26E_1P7"),
         ("PLC1", AD + "C0_10DD2E_D"),
         ("PWS1", AD + "PSR_24_120_3"),
+        ("R4", own + "KPR_SCE_24"),
         *[("R5-8", AD + "RB105_DE")] * 4,
         ("R5-8", AD + "RS4N_DE"),
         ("T1", AD + "PH50MLI"),

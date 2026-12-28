@@ -796,7 +796,7 @@ def _one(rows: str) -> tuple[BuiltProject, Grid]:
 
 
 def test_each_sheet_of_tumbler_draws_the_wires_of_the_build_and_no_other_line(tumbler):
-    assert len(ladders(tumbler)) == 6
+    assert len(ladders(tumbler)) == 7
     assert problems(tumbler) == []
 
 
@@ -808,7 +808,7 @@ def test_each_sheet_of_the_pump_draws_the_wires_of_the_build_and_no_other_line()
 
 def test_each_wire_of_tumbler_and_the_pump_lists_each_sheet_that_draws_it(tumbler):
     # `problems()` holds every drawing to this. Tumbler draws R5-8:11>TB4:1 on the sheet of the
-    # row that the CALL_HEAT name leaves, and the build asks for 0vdc>R5-8:1 by a `.pin()`
+    # row that the CALL_HEAT name leaves, and the build asks for TB2:9>R5-8:1 by a `.pin()`
     # alone, at the Return pin of a load on the PLC sheet.
     pump = ferrule.build(ferrule.record(PUMP))
     for built in (tumbler, pump):
@@ -817,8 +817,8 @@ def test_each_wire_of_tumbler_and_the_pump_lists_each_sheet_that_draws_it(tumble
     wires = {str(wire.id): wire.sheets for wire in tumbler.wires}
     assert wires["R5-8:11>TB4:1"] == (6, 8)
     assert wires["R5-8:12>TB5:4"] == (6, 7)
-    assert wires["0vdc>R5-8:1"] == (4,)
-    assert wires["T1:24v-3>24vac-B"] == (6, 8)
+    assert wires["TB2:9>R5-8:1"] == (4,)
+    assert wires["T1:24v-3>24vac-B"] == (2,)
     # The check of each page asks for each wire that lists its sheet: `problems()`.
     assert problems(tumbler, removals=False) == []
 
@@ -852,9 +852,11 @@ def test_the_stamps_check_reports_each_wire_of_tumbler_taken_off_its_links(tumbl
     def without(link: Link | None, wire: WireId) -> Link | None:
         return None if link is None else Link(link.point, tuple(w for w in link.wires if w != wire))
 
+    # The names of a point join the two ends of a jumper bar, so the check asks for no line there.
+    bars = {wire.id for wire in tumbler.wires if wire.kind == "bar"}
     for sheet in ladders(tumbler):
         found = grid(tumbler, sheet)
-        for wire in sorted(w for w, n in found.runs.items() if n):
+        for wire in sorted(w for w, n in found.runs.items() if n and w not in bars):
             cells = {
                 at: replace(cell, east=without(cell.east, wire), south=without(cell.south, wire))
                 for at, cell in found.cells.items()

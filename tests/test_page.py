@@ -225,12 +225,15 @@ TUMBLER_FIGURES = {
 }
 
 
+# Sheet 3 has a row that feeds TB2, and its tables of TB1, TB2 and TB3 go on the page after it.
+TUMBLER_PAGES = ["2", "3", "3.1", "4", "5", "6", "7", "8", "9"]
+
+
 def test_every_sheet_of_tumbler_is_a_page_with_its_figures(
     tumbler: BuiltProject, tumbler_pages: Package
 ) -> None:
-    assert [page.label for page in tumbler_pages.pages] == [
-        str(sheet.number) for sheet in tumbler.sheets
-    ]
+    assert {page.number for page in tumbler_pages.pages} == {s.number for s in tumbler.sheets}
+    assert [page.label for page in tumbler_pages.pages] == TUMBLER_PAGES
     for page in tumbler_pages.pages:
         assert [f.device for f in page.figures] == TUMBLER_FIGURES.get(page.label, [])
         assert not page.placed.problems
@@ -321,7 +324,7 @@ def test_the_border_of_a_page_is_the_border_of_the_frame(
     (`Frame.span`), where the name of a rail can stand. The page that has
     only tables of strips numbers no line.
     """
-    assert [page.label for page in tumbler_pages.pages if page.tables] == ["3"]
+    assert [page.label for page in tumbler_pages.pages if page.tables] == ["3.1"]
     for page in tumbler_pages.pages:
         span = None if page.tables else frame.Frame(STYLE).span
         (mine,) = groups(draw(tumbler, page).items, "border")
@@ -329,7 +332,7 @@ def test_the_border_of_a_page_is_the_border_of_the_frame(
         assert mine.items == tuple(
             frame.border(
                 tumbler.project,
-                grid.title,
+                frame.page_title(grid.title, page.continued),
                 grid.label,
                 False,
                 page.lines,
@@ -369,7 +372,8 @@ def test_a_ladder_sheet_is_the_page_that_the_grid_draws(
     tumbler: BuiltProject, pump: BuiltProject, tumbler_pages: Package
 ) -> None:
     for page in tumbler_pages.pages:
-        assert ladder_sheet(tumbler, page.number) == draw(tumbler, page)
+        extra = int(page.label.partition(".")[2] or 0)
+        assert ladder_sheet(tumbler, page.number, extra=extra) == draw(tumbler, page)
     iec = PRESETS["iec"]
     for found in package(pump, iec).pages:
         assert ladder_sheet(pump, found.number, iec) == draw(pump, found)
@@ -496,6 +500,9 @@ def test_each_reference_fits_its_stand_in_and_each_text_stays_in_the_frame(
     stand_ins: dict[str, tuple[Entry, ...]] = {}
 
     def recorded(grid: Grid, *args: Any, **kwargs: Any) -> Placed:
+        if not grid.cells:
+            # A page with no rows, such as one that has only the tables of a sheet.
+            return place(grid, *args, **kwargs)
         assert grid.label not in stand_ins, grid.label
         found = place(grid, *args, **kwargs)
         stand_ins[grid.label] = found.entries
@@ -512,7 +519,8 @@ def test_each_reference_fits_its_stand_in_and_each_text_stays_in_the_frame(
     errors = [f for f in found.findings if f.level == "error"]
     for page in found.pages:
         put = page.placed
-        for entry, stand_in in zip(put.entries, stand_ins[page.label], strict=True):
+        placed = stand_ins[page.label] if put.grid.cells else ()
+        for entry, stand_in in zip(put.entries, placed, strict=True):
             if entry.layer != "references":
                 continue
             wide = fonts.text_width(stand_in.text, "xref", STYLE)
@@ -560,10 +568,9 @@ def test_the_pages_do_not_depend_on_the_order_of_the_glyphs_of_a_grid(
         assert sorted(map(repr, other.findings)) == sorted(map(repr, usual.findings))
 
 
-def test_a_sheet_with_no_rows_is_a_page_with_its_figures(
-    tumbler: BuiltProject, tumbler_pages: Package
-) -> None:
-    for label in ("3", "9"):
+def test_a_page_with_no_rows_has_a_border(tumbler: BuiltProject, tumbler_pages: Package) -> None:
+    # Page 3.1 has the tables of sheet 3, and sheet 9 has only cables.
+    for label in ("3.1", "9"):
         page = tumbler_pages.page(label)
         assert not page.placed.grid.glyphs
         scene = draw(tumbler, page)
@@ -744,15 +751,19 @@ def test_a_crowded_reference_is_quoted_as_the_page_prints_it(
 
 @pytest.mark.parametrize("preset", sorted(PRESETS))
 @WAYS
-def test_each_sheet_of_tumbler_is_one_page_in_each_preset(
+def test_tumbler_has_these_pages_in_each_preset(
     tumbler: BuiltProject, preset: str, flow: Flow
 ) -> None:
     """Sheet 2 holds the motors' power and, under it, the transformer's control row.
 
-    Both fit on one page, so the sheet is one page.
+    Both fit on one page, so the sheet is one page. The ten rows of sheet 4 don't fit side by side
+    on an upright page, with the names of their terminals, so it has a second page there.
     """
     found = package(tumbler, directed(PRESETS[preset], flow))
-    assert [page.label for page in found.pages] == [str(sheet.number) for sheet in tumbler.sheets]
+    at = TUMBLER_PAGES.index("5")
+    more = [*TUMBLER_PAGES[:at], "4.1", *TUMBLER_PAGES[at:]]
+    assert [page.label for page in found.pages] == (more if flow == UPRIGHT else TUMBLER_PAGES)
+    assert found.findings == ()
 
 
 # The first sheet is one page, so one pass settles it. The rows of the second sheet need two

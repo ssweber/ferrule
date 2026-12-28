@@ -318,10 +318,10 @@ def shuffled(tmp_path: Path, text: str, seed: int) -> tuple[dict[str, Any], dict
     return resolved(forward), resolved(mixed)
 
 
-R5_8 = '.pin("1..4", DC_0V, jumpered=True)'
+R5_8 = '.pin("1..4", TB2.N, jumpered=True)'
 FUSED_COMMON = (
-    (92, 'FU1  = TumblerFuse("FU1")', 'FU1  = TumblerFuse("FU1"); FU2 = TumblerFuse("FU2")'),
-    (144, 'wire(PLC1.y[1]("9"))', 'wire(FU2, PLC1.y[1]("9"))'),
+    (125, 'FU1  = TumblerFuse("FU1")', 'FU1  = TumblerFuse("FU1"); FU2 = TumblerFuse("FU2")'),
+    (180, 'wire(PLC1.y[1]("9"))', 'wire(FU2, PLC1.y[1]("9"))'),
 )
 
 PUMP = Path(__file__).parent.parent / "examples" / "pump" / "pump.py"
@@ -380,7 +380,7 @@ TWO_AS = rows() + (
 )
 # Two rows join DC_24V and DC_0V through R1's coil.
 COIL_SHORT = rows(2, 3) + "    with power(DC_24V): load(R1)\n    with power(DC_0V): load(R1)\n"
-CUT = (75, R5_8, R5_8 + '.pin("2", AC_24V_B)')
+CUT = (113, R5_8, R5_8 + '.pin("2", AC_24V_B)')
 
 ORDERS = {
     "tumbler": tumbler(),
@@ -393,16 +393,16 @@ ORDERS = {
     "single phase": SINGLE.format(option=", single_phase=True"),
     "or": rows(1, 2, 3).replace("wire(LS1): load(R1)", 'wire(Or(LS1, LS2("7"))): load(R1)'),
     "jumpered function, label after": tumbler(
-        (75, R5_8, '.pin(Return, DC_0V, jumpered=True).pin("4", AC_24V_B)')
+        (113, R5_8, '.pin(Return, TB2.N, jumpered=True).pin("4", AC_24V_B)')
     ),
     "jumpered function, label first": tumbler(
-        (75, R5_8, '.pin("4", AC_24V_B).pin(Return, DC_0V, jumpered=True)')
+        (113, R5_8, '.pin("4", AC_24V_B).pin(Return, TB2.N, jumpered=True)')
     ),
-    "jumpered label, function after": tumbler((75, R5_8, R5_8 + ".pin(Return, AC_24V_B)")),
+    "jumpered label, function after": tumbler((113, R5_8, R5_8 + ".pin(Return, AC_24V_B)")),
     "fused common": tumbler(*FUSED_COMMON),
     "bypassing row": rows(1, 2, 3) + "        load(R1)\n",
-    "two supplies with one name": tumbler((61, 'T1.x1("24vac-A")', 'T1.x1("24vdc")')),
-    "number with a rail's name": tumbler((138, 'LS2("2")', 'LS2("0vdc")')),
+    "two supplies with one name": tumbler((97, 'T1.x1("24vac-A")', 'T1.x1("24vdc")')),
+    "number with a rail's name": tumbler((174, 'LS2("2")', 'LS2("0vdc")')),
     "two cross pins": CROSS,
     "pin on an as point that names another": AS_PINNED + 'C1.pin("2T1", B)\n',
     "pin on an as point that names a rail": AS_PINNED + 'C1.pin("2T1", L2)\n',
@@ -437,15 +437,15 @@ ORDERS = {
     .replace(".mount(OL1)", "")
     .replace('wire(C1, OL1("1,2"))', 'wire(C1("1,2,3"), OL1)'),
     "trip contact in no row": tumbler(
-        (63, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").spare("95", "96")'),
-        (154, ', ~OL1.trip("17")', ""),
+        (99, '"OL1", "RotateTOR")', '"OL1", "RotateTOR").spare("95", "96")'),
+        (190, ', ~OL1.trip("17")', ""),
     ),
     "joined pins": tumbler(
-        (73, AI2, '.pin("Common-1", DC_0V).spare("tc[2]", "tc[3]", "tc[4]", "Common-2")')
+        (111, AI2, '.pin("Common-1", DC_0V).spare("tc[2]", "tc[3]", "tc[4]", "Common-2")')
     ),
     "joined pins on two points": tumbler(
         (
-            73,
+            111,
             AI2,
             '.pin("Common-1", DC_0V).pin("Common-3", DC_24V)'
             '.spare("tc[2]", "tc[3]", "tc[4]", "Common-2")',
@@ -1015,12 +1015,12 @@ def test_the_reversed_order_is_really_different(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "new",
     [
-        '.pin(Return, DC_0V, jumpered=True).pin("4", AC_24V_B)',
-        '.pin("4", AC_24V_B).pin(Return, DC_0V, jumpered=True)',
+        '.pin(Return, TB2.N, jumpered=True).pin("4", AC_24V_B)',
+        '.pin("4", AC_24V_B).pin(Return, TB2.N, jumpered=True)',
     ],
 )
 def test_a_label_moves_one_pin_out_of_a_jumpered_function(tmp_path: Path, new: str) -> None:
-    _, built = build_text(tmp_path, tumbler((75, R5_8, new)))
+    _, built = build_text(tmp_path, tumbler((113, R5_8, new)))
     assert built.errors == []
     assert "R5-8:4" in printed(built.point("24vac-B").pins)
     assert {"R5-8:1", "R5-8:2", "R5-8:3"} <= set(printed(built.point("0vdc").pins))
@@ -1034,25 +1034,25 @@ def test_a_label_moves_one_pin_out_of_a_jumpered_function(tmp_path: Path, new: s
 
 
 def test_a_jumpered_label_that_a_function_moves_names_the_other_pin(tmp_path: Path) -> None:
-    path, built = build_text(tmp_path, tumbler((75, R5_8, R5_8 + ".pin(Return, AC_24V_B)")))
+    path, built = build_text(tmp_path, tumbler((113, R5_8, R5_8 + ".pin(Return, AC_24V_B)")))
     # The coil returns were moved by a .pin(), not by a row, and the message says so.
     # The two .pin()s make one finding for each pin, with a frame for each .pin().
     pairs = [f for f in built.findings if f.code == "pin-two-points"]
     assert [f.message for f in pairs] == [
-        f"Two .pin()s put R5-8:{n} on 0vdc and on 24vac-B, so it is on neither." for n in "1234"
+        f"Two .pin()s put R5-8:{n} on TB2.N and on 24vac-B, so it is on neither." for n in "1234"
     ]
     assert "linked-apart" not in [f.code for f in built.findings]
-    finding = found(built.findings, "pin-two-points", path, 75)
-    assert [f.where.line for f in finding.frames] == [75, 75]
-    assert [caret_text(finding, i) for i in (0, 1)] == ["DC_0V", "AC_24V_B"]
+    finding = found(built.findings, "pin-two-points", path, 113)
+    assert [f.where.line for f in finding.frames] == [113, 113]
+    assert [caret_text(finding, i) for i in (0, 1)] == ["TB2.N", "AC_24V_B"]
     assert finding.hint == "keep 1 in one .pin() only"
 
 
 def test_a_pin_that_agrees_with_a_symmetric_row_blames_the_other_pin(tmp_path: Path) -> None:
-    edit = (76, "AC_24V_A, jumpered=True)", 'AC_24V_A, jumpered=True).pin("13", DC_24V)')
+    edit = (114, "TB3[2], jumpered=True)", 'TB3[2], jumpered=True).pin("13", DC_24V)')
     path, built = build_text(tmp_path, tumbler(edit))
     assert [f.code for f in built.errors] == ["pin-two-points"]
-    finding = found(built.findings, "pin-two-points", path, 76)
+    finding = found(built.findings, "pin-two-points", path, 114)
     assert finding.message == "R5-8:13 is already on 24vac-A"
     assert caret_text(finding) == "DC_24V"
 
@@ -1097,7 +1097,7 @@ def test_a_pin_lost_in_the_middle_of_a_jumpered_run_cuts_the_rest_off(tmp_path: 
     _, built = build_text(tmp_path, tumbler(CUT))
     cut = [f for f in built.findings if "can't reach" in f.message]
     assert [f.message.rsplit(" ", 1)[1] for f in cut] == ["R5-8:3", "R5-8:4"]
-    assert cut[0].message.endswith("is not on 0vdc, so the jumper can't reach R5-8:3")
+    assert cut[0].message.endswith("is not on TB2.N, so the jumper can't reach R5-8:3")
     assert caret_text(cut[0]) == '"1..4"'
     assert "R5-8:3" not in printed(built.point("0vdc").pins)
     # Links 1-2 and 2-3 are left out because 2 is lost, which the errors already say.
@@ -1116,33 +1116,34 @@ def test_two_as_names_on_one_point_are_sorted(tmp_path: Path) -> None:
 
 
 def test_two_supplies_with_one_name(tmp_path: Path) -> None:
-    path, built = build_text(tmp_path, tumbler((61, 'T1.x1("24vac-A")', 'T1.x1("24vdc")')))
-    finding = found(built.findings, "number-two-points", path, 61)
+    path, built = build_text(tmp_path, tumbler((97, 'T1.x1("24vac-A")', 'T1.x1("24vdc")')))
+    finding = found(built.findings, "number-two-points", path, 96)
     assert finding.message == "The name 24vdc is on two points."
     # A method call that is not in a chain is underlined with its receiver.
-    assert caret_text(finding) == 'T1.x1("24vdc")'
-    assert [f.where.line for f in finding.frames] == [61, 60]
+    assert [caret_text(finding, i) for i in (0, 1)] == ['PWS1.pos("24vdc")', "AC_24V_A"]
+    # The other frame is the row that feeds TB3 from the second supply.
+    assert [f.where.line for f in finding.frames] == [96, 165]
 
 
 def test_a_rail_and_a_supply_with_one_name(tmp_path: Path) -> None:
     text = tumbler(
         (
-            53,
+            84,
             'PE = Rail.earth("PE")',
             'PE = Rail.earth("PE"); (X,) = Rail.supply("24vdc")',
         ),
-        (162, "with power(DC_24V,", "with power(X,"),
+        (198, "with power(TB2.P,", "with power(X,"),
     )
     path, built = build_text(tmp_path, text)
-    finding = found(built.findings, "number-two-points", path, 53)
+    finding = found(built.findings, "number-two-points", path, 84)
     assert finding.message == "The name 24vdc is on two points."
-    assert [f.where.line for f in finding.frames] == [53, 60]
+    assert [f.where.line for f in finding.frames] == [84, 96]
     assert "give each rail and supply output its own name" in finding.hint
 
 
 def test_a_number_written_with_a_rails_name(tmp_path: Path) -> None:
-    path, built = build_text(tmp_path, tumbler((138, 'LS2("2")', 'LS2("0vdc")')))
-    finding = found(built.findings, "number-two-points", path, 138)
+    path, built = build_text(tmp_path, tumbler((174, 'LS2("2")', 'LS2("0vdc")')))
+    finding = found(built.findings, "number-two-points", path, 174)
     assert finding.message == "The number 0vdc is also the name of a rail or supply output."
 
 
@@ -1202,7 +1203,7 @@ def test_a_lock_number_that_a_row_writes_on_another_point(tmp_path: Path) -> Non
 def test_a_fuse_before_a_shared_common(tmp_path: Path) -> None:
     # Y1 is fed through FU2, and Y2 to Y4 straight from 24vdc. All four share V1.
     path, built = build_text(tmp_path, tumbler(*FUSED_COMMON))
-    finding = found(built.findings, "rows-joined", path, 144)
+    finding = found(built.findings, "rows-joined", path, 180)
     assert finding.level == "error"
     assert finding.problem == (
         "These lines come from different points, and PLC1:V1 would connect them."
@@ -1263,7 +1264,8 @@ def test_the_built_project_says_which_point_each_pin_is_on(tmp_path: Path) -> No
     assert r5.points["12"] == horn.id
     assert {p.role for p in r5.parts} == {"Load", "Through"}
     for wire in built.wires:
-        assert name_of(wire.point) == wire.number
+        # A jumper bar has no number.
+        assert wire.number == (None if wire.kind == "bar" else name_of(wire.point))
 
 
 # ── the view that a device type's rule reads ────────────────────────────
@@ -1304,9 +1306,9 @@ def test_a_device_view_lists_the_part_facts_and_the_stated_values(tmp_path: Path
         "Hammond",
         "HPS Imperator control transformer, 50 VA",
     )
-    # C1 is a generic Contactor, whose class states no part.
-    c1 = views["C1"]
-    assert (c1.part, c1.maker, c1.catalog) == (None, None, None)
+    # AS1 is a generic Horn, whose class states no part.
+    as1 = views["AS1"]
+    assert (as1.part, as1.maker, as1.catalog) == (None, None, None)
     # T1's va=50 is one of the values that its declaration states.
     assert t1.values == tuple(project.device("T1").values)
     assert any(v.keyword == "va" for v in t1.values)

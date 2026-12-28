@@ -193,14 +193,26 @@ def test_each_block_has_one_rail_for_a_return(text: str, style: Style) -> None:
 def test_the_loads_of_every_page_stand_in_line_and_the_band_holds_only_names_lists_and_comments(
     example: BuiltProject,
 ) -> None:
-    loads: set[float] = set()
+    """The loads of all pages stand in one line, and those with a terminal before the rail in another.
+
+    Sheet 8 of Tumbler has the longest circuit. It reaches past the foot, so its page keeps its own
+    length.
+    """
+    loads: dict[bool, set[float]] = {}
+    long = {"8"} if example.project == "Tumbler" else set()
     for page in package(example, STYLE).pages:
         found = page.placed
         ends = [i for i, g in enumerate(found.grid.glyphs) if g.column == found.grid.end]
         if not ends:
             continue
-        assert rail(found) == pytest.approx(foot(STYLE))
-        loads.add(round(found.columns[found.grid.end].end, 6))
+        if page.label in long:
+            assert rail(found) > foot(STYLE)
+        else:
+            assert rail(found) == pytest.approx(foot(STYLE))
+            # A return that lands on a terminal has the terminal between the load and the rail.
+            between = any(found.grid.end < g.column < found.grid.rail for g in found.grid.glyphs)
+            end = round(found.columns[found.grid.end].end, 6)
+            loads.setdefault(between, set()).add(end)
         for glyph, sym in zip(found.grid.glyphs, found.glyphs, strict=True):
             if glyph.kind not in NAME_KINDS:
                 assert sym.box.y + sym.box.h < rail(found)
@@ -218,7 +230,7 @@ def test_the_loads_of_every_page_stand_in_line_and_the_band_holds_only_names_lis
             default=0.0,
         )
         assert lowest < rail(found) + 4 * STYLE.grid
-    assert len(loads) == 1
+    assert loads and all(len(places) == 1 for places in loads.values())
 
 
 # ── The returns of one block ──────────────────────────────────────────

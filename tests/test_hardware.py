@@ -211,13 +211,10 @@ with Location("Main"):
 # The labels that the Tumbler PDF prints for the devices of its stand-in classes, and the
 # tag in GENERICS of the generic type that each stand-in relabels.
 TUMBLER_PRINTS = {
-    "CB1": ("CB1", {"poles": ("1L1", "2T1", "3L2", "4T2", "5L3", "6T3")}),
     "FU1": ("FU1", {"poles": ("1L1", "2T1")}),
-    "R4": ("R1", {"coil": ("A1", "A2"), "contact": ("1", "2")}),
     "LS1": ("LS1", {"contact": ("1", "2")}),
     "TS1": ("TS1", {"contact": ("1", "2")}),
     "TH1": ("TH1", {"junction": ("1", "2")}),
-    "HMI1": ("HMI1", {"power": ("1", "2"), "ethernet": ("ETH",), "": ("3",)}),
     "MTR1": ("MTR1", {"windings": ("U", "V", "W"), "": ("E",)}),
 }
 
@@ -290,20 +287,27 @@ def test_a_stand_in_of_tumbler_changes_only_the_labels_of_its_type(
     assert (device.drawn_as, device.moves) == (generic.drawn_as, generic.moves)
 
 
-# The labels that the Tumbler PDF prints on PWS1 and T1, sheet 2, whose part classes list them.
+# The labels of the devices of Tumbler that have a part class. The labels of PWS1, T1 and CB1 are
+# those that the PDF prints on sheet 2. The PDF prints 1 and 2 on R4's contact and 1, 2 and 3 on
+# HMI1. The relay and the HMI in the box of the 480 V machine have other marks, so tumbler.py uses
+# those.
 PART_CLASS_PRINTS = {
     "PWS1": {"input": ("L1", "L2", "L3"), "pos": ("+",), "neg": ("-",), "": ("PE",)},
     "T1": {
         "primary": ("480v-3", "H1"),
         "x1": ("X1-1",),
         "x2": ("24v-3",),
-        "": ("240v-7", "2", "115v-4"),
+        # The PDF doesn't draw the 208 V tap, which is on the maker's sheet.
+        "": ("240v-7", "208v-2", "2", "115v-4"),
     },
+    "CB1": {"poles": ("1L1", "2T1", "3L2", "4T2", "5L3", "6T3")},
+    "R4": {"coil": ("A1", "A2"), "contact": ("11", "14", "12")},
+    "HMI1": {"power": ("+", "-"), "ethernet": ("ETH",), "": ("PF", "GND")},
 }
 
 
 @pytest.mark.parametrize("tag", PART_CLASS_PRINTS)
-def test_a_part_class_of_tumbler_prints_the_labels_of_the_pdf(
+def test_a_part_class_of_tumbler_prints_the_labels_of_its_part(
     tumbler: dict[str, BuiltDevice], tag: str
 ) -> None:
     assert labels(tumbler[tag]) == PART_CLASS_PRINTS[tag]
@@ -320,11 +324,11 @@ def built_text(tmp_path: Path, text: str) -> ferrule.BuiltProject:
     [
         ("480vac", "24vac", {"primary": ("480v-3", "H1"), "x1": ("X1-1",), "x2": ("24v-3",)}),
         ("240vac", "115vac", {"primary": ("240v-7", "H1"), "x1": ("X1-1",), "x2": ("115v-4",)}),
-        ("208vac", "24vac", {"primary": ("2", "H1"), "x1": ("X1-1",), "x2": ("24v-3",)}),
+        ("208vac", "24vac", {"primary": ("208v-2", "H1"), "x1": ("X1-1",), "x2": ("24v-3",)}),
         # The sheet's rows give each tap several voltages, and the title says 120 and 25 V.
         ("460vac", "120vac", {"primary": ("480v-3", "H1"), "x1": ("X1-1",), "x2": ("115v-4",)}),
         ("220vac", "25vac", {"primary": ("240v-7", "H1"), "x1": ("X1-1",), "x2": ("24v-3",)}),
-        ("200vac", "23vac", {"primary": ("2", "H1"), "x1": ("X1-1",), "x2": ("24v-3",)}),
+        ("200vac", "23vac", {"primary": ("208v-2", "H1"), "x1": ("X1-1",), "x2": ("24v-3",)}),
     ],
 )
 def test_a_part_class_with_taps_lands_each_voltage_on_its_tap(
@@ -338,7 +342,7 @@ def test_a_part_class_with_taps_lands_each_voltage_on_its_tap(
     )
     (device,) = built_text(tmp_path, text).devices
     used = {pin for pins in printed.values() for pin in pins}
-    spare = ("240v-7", "480v-3", "H1", "X1-1", "2", "24v-3", "115v-4")
+    spare = ("240v-7", "480v-3", "208v-2", "H1", "X1-1", "2", "24v-3", "115v-4")
     assert labels(device) == printed | {"": tuple(p for p in spare if p not in used)}
 
 

@@ -20,6 +20,7 @@ from test_banks import loads
 from test_build import build_text
 from test_resolve import reverse, shuffle
 from test_strips import build_any
+from test_wirelist import without_supply_terminals
 from texts import without_ratings
 
 import ferrule
@@ -30,6 +31,7 @@ from ferrule.fieldlist import field_list, field_list_csv
 from ferrule.grid.page import package
 from ferrule.iolist import COLUMNS as IO_COLUMNS
 from ferrule.iolist import io_list, io_list_csv
+from ferrule.project import RecordedProject
 from ferrule.terminallist import COLUMNS as TERMINAL_COLUMNS
 from ferrule.terminallist import terminal_list, terminal_list_csv
 from ferrule.wirelist import wire_list
@@ -56,10 +58,46 @@ def pump() -> BuiltProject:
 def test_tumbler_terminal_list_holds_the_wires_of_the_strip_tables(tumbler: BuiltProject) -> None:
     main, hmi = "MainPanel", "HMIPanel"
     assert [row[:5] for row in terminal_list(tumbler)] == [
-        # TB1 to TB3 list no terminals, and no row names them (README).
-        ("TB1", main, "", "", ""),
-        ("TB2", main, "", "", ""),
-        ("TB3", main, "", "", ""),
+        # ferrule numbers TB1, TB2 and TB3. The PDF doesn't say which wire is on which terminal. The
+        # feeder and CB1 on TB1 are as in the box of the 480 V machine (README). The box doesn't show
+        # which wire of 24vac-A is on which terminal, so TB3-2 for R5-8 is a choice of tumbler.py. The
+        # build picks the terminal of each other wire.
+        ("TB1", main, "1", "L1", "C2:1L1"),
+        ("TB1", main, "1", "L1", "CB1:1L1"),
+        ("TB1", main, "2", "L1", "C1:1L1"),
+        ("TB1", main, "2", "L1", "L1"),
+        ("TB1", main, "3", "L2", "C2:3L2"),
+        ("TB1", main, "3", "L2", "CB1:3L2"),
+        ("TB1", main, "4", "L2", "C1:3L2"),
+        ("TB1", main, "4", "L2", "L2"),
+        ("TB1", main, "5", "L3", "C2:5L3"),
+        ("TB1", main, "5", "L3", "CB1:5L3"),
+        ("TB1", main, "6", "L3", "C1:5L3"),
+        ("TB1", main, "6", "L3", "L3"),
+        ("TB2", main, "1", "24vdc", "24vdc"),
+        ("TB2", main, "1", "24vdc", "FU1:1L1"),
+        ("TB2", main, "2", "24vdc", "LS4:BN"),
+        ("TB2", main, "2", "24vdc", "PLC1:V1"),
+        ("TB2", main, "3", "24vdc", "R5-8:16"),
+        ("TB2", main, "3", "24vdc", "TB5:1"),
+        ("TB2", main, "4", "24vdc", "PLC1:V2"),
+        ("TB2", main, "4", "24vdc", "R4:11"),
+        ("TB2", main, "5", "24vdc", "C1:53"),
+        ("TB2", main, "6", "24vdc", "C2:53"),
+        ("TB2", main, "7", "0vdc", "0vdc"),
+        ("TB2", main, "7", "0vdc", "TB5:2"),
+        ("TB2", main, "8", "0vdc", "LS4:BU"),
+        ("TB2", main, "8", "0vdc", "PLC1:C0"),
+        ("TB2", main, "9", "0vdc", "PLC1:C1"),
+        ("TB2", main, "9", "0vdc", "R5-8:1"),
+        ("TB2", main, "10", "0vdc", "PLC1:C2"),
+        ("TB3", main, "1", "24vac-A", "24vac-A"),
+        ("TB3", main, "2", "24vac-A", "R5-8:15"),
+        ("TB3", main, "3", "24vac-B", "24vac-B"),
+        ("TB3", main, "3", "24vac-B", "R3:A2"),
+        ("TB3", main, "4", "24vac-B", "C1:A2"),
+        ("TB3", main, "5", "24vac-B", "C2:A2"),
+        ("TB3", main, "6", "24vac-B", "R4:A2"),
         # Sheet 8: 15, 24, 25 and 26 on TB4. Three wires land on TB4-2.
         ("TB4", main, "1", "15", "LS3:1"),
         ("TB4", main, "1", "15", "R5-8:11"),
@@ -70,28 +108,43 @@ def test_tumbler_terminal_list_holds_the_wires_of_the_strip_tables(tumbler: Buil
         ("TB4", main, "3", "25", "TS1:1"),
         ("TB4", main, "4", "26", "TS1:2"),
         ("TB4", main, "4", "26", "TS2:1"),
-        # Sheet 7: 24vdc on TB5-1 and 16 on TB5-4. No row lands on the bank N yet (README).
-        ("TB5", hmi, "1", "24vdc", "24vdc"),
-        ("TB5", hmi, "1", "24vdc", "HMI1:1"),
-        ("TB5", hmi, "2", "", "spare"),
-        ("TB5", hmi, "3", "", "spare"),
+        # Sheet 7: 24vdc on TB5-1 and 16 on TB5-4. The ground blocks, and AS1's 0 V on TB5-3, are as
+        # in the box (README).
+        ("TB5", hmi, "PE1", "PE", "HMI1:GND"),
+        ("TB5", hmi, "PE1", "PE", "PE"),
+        ("TB5", hmi, "PE2", "", "spare"),
+        ("TB5", hmi, "1", "24vdc", "HMI1:+"),
+        ("TB5", hmi, "1", "24vdc", "TB2:3"),
+        ("TB5", hmi, "2", "0vdc", "HMI1:-"),
+        ("TB5", hmi, "2", "0vdc", "TB2:7"),
+        ("TB5", hmi, "3", "0vdc", "AS1:A2"),
         ("TB5", hmi, "4", "16", "AS1:A1"),
         ("TB5", hmi, "4", "16", "R5-8:12"),
     ]
-    # README, "TB5-2 and TB5-3": the two are jumpered, though no wire lands on them yet. The bank N
-    # is TB5's only bank, so these are the only bars.
-    assert [(row[0], row[2], row[5]) for row in terminal_list(tumbler) if row[5]] == [
-        ("TB5", "2", "to TB5:3"),
-        ("TB5", "3", "to TB5:2"),
-    ]
+    # README, "Terminals": the terminals of one wire are a bank with a jumper.
+    bars = {row[0] + ":" + row[2]: row[5] for row in terminal_list(tumbler) if row[5]}
+    assert bars == {
+        **{"TB1:1": "to TB1:2", "TB1:2": "to TB1:1"},
+        **{"TB1:3": "to TB1:4", "TB1:4": "to TB1:3"},
+        **{"TB1:5": "to TB1:6", "TB1:6": "to TB1:5"},
+        **{"TB2:1": "to TB2:2", "TB2:6": "to TB2:5"},
+        **{f"TB2:{n}": f"to TB2:{n - 1}, TB2:{n + 1}" for n in range(2, 6)},
+        **{"TB2:7": "to TB2:8", "TB2:10": "to TB2:9"},
+        **{f"TB2:{n}": f"to TB2:{n - 1}, TB2:{n + 1}" for n in (8, 9)},
+        **{"TB3:1": "to TB3:2", "TB3:2": "to TB3:1"},
+        **{"TB3:3": "to TB3:4", "TB3:6": "to TB3:5"},
+        **{f"TB3:{n}": f"to TB3:{n - 1}, TB3:{n + 1}" for n in (4, 5)},
+        **{"TB5:2": "to TB5:3", "TB5:3": "to TB5:2"},
+    }
 
 
 def test_the_terminal_list_shows_a_bar_wherever_the_bom_orders_one(tumbler: BuiltProject) -> None:
     barred = {row[0] + ":" + row[2] for row in terminal_list(tumbler) if row[5]}
     ordered = {row[5] for row in bom(tumbler) if row[1] == "Jumper bars"}
-    # The BOM orders the bars of TB5:N, and the terminal list names them on TB5-2 and TB5-3.
-    assert ordered == {"TB5:N"}
-    assert barred == {"TB5:2", "TB5:3"}
+    assert ordered == {*("TB1:L1", "TB1:L2", "TB1:L3", "TB2:P", "TB2:N", "TB3:A", "TB3:B", "TB5:N")}
+    assert barred == {
+        f"{strip.tag}:{t.marking}" for strip in tumbler.strips for t in strip.terminals if t.bank
+    }
 
 
 def test_the_pump_has_no_strip_so_its_terminal_list_is_the_header(pump: BuiltProject) -> None:
@@ -455,14 +508,14 @@ def test_tumbler_field_list_holds_a_wire_to_a_rail_only_where_it_leaves_the_main
     tumbler: BuiltProject,
 ) -> None:
     # PE and L1 to L3 are mounted in the main panel, so a wire to them from a pin there, such
-    # as PWS1:PE or CB1:1L1, stays in the panel. The earth leads of the motors and of HMI1 leave it.
+    # as PWS1:PE or CB1:1L1, stays in the panel. The earth leads of the motors and of TB5 leave it.
     rows = field_list(tumbler)
     assert [r for r in rows if not r[5]] == []
     assert {(r[0], r[1], r[4], r[5]) for r in rows if r[2] in ("PE", "L1", "L2", "L3")} == {
-        ("HMIPanel", "HMI1:3", "PE", "MainPanel"),
+        ("HMIPanel", "TB5:PE1", "PE", "MainPanel"),
         ("Tumbler", "MTR1:E", "PE", "MainPanel"),
         ("Tumbler", "MTR2:E", "PE", "MainPanel"),
-        ("MainPanel", "PE", "HMI1:3", "HMIPanel"),
+        ("MainPanel", "PE", "TB5:PE1", "HMIPanel"),
         ("MainPanel", "PE", "MTR1:E", "Tumbler"),
         ("MainPanel", "PE", "MTR2:E", "Tumbler"),
     }
@@ -485,16 +538,16 @@ def test_tumbler_field_list_holds_each_wire_from_the_main_panel_to_the_machine(
         ("PE", "PE", "MTR1:E"),
         ("PE", "PE", "MTR2:E"),
         # Sheet 4: the inputs, FU1 at the machine, and LS4's three leads.
-        ("24vdc", "24vdc", "FU1:1L1"),
+        ("24vdc", "TB2:1", "FU1:1L1"),
         ("1", "PLC1:X1", "LS1:2"),
         ("2", "PLC1:X2", "LS2:2"),
-        ("24vdc", "24vdc", "LS4:BN"),
+        ("24vdc", "TB2:2", "LS4:BN"),
         ("4", "PLC1:X4", "LS4:BK"),
-        ("0vdc", "0vdc", "LS4:BU"),
+        ("0vdc", "TB2:8", "LS4:BU"),
         # Sheet 5: the thermocouple.
         ("22", "AI2:TC1+", "TH1:1"),
         ("21", "AI2:TC1-", "TH1:2"),
-        # Sheet 8: the burner loop through TB4, and R3 and SV1 on 24vac-B.
+        # Sheet 8: the burner loop through TB4, and the return of R3 and SV1 on 24vac-B.
         ("15", "TB4:1", "LS3:1"),
         ("24", "TB4:2", "LS3:2"),
         ("24", "TB4:2", "MTR2:1"),
@@ -502,19 +555,18 @@ def test_tumbler_field_list_holds_each_wire_from_the_main_panel_to_the_machine(
         ("25", "TB4:3", "TS1:1"),
         ("26", "TB4:4", "TS1:2"),
         ("26", "TB4:4", "TS2:1"),
-        ("24vac-B", "24vac-B", "R3:A2"),
-        ("24vac-B", "24vac-B", "SV1:2"),
+        ("24vac-B", "TB3:3", "R3:A2"),
     }
 
 
 def test_tumbler_field_list_of_the_hmi_panel(tumbler: BuiltProject) -> None:
-    # Sheet 7. 0vdc and 24vdc are PWS1's outputs. PE is mounted in the main panel.
+    # Sheet 7, with the wires of the box of the 480 V machine. PE is mounted in the main panel.
+    dc = "C1, C2, PLC1, PWS1, R4, R8", "Rotate, Blower, PLC, SailRelay"
     assert [r for r in field_list(tumbler) if r[0] == "HMIPanel"] == [
-        ("HMIPanel", "AS1:A2", "0vdc", "", "0vdc", "MainPanel", "PWS1", ""),
-        ("HMIPanel", "HMI1:2", "0vdc", "", "0vdc", "MainPanel", "PWS1", ""),
-        ("HMIPanel", "HMI1:3", "PE", "", "PE", "MainPanel", "", ""),
-        ("HMIPanel", "TB5:1", "24vdc", "", "24vdc", "MainPanel", "PWS1", ""),
+        ("HMIPanel", "TB5:1", "24vdc", "", "TB2:3", "MainPanel", *dc),
+        ("HMIPanel", "TB5:2", "0vdc", "", "TB2:7", "MainPanel", "PLC1, PWS1, R5", "PLC"),
         ("HMIPanel", "TB5:4", "16", "", "R5-8:12", "MainPanel", "R8", ""),
+        ("HMIPanel", "TB5:PE1", "PE", "", "PE", "MainPanel", "", ""),
     ]
 
 
@@ -729,16 +781,15 @@ def test_tumbler_wires_keep_their_sheet_and_a_declared_wire_gets_the_page_that_d
         ("PE", "PWS1:PE"): "2",
         ("PE", "MTR1:E"): "2",
         ("PE", "MTR2:E"): "2",
-        ("0vdc", "PLC1:C1"): "4",
-        ("0vdc", "PLC1:C2"): "4",
-        ("0vdc", "PLC1:C0"): "4",
+        ("TB2:9", "PLC1:C1"): "4",
+        ("TB2:10", "PLC1:C2"): "4",
+        ("TB2:8", "PLC1:C0"): "4",
         ("0vdc", "PLC1:0V"): "4",
-        ("24vdc", "PLC1:V2"): "4",
+        ("TB2:4", "PLC1:V2"): "4",
         ("24vdc", "PLC1:24vdc"): "4",
         ("PE", "PLC1:GRD"): "4",
-        ("0vdc", "R5-8:1"): "4",
-        ("0vdc", "LS4:BU"): "4",
-        ("PE", "HMI1:3"): "7",
+        ("TB2:9", "R5-8:1"): "4",
+        ("TB2:8", "LS4:BU"): "4",
     }
 
 
@@ -785,15 +836,27 @@ def test_the_lists_do_not_change_when_a_drawing_is_reordered(tmp_path: Path) -> 
     assert io_list(again) == io_list(first)
 
 
-def test_the_lists_do_not_change_when_the_file_is_reordered() -> None:
+def test_the_lists_do_not_change_when_the_file_is_reordered(tmp_path: Path) -> None:
     def lists(built: BuiltProject) -> tuple[object, ...]:
         return terminal_list(built), field_list(built), io_list(built)
 
-    first = lists(ferrule.build(ferrule.record(TUMBLER), lock=NO_LOCK))
+    path = tmp_path / "tumbler.py"
+    path.write_text(TUMBLER.read_text(encoding="utf-8"), encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    # The order may change which terminal of a bank a wire gets, until the lock holds it.
+    ferrule.write_lock(built)
+    first = lists(built)
     for seed in (None, 3):
-        project = ferrule.record(TUMBLER)
-        project = reverse(project) if seed is None else shuffle(project, seed)
-        assert lists(ferrule.build(project, lock=NO_LOCK)) == first
+
+        def again(seed: int | None = seed) -> RecordedProject:
+            project = ferrule.record(path)
+            return reverse(project) if seed is None else shuffle(project, seed)
+
+        assert lists(ferrule.build(again())) == first
+        # Without the lock, only the terminals of the supplies may differ.
+        free = ferrule.build(again(), lock=NO_LOCK)
+        assert sorted(without_supply_terminals(free)) == sorted(without_supply_terminals(built))
+        assert io_list(free) == io_list(built)
 
 
 def test_a_build_with_an_error_marks_each_list_not_clean(tmp_path: Path) -> None:

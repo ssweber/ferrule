@@ -302,7 +302,9 @@ def codes(found: Package) -> list[str]:
 
 
 def test_the_tables_of_tumbler_have_what_the_pdf_prints(tmp_path: Path) -> None:
-    text = TUMBLER.read_text("utf-8").replace("show=[TB1, TB2, TB3]", "show=[TB1, TB4, TB5]")
+    text = TUMBLER.read_text("utf-8").replace(
+        "show=[TB1, TB2, TB3]", "show=[TB1, TB2, TB3, TB4, TB5]"
+    )
     assert "TB4, TB5]" in text
     _, built = build_all(tmp_path, text)
     found = package(built)
@@ -314,15 +316,29 @@ def test_the_tables_of_tumbler_have_what_the_pdf_prints(tmp_path: Path) -> None:
     assert numbers == {"1": {"15"}, "2": {"24"}, "3": {"25"}, "4": {"26"}}
     assert main.joined == set()
     # Sheet 7 prints the table of the strip in the HMI panel, TB1 there and TB5 here: 24vdc on 1,
-    # a jumper from 2 to 3, and 16 on 4 with AS1 - A1 inside and R5-8 - 12 outside. No row of the
-    # transcription lands on 2 and 3 yet (examples/tumbler/README.md).
+    # a jumper from 2 to 3, and 16 on 4 with AS1 - A1 inside and R5-8 - 12 outside.
     panel_strip = assert_as_listed(built, found, "TB5")
     assert {number for _, number, _ in panel_strip.wires["1"]} == {"24vdc"}
     assert panel_strip.joined == {frozenset("23")}
     assert panel_strip.wires["4"] == [("in", "16", "AS1:A1"), ("out", "16", "R5-8:12")]
-    assert panel_strip.stops == [0, 4]
-    # Sheet 3 has the terminals of TB1, and the transcription doesn't.
-    assert read(found, "TB1").says == ["no terminals declared"]
+    # The PDF puts AS1's 0 V on terminal 2. In the box of the 480 V machine it is on 3, and the
+    # cable and HMI1 are on 2. The box has two ground blocks that the PDF doesn't, so the strip
+    # has six blocks between its end stops, and not four.
+    assert panel_strip.wires["2"] == [("in", "0vdc", "HMI1:-"), ("out", "0vdc", "TB2:7")]
+    assert panel_strip.wires["3"] == [("in", "0vdc", "AS1:A2")]
+    assert list(panel_strip.wires) == ["PE1", "PE2", "1", "2", "3", "4"]
+    assert panel_strip.stops == [0, 6]
+    # Sheet 3 prints the terminals of TB1, TB2 and TB3 in this order, with other numbers. It has
+    # four empty terminals on TB2 too, which are not in the box.
+    rows = {tag: assert_as_listed(built, found, tag) for tag in ("TB1", "TB2", "TB3")}
+    assert {tag: " ".join(table.wires) for tag, table in rows.items()} == {
+        "TB1": "1 2 3 4 5 6",
+        "TB2": "1 2 3 4 5 6 7 8 9 10",
+        "TB3": "1 2 3 4 5 6",
+    }
+    # Each group has a jumper, so a table has one less pair than terminals for each group.
+    assert [len(table.joined) for table in rows.values()] == [3, 8, 4]
+    assert rows["TB1"].joined == {frozenset(p) for p in (("1", "2"), ("3", "4"), ("5", "6"))}
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -575,3 +591,77 @@ def test_the_build_writes_the_tables_in_the_svg_and_the_pdf(tmp_path: Path) -> N
     assert "X4 (continued)" in pdf.pages[3].extract_text()
     listed_rows = (tmp_path / "panel.terminals.csv").read_text("utf-8").splitlines()
     assert 'X2,Panel,3,,spare,"to X2:2, X2:4"' in listed_rows
+
+
+BANKED_HEAD = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import ADC_782_2C_24D, ADC_782_2C_SKT, RS4N_DE
+from ferrule.hardware.generic import *
+
+class Prox18(Sensor, connector=M12_4):
+    part = "PROX18"
+class M12Cord(Cordset, connector=M12_4):
+    part = "CD12"
+
+Project("Bank")
+P, M = Rail.supply("P", neutral="M", volts="24vdc")
+with Location("Panel"):
+    TB1 = Strip("TB1", A=Bank(4), B=Bank(4))
+    H1 = PilotLight("H1", color="red")
+"""
+# Drawings where the row draws a wire of a bank at another end than the wire has. The contact of a
+# relay in a socket is drawn between its own ends. The wires of a sensor with a cordset end at the
+# leads of the cordset, and those of an ice-cube relay at the screws of its socket.
+BANKED = {
+    "a relay in a module": """\
+    K = RS4N_DE("K", relays="R1..R4").pin(Return, M).spare("ch[2]", "ch[3]", "ch[4]")
+    R1, R2, R3, R4 = list(K.relays)
+with Sheet("Rows"):
+    with power(P, M): feed((TB1.A, TB1.B))
+    with power(P):
+        for each in (R1, R2, R3, R4): load(each)
+    with power(TB1.A):
+        with wire(R1("16")) as LIT: ...
+    with power(LIT, ret=TB1.B): load(H1)
+""",
+    "a sensor with a cordset": """\
+    R1 = ControlRelay("R1").spare("contact")
+    PX1 = Prox18("PX1").mount(M12Cord())
+    H1.spare()
+with Sheet("Rows"):
+    with power(P, M): feed((TB1.A, TB1.B))
+    with power(TB1.A, ret=TB1.B), wire(PX1): load(R1)
+""",
+    "an ice-cube relay": """\
+    CR1 = ADC_782_2C_24D("CR1").mount(ADC_782_2C_SKT()).spare("contact[2]")
+with Sheet("Rows"):
+    with power(P, M): feed((TB1.A, TB1.B))
+    with power(TB1.A, ret=TB1.B):
+        load(CR1)
+        with wire(CR1.contact[1]): load(H1)
+""",
+}
+
+
+@pytest.mark.parametrize("drawing", BANKED)
+@pytest.mark.parametrize("name", STYLES)
+def test_a_bank_at_the_head_of_a_rail_prints_a_terminal_and_numbers_no_line(
+    tmp_path: Path, name: str, drawing: str
+) -> None:
+    text = BANKED_HEAD + BANKED[drawing] + 'with Sheet("Strip", show=[TB1]): ...\n'
+    _, built = build_all(tmp_path, text)
+    assert not built.errors, built.errors
+    found = package(built, STYLES[name])
+    assert found.findings == ()
+    rows = found.page("2")
+    prints = [text.text for text in printed_on(draw(built, rows))]
+    assert not [text for text in prints if re.match("TB1[:-][AB]", text)]
+    # The table refers to each terminal that a wire of the rows ends at, and to no bank.
+    ends = {str(end) for wire in built.wires for end in (wire.start, wire.end)}
+    used = {end.removeprefix("TB1:") for end in ends if end.startswith("TB1:")}
+    refs = read(found, "TB1").refs
+    assert {marking for marking, each in refs.items() if each and "(not drawn)" not in each} == used
+    if STYLES[name].border != "zones":
+        cited = {line for each in refs.values() for ref in each for _, _, line in cites(ref)}
+        cited |= {line for text in prints for _, _, line in cites(text)}
+        assert set(rows.lines) == cited
