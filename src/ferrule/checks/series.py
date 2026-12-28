@@ -49,8 +49,12 @@ def not_fed(model: Model, node: int, at: Frame, hint: Words) -> Finding | None:
         return None
     if level == "warning":
         relays = [(way.rec, way.rec.relay_of(way.part)) for way in ways]
-        names = {py_name(rec.tag) if relay is None else relay.text for rec, relay in relays}
-        at = replace(at, label=f"{at.label}, and it joins {joined(sorted(names, key=name_order))}")
+        found = {py_name(rec.tag) if relay is None else relay.text for rec, relay in relays}
+        names = sorted(found, key=name_order)
+        if len(names) > 4:
+            # A bar can join dozens of loads.
+            names[3:] = [f"{len(names) - 3} more"]
+        at = replace(at, label=f"{at.label}, and it joins {joined(names)}")
         on_purpose = "if they are in series or in star on purpose, leave it as it is; "
         hint = Hint(on_purpose, "otherwise it needs a line or a return: ", hint)
     return finding("not-fed", at, hint=hint, level=level)
@@ -76,9 +80,11 @@ def meeting(model: Model, node: int) -> tuple[Level | None, list[Way]]:
       fed, on a supply with no `volts=`, or between the rails of a DC supply
       that has three or more.
 
-    A point that no current passes always has a finding. For None, a source
+    A point that no current can pass always has a finding. For None, a source
     feeds each of two far ends without this point, and the build knows the
-    voltage between them. So current flows from one to the other through here.
+    voltage between them. So with every contact closed, current flows from one
+    to the other through here. The one exception is a capacitor on DC, which
+    counts as a way although it passes no steady current.
     """
     start, found = model.point_of.get(node), _ways(model)
     if start is None or start in found.sources:

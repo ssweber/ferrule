@@ -37,7 +37,7 @@ PA, PB, PC, PM = Rail.supply("PA", "PB", "PC", "PM", volts="24vdc")
 DA, DB, DC, DN = Rail.supply("DA", "DB", "DC", neutral="DN", volts="24vdc")
 PE = Rail.earth("PE")
 with Location("Main"):
-    TB = Strip("TB", S=Terminals(4, wires=4))
+    TB = Strip("TB", S=Terminals(4, wires=5))
 """
 FUSE = 'F1 = Fuse("F1")'
 BREAKERS = "\n".join(f'CB{i} = Breaker("CB{i}", poles=3, amps=20)' for i in (1, 2))
@@ -181,6 +181,14 @@ DRAWINGS: dict[str, tuple[str, list[str], tuple[str, ...]]] = {
         "",
         star("W1", "W2", "W3"),
         ("TB[1]: HTR1, HTR2 and HTR3",),
+    ),
+    "unfed neutral bar, five loads": (
+        "",
+        [
+            *(f"with power(A1, ret=TB[1]): load(H{i})" for i in (1, 2, 3, 4)),
+            "with power(A2, ret=TB[1]): load(CR1)",
+        ],
+        ("TB[1]: CR1, HTR1, HTR2 and 2 more",),
     ),
     "unfed bar, coil with a snubber": (
         snubber(),
