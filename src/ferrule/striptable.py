@@ -224,6 +224,11 @@ class Table:
         return [*dot, Line(jx, above, jx, below, "line")] if above < below else dot
 
 
+def rowed(strip: BuiltStrip, ends: Ends) -> set[NodeId]:
+    """Return each terminal of *strip*, and each full bank, that has a row in its table."""
+    return {each.node for each in landed(strip, ends)}
+
+
 def table(
     strip: BuiltStrip,
     ends: Ends,

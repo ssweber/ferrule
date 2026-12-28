@@ -634,7 +634,12 @@ def _drawn(model: Model, wire: ModelWire, mounted: Mounted) -> tuple[NodeId, Nod
     sensor's pin, such as PX1:BK, as its drawn end (`Mounted.leads`).
     """
     own = model.end_ids(wire)
-    rows = own if wire.drawn is None else (model.id(wire.drawn.a), model.id(wire.drawn.b))
+    # An end on a bank is the terminal that the build picked, as it is on the wire's own ends.
+    rows = (
+        own
+        if wire.drawn is None
+        else (model.end_id(wire, wire.drawn.a), model.end_id(wire, wire.drawn.b))
+    )
 
     def end(row: NodeId, own: NodeId) -> NodeId:
         return own if mounted.lands.get(row) == own else mounted.leads.get(row, row)

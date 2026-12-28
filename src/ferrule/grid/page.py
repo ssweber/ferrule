@@ -802,11 +802,19 @@ def _tables(
     if not any(shown.values()):
         return pages, []
     ends = Ends(built)
+    # The border numbers each line that a reference names. So a bank that has no row of its own in
+    # a table gets no reference, although its name stands at the head of a rail.
+    listed = {
+        node
+        for found in shown.values()
+        for strip in found
+        for node in striptable.rowed(strip, ends)
+    }
     seen: set[xref.Spot] = set()
     drawn: dict[NodeId, str] = {
         node: " ".join(dict.fromkeys(xref.cite(spot, style, seen) for spot in spots))
         for node, spots in _terminal_spots(pages, ends).items()
-        if any(ends.end(node).tag == strip.tag for found in shown.values() for strip in found)
+        if node in listed
     }
     for node in {end for wire in built.wires for end in (wire.start, wire.end)}:
         if isinstance(node, TerminalId | BankId):
