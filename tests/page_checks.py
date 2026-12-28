@@ -256,6 +256,7 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
             else:
                 ends.append((page, end))
     rails = {point.id for point in built.points if point.rails}
+    numbers: dict[NodeId | None, str | None] = {point.id: point.name for point in built.points}
     outputs = source_pins(built)
     points_of = {PinId(d.tag, name): p for d in built.devices for name, p in d.points.items()}
     homes: dict[BuiltPointRef, int] = {}
@@ -310,13 +311,14 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
         ]
         name = end.text.partition(" / ")[0]
         if glyph is not None and glyph.kind in ("rail", "arrow"):
+            points = {
+                port.point for at in cells_of(glyph) for port in page.placed.grid.cells[at].ports
+            }
+            # A right rail prints the wire number after the `as` name, such as "X1 1".
+            for number in (numbers.get(point) for point in points):
+                name = name.removesuffix(f" {number}")
             names = users.get((page.number, name), set())
             if names and all(homes.get(each, page.number) != page.number for each in names):
-                points = {
-                    port.point
-                    for at in cells_of(glyph)
-                    for port in page.placed.grid.cells[at].ports
-                }
                 refs_to = [each for each in names if points & set(each.points)]
                 # The name gives the place, so the pins that it lists give no other.
                 due = [({homes[each]}, each.points[0], name) for each in refs_to]

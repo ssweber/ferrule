@@ -97,6 +97,12 @@ ONE_PIN = {
         + B
         + "    with power(L, ret=X), wire(LS3): load(R2)\n"
     ),
+    "a right rail that is an as name after a terminal": (
+        A
+        + "    with power(N), wire(LS1, TB[1]) as X: ...\n"
+        + B
+        + "    with power(L, ret=X), wire(LS3): load(R2)\n"
+    ),
 }
 """Drawings with one name on sheet B that stands for a place on sheet A."""
 
