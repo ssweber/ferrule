@@ -23,6 +23,7 @@ from ferrule.checks.grounding import (
     shorted_bonds,
     shorts_on_earth,
 )
+from ferrule.checks.series import reach
 from ferrule.connect import Connection, Node, groups
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.grammar import code_of
@@ -587,10 +588,10 @@ def fed_by_itself(model: Model) -> list[Finding]:
             step(c.b, c.a)
     for _, start, end in col.passes:
         step(start, end)
-    live = _reach(after, {n.index for n in col.nodes if n.source} | col.unresolved)
+    live = reach(after, {n.index for n in col.nodes if n.source} | col.unresolved)
     starts = {id(el) for el in col.starts}
     dead = [(el, a, b) for el, a, b in col.passes if id(el) in starts and a not in live]
-    feeds = [_reach(after, {b}) for _, _, b in dead]
+    feeds = [reach(after, {b}) for _, _, b in dead]
     rings: list[tuple[int, int]] = []
     own: dict[int, int] = {}
     for i, (el, start, _) in enumerate(dead):
@@ -618,18 +619,6 @@ def fed_by_itself(model: Model) -> list[Finding]:
             )
         )
     return found
-
-
-def _reach(after: dict[int, set[int]], start: set[int]) -> set[int]:
-    """Return the nodes that the steps in *after* lead to from *start*, with *start*."""
-    seen = set(start)
-    queue = list(start)
-    while queue:
-        for node in after.get(queue.pop(), ()):
-            if node not in seen:
-                seen.add(node)
-                queue.append(node)
-    return seen
 
 
 def _first_where(model: Model, point: int) -> Where:
