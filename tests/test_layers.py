@@ -303,7 +303,7 @@ def test_every_module_of_the_grid_package_is_layered() -> None:
 # that needs one, `undrawn_ends()` finds the wire.
 # The claims read only the build. The check does not import them, because a mistake in the claims
 # would then hide the fault that it makes on a page. `grid.asked` tells the check what a sheet asks
-# for, and it does not import them either. It reads the build and no cell.
+# for, and it does not import them either. It asks for what the build says, and never for a cell.
 # The cut reads the cells and the nets, and nothing of the composer either.
 GRID = {
     "grid": set(),

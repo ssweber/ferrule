@@ -6,9 +6,10 @@ where each row goes on from each of its pins. `users(sheet, screws)` returns
 the blocks from a bank whose rows use each terminal of the bank.
 
 `ferrule.grid.nets` compares the pages with both. Its docstring states each
-rule that decides what a sheet asks for. This module reads no grid, and it
-never reads `ferrule.grid.claims`, because a mistake there would then hide
-the fault that it makes on a page.
+rule that decides what a sheet asks for. `asks()` and `users()` read no grid,
+and only `Users.block()` takes a port of a page, to look it up. This module
+never reads `ferrule.grid.claims`, because a mistake there would then hide the
+fault that it makes on a page.
 """
 
 from __future__ import annotations

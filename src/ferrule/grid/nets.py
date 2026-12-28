@@ -91,11 +91,11 @@ arrow that the sheet draws as one page. Each fault is one of these:
   starts at a bank can have a symbol of its own for the terminal. The rules
   for terminal symbols follow the rules for a page cut.
 
-A sheet asks its pages for each of these. `ferrule.grid.asked` reads most of
-them from the build. A sheet asks for no name and no pin of the source of a
-block that starts no line, because `check_pages()` reads the build through
-`ferrule.grid.started`, and through `ferrule.grid.joined` where the rows of
-the pages are joined:
+`check_pages()` reads the build through `ferrule.grid.started`, and through
+`ferrule.grid.joined` where the rows of the pages are joined. So a sheet asks
+for no name and no pin of the source of a block that starts no line.
+`ferrule.grid.asked` reads most of what a sheet asks for from the build. A
+sheet asks its pages for each of these:
 
 - A cell for each pin that a header, a `load()`, a `sense()` or a
   `feed()` names: the first and the last pin of each line of a part, and
