@@ -13,6 +13,7 @@ from ferrule.opened import paths_in
 from ferrule.parts import Load, Part, Through, own_power
 from ferrule.project import DeviceRec, py_name
 from ferrule.resolve import Model, is_bond
+from ferrule.view import resistors
 from ferrule.volts import spread as spread_over
 
 Nodes = tuple[int, ...]
@@ -109,7 +110,28 @@ def _line_twice(model: Model, said: Set[tuple[int, str]], unsure: set[int]) -> l
     """
     at, closed, found = model.point_of, paths_in(model).closed, list[Finding]()
     lines = {x for x in net_in(model).lines if x.kind != "minus"}
-    bad = (p for p in model.points if shorted(model, p) or not p.sources and unsure & {*p.nodes})
+    # With a resistor in one line ahead of two reversing contactors, another line gets behind it
+    # when both are closed. So the resistor is no path there, and the load behind it isn't sure.
+    # One across a contact has the same line at both ends, and one between two pins of a load
+    # is a snubber. Neither says anything about the lines.
+    poles = [{at[pin] for pin in pole} for pole in resistors(model).beside]
+    loads = [
+        {at.get(model.collected.pin(rec, pin)) for pin in part.pin_names}
+        for rec in model.project.devices
+        for part in rec.parts.values()
+        if poles and isinstance(part, Load)
+    ]
+    behind = {
+        x
+        for ends in poles
+        if len({closed.get(x) for x in ends}) > 1 and not any(ends <= load for load in loads)
+        for x in ends
+    }
+    bad = (
+        p
+        for p in model.points
+        if shorted(model, p) or not p.sources and (unsure & {*p.nodes} or p.index in behind)
+    )
     doubtful = spread_over(model, {p.index: frozenset({p.index}) for p in bad})
     for rec in model.project.devices:
         for name in (n for n, x in rec.parts.items() if _on_three_lines(x)):

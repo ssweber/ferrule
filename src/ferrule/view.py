@@ -8,14 +8,15 @@ A rule that reads the view can't change what the build resolved.
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Iterable, Mapping, Set
+from collections.abc import Iterable, Iterator, Mapping, Set
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from ferrule.connect import groups
 from ferrule.data import with_tolerances
 from ferrule.findings import Where
-from ferrule.parts import Part, Through
+from ferrule.parts import Load, Part, Through
 from ferrule.project import py_name
 from ferrule.quantities import Value
 
@@ -29,42 +30,32 @@ Side = tuple[int, str, bool]
 """One side of a Through part: the device's index in the project, the part's name, and True
 for the NC side."""
 
+Edge = tuple[int, int, Side, int]
+"""The points of the two ends of a pole, its side, and its place in the part's `poles` and `nc`."""
+
 
 @dataclass(frozen=True)
 class Circuit:
     """The poles of every Through part as links between points, and the points with a source.
 
-    `edges` link the points on the two sides of each pole, with the side of
-    the part that the pole is on. `sources` are the indexes of the points
-    that a rail or a source pin is on.
+    `edges` holds no resistor that is no path (`resistors()`). `sources` are
+    the indexes of the points that a rail or a source pin is on.
     """
 
-    edges: tuple[tuple[int, int, Side], ...]
+    edges: tuple[Edge, ...]
     sources: frozenset[int]
 
     @classmethod
     def of(cls, model: Model, opened: Set[frozenset[int]] = frozenset()) -> Circuit:
         """Return the circuit of *model*, without the poles in *opened*, each written as its two pins."""
-        col = model.collected
-        edges: list[tuple[int, int, Side]] = []
-        for index, rec in enumerate(model.project.devices):
-            for name, part in rec.parts.items():
-                if not isinstance(part, Through):
-                    continue
-                for nc, poles in ((False, part.poles), (True, part.nc)):
-                    for a, b in poles:
-                        x, y = col.pin(rec, a.name), col.pin(rec, b.name)
-                        pa, pb = model.point_of.get(x), model.point_of.get(y)
-                        if pa is None or pb is None or pa == pb:
-                            continue
-                        if frozenset((x, y)) not in opened:
-                            edges.append((pa, pb, (index, name, nc)))
-        return cls(tuple(edges), frozenset(p.index for p in model.points if p.sources))
+        opened = opened | resistors(model).beside
+        edges = tuple(edge for pins, edge in _poles(model) if pins not in opened)
+        return cls(edges, frozenset(p.index for p in model.points if p.sources))
 
     def powered(self, ends: Set[int], opened: Set[Side] = frozenset()) -> bool:
         """Say whether a source reaches every point in *ends* through poles not in *opened*."""
         links: dict[int, list[int]] = {}
-        for a, b, side in self.edges:
+        for a, b, side, _ in self.edges:
             if side not in opened:
                 links.setdefault(a, []).append(b)
                 links.setdefault(b, []).append(a)
@@ -76,6 +67,68 @@ class Circuit:
                     reached.add(nxt)
                     queue.append(nxt)
         return ends <= reached
+
+
+def _poles(model: Model) -> Iterator[tuple[frozenset[int], Edge]]:
+    """Yield the two pins and the edge of each pole that lies between two points."""
+    for index, rec in enumerate(model.project.devices):
+        for name, part in rec.parts.items():
+            if isinstance(part, Through):
+                for i, pole in enumerate((*part.poles, *part.nc)):
+                    pins = [model.collected.pin(rec, pin.name) for pin in pole]
+                    a, b = map(model.point_of.get, pins)
+                    if a is not None and b is not None and a != b:
+                        yield frozenset(pins), (a, b, (index, name, i >= len(part.poles)), i)
+
+
+@dataclass(frozen=True)
+class Resistors:
+    """The poles of resistors that are no path, each as its two pins, and the points past the others."""
+
+    beside: frozenset[frozenset[int]]
+    dropped: frozenset[int]
+
+
+def resistors(model: Model) -> Resistors:
+    """Decide once which poles of `parts.Resistance` are wires, with every contact closed.
+
+    A pole is a wire when one of its ends gets a source only through it. When
+    both ends get one without it, as beside a contact, it is no path. So it
+    shorts nothing. Where either of two poles can be the wire, one across a
+    load comes last, and one with a source at an end comes first. Between two
+    that are equal in both, such as one in each of two ways to a load, the
+    name of the device decides.
+    """
+    if model.resistors is None:
+        at, devices = model.point_of, model.project.devices
+        links, poles = list[tuple[int, int]](), list[tuple[list[int], int, int]]()
+        for pins, (a, b, (index, name, _), _) in _poles(model):
+            if devices[index].parts[name].resists:
+                poles.append((sorted(pins), a, b))
+            else:
+                links.append((a, b))
+        near = groups(links)
+        loads = [
+            {near(at.get(model.collected.pin(rec, pin), -1)) for pin in part.pin_names}
+            for rec in devices
+            for part in rec.parts.values()
+            if poles and isinstance(part, Load)
+        ]
+        # The point -1 stands for every source.
+        links += [(-1, point.index) for point in model.points if point.sources]
+        fed = joined = groups(links)
+        beside = set[frozenset[int]]()
+        for _, _, pins, a, b in sorted(
+            (any({near(a), near(b)} <= x for x in loads), -1 not in (fed(a), fed(b)), pins, a, b)
+            for pins, a, b in poles
+        ):
+            if joined(a) == joined(b):
+                beside.add(frozenset(pins))
+            links.append((a, b))
+            joined = groups(links)
+        dropped = frozenset(x for x in at.values() if joined(x) == -1 != fed(x))
+        model.resistors = Resistors(frozenset(beside), dropped)
+    return model.resistors
 
 
 @dataclass(frozen=True)

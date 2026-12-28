@@ -336,7 +336,7 @@ def _behind(model: Model) -> dict[frozenset[int], set[int]]:
     top = -1
     links: dict[int, set[int]] = {top: set()}
     edges: dict[frozenset[int], tuple[int, int]] = {}
-    for a, b, _ in circuit.edges:
+    for a, b, *_ in circuit.edges:
         x, y = (top if p in circuit.sources else p for p in (a, b))
         if x != y:
             edges[frozenset((a, b))] = (x, y)

@@ -347,7 +347,7 @@ class Meter(Device):
 """
 INDICATOR = 'PI1 = Meter("PI1")'
 # The devices and the row of each loop, and whether the check finds a wrong current and a wrong
-# voltage there. An indicator and a resistor are the same type of part, and a resistor can turn a
+# voltage there. The check looks past an indicator as it does past a resistor, which can turn a
 # voltage into a current.
 SERIES = {
     "an indicator before the card": (INDICATOR, "with wire(PT1, PI1):", True, False),

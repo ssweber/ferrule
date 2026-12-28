@@ -108,6 +108,8 @@ NAMED = {
     "anti-plugging switch": 'SS1 = AntiPluggingSwitch("SS1")',
     "maintained pushbutton": 'PB1 = MaintainedPushbutton("PB1", contacts="NO NC", lamp=True)',
     "reactor": 'LR1 = Reactor("LR1", poles=3)',
+    "resistor": 'R1 = Resistor("R1")',
+    "capacitor": 'C1 = Capacitor("C1")',
     "potentiometer": 'POT1 = Potentiometer("POT1")',
     "heating element": 'HTR1 = HeatingElement("HTR1")',
     "current transformer": 'CT1 = CurrentTransformer("CT1")',

@@ -1,7 +1,8 @@
 """The generic types with the symbols of issue #536: how a row wires each, and what the checks say.
 
 A reactor passes current as a wire does, so it hides no short. A heating
-element is a load. A potentiometer is a load with an output.
+element is a load. A potentiometer is a load with an output. What the checks
+say about a resistor and a capacitor is in test_resistance.py.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ HEAD = """\
 from ferrule import *
 from ferrule.device import Device
 from ferrule.hardware.generic import *
-from ferrule.parts import Input, Load, Return, Source, Through, Transform
+from ferrule.parts import Input, Load, Return, Source, Transform
 
 
 class Vfd(Drive):
@@ -42,14 +43,6 @@ class Oven(Device):
 class Coil(Device):
     takes = {"watts": ("draw", "coil")}
     coil = Load("1", Return("2"))
-
-
-class OwnResistor(Device):
-    element = Through("1", "2", symbol="resistor")
-
-
-class OwnCapacitor(Device):
-    plates = Through("1", "2", symbol="capacitor")
 
 
 class TwoWipers(Potentiometer):
@@ -97,8 +90,8 @@ TYPES = {
     ),
     "maintained": ('X = MaintainedPushbutton("X1", contacts="NO")', "wire(X)", False),
     "held": ('X = HeldLimitSwitch("X1")', "wire(X)", False),
-    "resistor": ('X = OwnResistor("X1")', "wire(X)", False),
-    "capacitor": ('X = OwnCapacitor("X1")', "wire(X)", False),
+    "resistor": ('X = Resistor("X1")', "wire(X)", False),
+    "capacitor": ('X = Capacitor("X1")', "wire(X)", False),
     "reactor": ('X = Reactor("X1", poles=1)', "wire(X)", False),
 }
 SYMBOLS = {
@@ -129,6 +122,9 @@ def test_a_reactor_hides_no_short(tmp_path: Path, way: str) -> None:
     if way == "pin":
         built = build(tmp_path, f'{declared}.pin({{"A1": P, "A2": N}})', LAMP_ROW)
         assert said(built) == [("warning", "short-when-closed")]
+        # A reactor never closes, so the message does not say "when it is closed".
+        (text,) = [f.message for f in built.findings if f.code == "short-when-closed"]
+        assert text == "P reaches N through X1, with no load between."
         return
     # The reactor stands behind a contact, and the contact closes the way to the neutral.
     declared = f'{declared}.pin("A2", N)\nLS1 = LimitSwitch("LS1")'

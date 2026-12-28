@@ -15,7 +15,8 @@ from ferrule.findings import Finding, Where, finding, site
 from ferrule.hints import Code, Hint, New, Words, py_name, spread
 from ferrule.quantities import TableTolerance, Tolerance, Value, Voltage
 from ferrule.resolve import Model
-from ferrule.volts import Across, Lines, has_lines, untold, voltages
+from ferrule.view import resistors
+from ferrule.volts import Across, Lines, has_lines, points_of, untold, voltages
 
 
 def volts_mismatch(model: Model) -> list[Finding]:
@@ -23,7 +24,7 @@ def volts_mismatch(model: Model) -> list[Finding]:
 
     A range holds any voltage inside it, and "vac/dc" holds AC and DC. A
     part with a tolerance must hold the whole swing of its supply (`holds()`).
-    A part whose voltage the build can't tell is not reported.
+    A part whose voltage the build can't tell, as behind a resistor, is not reported.
 
     Two supplies can feed one part through different contacts. When the part
     holds none of the voltages, it gets one error that names them all. When
@@ -73,12 +74,12 @@ def volts_mismatch(model: Model) -> list[Finding]:
     supply = tolerance("ac-supply")
     if supply is None:
         return []
-    found = []
+    found, dropped = [], resistors(model).dropped
     names = class_names(model)
     lines = voltages(model).lines
     guessed = lines.keys() - voltages(model).three_phase
     for load, unknown_from in zip(voltages(model).loads, untold(model), strict=True):
-        if not load.each:
+        if not load.each or not dropped.isdisjoint(points_of(model, load.rec, load.pins)):
             continue
         rec = load.rec
         stated = [v for v in rec.values if describes(v, load.part)]

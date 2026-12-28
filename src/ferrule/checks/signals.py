@@ -27,10 +27,9 @@ def signal_mismatch(model: Model) -> list[Finding]:
     connections, never the drawing's geometry.
 
     - Fuses and breakers change no signal.
-    - Any other part that stays closed may be a loop indicator or a resistor,
-      and its type doesn't say which. Neither one changes a current. So the
-      check looks past it only from an output in mA to an input in mA. A
-      resistor can turn a current into a voltage, or lower a voltage.
+    - A resistor, or any other part that stays closed, doesn't change a
+      current. So the check looks past it only from an output in mA to an
+      input in mA. A resistor can turn a current into a voltage.
     - An output behind a contact is not checked.
 
     An output that the check finds gets one of these findings:
@@ -96,16 +95,17 @@ def _in_series(model: Model) -> tuple[_Walk, _Walk]:
     """Return two functions that list a point and the points behind parts in series with it.
 
     The first one looks past fuses and breakers (`feeders.Side.carries`), and
-    the second one past each part that stays closed (`feeders.Side.closed`).
+    the second one past each resistor, and each part that is `Side.closed`.
     The walk ends at a point with a source, because the signal of a loop goes
     no further than its supply.
     """
     circuit = Circuit.of(model)
     fuses: dict[int, list[int]] = {}
     closed: dict[int, list[int]] = {}
-    for a, b, (index, name, nc) in circuit.edges:
+    for a, b, (index, name, nc), _ in circuit.edges:
         side = Side(model.project.devices[index], name, nc)
-        for links in ([fuses] if side.carries else []) + ([closed] if side.closed else []):
+        passes = side.closed or side.part.resists
+        for links in ([fuses] if side.carries else []) + ([closed] if passes else []):
             links.setdefault(a, []).append(b)
             links.setdefault(b, []).append(a)
 

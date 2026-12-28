@@ -60,6 +60,7 @@ __all__ = [
     "Pin",
     "Port",
     "Reference",
+    "Resistance",
     "Source",
     "Through",
     "Transform",
@@ -439,6 +440,7 @@ class Part(Declared):
     """
 
     role: ClassVar[Role]
+    resists: ClassVar[bool] = False
     # Only a Contact can be replaced by a mounted block (`Contact(until_mounted=True)`).
     until_mounted: bool = False
     # Only a Contact can have a delay (`Contact._timed`).
@@ -591,6 +593,8 @@ class Through(Part):
     second pin, such as "4..20ma" on a loop-powered transmitter. The
     `signal-mismatch` check compares it with the input that a row
     connects to that pin.
+
+    For a resistor or a capacitor, write `Resistance` in its place.
     """
 
     role = "Through"
@@ -633,6 +637,12 @@ class Through(Part):
         out.poles = tuple((new(a), new(b)) for a, b in self.poles)
         out.nc = tuple((new(a), new(b)) for a, b in self.nc)
         return out
+
+
+class Resistance(Through):
+    """A path that drops an unknown voltage, such as a resistor. It never shorts anything."""
+
+    resists = True
 
 
 class Contact(Through):

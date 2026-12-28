@@ -51,9 +51,10 @@ The poles of `Breaker`, `Disconnect`,
 The main poles of `Overload` and `Contactor` are 1L1-2T1, 3L2-4T2
 and 5L3-6T3.
 
-`Reactor` stands in a row, as a fuse does. Its coils are A1-A2, B1-B2 and
-C1-C2. `HeatingElement` is a load on 1 and 2. `Potentiometer` has its ends
-on 3 and 1 and its wiper on 2.
+`Reactor`, `Resistor` and `Capacitor` stand in a row, as a fuse does. The
+coils of `Reactor` are A1-A2, B1-B2 and C1-C2. `Resistor` and `Capacitor`
+are on 1 and 2, and so is `HeatingElement`, which is a load.
+`Potentiometer` has its ends on 3 and 1 and its wiper on 2.
 
 The leads of `Motor` are T1, T2 and T3, as US makers mark them, and its
 earth is PE. `PowerSupply` takes its input on L and N, or on L1, L2 and
@@ -115,6 +116,7 @@ from ferrule.parts import (
     Main,
     Pin,
     Port,
+    Resistance,
     Source,
     Through,
     Transform,
@@ -134,6 +136,7 @@ __all__ = [
     "AuxBlock",
     "Breaker",
     "BreakoutCable",
+    "Capacitor",
     "ContactBlock",
     "Contactor",
     "ControlRelay",
@@ -172,6 +175,7 @@ __all__ = [
     "Reactor",
     "RelayModule",
     "RelaySocket",
+    "Resistor",
     "Rtd",
     "Selector",
     "Sensor",
@@ -326,6 +330,29 @@ class Reactor(Device):
         poles: int = self.option("poles")
         parts["poles"] = Through(*_REACTOR_COILS[poles], symbol="reactor")
         return parts
+
+
+@dataclass(kw_only=True)
+class Resistor(Device):
+    """A resistor, on 1 and 2 (R1). A row passes through it: `with power(P), wire(R1): load(PL1)`.
+
+    Write its ohms and its watts in the description, because the build reads
+    neither. So it doesn't check the `volts=` of a load behind a resistor. For
+    a bleeder, write `R1 = Resistor("R1").pin("2", N)`, and end a row on it:
+    `with power(X): feed(R1)`. No source in the repo shows the labels 1 and 2.
+    """
+
+    element = Resistance("1", "2", symbol="resistor", confirmed=False)
+
+
+@dataclass(kw_only=True)
+class Capacitor(Device):
+    """A capacitor, on 1 and 2 (C1). A row passes through it: `with wire(C1): load(M1.start)`.
+
+    The build treats it as a `Resistor`, on DC too. The labels are unconfirmed.
+    """
+
+    plates = Resistance("1", "2", symbol="capacitor", confirmed=False)
 
 
 @dataclass(kw_only=True)

@@ -824,6 +824,9 @@ def test_a_line_through_any_part_that_meets_another_line_has_one_answer(
             state = "a short while contacts are closed"
             if f"{name}.{part_name}" in CLOSED:
                 state = "a short"
+            elif part.resists:
+                # It drops a voltage, so it joins two lines no more than an open contact does.
+                state = "one contact"
             elif f"{name}.{part_name}" == "LoopTransmitter.loop":
                 # The transmitter limits the current, so this is no short.
                 state = "two loops"
@@ -896,9 +899,9 @@ ON_CT = (
 )
 # The devices with their rows, and what the check says.
 WARNED = {
-    "a part of a user's own type, such as a resistor": (
+    "a part of a user's own type, such as a meter": (
         'PM1 = Meter("PM1").pin("1", P).pin("2", N1).pin({"V": P, "0": N1}).spare("3", "4")\n',
-        ["PM1.a shorts P to N1 when it is closed, with no load between."],
+        ["P reaches N1 through PM1.a, with no load between."],
     ),
     "the heaters of an overload on a current transformer": (
         f'CT1 = CurrentTransformer("CT1", ratio="100:5")\n{ON_CT}',

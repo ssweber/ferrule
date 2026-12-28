@@ -273,7 +273,7 @@ def current_pins(rec: DeviceRec, name: str) -> tuple[str, ...]:
     less its Return pins and the pins of its poles, except a Supply pin. So
     a 3-wire sensor's power counts through BN, never through BU. A load counts
     on a point only through these pins. A part with none, such as a
-    two-wire switch, has no pin to count its draw through.
+    two-wire switch, has no pin to count its draw through. A resistor counts on its poles.
     """
     part = rec.parts[name]
     group = next((g for g in rec.groups.values() if g.output and name in g.parts), None)
@@ -281,7 +281,8 @@ def current_pins(rec: DeviceRec, name: str) -> tuple[str, ...]:
         return tuple(
             b.name if a.name in group.common else a.name for a, b in (*part.poles, *part.nc)
         )
-    poles = (*part.poles, *part.nc) if isinstance(part, Through) else ()
+    through = isinstance(part, Through) and not part.resists
+    poles = (*part.poles, *part.nc) if through else ()
     passing = {pin.name for pole in poles for pin in pole if pin.function != "Supply"}
     return tuple(
         p for p in pins_of(rec, name) if p not in passing and rec.pins[p].function != "Return"

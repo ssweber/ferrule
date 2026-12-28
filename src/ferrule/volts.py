@@ -39,7 +39,7 @@ from typing import Literal, TypeVar, assert_never
 
 from ferrule.declare import Rail
 from ferrule.hints import Code
-from ferrule.parts import Load, Part, Source, lone_returns
+from ferrule.parts import Load, Part, Resistance, Source, lone_returns
 from ferrule.project import BusPower, DeviceRec, py_name
 from ferrule.quantities import (
     NUMBERS,
@@ -56,7 +56,7 @@ from ferrule.quantities import (
     parse,
 )
 from ferrule.resolve import Model
-from ferrule.view import Circuit
+from ferrule.view import Circuit, resistors
 
 T = TypeVar("T")
 
@@ -498,7 +498,7 @@ def pole_links(model: Model, opened: Set[frozenset[int]] = frozenset()) -> dict[
     """
     circuit = Circuit.of(model, opened)
     links: dict[int, set[int]] = {}
-    for a, b, _ in circuit.edges:
+    for a, b, *_ in circuit.edges:
         for at, to in ((a, b), (b, a)):
             if to not in circuit.sources:
                 links.setdefault(at, set()).add(to)
@@ -743,6 +743,7 @@ def keywords_for(
 def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
     """Return each Load part, each other part with a voltage or draw, and each `Bus`.
 
+    A resistor is a load too when different sources feed its two ends.
     The voltage of a Source is what it supplies, so it makes the part no load.
     They come in declaration order. A device's Bus draws come after its
     parts. A part's draw is the first one that the drawing, the device type
@@ -754,11 +755,15 @@ def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
         own = [v for v in rec.values if v.parts == (name,) and v.kind in ("volts", "draw")]
         return own, next((v.quantity for v in own if v.kind == "draw"), None)
 
-    found = []
+    found, dropped = [], resistors(model).dropped
     for rec in model.project.devices:
         for name, part in rec.parts.items():
             own, draw = stated(rec, name)
-            if (
+            if isinstance(part, Resistance):
+                poles = [points_of(model, rec, (a.name, b.name)) for a, b in part.poles]
+                if all(len({*map(fed.get, ends)}) < 2 for ends in poles):
+                    continue
+            elif (
                 not isinstance(part, Load)
                 and draw is None
                 and (not own or isinstance(part, Source))
@@ -766,7 +771,17 @@ def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
                 continue
             pins = pins_of(rec, name)
             each = across(model, fed, rec, pins)
-            amps = None if draw is None else current(draw, lone(each), rec.resistive)
+            on = lone(each)
+            volts = next((v.quantity for v in own if isinstance(v.quantity, Voltage)), None)
+            # Behind a resistor, the load gets the voltage that it is made for.
+            if (
+                on
+                and volts
+                and volts.low == volts.high
+                and dropped & {*points_of(model, rec, pins)}
+            ):
+                on = replace(on, voltage=replace(on.voltage, low=volts.low, high=volts.high))
+            amps = None if draw is None else current(draw, on, rec.resistive)
             found.append(LoadVolts(rec, name, pins, each, draw, amps))
         for name, bus in rec.bus.items():
             _, draw = stated(rec, name)

@@ -139,11 +139,12 @@ from typing import Literal
 from ferrule.feeders import Side as PartSide
 from ferrule.movers import throw_of
 from ferrule.opened import Pole, Source, by_name, paths_in
-from ferrule.parts import Load, Through
+from ferrule.parts import Load
 from ferrule.parts import Source as Output
 from ferrule.phasors import Share, Sum, Way, angle, direction, largest, most, plain, rank
 from ferrule.project import DeviceRec, name_order
 from ferrule.resolve import Model
+from ferrule.view import Circuit
 from ferrule.volts import LoadVolts, pins_of, voltages
 
 Doubt = Literal[
@@ -516,19 +517,16 @@ class Net:
         movers: dict[Hashable, int] = {}
         self.counts: dict[int, int] = {}
         # The first of two paths that a walk finds must not depend on the order of the file.
-        for rec in sorted(model.project.devices, key=lambda x: name_order(x.tag)):
-            for name, part in rec.parts.items():
-                if isinstance(part, Through):
-                    for i, pins in enumerate((*part.poles, *part.nc)):
-                        a, b = (at.get(col.pin(rec, x.name)) for x in pins)
-                        if a is not None and b is not None and a != b:
-                            mover, spots, count = throw_of(rec, name, nc=i >= len(part.poles))
-                            side = movers.setdefault(mover, len(movers)), spots
-                            self.counts[side[0]] = count
-                            trips = bool(part.protects)
-                            closed = trips or PartSide(rec, name, nc=False).closed
-                            link = Link((a, b), side, closed, trips)
-                            self.links[id(rec), name, i] = link
+        recs = model.project.devices
+        edges = sorted(Circuit.of(model).edges, key=lambda x: name_order(recs[x[2][0]].tag))
+        for a, b, (index, name, nc), i in edges:
+            rec, pole = recs[index], PartSide(recs[index], name, nc=False)
+            mover, spots, count = throw_of(rec, name, nc)
+            side = movers.setdefault(mover, len(movers)), spots
+            self.counts[side[0]] = count
+            trips = bool(pole.part.protects)
+            closed = trips or pole.closed or pole.part.resists
+            self.links[id(rec), name, i] = Link((a, b), side, closed, trips)
         # Two AC lines are a short, whatever their supplies are, and so are two outputs of one
         # device. The build needs to know no voltage for that.
         windings = {id(x.rec) for x in voltages(model).pairs.values() if x.voltage.ac}

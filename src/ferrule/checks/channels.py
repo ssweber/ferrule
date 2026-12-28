@@ -48,7 +48,7 @@ from ferrule.parts import Contact
 from ferrule.positions import Turn
 from ferrule.project import DeviceRec
 from ferrule.resolve import Model
-from ferrule.view import Circuit, Side
+from ferrule.view import Circuit, Edge, Side
 
 
 @dataclass(frozen=True, eq=False)
@@ -240,7 +240,7 @@ def _fed(
             kept = _reached(way, (sources | {end}) - {cut}, {cut})
             way = [each for each in way if kept.issuperset(each[:2])]
         contacts: dict[DeviceRec, set[Side]] = {}
-        for a, b, side in way:
+        for a, b, side, _ in way:
             owner = model.project.devices[side[0]]
             # A fuse or a breaker is no contact, and a pole between two sources is on no way.
             if isinstance(owner.parts[side[1]], Contact) and not {a, b} <= sources:
@@ -250,13 +250,11 @@ def _fed(
     return found
 
 
-def _reached(
-    edges: Collection[tuple[int, int, Side]], starts: Set[int], ends: Set[int]
-) -> set[int]:
+def _reached(edges: Collection[Edge], starts: Set[int], ends: Set[int]) -> set[int]:
     """Return the points that *edges* join to *starts*, and stop at each point in *ends*."""
     reached, last = set(starts), set(starts)
     while last := last - ends:
-        ways = [(a, b) for a, b, _ in edges] + [(b, a) for a, b, _ in edges]
+        ways = [x[:2] for x in edges] + [(b, a) for a, b, *_ in edges]
         last = {far for near, far in ways if near in last} - reached
         reached |= last
     return reached

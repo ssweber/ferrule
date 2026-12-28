@@ -125,6 +125,7 @@ if TYPE_CHECKING:
     from ferrule.opened import Paths
     from ferrule.protection import Protection
     from ferrule.totals import SupplyTotal
+    from ferrule.view import Resistors
     from ferrule.volts import Voltages
     from ferrule.wire_details import Reach
 
@@ -465,6 +466,7 @@ class Model:
     `motors.motors()` works out, in the same way. `paths` holds the sources,
     and the paths to them, that `opened.carried_by()` reads, in the same way.
     `net` holds the poles and the loads that currents.py reads, in the same way.
+    `resistors` holds what `view.resistors()` decides, in the same way.
     `highest_used` is the highest wire number so far, which the lock records.
     """
 
@@ -510,6 +512,7 @@ class Model:
     motors: list[MotorLoad] | None = None
     paths: Paths | None = None
     net: Net | None = None
+    resistors: Resistors | None = None
     highest_used: int = 0
 
     def one_source(self, a: int, b: int) -> bool:

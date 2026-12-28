@@ -46,7 +46,7 @@ def short_when_closed(model: Model) -> list[Finding]:
     `Feeders.refuses` refuses most of these shorts before their rows are
     joined. This check finds the ones that it can't see, such as a short
     through two places where rows meet, or through a `.pin()`. A `Through` of
-    a user's own type may be a resistor or a contact, so it gives a warning.
+    a user's own type may be a contact, so it gives a warning.
 
     These get no finding:
 
@@ -229,7 +229,7 @@ def _finding(
         )
     frames = (site(where, label) for where, label in sites.items())
     problem = f"{joined([*codes])} {short}, with no load between."
-    if fixed:
+    if all(side.closed for side in sides):
         problem = f"{one} reaches {two} through {joined([*codes])}, with no load between."
     if unlisted := _unlisted(way):
         names = joined(sorted(unlisted, key=name_order))

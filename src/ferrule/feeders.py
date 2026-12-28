@@ -136,18 +136,18 @@ class Side:
 
     @cached_property
     def closed(self) -> bool:
-        """True for a part that conducts in normal running.
+        """True for a part that conducts in normal running as a wire does.
 
         That is each part that `carries`, a disconnect, and each part that
         only passes current, such as the poles of a power meter or of a
         reactor. These parts are not closed: a contact, a pole of a starter,
-        an output of a PLC, a sensor's output, a loop transmitter, and any
-        part that a coil moves.
+        an output of a PLC, a sensor's output, a loop transmitter, a
+        resistor, and any part that a coil moves.
         """
         if self.carries:
             return True
         senses = any(v.kind == "draw" and self.name in v.parts for v in self.rec.values)
-        opens = self.part.contact or self.of_plc or self.signals or senses
+        opens = self.part.contact or self.of_plc or self.signals or senses or self.part.resists
         return self.starter is None and not (opens or moved_in_panel(self.rec, self.name))
 
     @cached_property
@@ -314,7 +314,7 @@ class Feeders:
         # The poles that can open between two runs, by the run that each way through them leads to.
         self._opens: dict[int, list[_Feed]] = {}
         for a, b, side in poles:
-            if not side.carries:
+            if not (side.carries or side.part.resists):
                 for start, end, forward in ((a, b, True), (b, a, False)):
                     feed = _Feed(self._run(start), side, forward, self._bit.get((a, b), 0))
                     self._opens.setdefault(self._run(end), []).append(feed)
@@ -355,7 +355,7 @@ class Feeders:
         # The poles of loads: a part that only passes current, such as a surge arrester, with one
         # side wired to a neutral, a minus or the earth. When that is the line side, a supply has to
         # reach the load side, because the part can also stand in the 0 V. A row to a terminal shows
-        # the part in series, so the part is no load there.
+        # the part in series, so the part is no load there. A resistor is here wherever it stands.
         self._wire = groups([*ties, *rows, *pinned])
         returns = {self._wire(n) for n in self._returns}
         series = {a for a, b in rows if b in col.terminals}
@@ -364,7 +364,7 @@ class Feeders:
             for a, b, side in poles
             if side.may_load and b not in series
             if self._wire(b) in returns or self._wire(a) in returns and self._run(b) in self._live
-        }
+        } | {_Feed(self._node(a), side) for a, _, side in poles if side.part.resists}
         # A way back is a number with one bit for each contact on it. The names of the contacts
         # decide the order of the bits, so the order of the file does not.
         contacts = [pole for pole in poles if pole[2].kind == "contact"]
