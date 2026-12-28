@@ -108,6 +108,17 @@ DRAWINGS: dict[str, tuple[str, list[str], tuple[str, ...]]] = {
         ["with power(P, ret=TB[1]): load(CR1)", "with power(M): feed(TB[1])"],
         (),
     ),
+    "snubber across a contact": (
+        'R1 = Resistor("R1").pin("1", P)\nC1 = Capacitor("C1").pin({"1": R1["2"], "2": CR1["A1"]})',
+        ["with power(P, ret=M), wire(LS1): load(CR1)"],
+        (),
+    ),
+    "three resisting parts in a chain": (
+        'R1, R2 = Resistor("R1").pin("1", L), Resistor("R2")\nR2.pin("1", R1["2"])\n'
+        'C1 = Capacitor("C1").pin({"1": R2["2"], "2": N})',
+        SWITCHED,
+        (),
+    ),
     "resistor in series with a load": (
         'R1 = Resistor("R1").pin({"1": L, "2": TB[1]})',
         series("L", "N")[1:],
@@ -123,7 +134,7 @@ DRAWINGS: dict[str, tuple[str, list[str], tuple[str, ...]]] = {
     "series coils, one with a snubber": (
         snubber(),
         series("P", "M", "CR"),
-        ("TB[1]: C1, CR1 and CR2", 'R1["2"]: C1 and R1'),
+        ("TB[1]: C1, CR1 and CR2",),
     ),
     "series heaters behind a breaker that feeds another": (
         BREAKERS.splitlines()[0],
@@ -152,12 +163,6 @@ DRAWINGS: dict[str, tuple[str, list[str], tuple[str, ...]]] = {
             "with power(TB[2], ret=N): load(H3)",
         ],
         ("TB[1]: HTR1 and HTR2", "TB[2]: HTR2 and HTR3"),
-    ),
-    "three resisting parts in a chain": (
-        'R1, R2 = Resistor("R1").pin("1", L), Resistor("R2")\nR2.pin("1", R1["2"])\n'
-        'C1 = Capacitor("C1").pin({"1": R2["2"], "2": N})',
-        SWITCHED,
-        ('R1["2"]: R1 and R2', 'R2["2"]: C1 and R2'),
     ),
     "supply with no volts": ("", series("Q", "QN"), ("TB[1]: HTR1 and HTR2",)),
     "series coils on four DC rails": ("", series("PA", "PM", "CR"), ("TB[1]: CR1 and CR2",)),
@@ -193,7 +198,7 @@ DRAWINGS: dict[str, tuple[str, list[str], tuple[str, ...]]] = {
     "unfed bar, coil with a snubber": (
         snubber(),
         star("P", "", "", "CR")[:1],
-        ("TB[1]: C1 and CR1", 'R1["2"]: C1 and R1'),
+        ("TB[1]: C1 and CR1",),
     ),
     "two unfed bars with a resistor between": (
         'R1 = Resistor("R1").pin({"1": TB[1], "2": TB[2]})',
@@ -279,13 +284,14 @@ def build(tmp_path: Path, declared: str, rows: list[str]) -> BuiltProject:
 def said(built: BuiltProject) -> tuple[str, ...]:
     """Return a text for each finding that is no info.
 
-    For `not-fed`, that is the point, with the names of what it joins when it is a warning. For
+    For `not-fed`, that is the point, with the names of what meets there when it is a warning. For
     any other finding, it is the code.
     """
     found = []
     for f in built.findings:
         point = re.fullmatch(
-            r"(?:no row feeds|nothing else connects) (\S+?)(?:, and it joins (.+))?", f.message
+            r"(?:no row feeds|nothing else connects) (\S+?)(?:, where (?:windings of )?(.+) meet)?",
+            f.message,
         )
         if f.code == "not-fed" and point:
             assert (f.level == "warning") == (point[2] is not None)
@@ -315,8 +321,8 @@ def test_following_the_hint_where_loads_meet_builds_clean(tmp_path: Path) -> Non
     _, rows, _ = DRAWINGS["series coils"]
     (hint,) = [f.hint for f in build(tmp_path, "", rows).findings if f.code == "not-fed"]
     assert hint.startswith(
-        "if they are in series or in star on purpose, leave it as it is; otherwise it needs a "
-        "line or a return: end a row on it with feed(TB[1])"
+        "if this is a connection in series or in star on purpose, leave it as it is; otherwise it "
+        "needs a line or a return: end a row on it with feed(TB[1])"
     )
     _, rows, _ = DRAWINGS["unfed neutral bar, two lines"]
     assert said(build(tmp_path, "", [*rows, "with power(AN): feed(TB[1])"])) == ()

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from itertools import combinations
 from typing import NamedTuple
@@ -20,12 +21,17 @@ from ferrule.volts import Feed, between, spread, voltages
 
 
 class Way(NamedTuple):
-    """A way from a point through part *part* of *rec* to the point `end`. `resists` is no load."""
+    """A way from a point through part *part* of *rec* to another point. `resists` is no load.
+
+    `at` is the point that the part is connected to there, and `end` stands
+    for all the points that are joined to it (`Ways.near`).
+    """
 
     rec: DeviceRec
     part: str
     resists: bool
     end: int
+    at: int
 
 
 @dataclass(frozen=True)
@@ -54,8 +60,9 @@ def not_fed(model: Model, node: int, at: Frame, hint: Words) -> Finding | None:
         if len(names) > 4:
             # A bar can join dozens of loads.
             names[3:] = [f"{len(names) - 3} more"]
-        at = replace(at, label=f"{at.label}, and it joins {joined(names)}")
-        on_purpose = "if they are in series or in star on purpose, leave it as it is; "
+        meet = f"{joined(names)} meet" if len(names) > 1 else f"windings of {names[0]} meet"
+        at = replace(at, label=f"{at.label}, where {meet}")
+        on_purpose = "if this is a connection in series or in star on purpose, leave it as it is; "
         hint = Hint(on_purpose, "otherwise it needs a line or a return: ", hint)
     return finding("not-fed", at, hint=hint, level=level)
 
@@ -67,8 +74,10 @@ def meeting(model: Model, node: int) -> tuple[Level | None, list[Way]]:
     resists. Its far end is the point behind that part. The level depends on
     the voltage between two far ends:
 
+    - None where only parts that resist meet, between two points, as in the
+      middle of a snubber. Nothing there needs a feed.
     - None when the build knows a voltage, and a resistor or a capacitor is
-      needed to reach both ends, as in a snubber or a divider. None too in a
+      needed to reach both ends, as at a dropping resistor. None too in a
       star, whose loads lead to three lines. When the supply has a neutral,
       only the windings of one load are a star, because other loads can be on
       a neutral bar that nobody fed.
@@ -77,31 +86,40 @@ def meeting(model: Model, node: int) -> tuple[Level | None, list[Way]]:
       has a neutral.
     - A warning at any other point. The loads can be in series, or a feed is
       missing. The build can also lack the voltage: at a far end that nobody
-      fed, on a supply with no `volts=`, or between the rails of a DC supply
-      that has three or more.
+      fed, on a supply with no `volts=`, between the rails of a DC supply
+      that has three or more, or between two outputs of one device.
 
-    A point that no current can pass always has a finding. For None, a source
-    feeds each of two far ends without this point, and the build knows the
-    voltage between them. So with every contact closed, current flows from one
-    to the other through here. The one exception is a capacitor on DC, which
-    counts as a way although it passes no steady current.
+    A load at a point that no current can pass always has a finding. For None,
+    a source feeds each of two far ends without this point, and the build knows
+    the voltage between them. So with every contact closed, current flows from
+    one to the other through here. The one exception is a capacitor on DC,
+    which counts as a way although it passes no steady current.
     """
     start, found = model.point_of.get(node), _ways(model)
     if start is None or start in found.sources:
         return "error", []
     ways = found.each.get(found.near(start), [])
+    if all(way.resists for way in ways) and len({way.at for way in ways}) > 1:
+        return None, ways
     points = {way.end: found.sources.get(way.end, ()) for way in ways}
     fed, nodes = voltages(model).feeds, model.collected.nodes
-    feeds = {end: {x for at in on for x in fed.get(at, ())} for end, on in points.items()}
+    feeds = {end: frozenset(x for at in on for x in fed.get(at, ())) for end, on in points.items()}
     sources = {
         end: [nodes[n] for at in on for n in model.points[at].sources] for end, on in points.items()
     }
     with_neutral = {rail.supply_names for rail in model.project.rails if rail.neutral}
 
-    def known(*ends: set[Feed]) -> bool:
+    def known(*ends: frozenset[Feed]) -> bool:
         return all(
             any(between(x, y) is not None for x in a for y in b) for a, b in combinations(ends, 2)
         )
+
+    def few(ends: Iterable[int]) -> list[frozenset[Feed]]:
+        """Return the feeds of each of *ends*, and at most three times the same ones.
+
+        A bar can join a hundred loads from one line. No test asks for more than three ends.
+        """
+        return [x for x, n in Counter(feeds[end] for end in ends).items() for _ in range(min(n, 3))]
 
     def one_side(x: Node, y: Node) -> bool:
         """Say whether there is surely no voltage between the sources *x* and *y*."""
@@ -117,16 +135,16 @@ def meeting(model: Model, node: int) -> tuple[Level | None, list[Way]]:
     ):
         return "error", ways
     loads = [way for way in ways if not way.resists]
-    ends = [feeds[end] for end in {way.end for way in loads}]
+    ends = few({way.end for way in loads})
     if not any(known(*two) for two in combinations(ends, 2)):
-        if any(known(*two) for two in combinations(feeds.values(), 2)):
+        if any(known(*two) for two in combinations(few(feeds), 2)):
             return None, ways
     windings = len({(id(way.rec), way.part) for way in loads}) == 1
     lines = [
-        {x for x in end if not x.neutral and (windings or x.supply not in with_neutral)}
+        frozenset(x for x in end if not x.neutral and (windings or x.supply not in with_neutral))
         for end in ends
     ]
-    star = any(known(*three) for three in combinations(filter(None, lines), 3))
+    star = any(known(*three) for three in combinations(lines, 3))
     return None if star else "warning", ways
 
 
@@ -153,9 +171,9 @@ def _ways(model: Model) -> Ways:
                     poles = [*part.poles, *part.nc]
                 for pole in poles:
                     on = [model.point_of.get(model.collected.pin(rec, pin.name)) for pin in pole]
-                    a, b = (None if point is None else near(point) for point in on)
-                    if a is not None and b is not None and a != b:
-                        each.setdefault(a, []).append(Way(rec, name, resists, b))
-                        each.setdefault(b, []).append(Way(rec, name, resists, a))
+                    for x, y in (on, on[::-1]):
+                        if x is not None and y is not None and near(x) != near(y):
+                            way = Way(rec, name, resists, near(y), y)
+                            each.setdefault(near(x), []).append(way)
         model.ways = Ways(near, spread(model, sources, frozenset(resist)), each)
     return model.ways
