@@ -38,7 +38,7 @@ Two rules hold only at a terminal, a bank or a core:
   must not be on at the same time, unless one of them only bypasses a soft
   starter. An overload, a breaker or a fuse may stand between a starter and
   the terminal. The same holds at the line side of a part
-  (`resolve._Resolver._from_starters`). Rows from one pole of a starter may
+  (`meetings._Judge._from_starters`). Rows from one pole of a starter may
   meet too, such as the rows of two fuses after it. So may rows from several
   poles of one contactor on one line. The poles of a soft starter may not.
 

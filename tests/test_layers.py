@@ -56,7 +56,8 @@ RECORDER = {
 # wire list reads the pages that `ferrule.grid.page` returns, without importing the grid. The
 # data files' reader imports only quantities and colors, for the types that it parses each row into.
 # The collected module holds the nodes and the connections that the build collects. It may import
-# only recording modules, so it can't import the collector or the resolver.
+# only recording modules, so it can't import the collector or the resolver. The groups module
+# joins those nodes into groups. The collector, the resolver and the checks share it.
 # The colors module reads the text of a color and imports nothing. The details module reads the
 # size and the kind of a wire too. It is the only recording module that imports data, because
 # the data files list the wire sizes that exist.
@@ -107,6 +108,7 @@ RECORDER = {
 # module answers from the placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "collected": RECORDER,
+    "groups": {"collected"},
     "colors": set(),
     "details": {"colors", "data", "findings", "quantities"},
     "tables": {"built"},

@@ -1,7 +1,8 @@
 """Group the nodes that connections join, and name a group.
 
-`groups()` answers one question about a list of links. A step of the build
-that goes on joining nodes keeps a `UnionFind`. `point_at()` returns what
+`groups()` takes a list of links and returns a function that maps a node to
+the first node of its group. A step that joins more nodes later uses a
+`UnionFind`. `point_at()` returns what
 names a group: a rail, a supply output, an `as` name or a pin.
 """
 
@@ -20,8 +21,8 @@ if TYPE_CHECKING:
 class UnionFind:
     """Groups of nodes. The first node of a group, by number, stands for the group.
 
-    A new grouping has the ends of each of *connections* together. *joined*
-    maps each Source pin that a device joins inside to the first pin of its
+    A new `UnionFind` joins the two ends of each connection in *connections*.
+    *joined* maps each Source pin that a device joins inside to the first pin of its
     group (`Model.joined`), and those pins are together from the start too.
     The argument has no default, so no grouping can leave out the joined
     screws of a supply by mistake.

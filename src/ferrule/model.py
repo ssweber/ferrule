@@ -312,9 +312,11 @@ class Model:
     `meets` lists the rows that would join two circuits. `paths_meet` lists
     the rows that stand, although they bring different points to a terminal,
     because the points lead back to one wire. `supplies_meet` has the rows that
-    stand although parts can join two supplies there, with the sources. `shared`
-    holds the ids of the elements that `feed()` rows from different contactors
-    or soft starters end on. `unfed` lists the named screws that nothing else
+    stand although parts can join two supplies there, with the sources.
+    `outputs_meet` lists the rows that stand and that join two solid-state
+    outputs while some contacts are closed. `shared` holds the ids of the
+    elements that `feed()` rows from different contactors or soft starters end
+    on. `unfed` lists the named screws that nothing else
     connects. `collected` is the drawing without screws (screws.py).
     `picks` are the terminals that the build picked. `joined` maps each
     Source pin that a device joins inside to the first pin of its group,
