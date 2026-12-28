@@ -4,7 +4,9 @@ A sheet names a screw only where the build lands a wire on it. `Screws`
 answers that from the built project alone: the far end of a wire, whether
 a pin is a terminal or a core, the screws that the lines under a rail
 start at, and how a sheet writes a screw. `ferrule.grid.compose` asks it
-where a line starts and where a Return pin lands.
+where a line starts and where a Return pin lands, and `ferrule.grid.spans`
+asks it where a wire of a cable lands. It also gives the number of a
+point, the rails that give their name to one, and the name that a pin prints.
 """
 
 from __future__ import annotations

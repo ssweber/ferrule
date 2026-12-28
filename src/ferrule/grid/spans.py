@@ -15,10 +15,10 @@ returns it after these steps:
 - The first glyph of a device lists its spare leads and its notes
   (`Glyph.notes`).
 
-None of these steps removes or moves a line of a row. The only lines that
-they add stand on the rows of the free ZIPLink pins. A step can add tracks
-for the spare cores and the free pins. An upright line that crosses such a
-track goes on through it.
+None of these steps removes a line. A step can add tracks for the spare
+cores and the free pins. The rows under such a track move down, and an
+upright line that crosses it goes on through it. The only other lines that a
+step adds stand on the rows of the free ZIPLink pins.
 """
 
 from __future__ import annotations
@@ -838,7 +838,7 @@ def _spared_under(found: Grid, cable: _Cable, spares: tuple[str, ...]) -> Grid |
     down, that has room under its last track. The spares of another
     cable may stand on the tracks under it already, and then the spares
     of this cable stand beside them, on those tracks, with nothing on
-    them in the capsule's column (`_spare_room`). The composer adds
+    them in the capsule's column (`_spare_room`). `_added()` adds
     a track for each spare that these tracks leave over, under the last
     of them. No glyph may have lines both on that track and on the track
     below, and no line may go down from its cell in the capsule's
