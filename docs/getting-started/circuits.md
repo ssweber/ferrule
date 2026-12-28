@@ -1,6 +1,6 @@
 # Common circuits
 
-Three circuits to copy: a control transformer, an emergency stop with a safety relay, and a solenoid valve beside a load of your own type. The Python blocks of this page, put together in order, are one file that builds. The second and third blocks each need the first. The first needs one of the others, because nothing else uses its 24 V. They show how to write each circuit. They are not designs to build from.
+Five circuits to copy: a control transformer, a reversing starter, an emergency stop with a safety relay, a solenoid valve beside a load of your own type, and a controller of your own type. The Python blocks of this page, put together in order, are one file that builds. Each of the other blocks needs the first. The first needs one of the others, because nothing else uses its 24 V. They show how to write each circuit. They are not designs to build from.
 
 ## A control transformer
 
@@ -12,7 +12,7 @@ panel   = Location("Panel")
 machine = Location("Machine")
 
 with panel:
-    L1, L2         = Rail.supply("L1", "L2", volts="480vac")
+    L1, L2, L3     = Rail.supply("L1", "L2", "L3", volts="480vac")
     PE             = Rail.earth("PE")
     primary_fuses  = Fuse("FU1", "Transformer", poles=2)
     transformer    = Transformer("T1", "Control power", primary="480vac", secondary="120vac")
@@ -32,6 +32,43 @@ with Sheet("Control power"):
 `poles=2` makes one fuse holder with two fuses and one tag, so a row of two lines runs through it.
 
 `transformer.x1` and `transformer.x2` are the two ends of the secondary. The text in the parentheses is the name that the drawing prints. The last row grounds X2.
+
+## A reversing starter
+
+```python
+from ferrule.hardware.generic import Breaker, Contactor, MechInterlock, Motor, Overload, Pushbutton
+
+with panel:
+    gate_breaker  = Breaker("CB1", "Gate", poles=3)
+    gate_overload = Overload("OL1", "Gate")
+    open_starter  = Contactor("MF", "Open", aux="NO NC").mount(gate_overload)
+    close_starter = Contactor("MR", "Close", aux="NO NC")
+    interlock     = MechInterlock("MI1").mount(open_starter, close_starter)
+    stop_button   = Pushbutton("PB2", "Stop", contacts="NC")
+    open_button   = Pushbutton("PB3", "Open", contacts="NO")
+    close_button  = Pushbutton("PB4", "Close", contacts="NO")
+with machine:
+    gate_motor    = Motor("MTR1", "Gate").pin(Earth, PE)
+
+with Sheet("Gate motor"):
+    with power(L1, L2, L3), wire(gate_breaker) as (A, B, C):
+        with wire(open_starter):                       feed(gate_overload.poles)
+    with power(C, B, A), wire(close_starter):          feed(gate_overload.poles)
+    with power(gate_overload.poles):                   load(gate_motor)
+
+with Sheet("Gate control"):
+    with power(DC_24V, ret=DC_0V), wire(~stop_button, ~gate_overload.trip):
+        with wire(Or(open_button, open_starter.aux), ~close_starter.aux):   load(open_starter)
+        with wire(Or(close_button, close_starter.aux), ~open_starter.aux):  load(close_starter)
+```
+
+![The Gate motor sheet, with two contactors that feed one overload relay and the motor after it](../images/circuits-reversing.svg)
+
+![The Gate control sheet, with the stop button and the overload contact ahead of the two coils, and a contact of each contactor in the row of the other](../images/circuits-reversing-control.svg)
+
+Both contactors feed one overload, so each of their rows ends with `feed(gate_overload.poles)`. The row to the motor starts there, with `power(gate_overload.poles)`. `as (A, B, C)` names the three lines after the breaker, and `power(C, B, A)` takes them in the other order. That swaps two phases, and the motor turns the other way.
+
+Mount a `MechInterlock` on both contactors, and the page draws the mark between them. The electrical interlock is an NC contact of each contactor, in series with the coil of the other.
 
 ## An emergency stop with a safety relay
 
@@ -97,3 +134,30 @@ with Sheet("Fill"):
 `takes` lets your own type accept the two keywords. Each entry names the kind of value and the part that it describes, here `motor`.
 
 On AC, `watts=` gives the build no current, because the build doesn't know the power factor. The power factor of a heater is 1. `HeatingElement` in `ferrule.hardware.generic` says so already. In a heater class of your own, write the line `resistive = True`.
+
+## A controller of your own type
+
+```python
+from ferrule.device import Device
+from ferrule.hardware.generic import Contactor
+from ferrule.parts import Contact, Load
+
+class HeatController(Device):
+    supply = Load("1", Return("2"), symbol="box", default=True)
+    output = Contact(no=("3", "4"))
+    earth  = Earth("PE")
+
+with panel:
+    oven_control = HeatController("TIC1", "Oven")
+    oven_heat    = Contactor("K3", "Oven heat").spare("poles")
+
+with Sheet("Oven"):
+    with power(DC_24V, ret=DC_0V):
+        load(oven_control)
+        with wire(oven_control.output):                load(oven_heat)
+    with power(PE):                                    feed(oven_control.earth)
+```
+
+![The Oven sheet, with the supply of the controller, its contact in the row of the contactor, and its ground](../images/circuits-controller.svg)
+
+A device with more pins has one part for each job: its supply, a contact, its ground. `default=True` marks the part that the bare name means, so `load(oven_control)` lands on `supply`. A row names the other parts. The box symbol has no ground pin, so the ground wire has a row of its own.

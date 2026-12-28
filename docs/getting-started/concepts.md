@@ -87,7 +87,7 @@ with machine:
     stop_valve = AirValve("SV1", "Box stop")
 ```
 
-When ferrule has no type for your part, write one. This valve has a coil between the pins marked 1 and 2, and `Return` marks the side that goes back to 0 V. `symbol=` picks the drawing. The type works like any other from then on. To let it accept `volts=` and `watts=`, see [Common circuits](circuits.md#a-solenoid-valve-and-a-load-of-your-own-type).
+When ferrule has no type for your part, write one. This valve has a coil between the pins marked 1 and 2, and `Return` marks the side that goes back to 0 V. `symbol=` picks the drawing. The type works like any other from then on. To let it accept `volts=` and `watts=`, see [Common circuits](circuits.md#a-solenoid-valve-and-a-load-of-your-own-type). A device with more pins is [on the same page](circuits.md#a-controller-of-your-own-type).
 
 ```python
 from ferrule.hardware.generic import Motor
@@ -493,6 +493,6 @@ These keywords of `Project(...)` add a line to the cover: `description`, `compan
 
 ## Next steps
 
-- [Common circuits](circuits.md): a control transformer, an emergency stop with a safety relay, and a solenoid valve.
+- [Common circuits](circuits.md): a control transformer, a reversing starter, an emergency stop with a safety relay, a solenoid valve, and a device type with several parts.
 - [`examples/pump/pump.py`](../../examples/pump/pump.py): a small pump panel with a CLICK PLC.
 - [`examples/tumbler/tumbler.py`](../../examples/tumbler/tumbler.py): a real package of nine sheets.
