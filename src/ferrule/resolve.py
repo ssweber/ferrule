@@ -36,8 +36,8 @@ the wires back on their screws. The steps:
    goes. Pins that mounting or a device jumper ties together are judged as
    one pin. A `.pin()` that disagrees with the drawing is left out. When
    only `.pin()`s claim a pin and they disagree, all of them are left out
-   and the pin is on no point. A tie of two minus outputs that no other
-   `.pin()` places is no claim (`_without_ties`).
+   and the pin is on no point. A `.pin()` that ties two minus outputs is no
+   claim, unless another `.pin()` puts one of them elsewhere (`_without_ties`).
 4. Joins. Before any step runs, the resolver closes every tie once:
    mounting, a device's jumper and a `Joins`. Pins that ties connect,
    directly or through other pins, make one group, and each group with a
@@ -95,6 +95,7 @@ from functools import cached_property
 from itertools import islice
 from typing import TYPE_CHECKING, Any, Literal
 
+from ferrule.bonds import is_bond
 from ferrule.chain import Chain, Stale, chain
 from ferrule.connect import (
     DRAWN,
@@ -105,10 +106,9 @@ from ferrule.connect import (
     Node,
     Ret,
     Run,
-    groups,
     run_connections,
 )
-from ferrule.feeders import Feeders, Joint, Parallel, Past, Side
+from ferrule.feeders import Feeders, Joint, Parallel, Past, Side, may_share
 from ferrule.findings import Where
 from ferrule.ids import NodeId, PinId, keyable
 from ferrule.lock import Lock, counted
@@ -589,82 +589,6 @@ class Model:
             steps.append(c)
             node = prev
         return steps
-
-
-def is_bond(collected: Collected, c: Connection) -> bool:
-    """Say whether *c* bonds a supply or another earth rail to earth.
-
-    That is a connection between the earth rail and a Source pin of a type
-    that says `groundable = True`, as in `PWS1.pin("-", PE)`. A second minus
-    screw that a `Joins` puts on the Source pin counts as that pin. It is
-    also the wire of a `feed(PE)` whose other end is on a line that may be
-    grounded, or on another earth rail (`_grounds`). Anything else that a
-    connection joins to the earth rail is on its point.
-    """
-    if c.ground is not None:
-        return c.order in _grounds(collected)
-    outputs = _groundable_pins(collected)
-    return (c.a in collected.earth and c.b in outputs) or (
-        c.b in collected.earth and c.a in outputs
-    )
-
-
-def _groundable_pins(collected: Collected) -> frozenset[int]:
-    """Return the Source pins that a panel may ground, and each pin that a `Joins` puts on one."""
-    if collected.groundable is None:
-        joined = groups([(c.a, c.b) for c in collected.connections if c.kind == "join"])
-        outputs = {
-            joined(node.index)
-            for node in collected.nodes
-            if node.kind == "pin" and node.source and groundable(node)
-        }
-        collected.groundable = frozenset(
-            node.index for node in collected.nodes if joined(node.index) in outputs
-        )
-    return collected.groundable
-
-
-def _grounds(collected: Collected) -> frozenset[int]:
-    """Return the order of each `feed(PE)` connection that is a bond.
-
-    The other end of such a wire is on a source that may be grounded
-    (`groundable`) or on another earth rail, maybe through terminals, cores
-    and earth pins. A `feed(PE)` from any other source is no bond, so the
-    source and the rail are one point, and a check reports the short. A
-    `feed(PE)` from a terminal that no supply reaches puts the terminal on
-    the point of the rail.
-    """
-    if collected.grounds is None:
-        nodes = collected.nodes
-        ends = [c for c in collected.connections if c.ground is not None]
-        place = groups(
-            [
-                (c.a, c.b)
-                for c in collected.connections
-                if c.ground is None and not is_bond(collected, c)
-            ]
-        )
-        on: dict[int, list[Node]] = {}
-        for node in nodes:
-            if node.source:
-                on.setdefault(place(node.index), []).append(node)
-        collected.grounds = frozenset(
-            c.order
-            for c in ends
-            if (sources := on.get(place(c.a)))
-            and all(groundable(n) or n.index in collected.earth - {c.b} for n in sources)
-        )
-    return collected.grounds
-
-
-def groundable(source: Node) -> bool:
-    """Say whether a panel may ground *source*: a neutral, or an output of a type that says so.
-
-    A neutral is also the 0 V of a DC supply.
-    """
-    if source.rail is not None:
-        return source.rail.neutral
-    return source.device is not None and source.device.groundable
 
 
 def printed_pins(col: Collected) -> dict[PinId, int]:
@@ -1406,25 +1330,33 @@ class _Resolver:
         )
 
     def _without_ties(self, claims: dict[int, list[Claim]]) -> dict[int, list[Claim]]:
-        """Return *claims* without each `.pin()` that ties a minus output to another that it names.
+        """Return *claims* without each `.pin()` that ties a minus output to another one.
 
-        Such a tie places neither output. It stays a claim when another
-        `.pin()` places one of the tied outputs, because that place may be live.
+        The `.pin()` is on a minus output, or on a pin that is tied to one.
+        The rows and the `ret=`s wire the place that it names to minus
+        outputs only (`may_share`). Such a tie places none of the outputs. It
+        stays a claim when a `.pin()` that is no tie places one of them,
+        because that place may be live.
         """
-
-        def group(n: int) -> list[int]:
-            named = self.nodes[n].supply_of
-            return self.tied.get(n, [n]) if named is None else group(named)
-
+        rows = [c for c in self.kept if c.decl is None and not is_bond(self.col, c)]
+        uf = self._united([*rows, *(ret.connection for ret in self.col.rets)])
+        for n in self.nodes:
+            if n.supply_of is not None:
+                uf.union(n.index, n.supply_of)
+        on: dict[int, list[Node]] = {}
+        for n in self.nodes:
+            if n.source:
+                on.setdefault(uf.find(n.index), []).append(n)
         ties, others = [], []
         for c in (c for found in claims.values() for c in found if c.rank):
-            minus = all(any(self.nodes[n].minus for n in group(end)) for end in (c.pin, c.far))
-            (ties if minus else others).append(c)
-        uf = _UnionFind(len(self.nodes), {})
+            own = [self.nodes[n] for n in self.tied.get(c.pin, [c.pin]) if self.nodes[n].minus]
+            far = on.get(uf.find(c.far), [])
+            if own:
+                (ties if far and may_share([*own, *far]) else others).append(c)
         for c in ties:
-            uf.union(group(c.pin)[0], group(c.far)[0])
-        placed = {uf.find(group(c.pin)[0]) for c in others}
-        out = {id(c) for c in ties if uf.find(group(c.pin)[0]) not in placed}
+            uf.union(c.pin, c.far)
+        placed = {uf.find(c.pin) for c in others}
+        out = {id(c) for c in ties if uf.find(c.pin) not in placed}
         return {pin: [c for c in found if id(c) not in out] for pin, found in claims.items()}
 
     def _resolve_conflicts(self, galvanic: list[Connection]) -> None:

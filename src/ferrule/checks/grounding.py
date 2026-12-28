@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from itertools import combinations, product
 
+from ferrule.bonds import groundable
 from ferrule.checks._common import sources_at
 from ferrule.connect import Connection, groups
 from ferrule.declare import Rail
 from ferrule.parts import Source
-from ferrule.resolve import Bond, Model, groundable
+from ferrule.resolve import Bond, Model
 
 # The hints for a ground that has no row to give, because the row depends on what the user means.
 ONE_LINE = (

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 
+from ferrule.bonds import is_bond
 from ferrule.checks._common import connection_at, joined, shorted, target_at
 from ferrule.currents import net_in
 from ferrule.findings import Finding, Level, finding, site
@@ -12,7 +13,7 @@ from ferrule.hints import Code, Hint, Words, spread
 from ferrule.opened import paths_in
 from ferrule.parts import Load, Part, Through, own_power
 from ferrule.project import DeviceRec, py_name
-from ferrule.resolve import Model, is_bond
+from ferrule.resolve import Model
 from ferrule.view import resistors
 from ferrule.volts import spread as spread_over
 

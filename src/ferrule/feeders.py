@@ -25,7 +25,8 @@ The output of a solid-state relay counts as a contact.
 Rows from two supplies stand when a part is on the way of one of them. The
 check `supplies-meet` warns about them (`Feeders.supplies`). When wires alone
 join the two supplies, the rows are an error at a terminal, a bank or a core.
-At a load, the check `two-sources` reports the wires.
+At a load, the check `two-sources` reports the wires. The minus outputs of
+two supplies may meet (`may_share`), and the check `shared-minus` notes it.
 
 Two rules hold only at a terminal, a bank or a core:
 
@@ -54,6 +55,7 @@ from heapq import heappop, heappush
 from itertools import combinations, count, product
 from typing import Literal
 
+from ferrule.bonds import is_bond
 from ferrule.connect import Collected, Connection, Node, groups, side_name
 from ferrule.movers import coil_of, moved_in_panel, throw_of, trips
 from ferrule.parts import Contact, Through
@@ -261,6 +263,19 @@ def supply_of(source: Node) -> Hashable:
     return id(source.device)
 
 
+def may_share(sources: Iterable[Node]) -> bool:
+    """Say whether wires may join *sources* into one point.
+
+    They may when all of them are minus outputs of DC supplies. The rows
+    (`Feeders.refuses`), the `.pin()`s (`resolve._Resolver._without_ties`)
+    and the checks all ask this function. Two screws that a `Joins` puts
+    together, such as the two + screws of a supply, are two nodes and one
+    source. Pass only one of them, or compare their supplies first.
+    """
+    found = [*sources]
+    return len(found) < 2 or all(node.minus for node in found)
+
+
 def interlocks(project: RecordedProject, col: Collected) -> list[DeviceRec]:
     """Return each device with `mech_interlock = True` that is mounted on two devices or more."""
     return [
@@ -332,13 +347,19 @@ class Feeders:
             else:
                 ties.append((c.a, c.b))
         sources = [n.index for n in col.nodes if n.source or n.kind == "supply"]
-        self._minus = {n.index for n in col.nodes if n.minus}
+        self._nodes = col.nodes
+        minus = {n.index for n in col.nodes if n.minus}
         rails = [(n.index, n.rail) for n in col.nodes if n.rail is not None]
         self._earths = {n for n, rail in rails if rail.is_earth}
-        self._returns = self._minus | self._earths | {n for n, rail in rails if rail.neutral}
+        self._returns = minus | self._earths | {n for n, rail in rails if rail.neutral}
         # Pins that mounting, a jumper, a bar or an `Or` joins are one node, and so are
         # terminals that a row joins.
         self._node = groups(ties)
+        self._bonds = {
+            frozenset((self._node(c.a), self._node(c.b)))
+            for c in col.connections
+            if is_bond(col, c)
+        }
         # The sources on each node, each with the supply that it belongs to.
         self._sources: dict[int, dict[int, Hashable]] = {}
         for n in sources:
@@ -557,7 +578,8 @@ class Feeders:
         every = [{*x.values()} for i, x in enumerate(sides) if x or i < len(feeds)]
         if any(each != every[0] for each in every):
             wired = [self._back(x, place, lambda _: False) for x in [*feeds, *others]]
-            return not all(every) or len({*self._sides(set().union(*wired)).values()}) > 1
+            on = self._sides(set().union(*wired))
+            return not all(every) or len({*on.values()}) > 1 and not self._may_share(on)
         # Rows from one pole, such as two fuses after it, start at one point.
         poles = [self._starter_poles(feed, place) for feed in feeds]
         if all(poles) and not set.intersection(*poles):
@@ -621,9 +643,12 @@ class Feeders:
         near.append(self._sides([place]))
         for one, two in combinations(near, 2):
             for a, b in product(one.keys() - two.keys(), two.keys() - one.keys()):
-                if one[a] == two[b] and not {a, b} <= self._minus:
+                if one[a] == two[b] and not self._may_share({a, b}):
                     return True
         return False
+
+    def _may_share(self, sources: Iterable[int]) -> bool:
+        return may_share(self._nodes[n] for n in sources)
 
     def place(self, c: Connection) -> int:
         """Return the place that *c* lands on. The wires of an `Or` make its ends one place."""
@@ -652,10 +677,14 @@ class Feeders:
         return [*dict.fromkeys([*feeds, *branches])]
 
     def _beside(self, place: int) -> list[_Feed]:
-        """Return each way into *place*, and into what a wire joins to it on the load side."""
+        """Return each way into *place*, and into what a wire joins to it on the load side.
+
+        A wire that bonds *place* to earth joins no source to it.
+        """
         on = [place]
         for at in on:
-            on += [n for n in self._after.get(at, []) if n not in on]
+            after = [n for n in self._after.get(at, []) if frozenset((at, n)) not in self._bonds]
+            on += [n for n in after if n not in on]
         found = [_Feed(at) for at in on if at != place and at in self._sources]
         into = [feed for at in on if at not in self._sources for feed in self._into.get(at, [])]
         return found + [feed for feed in into if feed.start not in on]

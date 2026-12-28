@@ -10,6 +10,7 @@ from ferrule.capacity import Current, LeftOut
 from ferrule.connect import Connection
 from ferrule.currents import STAR, WINDING, Doubt
 from ferrule.declare import Rail
+from ferrule.feeders import may_share
 from ferrule.findings import Frame, Level, Where, site
 from ferrule.hints import Hint, Words, spread
 from ferrule.ids import PinId
@@ -81,12 +82,9 @@ def target_text(decl: PinDecl) -> str:
 
 
 def shorted(model: Model, point: ModelPoint) -> bool:
-    """Say whether *point* joins sources that may not be joined.
-
-    The minus outputs of DC supplies may be one point.
-    """
+    """Say whether *point* joins sources that may not be joined (`may_share`)."""
     nodes = model.collected.nodes
-    return len(point.sources) > 1 and not all(nodes[n].minus for n in point.sources)
+    return not may_share(nodes[n] for n in point.sources)
 
 
 def sources_at(model: Model, node: int) -> frozenset[int]:

@@ -124,15 +124,10 @@ def mismatches(
     """
     if any(f.level == "error" for f in built.findings):
         return []
-    shown = _numbered(built, pages)
-    faults = [
-        fault
-        for fault in check_pages(pages, built, sheet)
-        if _told(fault) and not (fault.kind == "undrawn" and fault.wire in shown)
-    ]
+    faults = [fault for fault in check_pages(pages, built, sheet) if _told(fault)]
     left = _left_out(built, sheet, faults, undrawn or {})
-    if faults and left:
-        without = replace(built, wires=tuple(w for w in built.wires if w.id not in left))
+    if faults and (gone := left | _numbered(built)):
+        without = replace(built, wires=tuple(w for w in built.wires if w.id not in gone))
         still = {_key(fault) for fault in check_pages(pages, without, sheet)}
         faults = [fault for fault in faults if _key(fault) in still]
     grounds = _ground_wires(built)
@@ -156,24 +151,20 @@ def mismatches(
     return found
 
 
-def _numbered(built: BuiltProject, pages: Sequence[Grid]) -> set[WireId]:
+def _numbered(built: BuiltProject) -> set[WireId]:
     """Return the wires of a `.pin()` that the figures of supplies draw by the number at an output.
 
     `PS2.pin("-", PS1["-"])` asks for such a wire. Both figures print the
     number of the point at their minus, so no line has to join the two. The
-    other end may be a terminal that *pages* draw, because the line at the
-    terminal has the number too.
+    other end may be a terminal, because the terminal list has the wire.
     """
     figured = {d.tag for d in built.devices if d.drawn_as == "block" and d.sheet is not None}
     outputs = {pin for pin in source_pins(built) if pin.tag in figured}
-    ports = [port for page in pages for cell in page.cells.values() for port in cell.ports]
-    places = {end for port in ports for end in (port.pin, *port.names)}
-    terminals = {end for end in places if isinstance(end, TerminalId)}
     return {
         wire.id
         for wire in built.wires
         if wire.sheet is None and not outputs.isdisjoint((wire.start, wire.end))
-        if {wire.start, wire.end} <= outputs | terminals
+        if all(end in outputs or isinstance(end, TerminalId) for end in (wire.start, wire.end))
     }
 
 

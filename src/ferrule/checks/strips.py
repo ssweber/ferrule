@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from math import isfinite
 
 from ferrule.bars import bars
+from ferrule.bonds import groundable
 from ferrule.checks._common import connection_at, joined, sources_at
 from ferrule.checks.grounding import ONE_LINE, lines_to_ground, shorts_on_earth
 from ferrule.checks.series import meeting, not_fed
@@ -15,7 +16,7 @@ from ferrule.grammar import ground_hint
 from ferrule.hints import Code, Hint, Words
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, Element, name_order, part_name
-from ferrule.resolve import Model, groundable
+from ferrule.resolve import Model
 from ferrule.screws import UnfedScrew
 from ferrule.strips import TerminalPart
 from ferrule.terminals import Full

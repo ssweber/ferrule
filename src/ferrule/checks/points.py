@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Set
 
+from ferrule.bonds import groundable
 from ferrule.checks._common import (
     bond_text,
     connection_at,
@@ -37,7 +38,7 @@ from ferrule.project import (
     labeled_code,
     name_order,
 )
-from ferrule.resolve import Bond, Conflict, Model, ModelPoint, groundable
+from ferrule.resolve import Bond, Conflict, Model, ModelPoint
 from ferrule.volts import pole_links
 
 
