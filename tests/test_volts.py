@@ -341,7 +341,7 @@ def test_rails_of_two_supplies_give_no_voltage_between_them(
     sheet = f"with power({line}, ret={ret}): load(SV3)"
     built = build(tmp_path, panel(devices, sheet, TWO_SOURCES))
     assert seen(built, "SV3") == (None, (), NO_VOLTS)
-    assert built.findings == []
+    assert [(f.code, f.level) for f in built.findings] == [("supplies-apart", "warning")]
 
 
 def test_the_order_of_two_supplies_changes_no_voltage(tmp_path: Path) -> None:

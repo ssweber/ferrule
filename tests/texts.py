@@ -40,3 +40,14 @@ def without_ratings(findings: Iterable[Finding]) -> list[Finding]:
     `tests/test_inrush.py` the note on the coils of a transformer.
     """
     return [each for each in findings if each.code not in ("rating-missing", "coil-inrush")]
+
+
+def without_apart(findings: Iterable[Finding]) -> list[Finding]:
+    """Return *findings* without the `supplies-apart` warnings.
+
+    Some drawings put a load between rails of two supplies, so that a test
+    can tell the rails apart. In `panel()` of `tests/test_ret.py`, N2 is the
+    0 V of another supply than P. `tests/test_two_sides.py` tests the warning
+    about that mistake.
+    """
+    return [each for each in findings if each.code != "supplies-apart"]

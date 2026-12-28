@@ -82,7 +82,7 @@ Some of these look like a missing check. They are not one.
 - **Two supplies whose minus outputs are tied get only a note.** Panels often tie them on purpose.
 - **The `reference-supply` check accepts either way round**, because a sinking card needs the other one. For the same reason, no check reads a DC side from `power()` and `ret=`.
 - **A supply with no voltage builds, and gets an info.** Nothing then checks the loads on it.
-- **Two supplies have no voltage between them**, also when they state the same one. A high-leg delta is refused, because the build would have to guess.
+- **The build works out no voltage between two supplies**, also when they state the same one, unless their minus outputs are one point. A load or an input between two supplies that no wire joins gets a warning. A high-leg delta is refused, because the build would have to guess.
 - **An unused contact on a device that works needs no note.** An unused coil, supply pin or PLC point always does.
 - **The note on a part with no rating is an info.** It gives no number when the build is in doubt.
 - **One coil closes at a time, with every other load on.** The build warns when that takes more VA than the maker's inrush figure for the transformer. The VA on the nameplate is not the limit. A drawing never says which coils close together, so what all the coils take at once is only a note.

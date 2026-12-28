@@ -617,7 +617,8 @@ ALLOWED = {
     "two phases swapped at the screws": ("interlock-not-in-series",),
     "a terminal among the screws": ("interlock-not-in-series",),
     "the load sides of a three-pole contactor": ("interlock-not-in-series",),
-    "0 V bonded to the earth screw of its supply": ("earth-bond",),
+    # N2 is the 0 V of another supply than P and N1.
+    "0 V bonded to the earth screw of its supply": ("earth-bond", "supplies-apart"),
     # The contact of R1 is on P, which its coil shares, and on N1.
     ".pin() between two screws of one device": ("short-when-closed",),
 }
