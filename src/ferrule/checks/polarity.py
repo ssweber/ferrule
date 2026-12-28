@@ -1,4 +1,4 @@
-"""The check for a polarized part that the rows wire with + and - the other way round."""
+"""The checks for a part that the rows wire with + and - the other way round."""
 
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ from ferrule.declare import Rail
 from ferrule.findings import Finding, finding, site
 from ferrule.hints import Hint, Words
 from ferrule.model import Model
-from ferrule.parts import Load, Reference
+from ferrule.parts import Input, Load, Part, Reference, Source
 from ferrule.project import DeviceRec, name_order, part_name
 from ferrule.quantities import Voltage
-from ferrule.volts import Feed, LoadVolts, Pair, voltages
+from ferrule.volts import Feed, LoadVolts, Pair, spread, voltages
 
 
 @dataclass(frozen=True)
@@ -137,6 +137,73 @@ def polarity(model: Model) -> list[Finding]:
         hint = Hint(f"wire {plus} to ", wrong.fix_plus, f", and {minus} to ", wrong.fix_minus)
         found.append(finding("polarity", *frames, hint=hint))
     return found
+
+
+def source_reversed(model: Model) -> list[Finding]:
+    """Warn about each part whose + pin is on the - pin of a source, and whose - pin is on its +.
+
+    The source is a `Source` part with a + and a - pin, such as a
+    thermocouple or an analog output (`Source.marks`). The other part is an
+    `Input` with such marks, or a polarized `Load`. The wires can pass
+    terminals, cables and contacts. A part that contacts can switch to
+    either side of the source is not reported.
+
+    It is a warning, because swapped wires damage nothing here, and someone
+    can swap an analog output on purpose to turn its sign. The finding
+    points at the row that names the part, or at its declaration when no row
+    does.
+    """
+    col = model.collected
+    marks: dict[tuple[DeviceRec, str], tuple[str, str]] = {}
+    sides: dict[int, set[tuple[DeviceRec, str, bool]]] = {}
+    for rec in model.project.devices:
+        for name, part in rec.parts.items():
+            if isinstance(part, Source) and part.marks is not None:
+                marks[rec, name] = part.marks
+                for pin, high in zip(part.marks, (True, False), strict=True):
+                    if (at := model.point_of.get(col.pin(rec, pin))) is not None:
+                        sides.setdefault(at, set()).add((rec, name, high))
+    reached = spread(model, {at: frozenset(each) for at, each in sides.items()})
+    found = []
+    for rec in model.project.devices:
+        for name, part in rec.parts.items():
+            pins = _takes(part)
+            if pins is None:
+                continue
+            on_plus, on_minus = (
+                reached.get(model.point_of.get(col.pin(rec, pin), -1), frozenset()) for pin in pins
+            )
+            wrong = {
+                (source, output)
+                for source, output, high in on_plus
+                if not high
+                and (source, output, True) not in on_plus
+                and (source, output, True) in on_minus
+                and (source, output, False) not in on_minus
+            }
+            plus, minus = map(rec.pin_text, pins)
+            for source, output in sorted(wrong, key=lambda x: (x[0].tag, x[1])):
+                high, low = map(source.pin_text, marks[source, output])
+                text = part_name(rec.tag, name)
+                label = (
+                    f"{text} takes + on {plus} and - on {minus}, but the rows wire {plus} to "
+                    f"{low} and {minus} to {high}"
+                )
+                rows = (el for el in col.endpoints if el.device is rec and el.part == name)
+                use = next(rows, None)
+                at = site(rec.where, label, rec.type) if use is None else site(use.where, label)
+                hint = f"wire {plus} to {high}, and {minus} to {low}"
+                found.append(finding("polarity", at, hint=hint, level="warning"))
+    return found
+
+
+def _takes(part: Part) -> tuple[str, str] | None:
+    """Return the + pin and the - pin of *part* when it is an input or a load that has them."""
+    if isinstance(part, Input):
+        return part.marks
+    if isinstance(part, Load) and part.polarized and len(part.ins) == len(part.returns) == 1:
+        return part.ins[0], part.returns[0]
+    return None
 
 
 def _declared(rec: DeviceRec) -> DeviceRec:

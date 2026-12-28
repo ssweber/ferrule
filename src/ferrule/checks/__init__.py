@@ -66,7 +66,7 @@ from ferrule.checks.points import (
     shared_minus,
     two_sources,
 )
-from ferrule.checks.polarity import polarity
+from ferrule.checks.polarity import polarity, source_reversed
 from ferrule.checks.protection import protection_current, wire_gauge
 from ferrule.checks.rated import rated_current
 from ferrule.checks.ratings import part_twice, rating_differs
@@ -155,6 +155,7 @@ CHECKS: tuple[Check, ...] = (
     volts_mismatch,
     signal_mismatch,
     polarity,
+    source_reversed,
     rating_differs,
     part_twice,
     capacity,

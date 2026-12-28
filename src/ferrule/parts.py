@@ -798,6 +798,20 @@ class _Ends(Part):
             default=default,
         )
 
+    @property
+    def marks(self) -> tuple[str, str] | None:
+        """The + pin and the - pin of a part of two pins, or None when their names don't say which is which.
+
+        The two names differ only in the sign, as in "TC1+" and "TC1-", or "+" and "-".
+        """
+        if len(self.pins) != 2:
+            return None
+        a, b = self.pin_names
+        for plus, minus in ((a, b), (b, a)):
+            if plus.count("+") == 1 and plus.replace("+", "-") == minus:
+                return plus, minus
+        return None
+
 
 class Load(_Ends):
     """Something that consumes power: a coil, lamp, solenoid, motor or horn.
@@ -978,6 +992,10 @@ class Source(_Ends):
 
     `minus=True` marks the minus output of a DC supply. The minus outputs of
     several supplies may be one point.
+
+    A Source of two pins whose names differ only in the sign, such as
+    `Source("+", "-")`, has a + side and a - side. The `polarity` check warns
+    when it reaches an `Input("TC1+", "TC1-")` the wrong way round.
 
     One Source part with three pins, such as U, V and W of a drive, is the
     three lines of one three-phase supply. A winding with a center tap is
