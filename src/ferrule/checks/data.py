@@ -40,6 +40,7 @@ EFFECTS = {
         "The wire list has no color for a circuit that ferrule.toml states no color for.",
     ),
     "tolerances": ("The build skips the volts-mismatch check.",),
+    "nameplate_volts": ("The build skips the volts-mismatch check.",),
     "widths": ("Each page measures every character of Windows-1252 as 0.65 em wide.",),
     "extents": ("Each page measures a font as 0.75 em above the baseline and 0.25 em below.",),
     "descriptors": ("The PDF states no width for a letter, so each reader uses its own.",),

@@ -17,6 +17,7 @@ from texts import printed
 
 import ferrule
 from ferrule.built import BuiltLoad, BuiltProject
+from ferrule.data import nameplate_volts
 from ferrule.findings import Finding
 from ferrule.ids import PinId, RailId, SupplyId
 from ferrule.parts import Load, Source, replaces
@@ -2159,6 +2160,60 @@ def test_a_load_whose_type_gives_no_tolerance_is_exact(
     devices = f'{SECONDARY_115}\nSV1 = GasValve("SV1", volts="120vac"{given})'
     built = build(tmp_path, panel(devices, "with power(X1, ret=X2): load(SV1)"))
     assert [message for _, message, _ in mismatches(built)] == found
+
+
+def on_lines(tmp_path: Path, system: float, device: str, ends: str = "L1, ret=L2") -> BuiltProject:
+    """Build a panel with *device*, tagged X1, on two of the three lines of a *system* of that voltage."""
+    rails = f'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="{system:g}vac")'
+    return build(tmp_path, panel(device, f"with power({ends}): load(X1)", rails))
+
+
+@pytest.mark.parametrize("ends", ["L1, ret=L2", "L2, ret=L3", "L1, ret=L3"])
+@pytest.mark.parametrize(("system", "rated"), sorted(nameplate_volts() or ()))
+def test_a_load_rated_for_its_system_builds_with_no_finding(
+    tmp_path: Path, system: float, rated: float, ends: str
+) -> None:
+    built = on_lines(tmp_path, system, f'X1 = HeatingElement("X1", volts="{rated:g}vac")', ends)
+    assert mismatches(built) == []
+    assert not [f for f in built.findings if f.level != "info"]
+
+
+def test_the_power_supply_and_the_two_lines_of_a_heater_take_the_nameplate_voltage(
+    tmp_path: Path,
+) -> None:
+    rails = 'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="240vac")'
+    devices = (
+        'CB1 = Breaker("CB1", poles=2, amps=15)\n'
+        'HTR1 = HeatingElement("HTR1", volts="230vac")\n'
+        'PWS1 = PowerSupply("PWS1", volts="230vac", volts_out="24vdc")'
+    )
+    sheet = "with power(L1, L2), wire(CB1): load(HTR1)\nwith power(L2, ret=L3): load(PWS1)"
+    assert mismatches(build(tmp_path, panel(devices, sheet, rails))) == []
+
+
+@pytest.mark.parametrize(
+    ("system", "rated", "option"),
+    [
+        (240, "208vac", ""),
+        (208, "230vac", ""),
+        # The voltage of the system and the one of the nameplate are not interchangeable.
+        (230, "240vac", ""),
+        (240, "220vac", ""),
+        # A range keeps its own ends, and so does a stated tolerance.
+        (240, "200..230vac", ""),
+        (240, "230vac", ", tolerance=0"),
+        (240, "230vac", ", tolerance=0.05"),
+        # The pairs are AC.
+        (240, "230vdc", ""),
+    ],
+)
+def test_any_other_voltage_than_the_nameplate_one_is_an_error(
+    tmp_path: Path, system: float, rated: str, option: str
+) -> None:
+    built = on_lines(tmp_path, system, f'X1 = HeatingElement("X1", volts="{rated}"{option})')
+    assert [f.level for f in built.findings if f.code == "volts-mismatch"] == ["error"]
+    # The hint never offers tolerance=0, because that is no way out.
+    assert "tolerance=0 to" not in mismatches(built)[0][2]
 
 
 @pytest.mark.parametrize(

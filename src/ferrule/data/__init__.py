@@ -24,6 +24,8 @@ standards tables that size a wire and its protection. `listed_sizes()`,
 `protection_max()` and `standard_ratings()` read them. `motor_current()`,
 `motor_columns()` and `overload_max()` read the motor tables of `nec.toml`.
 `nfpa_colors()` reads the color of each kind of circuit from `nfpa79.toml`.
+`nameplate_volts()` reads the voltage that loads are rated for on each
+system from `voltages.toml`.
 
 `problems(data, file)` lists what breaks these rules in one file.
 `tolerance(kind)` returns the minus and plus of one kind. A type names a
@@ -124,6 +126,7 @@ RULES: dict[str, Rule] = {
         {"kind": "text", "minus": "share", "plus": "share"},
         ({"kind": "motor"}, {"kind": "contactor-coil"}, {"kind": "ac-supply"}),
     ),
+    "nameplate_volts": Rule(("voltages",), {"system": "number", "nameplate": "number"}),
     "widths": Rule(("helvetica",), {"char": "text", "regular": "number", "bold": "number"}),
     "extents": Rule(
         ("helvetica",),
@@ -547,6 +550,19 @@ def tolerance(kind: str) -> tuple[float, float] | None:
             if row["kind"] == kind:
                 return row["minus"], row["plus"]
     raise KeyError(f"no data file lists the tolerance {kind}")
+
+
+@cache
+def nameplate_volts() -> frozenset[tuple[float, float]] | None:
+    """Return each AC system voltage with the voltage that a load made for it is rated for.
+
+    One of the pairs is (240, 230). Return None when the readers treat the
+    table as missing.
+    """
+    if unread("voltages", "nameplate_volts"):
+        return None
+    read = rows("voltages", "nameplate_volts")
+    return frozenset((float(row["system"]), float(row["nameplate"])) for row in read)
 
 
 def unlisted(kind: str) -> bool:

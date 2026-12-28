@@ -1,0 +1,26 @@
+# The voltage that the maker of a load prints on its nameplate, by the nominal voltage
+# of the system that the load is made for. Each row is entered from the page that its
+# source names.
+
+# The table covers heating, air-conditioning and refrigerating equipment, and says that
+# its data is derived from ANSI C84.1.
+[sources.ahri-110]
+publisher = "Air-Conditioning, Heating, and Refrigeration Institute"
+title = "ANSI/AHRI Standard 110, Air-Conditioning, Heating, and Refrigerating Equipment Nameplate Voltages"
+edition = "2024"
+page = "Table 1, page 7"
+retrieved = 2026-12-28
+url = "https://www.ahrinet.org/sites/default/files/2024-03/ANSI%20AHRI%20Standard%20110-2024%20(SI%20I-P).pdf"
+
+# All voltages are 60 Hz AC in the USA. The table prints "208 (200)" for a 208 V system.
+# A load rated for the voltage of its system needs no row.
+[nameplate_volts]
+columns = ["system", "nameplate", "source"]
+rows = [
+    [120, 115, "ahri-110"],
+    [208, 200, "ahri-110"],
+    [240, 230, "ahri-110"],
+    [277, 265, "ahri-110"],
+    [480, 460, "ahri-110"],
+    [600, 575, "ahri-110"],
+]
