@@ -22,7 +22,8 @@ this order, and otherwise in source order:
 1. Feeds, which are the wires that a `feed()` lands on the bank. A wire from
    another bank of the strip comes first, and feeds from the field come before
    the others.
-2. The start of each wire that joins two banks. It can't move to another bank.
+2. The other ends of the wires that join two banks. They can't move to another
+   bank.
 3. Lines that a feed, a join or the lock began.
 4. Lines with a field wire.
 5. The panel wires of 3 and 4 that find no room beside their line.
