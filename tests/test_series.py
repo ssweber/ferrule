@@ -66,6 +66,10 @@ RIGHT = {
         'M1 = SixLead("M1").pin({"U1": L1, "V1": L2, "W1": L3})\nM1.pin(("U2", "V2", "W2"), TB[1])',
         ["with power(L, ret=N): load(H1)"],
     ),
+    "the windings of a motor in star on a supply with a neutral": (
+        'M1 = SixLead("M1").pin({"U1": W1, "V1": W2, "W1": W3})\nM1.pin(("U2", "V2", "W2"), TB[1])',
+        ["with power(L, ret=N): load(H1)"],
+    ),
     "snubber": (
         snubber('R1.pin("1", CR1["A1"])', 'C1.pin({"1": R1["2"], "2": CR1["A2"]})'),
         RELAY_ROW,
@@ -82,7 +86,6 @@ RIGHT = {
         'R1 = Resistor("R1").pin({"1": L, "2": TB[1]})',
         [SERIES[1]],
     ),
-    "a star on a supply with a neutral": ("", star("W1", "W2", "W3")),
 }
 COILS = 'CR1, CR2 = (ControlRelay(f"CR{i}", volts="24vdc").spare("contact") for i in (1, 2))'
 # The declarations and the rows of each drawing with loads in series, and the messages.
@@ -111,6 +114,11 @@ IN_SERIES = {
         "",
         ["with power(A1, ret=TB[1]): load(H1)", "with power(A2, ret=TB[1]): load(H2)"],
         ["no row feeds TB[1], and HTR1 and HTR2 are in series through it"],
+    ),
+    "a neutral bar that nobody fed, with loads from three lines": (
+        "",
+        star("W1", "W2", "W3"),
+        ["no row feeds TB[1], and HTR1, HTR2 and HTR3 are in star there"],
     ),
     "two heaters with a spur that leads nowhere": (
         "",

@@ -43,13 +43,15 @@ def not_fed(model: Model, node: int, at: Frame, hint: Words) -> Finding | None:
     supply. The two ways share no other point, and each one passes a load or
     a part that resists. Every contact counts as closed. The result is then:
 
-    - None when the ways lead to three lines of the supply, as from the
-      middle of a star. The check doesn't look for a neutral that is missing
-      there.
+    - None when the ways lead to three lines of a supply without a neutral, as
+      from the middle of a star.
+    - None when only the windings of one load meet there, as in a motor whose
+      leads are joined in star.
     - None when one of the ways has to start through a part that resists, as
       in a snubber or a divider.
-    - A warning at any other point. Its loads are in series, on purpose or
-      because a feed or a return is missing.
+    - A warning at any other point. Its loads are in series or in star, on
+      purpose or because a feed or a return is missing. For example, the point
+      can be a neutral bar that nobody fed, with loads from all three lines.
 
     The error stays when all the ways lead to one end of the supply, as from
     a neutral bar that nobody fed. A load with three leads or more is no way,
@@ -67,10 +69,8 @@ def not_fed(model: Model, node: int, at: Frame, hint: Words) -> Finding | None:
         return error
     near = reach(links, here)
     ends: dict[object, set[int]] = {}
-    neutral: set[int] = set()
     for x in near & sources.keys():
         rails = [rail for n in sources[x] if (rail := model.collected.nodes[n].rail) is not None]
-        neutral |= {x for rail in rails if rail.neutral}
         pairs = {feed.pair for feed in voltages(model).feeds.get(x, ())}
         for supply in {rail.supply_names for rail in rails} | pairs:
             if supply:
@@ -81,21 +81,27 @@ def not_fed(model: Model, node: int, at: Frame, hint: Words) -> Finding | None:
         return all(found & reach(links, here, x) for x in near - here)
 
     first = {b: between for b, between in links.get(start, {}).items() if between != {RESISTS}}
-    series: set[int] = set()
-    for found in ends.values():
+    with_neutral = {rail.supply_names for rail in model.project.rails if rail.neutral}
+    passed, star = set[int](), False
+    for supply, found in ends.items():
         if two_ways(links, found):
-            if len(found - neutral) > 2 or not two_ways({**links, start: first}, found):
+            star |= len(found) > 2
+            if len(found) > 2 and supply not in with_neutral:
                 return None
-            series |= found
-    if not series:
+            if not two_ways({**links, start: first}, found):
+                return None
+            passed |= found
+    if not passed:
         return error
     loads = set[str]()
     for a in zone:
         for b, between in links.get(a, {}).items():
-            if series & reach(links, {b}, start):
+            if passed & reach(links, {b}, start):
                 loads |= between - {WIRE, RESISTS}
-    are = "is" if len(loads) == 1 else "are"
-    label = f"{at.label}, and {joined(sorted(loads, key=name_order))} {are} in series through it"
+    if len(loads) == 1:
+        return None
+    how = "in star there" if star else "in series through it"
+    label = f"{at.label}, and {joined(sorted(loads, key=name_order))} are {how}"
     on_purpose = "if that is on purpose, leave it as it is; otherwise land it on the return of the "
     hint = Hint(on_purpose, "supply, or ", hint)
     return finding("not-fed", replace(at, label=label), hint=hint, level="warning")
