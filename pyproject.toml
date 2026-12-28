@@ -6,7 +6,7 @@ Repository = "https://github.com/ssweber/ferrule"
 
 [project]
 name = "ferrule"
-description = "Control panel wiring as code: drawings, wire lists and terminal plans from Python that reads like the schematic. Companion to pyrung."
+description = "Electrical schematics as code. Control panel drawings, wire lists and terminal plans from Python, in US (ANSI) or IEC style."
 authors = [
     { name="ssweber", email="57631333+ssweber@users.noreply.github.com" },
 ]
@@ -14,7 +14,7 @@ readme = "README.md"
 license = "MPL-2.0"
 requires-python = ">=3.11,<4.0"
 dynamic = ["version"]
-keywords = ["electrical", "control panel", "wiring", "schematic", "plc", "nfpa79", "pyrung"]
+keywords = ["electrical", "control panel", "wiring", "schematic", "electrical-cad", "ladder-diagram", "ansi", "iec-60617", "plc", "nfpa79", "pyrung"]
 
 # https://pypi.org/classifiers/
 classifiers = [
