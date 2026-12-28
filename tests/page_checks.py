@@ -569,24 +569,27 @@ def _note(
 
     The note names each run of the terminals in *module*, the terminals of
     the device in the order of the module, that the figure does not draw.
-    Each run reads its first and its last terminal, then the reference to
-    its first terminal on the first figure that draws it, such as
-    "rest: V1..Y6 (4-A-13)".
+    All terminals of a run have the same first page that draws them. Each
+    run reads its first and its last terminal, then the reference to its
+    first terminal on that page, such as "rest: V1..Y6 (4-A-13), C0 (5-A-2)".
     *on* holds the reference to each pin on each page whose figure draws
     it, by the pin's id and the page.
     """
     drawn = {terminal.pin for terminal in figure.terminals}
-    runs: list[list[str]] = [[]]
+    runs: list[tuple[str | None, list[str]]] = [(None, [])]
     for pin in module:
         if pin in drawn:
-            runs.append([])
-        else:
-            runs[-1].append(pin)
+            runs.append((None, []))
+            continue
+        where = on.get(PinId(figure.device, pin), {})
+        page = next((label for label in order if label in where), None)
+        if runs[-1][0] != page:
+            runs.append((page, []))
+        runs[-1][1].append(pin)
     said: list[str] = []
-    for run in (run for run in runs if run):
+    for page, run in ((page, run) for page, run in runs if run):
         first, last = run[0], run[-1]
-        where = on.get(PinId(figure.device, first), {})
-        zone = next((where[label] for label in order if label in where), xref.NOT_DRAWN)
+        zone = xref.NOT_DRAWN if page is None else on[PinId(figure.device, first)][page]
         said.append(f"{first} {zone}" if first == last else f"{first}..{last} {zone}")
     return "rest: " + ", ".join(said) if said else None
 

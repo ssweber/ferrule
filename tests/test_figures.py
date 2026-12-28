@@ -16,7 +16,7 @@ import page_checks
 import pytest
 from page_drawings import TWO_SHEETS, card
 from refused import class_mistake
-from test_build import TUMBLER, build_text
+from test_build import TUMBLER, build_all, build_text
 from ways import WAYS, directed
 
 import ferrule
@@ -34,7 +34,7 @@ from ferrule.grid.refs import PART_KINDS, references, room
 from ferrule.grid.sheet import composed
 from ferrule.ids import PinId, RailId
 from ferrule.scene import Circle, Group, Text
-from ferrule.style import STYLE, Style
+from ferrule.style import PRESETS, STYLE, Style
 from ferrule.xref import cite
 
 PUMP = Path(__file__).parent.parent / "examples/pump/pump.py"
@@ -480,6 +480,65 @@ def test_show_places_one_group_of_a_block_and_each_figure_names_the_rest(tmp_pat
     assert said["PLC1:V1"] == cites_of(found, "PLC1", "V1")[0]
     assert said["PLC1:X1"] == cites_of(found, "PLC1", "X1")[0]
     assert len(cites_of(found, "PLC1", "X1")) == 1
+
+
+def split(groups: int) -> str:
+    """Return a drawing of a block K1 with *groups* groups, each on a sheet of its own.
+
+    Group n has a common Vn and two outputs, An and Bn. The sheets start at sheet 2.
+    """
+    numbers = range(1, groups + 1)
+    text = "from ferrule import *\nfrom ferrule.device import Device\n"
+    text += "from ferrule.hardware.generic import *\nfrom ferrule.parts import Group, Through\n"
+    text += 'class Card(Device):\n    drawn_as = "block"\n'
+    for n in numbers:
+        text += f'    a{n} = Through("V{n}", "A{n}")\n    b{n} = Through("V{n}", "B{n}")\n'
+        text += f'    g{n} = Group("a{n}", "b{n}", common="V{n}")\n'
+    text += 'P, N1 = Rail.supply("P", "N1")\nwith Location("Main"):\n    K1 = Card("K1")\n'
+    for n in numbers:
+        text += f'    RA{n}, RB{n} = PilotLight("RA{n}"), PilotLight("RB{n}")\n'
+    for n in numbers:
+        text += f'with Sheet("Group {n}"):\n    with power(P, ret=N1):\n'
+        text += (
+            f"        with wire(K1.a{n}): load(RA{n})\n        with wire(K1.b{n}): load(RB{n})\n"
+        )
+    return text
+
+
+@pytest.mark.parametrize("groups", [2, 3, 9])
+@pytest.mark.parametrize("preset", ["us", "iec"])
+def test_the_note_names_the_sheet_of_each_run(tmp_path: Path, preset: str, groups: int) -> None:
+    _, built = build_text(tmp_path, split(groups), "panel.py")
+    style = PRESETS[preset]
+    found = package(built, style)
+    assert page_checks.figure_faults(built, found, style) == []
+    assert "page-crowded" not in {f.code for f in found.findings}
+    cited = {}
+    for n in range(1, groups + 1):
+        page = found.page(str(n + 1))
+        (place,) = page.figures
+        assert [t.pin for t in place.terminals] == [f"V{n}", f"A{n}", f"B{n}"]
+        cited[n] = cite(spot(page.label, place.terminals[0]), style)
+    for n in range(1, groups + 1):
+        (place,) = found.page(str(n + 1)).figures
+        others = [k for k in range(1, groups + 1) if k != n]
+        assert place.note is not None
+        assert place.note.text == "rest: " + ", ".join(f"V{k}..B{k} {cited[k]}" for k in others)
+        lines = place.noted(style)
+        assert " ".join(line.text for line in lines) == place.note.text
+        assert all(line.box(style).w <= style.comment_width for line in lines)
+
+
+def test_a_group_that_two_sheets_draw_is_named_on_the_first(tmp_path: Path) -> None:
+    text = split(3) + "    with power(P, ret=N1), wire(K1.a2): load(RA2)\n"
+    _, built = build_all(tmp_path, text)
+    found = package(built, ZONES)
+    first, last = figure(found, "2", "K1"), figure(found, "4", "K1")
+    assert [(run.first, run.last) for run in first.rest] == [("V2", "B2"), ("V3", "B3")]
+    assert [(run.first, run.last) for run in last.rest] == [("V1", "B1")]
+    assert first.note is not None
+    (v2, _), (v3,) = cites_of(found, "K1", "V2"), cites_of(found, "K1", "V3")
+    assert first.note.text == f"rest: V2..B2 {v2}, V3..B3 {v3}"
 
 
 def test_show_places_a_whole_block_on_a_sheet_whose_rows_do_not_draw_it(tmp_path: Path) -> None:

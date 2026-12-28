@@ -62,7 +62,7 @@ from ferrule.hints import Code, Hint, New, Words, code_list, spread
 from ferrule.markings import TerminalRef
 from ferrule.mount import pair
 from ferrule.names import NOT_FOUND, Written, call_args, call_keyword, with_target
-from ferrule.parts import Core, Part, Pin, Through, Window
+from ferrule.parts import Core, Part, Pin, Source, Through, Window
 from ferrule.project import (
     DECLARE_EARTH,
     EARTH,
@@ -72,6 +72,7 @@ from ferrule.project import (
     Endpoint,
     Ground,
     Lines,
+    PinDecl,
     Point,
     PowerBlock,
     RecordedProject,
@@ -462,6 +463,9 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
     rail of the block. When a row in the block ends on a part, the build
     lands that part's Return pins on it. A nested `power(..., ret=...)` names
     its own.
+
+    An `as` on `power()` gets the finding `power-as`. Python binds a stand-in
+    to each name after it.
     """
 
     kind = "power"
@@ -477,18 +481,21 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
         if ret is not None and frame is not None:
             self._ret_arg = call_keyword(project, frame, "power", "ret") or Written()
 
-    def __enter__(self) -> None:
+    def __enter__(self) -> Any:
         self._entered = True
         project = current()
         target = with_target(project, sys._getframe(1))
         if target is not None and target is not NOT_FOUND:
             name = ast.unparse(target)  # ty: ignore[invalid-argument-type]
+            names = getattr(target, "elts", [target])
+            # wire() takes no star and no names in names.
+            plain = name if all(isinstance(n, ast.Name) for n in names) else "(A, B, C)"
             project.report(
                 "power-as",
                 site(self.where, "power() has no end to name", name),
                 hint=Hint(
                     f"remove `as {name}`, or name the end of a wire: ",
-                    Code(f"with wire(...) as {name}: ..."),
+                    Code(f"with wire(...) as {plain}: ..."),
                 ),
             )
         parent = project._stack[-1] if project._stack else None
@@ -538,6 +545,8 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
                 )
         _open(project, parent, block, spoils)
         self._block = block
+        # A later row that uses a name which ferrule can't read gets a finding of its own.
+        return None if target is NOT_FOUND else _stand_ins(target)
 
     def __exit__(self, exc_type: object, *exc: object) -> None:
         project = current()
@@ -618,10 +627,7 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
         self._block = block
         if spoils:
             # A name after `as` stands for a point that the build never makes.
-            target = with_target(project, frame)
-            if isinstance(target, ast.Tuple | ast.List):
-                return _unnamed(target, lambda _: STAND_IN)
-            return None if target is None else STAND_IN
+            return _stand_ins(with_target(project, frame))
         return self._bind(project, frame)
 
     def _bind(self, project: RecordedProject, frame: Any) -> Any:
@@ -663,7 +669,7 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
                 hint="write `as NAME`, or `as (A, B, C)` to name each line of a three-line wire",
             )
             # Bind unnamed points in the target's shape, so that unpacking still works.
-            bound = _unnamed(target, point)  # ty: ignore[invalid-argument-type]
+            bound = _unnamed(target, point)
         block.points = tuple(points)
         project.points.extend(points)
         return bound
@@ -742,7 +748,13 @@ def _left_out(project: RecordedProject, parent: object) -> None:
         leave_out(project, [*parent.sources, parent.ret])
 
 
-def _unnamed(target: ast.expr, point: Any) -> Any:
+def _stand_ins(target: object) -> Any:
+    """Return a stand-in for each name in *target*, the `as` target of a block, or None without one."""
+    return None if target is None else _unnamed(target, lambda _: STAND_IN)
+
+
+def _unnamed(target: object, point: Any) -> Any:
+    """Return what *point* makes for each name in *target*, in a tuple shaped like the target."""
     if isinstance(target, ast.Tuple | ast.List):
         out: list[Any] = []
         for elt in target.elts:
@@ -1861,12 +1873,14 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
             lead = Hint(place, Code("wire(", rec.code, ")"), ", or ")
         if isinstance(part, Window) or lead:
             project.named.append(rec)
+        row = [] if verb == "wire" else project._stack[-1:]
         project.report_named(
             _ROLE_CODE[verb],
             site(element.where, f"a {kind}, and {_VERB_TAKES[verb]}"),
             hint=lambda: Hint(
                 lead,
-                _role_fix(part.role, _plain(element) if _on_block(element) else element.words),
+                _tie(project, row, element)
+                or _role_fix(part.role, _plain(element) if _on_block(element) else element.words),
             ),
         )
     elif isinstance(part, Through):
@@ -1921,6 +1935,33 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
             site(element.where, "empty wire number"),
             hint='write one number per line, separated by commas, such as C1("L4,L5,L6")',
         )
+
+
+def _tie(project: RecordedProject, row: Sequence[object], end: Element) -> Hint | None:
+    """Return the hint for a row straight from one minus output to another one, *end*, or None.
+
+    *row* holds the block that the row ends in.
+    """
+    match row:
+        case [PowerBlock(sources=[Element() as start])] if start.device is not end.device:
+            rec, pin = start.device, _minus_pin(start)
+        case _:
+            return None
+    if pin is None or _minus_pin(end) is None:
+        return None
+    bank = "end a row from each of the two minus outputs on one bank"
+    if _pinned(project, rec, pin) is not None:
+        return Hint(bank)
+    name = json.dumps(rec.written(pin), ensure_ascii=False)
+    # A wire number on *end* would be a second name for the point that the two outputs share.
+    minus = end.plain_code if "(" in (end.written or "") else end.words
+    return Hint("write ", Code(rec.code, f".pin({name}, ", minus, ")"), f", or {bank}")
+
+
+def _minus_pin(element: Element) -> str | None:
+    """Return the pin that *element* names when it is the minus output of a supply, else None."""
+    part = element.device.parts.get(element.part or "")
+    return part.pin_names[0] if isinstance(part, Source) and part.minus else None
 
 
 def _window_in_wire(rec: DeviceRec) -> bool:
@@ -2026,22 +2067,46 @@ def _screw_item(project: RecordedProject, element: Element, verb: Verb) -> None:
     def hint() -> Hint:
         if verb == "feed" and (ground := ground_hint(project, rec, pin)) is not None:
             return ground
-        parts = [
-            rec.part_code(name)
+        ways: tuple[Verb, ...] = ("wire",) if verb == "wire" else ("load", "sense", "feed")
+        fits = [
+            Code(f"{way}(", rec.part_code(name), ")")
+            for way in ways
             for name, part in rec.parts.items()
-            if pin in part.pin_names and part.role in ROLES[verb]
+            if pin in part.pin_names and part.role in ROLES[way]
+            # A row that ends on a contact lands on its line side, so its other side takes no row.
+            if way != "feed"
+            or not isinstance(part, Through)
+            or any(pole[0].name == pin for pole in (*part.poles, *part.nc))
         ]
-        start: Words = "name a part of the device"
-        if len(parts) == 1:
-            start = Hint("write ", Code(f"{verb}(", parts[0], ")"))
-        power_at = Code("power(", element.words, ")")
-        return Hint(start, ", or start a row from the screw with ", power_at)
+        if verb == "wire":
+            start: Words = (
+                Hint("write ", fits[0]) if len(fits) == 1 else "name a part of the device"
+            )
+            power_at = Code("power(", element.words, ")")
+            return Hint(start, ", or start a row from the screw with ", power_at)
+        if (decl := _pinned(project, rec, pin)) is not None:
+            match decl.target:
+                case Element(part=str(on)) as place if place.device.parts[on].role == "Terminal":
+                    ends = Code("feed(", place.code, ")")
+                    return Hint("end the row where .pin() connects the screw, with ", ends)
+            return Hint(f"a .pin() connects this screw already, so remove the {verb}()")
+        if len(fits) == 1:
+            return Hint("write ", fits[0])
+        # Many parts can share a screw, such as the common of the outputs of a PLC.
+        name = json.dumps(rec.written(pin), ensure_ascii=False)
+        names = ". NAME is the terminal that the row ends on, or the `as` name of its wire"
+        return Hint("connect the screw with ", Code(rec.code, f".pin({name}, NAME)"), names)
 
     project.report_named(
         "bad-item",
         site(element.where, "a screw, and only power(), ret= and .pin() accept a screw"),
         hint=hint,
     )
+
+
+def _pinned(project: RecordedProject, rec: DeviceRec, pin: str) -> PinDecl | None:
+    """Return the first `.pin()` that connects *pin* of *rec*, or None."""
+    return next((d for d in project.pin_decls if d.device is rec and pin in d.pins), None)
 
 
 def _on_block(element: Element) -> bool:

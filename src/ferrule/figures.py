@@ -50,7 +50,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from itertools import combinations, product
+from itertools import combinations, groupby, product
 from typing import TYPE_CHECKING
 
 from ferrule import fonts, symbols, xref
@@ -171,7 +171,11 @@ class JumperPlace:
 
 @dataclass(frozen=True)
 class RestRun:
-    """A run of terminals, in the order of the module, that another figure of the device draws."""
+    """A run of terminals, in the order of the module, that a figure leaves out.
+
+    One other figure of the device draws all of them. The same figure is the
+    first one in the package to draw each of them.
+    """
 
     first: str
     last: str
@@ -416,13 +420,19 @@ def place(
     edge = st.page_width - inner - st.figure_edge
     assigned = _with_numbers(built, pages, drawn, numbered)
     marks = {pin: text for pin, (text, _) in pin_marks(built).items()}
+    # The first page with a figure that draws each terminal of each device.
+    firsts: dict[str, dict[str, str]] = {}
+    for label, figures in assigned.items():
+        for tag, pins in figures.items():
+            for pin in pins:
+                firsts.setdefault(tag, {}).setdefault(pin, label)
     out: dict[str, tuple[FigurePlace, ...]] = {}
     for label, figures in assigned.items():
         right, y = edge, top
         left = right
         placed: list[FigurePlace] = []
         for tag, pins in figures.items():
-            figure = _figure(built, devices[tag], pins, named, goes, marks, widest, st)
+            figure = _figure(built, devices[tag], pins, firsts[tag], named, goes, marks, widest, st)
             ink = figure.ink
             dy = origin[1] + _grid(y - ink.y - origin[1], st)
             if placed and y > top and dy + ink.y + ink.h > bottom:
@@ -458,8 +468,8 @@ def spot(label: str, terminal: TerminalPlace) -> xref.Spot:
 def note_text(runs: Sequence[tuple[RestRun, str]]) -> str:
     """Return the text that names the terminals that other figures draw, each run with its zone.
 
-    It reads "rest: C2..Y6 (4.1-B-12)". Each of *runs* comes with the
-    reference to its first terminal on another figure.
+    It reads "rest: C2..Y6 (4.1-B-12), C3..C4 (5-A-2)". Each of *runs* comes
+    with the reference to its first terminal on another figure.
     """
     said = [
         f"{run.first} {zone}" if run.first == run.last else f"{run.first}..{run.last} {zone}"
@@ -476,6 +486,7 @@ def _figure(
     built: BuiltProject,
     device: BuiltDevice,
     pins: Sequence[str],
+    firsts: Mapping[str, str],
     named: set[NodeId],
     goes: Mapping[NodeId, str],
     marks: Mapping[PinId, str],
@@ -484,9 +495,10 @@ def _figure(
 ) -> FigurePlace:
     """Return the figure of *device* with the terminals *pins*, its body's top left corner at (0, 0).
 
-    *marks* holds the
-    text of the mark on the stub of a pin (`pin_marks`). The note that
-    names the other terminals leaves room for one reference for each run.
+    *firsts* holds the first page with a figure that draws each terminal of
+    the device, and *marks* the text of the mark on the stub of a pin
+    (`pin_marks`). The note that names the other terminals leaves room for
+    one reference for each run (`_rest`).
     """
     st = style
     points = {point.id: point for point in built.points}
@@ -724,7 +736,7 @@ def _figure(
     inks += [text.box(st) for text in head]
 
     # The note that names the terminals that other figures of the device draw.
-    rest = _rest(list(device.points), drawn)
+    rest = _rest(list(device.points), drawn, firsts)
     note: TextPlace | None = None
     if rest:
         low = max(ink.y + ink.h for ink in inks)
@@ -754,15 +766,15 @@ def _figure(
     return replace(figure, note_width=wide + _SLACK, ink=Box(x0, y0, x1 - x0, y1 - y0))
 
 
-def _rest(order: Sequence[str], drawn: set[str]) -> list[RestRun]:
-    """Return the runs of the terminals in *order* that are not in *drawn*."""
-    runs: list[list[str]] = [[]]
-    for pin in order:
-        if pin in drawn:
-            runs.append([])
-        else:
-            runs[-1].append(pin)
-    return [RestRun(run[0], run[-1]) for run in runs if run]
+def _rest(order: Sequence[str], drawn: set[str], firsts: Mapping[str, str]) -> list[RestRun]:
+    """Return the runs of the terminals in *order* that are not in *drawn*.
+
+    A run ends at a terminal in *drawn*. It also ends when the next terminal is
+    first drawn on a different page. *firsts* holds that page for each terminal.
+    """
+    pages = groupby(order, lambda pin: None if pin in drawn else firsts[pin])
+    runs = [list(run) for page, run in pages if page is not None]
+    return [RestRun(run[0], run[-1]) for run in runs]
 
 
 def _jumpers(

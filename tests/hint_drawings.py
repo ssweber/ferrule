@@ -19,6 +19,17 @@ FIELD = Location("Field")
 L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="208y/120vac")
 """
 
+# Outputs 1 and 2 share the screw V1, and output 3 has V2 for itself.
+PLC = """\
+class PLC(PlcModule):
+    logic = Load("24V", Return("0V"), symbol="plc_power", default=True)
+    x1 = Input("X1", symbol="plc_input", address="X001")
+    y1 = Through("V1", "Y1", symbol="plc_output", address="Y001", symmetric=True)
+    y2 = Through("V1", "Y2", symbol="plc_output", address="Y002", symmetric=True)
+    y3 = Through("V2", "Y3", symbol="plc_output", address="Y003", symmetric=True)
+P, M = Rail.supply("P", neutral="M", volts="24vdc")
+"""
+
 DRAWINGS: list[tuple[str, str, str]] = [
     (
         "ends-meet",
@@ -379,6 +390,32 @@ with Sheet("S"):
     ),
     (
         "wrong-verb",
+        "minus of another supply",
+        """\
+PE = Rail.earth("PE")
+with MAIN:
+    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)
+    PS2 = PowerSupply("PS2", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)
+M1 = PS1.neg("0V")
+with Sheet("S"):
+    with power(PS2.neg): feed(M1)
+""",
+    ),
+    (
+        "wrong-verb",
+        "minus of another supply with a wire number",
+        """\
+PE = Rail.earth("PE")
+with MAIN:
+    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)
+    PS2 = PowerSupply("PS2", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)
+M1 = PS1.neg("0V")
+with Sheet("S"):
+    with power(PS2.neg): feed(M1("7"))
+""",
+    ),
+    (
+        "wrong-verb",
         "contact in a load",
         """\
 with MAIN:
@@ -617,6 +654,106 @@ with MAIN:
 with Sheet("S"):
     with power(L1, ret=N): load(CR1)
     with power(L1, ret=N), wire(CR1["13"]): load(CR2)
+""",
+    ),
+    (
+        "bad-item",
+        "screw of a lamp",
+        """\
+with MAIN:
+    PB1 = Pushbutton("PB1", contacts="NO")
+    PL1 = PilotLight("PL1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(PB1): feed(PL1["X1"])
+""",
+    ),
+    (
+        "bad-item",
+        "screw of a coil",
+        """\
+with MAIN:
+    PB1 = Pushbutton("PB1", contacts="NO")
+    CR1 = ControlRelay("CR1").spare("contact")
+with Sheet("S"):
+    with power(L1, ret=N), wire(PB1): feed(CR1["A2"])
+""",
+    ),
+    (
+        "bad-item",
+        "screw of a power supply",
+        """\
+with MAIN:
+    PB1 = Pushbutton("PB1", contacts="NO")
+    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").spare("+", "-").pin(
+        Earth, Rail.earth("PE")
+    )
+with Sheet("S"):
+    with power(L1, ret=N), wire(PB1): feed(PS1["L"])
+""",
+    ),
+    (
+        "bad-item",
+        "screw of an input",
+        PLC
+        + """\
+with MAIN:
+    PB1 = Pushbutton("PB1", contacts="NO")
+    plc = PLC("PLC1").spare("24V", "0V", "V1", "Y1", "Y2", "V2", "Y3")
+with Sheet("S"):
+    with power(P, ret=M), wire(PB1): feed(plc["X1"])
+""",
+    ),
+    (
+        "bad-item",
+        "supply screw of a PLC",
+        PLC
+        + """\
+with MAIN:
+    PB1 = Pushbutton("PB1", contacts="NO")
+    plc = PLC("PLC1").spare("X1", "V1", "Y1", "Y2", "V2", "Y3")
+with Sheet("S"):
+    with power(P, ret=M), wire(PB1): feed(plc["24V"])
+""",
+    ),
+    (
+        "bad-item",
+        "screw of an output",
+        PLC
+        + """\
+with MAIN:
+    PB1 = Pushbutton("PB1", contacts="NO")
+    TB1 = Strip("TB1", Z=Bank(4))
+    plc = PLC("PLC1").spare("24V", "0V", "X1", "V1", "Y1", "Y2")
+with Sheet("S"):
+    with power(P, ret=M), wire(PB1): load(plc["V2"])
+    with power(plc.y3): feed(TB1.Z)
+""",
+    ),
+    (
+        "bad-item",
+        "common of a PLC",
+        PLC
+        + """\
+with MAIN:
+    PB1 = Pushbutton("PB1", contacts="NO")
+    plc = PLC("PLC1").spare("24V", "0V", "X1", "Y1", "Y2", "V2", "Y3")
+with Sheet("S"):
+    with power(P, ret=M), wire(PB1): feed(plc["V1"])
+""",
+    ),
+    (
+        "bad-item",
+        "screw that a pin connects to a terminal",
+        """\
+with MAIN:
+    PB1 = Pushbutton("PB1", contacts="NO")
+    TB1 = Strip("TB1", Z=Bank(4))
+    CR1 = ControlRelay("CR1").pin("13", TB1.Z)
+    CR2 = ControlRelay("CR2").spare("contact")
+with Sheet("S"):
+    with power(L1, ret=N): load(CR1)
+    with power(TB1.Z, ret=N), wire(CR1.contact): load(CR2)
+    with power(L1), wire(PB1): feed(CR1["13"])
 """,
     ),
     (

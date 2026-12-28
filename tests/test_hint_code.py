@@ -27,6 +27,7 @@ SERIES = "the reader puts the contact in the row of the input"
 UNMARKED = "the code goes in the power() of the row, and the caret marks another part of the row"
 
 CHOICES = {
+    ("bad-item", "common of a PLC"): "the reader picks the terminal, or names the wire",
     ("block-sheet", "module"): "the reader picks the sheet that draws the device",
     ("chained", "five coils"): "the reader picks where each wire of the chain starts",
     ("chained", "two contactors and a motor"): "the reader starts the row of one contactor again",

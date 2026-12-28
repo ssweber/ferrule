@@ -1558,11 +1558,13 @@ class _Collector:
                 self._land_one(el.where, "an earth pin", lines, node, element=el)
             return
         if ep.verb == "feed":
-            self._label_endpoint(
-                el,
-                "write the number on the last part of the wire header; for the wire that "
-                "leaves the part, write it in power()",
-            )
+            # `wrong-verb` reports a supply output, and its number can be the name of the output.
+            if not isinstance(rec.parts.get(el.part or ""), Source):
+                self._label_endpoint(
+                    el,
+                    "write the number on the last part of the wire header; for the wire that "
+                    "leaves the part, write it in power()",
+                )
             self._through(el, lines, ends_row=True)
             return
         self.out.used.add(id(rec))
