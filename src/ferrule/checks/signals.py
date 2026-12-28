@@ -13,6 +13,7 @@ from ferrule.project import DeviceRec, part_name, py_name
 from ferrule.quantities import Signal, UnreadSignal, Unusable, Value
 from ferrule.resolve import Model
 from ferrule.view import Circuit, through_poles
+from ferrule.volts import voltages
 
 
 def signal_mismatch(model: Model) -> list[Finding]:
@@ -95,9 +96,15 @@ def signal_mismatch(model: Model) -> list[Finding]:
 
 
 def _shunted(model: Model, rec: DeviceRec, name: str, points: Collection[int]) -> bool:
-    """Say whether a resistor joins one of *points* to the common of input *name* of *rec*."""
+    """Say whether a resistor joins one of *points* to the common of input *name* of *rec*.
+
+    A point on the line that feeds the signal, such as the + of a loop, is no common.
+    """
+    fed = voltages(model).feeds
+    line = {feed for point in points for feed in fed.get(point, ())}
     pins = (model.collected.pin(rec, pin) for pin in _commons(rec, name))
-    commons = {model.point_of.get(pin) for pin in pins}
+    commons = {at for pin in pins if (at := model.point_of.get(pin)) is not None}
+    commons = {at for at in commons if line.isdisjoint(fed.get(at, ()))}
     for _, (a, b, (index, part, _), _) in through_poles(model):
         shunt = model.project.devices[index].parts[part]
         if isinstance(shunt, Resistance) and not isinstance(shunt, Capacitance):

@@ -8,7 +8,7 @@ from math import isfinite
 from ferrule.bars import bars
 from ferrule.checks._common import connection_at, joined, sources_at
 from ferrule.checks.grounding import ONE_LINE, lines_to_ground, shorts_on_earth
-from ferrule.checks.series import not_fed
+from ferrule.checks.series import meeting, not_fed
 from ferrule.connect import groups, side_code
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.grammar import ground_hint
@@ -60,8 +60,8 @@ def terminal_not_fed(model: Model) -> list[Finding]:
     finding. It points at a terminal that no row lands on, when there is one.
     A place also counts as fed when a `power()`, `ret=` or `.pin()` names a
     terminal of the place that `.spare()` marks. A wire that the drawing
-    does not show feeds that terminal. A place where only loads meet, such as
-    the middle of a star, needs no row (`series.not_fed()`).
+    does not show feeds that terminal. Where loads meet, as in the middle of a
+    star, `series.meeting()` says whether the place needs a row.
     """
     col = model.collected
     links = [c for c in col.connections if c.a in col.terminals and c.b in col.terminals]
@@ -124,7 +124,8 @@ def open_mates(model: Model) -> dict[int, int]:
     """Return the other pin of the pole of each unfed screw, for the poles with no wire on either side.
 
     The `not-fed` finding of the screw names both pins. The common of a
-    changeover contact is in two poles, and has no such pin.
+    changeover contact is in two poles, and has no such pin. Where loads meet
+    at the screw (`series.meeting()`), the other pin has a finding of its own.
     """
     col = model.collected
     found: dict[int, int] = {}
@@ -137,7 +138,7 @@ def open_mates(model: Model) -> dict[int, int]:
             for a, b in (*part.poles, *part.nc)
         ]
         mates = [pole - {screw.node} for pole in poles if screw.node in pole]
-        if screw.ring or len(mates) != 1:
+        if screw.ring or len(mates) != 1 or meeting(model, screw.node)[0] != "error":
             continue
         for mate in mates[0]:
             known = mate in model.connected or mate in model.unresolved or mate in model.spared
@@ -151,7 +152,8 @@ def screw_not_fed(model: Model) -> list[Finding]:
 
     Screws that are wired only to each other in a ring have one finding. A
     device with its supply on the load side has one finding for all of its
-    poles. A screw where only loads meet has none (`series.not_fed()`).
+    poles. Where loads meet at a screw, `series.meeting()` says whether the
+    screw needs a wire.
     """
     found = []
     backward: dict[int, list[UnfedScrew]] = {}

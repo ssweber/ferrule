@@ -1,132 +1,155 @@
-"""The points where only loads meet, such as the middle of a star or of two loads in series."""
+"""The points that no row feeds and where loads meet, such as the middle of a star."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
-from dataclasses import replace
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from itertools import combinations
+from typing import NamedTuple
 
 from ferrule.checks._common import joined
-from ferrule.findings import Finding, Frame, finding
+from ferrule.connect import Node, groups
+from ferrule.feeders import supply_of
+from ferrule.findings import Finding, Frame, Level, finding
 from ferrule.hints import Hint, Words
 from ferrule.parts import Load, Through
-from ferrule.project import name_order, py_name
+from ferrule.project import DeviceRec, name_order, py_name
 from ferrule.resolve import Model
-from ferrule.volts import voltages
-
-# What lies between two points when it is no load. No load has such a name.
-WIRE, RESISTS = "<wire>", "<resists>"
+from ferrule.view import through_poles
+from ferrule.volts import Feed, between, spread, voltages
 
 
-def reach(
-    after: Mapping[int, Collection[int]], start: Iterable[int], without: int | None = None
-) -> set[int]:
-    """Return the nodes that the steps in *after* lead to from *start*, with *start*.
+class Way(NamedTuple):
+    """A way from a point through part *part* of *rec* to the point `end`. `resists` is no load."""
 
-    No way goes through the node *without*.
+    rec: DeviceRec
+    part: str
+    resists: bool
+    end: int
+
+
+@dataclass(frozen=True)
+class Ways:
+    """The ways from each point, with the points that closed contacts and fuses join as one.
+
+    `near` maps a point to the one that stands for all that are joined to it.
+    `sources` maps a point to the points with a source that feed it. Neither
+    looks past a part that resists.
     """
-    queue = list(start)
-    seen = {*queue} if without is None else {*queue, without}
-    while queue:
-        for node in after.get(queue.pop(), ()):
-            if node not in seen:
-                seen.add(node)
-                queue.append(node)
-    return seen - {without}
+
+    near: Callable[[int], int]
+    sources: dict[int, frozenset[int]]
+    each: dict[int, list[Way]]
 
 
 def not_fed(model: Model, node: int, at: Frame, hint: Words) -> Finding | None:
-    """Return the `not-fed` finding at *node*, or None when current passes *node* through loads.
-
-    Three heaters in star, two loads in series, and a resistor and a
-    capacitor in series each meet at a point that no wire feeds. Current
-    passes such a point when two ways lead from it to two ends of one
-    supply. The two ways share no other point, and each one passes a load or
-    a part that resists. Every contact counts as closed. The result is then:
-
-    - None when the ways lead to three lines of a supply without a neutral, as
-      from the middle of a star.
-    - None when only the windings of one load meet there, as in a motor whose
-      leads are joined in star.
-    - None when one of the ways has to start through a part that resists, as
-      in a snubber or a divider.
-    - A warning at any other point. Its loads are in series or in star, on
-      purpose or because a feed or a return is missing. For example, the point
-      can be a neutral bar that nobody fed, with loads from all three lines.
-
-    The error stays when all the ways lead to one end of the supply, as from
-    a neutral bar that nobody fed. A load with three leads or more is no way,
-    because each of its leads needs a line.
-    """
-    start = model.point_of.get(node)
-    error = finding("not-fed", at, hint=hint)
-    if start is None:
-        return error
-    here, links = {start}, _links(model)
-    wires = {a: [b for b, between in to.items() if WIRE in between] for a, to in links.items()}
-    zone = reach(wires, here)
-    sources = {point.index: point.sources for point in model.points if point.sources}
-    if not sources.keys().isdisjoint(zone):
-        return error
-    near = reach(links, here)
-    ends: dict[object, set[int]] = {}
-    for x in near & sources.keys():
-        rails = [rail for n in sources[x] if (rail := model.collected.nodes[n].rail) is not None]
-        pairs = {feed.pair for feed in voltages(model).feeds.get(x, ())}
-        for supply in {rail.supply_names for rail in rails} | pairs:
-            if supply:
-                ends.setdefault(supply, set()).add(x)
-
-    def two_ways(links: Mapping[int, Collection[int]], found: set[int]) -> bool:
-        """Say whether two ways that share no point lead to *found*: no single point cuts it off."""
-        return all(found & reach(links, here, x) for x in near - here)
-
-    first = {b: between for b, between in links.get(start, {}).items() if between != {RESISTS}}
-    with_neutral = {rail.supply_names for rail in model.project.rails if rail.neutral}
-    passed, star = set[int](), False
-    for supply, found in ends.items():
-        if two_ways(links, found):
-            star |= len(found) > 2
-            if len(found) > 2 and supply not in with_neutral:
-                return None
-            if not two_ways({**links, start: first}, found):
-                return None
-            passed |= found
-    if not passed:
-        return error
-    loads = set[str]()
-    for a in zone:
-        for b, between in links.get(a, {}).items():
-            if passed & reach(links, {b}, start):
-                loads |= between - {WIRE, RESISTS}
-    if len(loads) == 1:
+    """Return the `not-fed` finding at *node*, which no row feeds, or None (`meeting()`)."""
+    level, ways = meeting(model, node)
+    if level is None:
         return None
-    how = "in star there" if star else "in series through it"
-    label = f"{at.label}, and {joined(sorted(loads, key=name_order))} are {how}"
-    on_purpose = "if that is on purpose, leave it as it is; otherwise land it on the return of the "
-    hint = Hint(on_purpose, "supply, or ", hint)
-    return finding("not-fed", replace(at, label=label), hint=hint, level="warning")
+    if level == "warning":
+        relays = [(way.rec, way.rec.relay_of(way.part)) for way in ways]
+        names = {py_name(rec.tag) if relay is None else relay.text for rec, relay in relays}
+        at = replace(at, label=f"{at.label}, and it joins {joined(sorted(names, key=name_order))}")
+        on_purpose = "if they are in series or in star on purpose, leave it as it is; "
+        hint = Hint(on_purpose, "otherwise it needs a line or a return: ", hint)
+    return finding("not-fed", at, hint=hint, level=level)
 
 
-def _links(model: Model) -> dict[int, dict[int, set[str]]]:
-    """Return the points next to each point, each with what lies between the two.
+def meeting(model: Model, node: int) -> tuple[Level | None, list[Way]]:
+    """Return the level of the finding at *node*, which no row feeds, and the ways from there.
 
-    That is the name of each load, `RESISTS` for a pole that resists, and
-    `WIRE` for any other pole. Nothing leads on from a point with a source.
+    A way leads through a load with two leads, one winding, or a part that
+    resists. Its far end is the point behind that part. The level depends on
+    the voltage between two far ends:
+
+    - None when the build knows a voltage, and a resistor or a capacitor is
+      needed to reach both ends, as in a snubber or a divider. None too in a
+      star, whose loads lead to three lines. When the supply has a neutral,
+      only the windings of one load are a star, because other loads can be on
+      a neutral bar that nobody fed.
+    - An error when no two far ends can differ. There is one far end, or the
+      far ends are on two supplies, or they are lines of one DC supply that
+      has a neutral.
+    - A warning at any other point. The loads can be in series, or a feed is
+      missing. The build can also lack the voltage: at a far end that nobody
+      fed, on a supply with no `volts=`, or between the rails of a DC supply
+      that has three or more.
+
+    A point that no current passes always has a finding. For None, a source
+    feeds each of two far ends without this point, and the build knows the
+    voltage between them. So current flows from one to the other through here.
     """
-    links: dict[int, dict[int, set[str]]] = {}
-    for rec in model.project.devices:
-        for name, part in rec.parts.items():
-            if isinstance(part, Load):
-                poles = part.windings or ((part.pins,) if len(part.pins) == 2 else ())
-                relay = rec.relay_of(name)
-                between = py_name(rec.tag) if relay is None else relay.text
-            elif isinstance(part, Through):
-                poles, between = (*part.poles, *part.nc), RESISTS if part.resists else WIRE
-            else:
-                continue
-            for pole in poles:
-                on = [model.point_of.get(model.collected.pin(rec, pin.name)) for pin in pole]
-                for a, b in (on, on[::-1]):
-                    if a is not None and b is not None and not model.points[a].sources:
-                        links.setdefault(a, {}).setdefault(b, set()).add(between)
-    return links
+    start, found = model.point_of.get(node), _ways(model)
+    if start is None or start in found.sources:
+        return "error", []
+    ways = found.each.get(found.near(start), [])
+    points = {way.end: found.sources.get(way.end, ()) for way in ways}
+    fed, nodes = voltages(model).feeds, model.collected.nodes
+    feeds = {end: {x for at in on for x in fed.get(at, ())} for end, on in points.items()}
+    sources = {
+        end: [nodes[n] for at in on for n in model.points[at].sources] for end, on in points.items()
+    }
+    with_neutral = {rail.supply_names for rail in model.project.rails if rail.neutral}
+
+    def known(*ends: set[Feed]) -> bool:
+        return all(
+            any(between(x, y) is not None for x in a for y in b) for a, b in combinations(ends, 2)
+        )
+
+    def one_side(x: Node, y: Node) -> bool:
+        """Say whether there is surely no voltage between the sources *x* and *y*."""
+        if x is y or model.one_source(x.index, y.index) or supply_of(x) != supply_of(y):
+            return True
+        volts = [n.rail.voltage for n in (x, y) if n.rail is not None and not n.rail.neutral]
+        dc = [v for v in volts if v is not None and v.dc and not v.ac]
+        return len(dc) == 2 and supply_of(x) in with_neutral
+
+    if all(
+        a and b and all(one_side(x, y) for x in a for y in b)
+        for a, b in combinations(sources.values(), 2)
+    ):
+        return "error", ways
+    loads = [way for way in ways if not way.resists]
+    ends = [feeds[end] for end in {way.end for way in loads}]
+    if not any(known(*two) for two in combinations(ends, 2)):
+        if any(known(*two) for two in combinations(feeds.values(), 2)):
+            return None, ways
+    windings = len({(id(way.rec), way.part) for way in loads}) == 1
+    lines = [
+        {x for x in end if not x.neutral and (windings or x.supply not in with_neutral)}
+        for end in ends
+    ]
+    star = any(known(*three) for three in combinations(filter(None, lines), 3))
+    return None if star else "warning", ways
+
+
+def _ways(model: Model) -> Ways:
+    """Return the ways from each point. The first call finds them and keeps them on the model."""
+    if model.ways is None:
+        devices = model.project.devices
+        sources = {p.index: frozenset({p.index}) for p in model.points if p.sources}
+        wires, resist = [], set()
+        for pins, (a, b, (index, name, _), _) in through_poles(model):
+            if devices[index].parts[name].resists:
+                resist.add(pins)
+            elif a not in sources and b not in sources:
+                # Past a source, the two contactors of a reversing starter would join L1 and L3.
+                wires.append((a, b))
+        near = groups(wires)
+        each: dict[int, list[Way]] = {}
+        for rec in devices:
+            for name, part in rec.parts.items():
+                poles, resists = [], isinstance(part, Through)
+                if isinstance(part, Load):
+                    poles = part.windings or [part.pins] * (len(part.pins) == 2)
+                elif isinstance(part, Through) and part.resists:
+                    poles = [*part.poles, *part.nc]
+                for pole in poles:
+                    on = [model.point_of.get(model.collected.pin(rec, pin.name)) for pin in pole]
+                    a, b = (None if point is None else near(point) for point in on)
+                    if a is not None and b is not None and a != b:
+                        each.setdefault(a, []).append(Way(rec, name, resists, b))
+                        each.setdefault(b, []).append(Way(rec, name, resists, a))
+        model.ways = Ways(near, spread(model, sources, frozenset(resist)), each)
+    return model.ways

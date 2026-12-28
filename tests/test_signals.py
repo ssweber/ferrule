@@ -408,7 +408,7 @@ def test_a_resistor_may_change_the_signal_of_a_voltage_input(tmp_path: Path, nam
 
 
 # A card that states no common, as its COM is an input of no signal. Its second channel and its
-# own power are no common. The channel of the other card is in a group, whose common is COM1.
+# own power are no common. On `Open`, neither are two pins on the line that feeds the loop. The channel of the other card is in a group, whose common is COM1.
 SHUNTED = """\
 from ferrule import *
 from ferrule.device import Device
@@ -429,6 +429,10 @@ class Grouped(Device):
     inputs = Group("v", common="COM1")
 
 
+class Open(Card):
+    plus, x1 = Pin("24V+"), Input("X1")
+
+
 P, M = Rail.supply("P", "M", volts="24vdc")
 with Location("Main"):
     TB = Strip("TB", S=Terminals(2, wires=4))
@@ -439,6 +443,7 @@ with Sheet("S"):
     {rows}
 """
 CARD = 'AI = Card("AI").pin({"COM": M, "24V": P, "0V": M}).spare("V2")'
+OPEN = CARD.replace('Card("AI")', 'Open("AI")').replace('"24V": P', '"24V": P, "24V+": P, "X1": P')
 GROUPED = 'AI = Grouped("AI").pin({"COM1": M, "COM2": TB[1]})'
 SENSE = "with power(P), wire(PT1): sense(AI.v)"
 
@@ -468,9 +473,17 @@ def shunted(tmp_path: Path, card: str, part: str, row: str, signal: str) -> list
             'F1 = Fuse("F1")\n    R1 = Resistor("R1").pin({"1": F1["1"], "2": M})',
             "with power(P), wire(PT1, F1): sense(AI.v)",
         ),
+        (OPEN, 'R1 = Resistor("R1").pin({"1": AI["V1"], "2": AI["COM"]})', SENSE),
         (GROUPED, 'R1 = Resistor("R1").pin({"1": AI["V1"], "2": AI["COM1"]})', SENSE),
     ],
-    ids=["to the rail", "to the pin", "to a terminal", "ahead of a fuse", "to the group's common"],
+    ids=[
+        "to the rail",
+        "to the pin",
+        "to a terminal",
+        "ahead of a fuse",
+        "on an open card",
+        "to the group's common",
+    ],
 )
 def test_a_current_over_a_shunt_is_right_at_a_voltage_input(
     tmp_path: Path, card: str, part: str, row: str
@@ -491,12 +504,23 @@ def test_a_current_over_a_shunt_is_right_at_a_voltage_input(
             CARD.replace('.spare("V2")', '.pin("V2", P)'),
             'R1 = Resistor("R1").pin({"1": AI["V1"], "2": AI["V2"]})',
         ),
+        (OPEN, 'R1 = Resistor("R1").pin({"1": AI["V1"], "2": P})'),
+        (OPEN, 'R1 = Resistor("R1").pin({"1": AI["V1"], "2": AI["X1"]})'),
         (
             GROUPED.replace("TB[1]", "P"),
             'R1 = Resistor("R1").pin({"1": AI["V1"], "2": AI["COM2"]})',
         ),
     ],
-    ids=["none", "a capacitor", "to the plus", "elsewhere", "to a channel", "to another common"],
+    ids=[
+        "none",
+        "a capacitor",
+        "to the plus",
+        "elsewhere",
+        "to a channel",
+        "to a card with its + on the plus",
+        "to an input on the plus",
+        "to another common",
+    ],
 )
 def test_a_current_into_a_voltage_input_stays_an_error_without_a_shunt(
     tmp_path: Path, card: str, part: str
