@@ -113,7 +113,7 @@ from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
 from ferrule.grid.joined import rows_joined
-from ferrule.grid.layers import AtList, AtSlot, Entry, marked
+from ferrule.grid.layers import AtList, AtPort, Entry, marked
 from ferrule.grid.mismatch import mismatches, off_sheets, row_hint, undrawn_ends
 from ferrule.grid.place import pitched, place, reworded
 from ferrule.grid.placed import Placed, inks
@@ -121,13 +121,15 @@ from ferrule.grid.refs import (
     PART_KINDS,
     Cite,
     Room,
-    arrow_to,
+    arrow_ends,
     contacts_of,
-    end,
     entries,
     figure_ref,
+    figured_pins,
+    line_ends,
     pages_with,
     part_pins,
+    refs_at,
     room,
 )
 from ferrule.grid.sheet import composed, edges, measure
@@ -438,18 +440,35 @@ def _in_order(grid: Grid) -> Iterator[tuple[int, Glyph]]:
         yield index, grid.glyphs[index]
 
 
+def _line_end(put: Placed, index: int, stub: int | None) -> xref.Spot:
+    """Return the place that a reference to a text names.
+
+    The text is the one of glyph *index*, or the one at the end of stub *stub* under it. The
+    place is where the first line of the glyph ends, or where the stub leaves
+    the glyph. A reference by line to a stub then names the row of the glyph.
+    """
+    glyph = put.grid.glyphs[index]
+    pin = put.glyphs[index].pins[0]
+    if stub is None:
+        return xref.Spot(put.grid.label, pin.x, pin.y)
+    port = AtPort(index, put.grid.stubs[stub].name)
+    row = put.middle(glyph.track, glyph.column)[1]
+    return xref.Spot(put.grid.label, *put.at(port), row)
+
+
 class _Drawn(NamedTuple):
     """What the figures of a page depend on.
 
     `number` is the number of the sheet, `pins` holds the pins that the rows
     draw (`_pins`), `named` the outputs that a name gives by a number
-    (`_numbered`), and `arrows` the pins that an arrow names.
+    (`_numbered`), and `ends` the pins that a text at the end of a line
+    stands for (`ferrule.grid.refs.line_ends`).
     """
 
     number: int
     pins: tuple[NodeId, ...]
     named: tuple[NodeId, ...]
-    arrows: tuple[PinId, ...]
+    ends: tuple[PinId, ...]
 
 
 _Key: TypeAlias = tuple[str, _Drawn]
@@ -457,8 +476,8 @@ _Key: TypeAlias = tuple[str, _Drawn]
 
 
 def _drawn(built: BuiltProject, number: int, grid: Grid) -> _Drawn:
-    arrows = tuple(to for glyph in grid.glyphs if (to := arrow_to(grid, glyph)) is not None)
-    return _Drawn(number, tuple(_pins(grid)), tuple(_numbered(built, grid)), arrows)
+    ends = tuple(pin for each in line_ends(grid, figured_pins(built)) for pin in each.figured)
+    return _Drawn(number, tuple(_pins(grid)), tuple(_numbered(built, grid)), ends)
 
 
 def _figures(
@@ -473,9 +492,9 @@ def _figures(
     pins = {label: page.pins for label, page in pages.items()}
     named = {label: page.named for label, page in pages.items()}
     rows = Frame(style).rows
-    arrows = {pin for page in pages.values() for pin in page.arrows}
+    ends = {pin for page in pages.values() for pin in page.ends}
     origin = (rows.x, rows.y)
-    drawn = figures.place(built, order, pins, named, goes, arrows, held.widest, origin, style)
+    drawn = figures.place(built, order, pins, named, goes, ends, held.widest, origin, style)
     for found in drawn.values():
         # A jumper on the stub of a pin of another point is a bug in ferrule, so this raises.
         figures.board(found, style)
@@ -508,12 +527,12 @@ class _Beside:
         here = _drawn(self.built, sheet, page)
         key = (page.label, here)
         if key not in self.found:
-            pins, named, arrows = set(here.pins), set(here.named), set(here.arrows)
+            pins, named, ends = set(here.pins), set(here.named), set(here.ends)
             pages = {
                 label: each._replace(
                     pins=tuple(pin for pin in each.pins if pin not in pins),
                     named=tuple(pin for pin in each.named if pin not in named),
-                    arrows=tuple(pin for pin in each.arrows if pin not in arrows),
+                    ends=tuple(pin for pin in each.ends if pin not in ends),
                 )
                 for label, each in self.pages.items()
             }
@@ -557,10 +576,11 @@ def _refer(
     *drawn_on* holds the pages whose rows draw each pin of a figure (`_drawn_on`).
     """
     devices = figures.blocks(built)
-    # Where the pages draw each part, each pin of a block and each arrow, and where a figure
-    # draws each pin.
+    # Where the pages draw each part, each pin of a block, each text that stands for such a pin
+    # and each arrow, and where a figure draws each pin.
     parts: dict[xref.Key, list[tuple[xref.Spot, bool]]] = {}
     rows: dict[tuple[str, str], list[xref.Spot]] = {}
+    names: dict[tuple[str, str], list[xref.Spot]] = {}
     ends: list[xref.End] = []
     contacts: dict[Moved, list[xref.Spot]] = {}
     # The first symbol of each device, and the first one that has an earth pin.
@@ -603,14 +623,13 @@ def _refer(
                     for port in grid.cells[track, column].ports:
                         if port.pin is not None and (key := figures.block_pin(devices, port.pin)):
                             rows.setdefault(key, []).append(spot)
-            # A reference to an arrow names the place where its first line ends.
-            first_pin = put.glyphs[index].pins[0]
-            spot = xref.Spot(label, first_pin.x, first_pin.y)
-            if (to := arrow_to(grid, glyph)) is not None:
-                rows.setdefault((to.tag, to.pin), []).append(spot)
-            found = end(grid, index, spot)
-            if found is not None:
-                ends.append(found)
+        order = {index: k for k, (index, _) in enumerate(_in_order(grid))}
+        for index, stub, found in sorted(arrow_ends(grid), key=lambda each: order[each[0]]):
+            ends.append(replace(found, spot=_line_end(put, index, stub)))
+        for each in sorted(line_ends(grid, held.figured), key=lambda each: order[each.glyph]):
+            for pin in each.figured:
+                spot = _line_end(put, each.glyph, each.stub)
+                names.setdefault((pin.tag, pin.pin), []).append(spot)
         for figure in drawn.get(label, ()):
             for terminal in figure.terminals:
                 key = (figure.device, terminal.pin)
@@ -644,7 +663,7 @@ def _refer(
         """Return the entry that *cite* stands for on *put*, or None for an entry that prints nothing."""
         grid = put.grid
         glyph = grid.glyphs[cite.glyph]
-        at = AtSlot(cite.glyph, "refs")
+        at = cite.at
         match cite.kind:
             case "part":
                 assert glyph.device is not None and glyph.part is not None
@@ -660,16 +679,14 @@ def _refer(
                 said = figures_of(part_pins(grid, glyph, devices))
                 return figure_ref(cite.glyph, glyph, said, style)
             case "arrow":
-                own = end(grid, cite.glyph)
-                assert own is not None
+                own = next(e for i, k, e in arrow_ends(grid) if (i, k) == (cite.glyph, cite.stub))
                 named = 1 if own.pair is not None else xref.expected(own, held.ends)
                 said = xref.arrow_text(own, ends, named, style, seen)
                 return None if said is None else Entry("references", at, said)
-            case "output":
-                key = figures.block_pin(devices, cite.pin) if cite.pin is not None else None
-                if key is None or key not in on_figure:
-                    return None
-                return Entry("references", at, terminal_of(grid.label, key))
+            case "terminal":
+                keys = [(pin.tag, pin.pin) for pin in cite.pins]
+                said = [terminal_of(grid.label, key) for key in keys if key in on_figure]
+                return refs_at(at, " ".join(dict.fromkeys(said))) if said else None
             case "pin":
                 tag = glyph.device or ""
                 spot = earthed.get(tag) or firsts.get(tag)
@@ -705,9 +722,11 @@ def _refer(
         """Return the zone of the row that the terminal of *key* on page *label* names.
 
         That is the first row on the page that draws the pin, or else the
-        first row in the order of the package.
+        first row in the order of the package. For a pin that no row draws,
+        it is the first text at the end of a line that stands for the pin,
+        chosen in the same way.
         """
-        places = rows.get(key)
+        places = rows.get(key) or names.get(key)
         if not places:
             return xref.NOT_DRAWN
         own = next((spot for spot in places if spot.sheet == label), places[0])

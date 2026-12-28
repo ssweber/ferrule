@@ -2223,7 +2223,7 @@ class _Placer:
                     # The reference at a page cut, or under an arrow, belongs to its line, as
                     # the name there does. The reference from a symbol to its outputs belongs to
                     # its line too. A symbol of two outputs has one reference for both lines.
-                    if glyph.outlets:
+                    if glyph.cites:
                         kind = "name"
                     elif glyph.kind not in CUT_KINDS and index not in self.raised:
                         kind = "reference"

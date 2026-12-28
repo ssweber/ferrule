@@ -27,17 +27,21 @@ a glyph:
 - At the arrow from an output, such as X1 of a transformer, one entry that
   names each place where another sheet draws a name or a symbol of the
   output. At each of those places, one entry that names the arrow. A symbol
-  of several outputs names the arrow of each (`Glyph.outlets`).
+  of several outputs names the arrow of each. It is the same for any other pin
+  that only another sheet draws (`Glyph.cites`).
 - At the name at an arrow of a page cut, one entry that names the arrow
   at the other end of its line, on the other page.
-- At the name of a rail that stands for a supply output of a device drawn
-  as a block, one entry that names the output's terminal on one figure:
-  the one on the same page, or else the first that draws it.
-- At an arrow to a device that no row draws, one entry that names the
-  pin on the figure of the device.
+- At each text at the end of a line that stands for a pin of a device drawn
+  as a block, such as "PWS1 / 24vdc" or "PS1 - / 6", one entry that names the
+  pin's terminal on one figure: the one on the same page, or else the first
+  that draws it. The text can be the name of a rail, the name where a return
+  ends, an arrow to a device that no row draws, or the name at the end of a
+  short line that a `.pin()` asks for. `line_ends()` finds these texts, and
+  each of them gets its reference from there.
 - At the name of an earth pin where a ground row ends, such as "MTR1:PE",
   one entry that names the symbol of the device.
 
+The references of the name at the end of a short line stand under the name.
 Slot "refs" of a name stands under the name, or over the name when the
 name stands over its line (`ferrule.symbols.name_mark`). Beside its line,
 the references of an arrow and of each end of a page cut stand beside the
@@ -72,21 +76,24 @@ the rows of a page has a limit, whatever the number of pages.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Container, Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from ferrule import fonts, xref
 from ferrule.built import BuiltProject
 from ferrule.coils import Coils, Moved
-from ferrule.grid.cells import CUT_KINDS, Glyph, Grid, cells_of, parts_of
+from ferrule.grid.cells import CUT_KINDS, Glyph, Grid, cells_of, goes_out, parts_of
 from ferrule.grid.layers import AtList, AtSlot, Entry, layers
 from ferrule.grid.symbol import marks_figure
-from ferrule.ids import PinId
+from ferrule.ids import NodeId, PinId
 from ferrule.style import STYLE, Style
 
 # The kinds of glyph that draw a part of a device.
 PART_KINDS = frozenset({"part", "end", "source", "window"})
+# The kinds of glyph whose text stands for the other end of a line. The text of a page cut
+# does too, and `end()` finds those.
+LINE_END_KINDS = frozenset({"rail", "point", "arrow", "return"})
 
 
 @dataclass(frozen=True)
@@ -97,11 +104,11 @@ class Room:
     holds, for each part, whether each place where a row names it is NC.
     `ends` holds the arrow of each name of a point that goes on to another
     sheet or comes from one. `blocks` holds the tag of each device drawn
-    as a block, and `outputs` each pin of a supply output of such a
-    device, such as PWS1:+. `widest` is the widest reference to any
-    place on a page of the project. `drawn_on` holds each page whose rows
-    drew each pin of a block in any earlier cut, by the pin's id, such as
-    PLC1:X1. It can hold a page whose rows no longer draw that pin.
+    as a block, and `figured` each pin of such a device, such as PWS1:+.
+    `widest` is the widest reference to any place on a page of the project.
+    `drawn_on` holds each page whose rows drew each pin of a block in any
+    earlier cut, by the pin's id, such as PLC1:X1. It can hold a page whose
+    rows no longer draw that pin.
     `coils` says which contacts each coil moves.
     `contacts` holds how many times the rows draw each contact that a coil
     moves. It leaves out a free contact, and one that they draw nowhere.
@@ -112,7 +119,7 @@ class Room:
     named: Mapping[xref.Key, tuple[bool, ...]]
     ends: tuple[xref.End, ...]
     blocks: frozenset[str]
-    outputs: frozenset[PinId]
+    figured: frozenset[PinId]
     widest: str
     coils: Coils
     contacts: Mapping[Moved, int]
@@ -154,29 +161,49 @@ def part_pins(grid: Grid, glyph: Glyph, blocks: Container[str]) -> list[list[Pin
 class Cite:
     """What one entry of the references layer names.
 
-    `glyph` is the index of the glyph that prints the entry. `kind` says
-    what the entry names:
+    `glyph` is the index of the glyph that prints the entry. `stub` is the
+    index in `Grid.stubs` of the stub that the entry stands at the end of, or
+    None. `kind` says what the entry names:
 
     - "part": line `line` of the references under the glyph's part
       (`xref.Moves.refs`).
     - "figure": the figure of the glyph's device on each page whose rows
       draw a part of the glyph, at the place of the part's first pin.
     - "arrow": each arrow at the other end of the point of the glyph,
-      which is an arrow of a point or of a page cut. For an output
-      (`Glyph.outlets`), it is the arrow or each place at the other end.
-    - "output": the terminal of `pin` on the figure of its device on the
-      page of the glyph, or else on the first figure that draws it. The pin
-      is a supply output, or the pin that an arrow names.
+      which is an arrow of a pin or of a page cut.
+    - "terminal": the terminal of each of `pins` on the figure of its device
+      on the page of the glyph, or else on the first figure that draws it.
     - "contact": each place where a row draws `contact`.
     - "pin": the first symbol of the glyph's device that has an earth pin,
       or else its first symbol.
     """
 
     glyph: int
-    kind: Literal["part", "figure", "arrow", "output", "contact", "pin"]
+    kind: Literal["part", "figure", "arrow", "terminal", "contact", "pin"]
     line: int = 0
-    pin: PinId | None = None
+    pins: tuple[PinId, ...] = ()
     contact: Moved | None = None
+    stub: int | None = None
+
+    @property
+    def at(self) -> AtSlot:
+        """The slot of the entry, when the entry is on no contact list."""
+        return AtSlot(self.glyph, "refs" if self.stub is None else "rail")
+
+
+@dataclass(frozen=True)
+class LineEnd:
+    """A text of a page at the end of a line, which stands for the place where the line goes on.
+
+    `glyph` is the index of the glyph that prints the text. `stub` is the index
+    of the stub under that glyph when the text stands at the end of it, and
+    None otherwise. `figured` holds the pins of block devices that the text
+    stands for, one for each device.
+    """
+
+    glyph: int
+    stub: int | None
+    figured: tuple[PinId, ...]
 
 
 def room(
@@ -203,28 +230,18 @@ def room(
         for contact in contacts_of(grid, glyph, coils)
     )
     for grid in grids:
-        for index, glyph in enumerate(grid.glyphs):
+        for glyph in grid.glyphs:
             if glyph.kind in PART_KINDS and glyph.device is not None:
                 for _, part in parts_of(glyph):
                     if part is not None:
                         named.setdefault((glyph.device, part), []).append(glyph.nc)
-            found = end(grid, index)
-            if found is not None and found.pair is None:
-                ends.append(found)
-    blocks = [device for device in built.devices if device.drawn_as == "block"]
-    outputs = frozenset(
-        PinId(device.tag, pin)
-        for device in blocks
-        for part in device.parts
-        if part.role == "Source"
-        for pin in part.pins
-    )
+        ends += [found for _, _, found in arrow_ends(grid) if found.pair is None]
     return Room(
         xref.Moves(built),
         {key: tuple(sorted(found)) for key, found in named.items()},
         tuple(ends),
-        frozenset(device.tag for device in blocks),
-        outputs,
+        frozenset(device.tag for device in built.devices if device.drawn_as == "block"),
+        figured_pins(built),
         xref.widest_text(labels, style),
         coils,
         contacts,
@@ -260,25 +277,17 @@ def contacts_of(grid: Grid, glyph: Glyph, coils: Coils) -> dict[Moved, int]:
 def end(grid: Grid, index: int, spot: xref.Spot | None = None) -> xref.End | None:
     """Return the arrow end that glyph *index* of *grid* is, at *spot*, or None for any other glyph.
 
-    An arrow that a line runs into from the left or from above is where
-    its point leaves the page. Any other arrow is where the point comes
-    in. An arrow of a page cut names its cut by the two pages and by its
-    line through the cut. So it matches only the arrow at the other end
-    of that line, on the other page, even when its point crosses the cut
-    on several lines. A name or a symbol of an output of another sheet is
-    where the output comes in (`Glyph.outlets`).
+    An arrow that a line runs into is where the line leaves the page
+    (`ferrule.grid.cells.goes_out`). Any other glyph with `Glyph.cites` is where
+    the line comes in. The two ends share a pin. An arrow of a page cut names
+    its cut by the two pages and by its line through the cut. So it matches only
+    the arrow at the other end of that line, on the other page, even when its
+    point crosses the cut on several lines.
     """
     glyph = grid.glyphs[index]
-    if glyph.kind != "arrow" and glyph.kind not in CUT_KINDS and not glyph.outlets:
-        return None
-    if arrow_to(grid, glyph) is not None:
-        return None
-    cells = [grid.cells[at] for at in cells_of(glyph)]
-    points = frozenset(p.point for cell in cells for p in cell.ports if p.point is not None)
-    if glyph.outlets:
-        side = "to" if glyph.kind == "arrow" else "from"
-        return xref.End(side, points, spot, outlets=frozenset(glyph.outlets))
     if glyph.kind in CUT_KINDS:
+        cells = [grid.cells[at] for at in cells_of(glyph)]
+        points = frozenset(p.point for cell in cells for p in cell.ports if p.point is not None)
         # The pages on the two sides of a cut keep the tracks or the columns across it in
         # line. So the line of an arrow has one number on both pages: its column when the
         # cut runs across the page, and its track when the cut runs down it.
@@ -287,31 +296,57 @@ def end(grid: Grid, index: int, spot: xref.Spot | None = None) -> xref.End | Non
         if glyph.kind == "onward":
             return xref.End("to", points, spot, f"{grid.label}>{glyph.page} {line}")
         return xref.End("from", points, spot, f"{glyph.page}>{grid.label} {line}")
-    sides = {side for cell in cells for side in cell.sides}
-    return xref.End("to" if sides <= {"W", "N"} else "from", points, spot)
-
-
-def arrow_to(grid: Grid, glyph: Glyph) -> PinId | None:
-    """Return the pin of a device that no row draws, when *glyph* is an arrow to it, or None."""
-    if glyph.kind != "arrow":
+    if not glyph.cites:
         return None
-    names = (name for port in grid.cells[cells_of(glyph)[0]].ports for name in port.names)
-    return next((name for name in names if isinstance(name, PinId)), None)
+    return xref.End("to" if goes_out(grid, glyph) else "from", frozenset(glyph.cites), spot)
 
 
-def output(grid: Grid, glyph: Glyph, room: Room) -> PinId | None:
-    """Return the pin on a figure that the name *glyph* stands for, or None.
+def arrow_ends(grid: Grid) -> Iterator[tuple[int, int | None, xref.End]]:
+    """Yield the arrow end of each glyph and each stub of *grid* that is one, with the two indices.
 
-    That is the supply output of a block device at the name of a rail, and
-    the pin of a device that no row draws at an arrow (`arrow_to`).
+    The index of the stub is None for the end of a glyph.
     """
-    if glyph.kind == "arrow":
-        return arrow_to(grid, glyph)
-    if glyph.kind != "rail":
-        return None
-    names = [name for at in cells_of(glyph) for port in grid.cells[at].ports for name in port.names]
-    names += [glyph.output] if glyph.output is not None else []
-    return next((name for name in names if isinstance(name, PinId) and name in room.outputs), None)
+    for index in range(len(grid.glyphs)):
+        if (found := end(grid, index)) is not None:
+            yield index, None, found
+    for k, stub in enumerate(grid.stubs):
+        if stub.cites:
+            yield stub.glyph, k, xref.End("from", frozenset(stub.cites))
+
+
+def figured_pins(built: BuiltProject) -> frozenset[PinId]:
+    """Return each pin of each device of *built* that is drawn as a block, such as PWS1:+."""
+    return frozenset(
+        PinId(device.tag, pin)
+        for device in built.devices
+        if device.drawn_as == "block"
+        for pin in device.points
+    )
+
+
+def line_ends(grid: Grid, figured: Container[NodeId]) -> Iterator[LineEnd]:
+    """Yield each text of *grid* at the end of a line that stands for a pin of *figured*.
+
+    Every such text gets a reference, whatever draws it. So this function
+    alone decides which texts of a page do.
+    """
+    texts: list[tuple[int, int | None, Sequence[NodeId]]] = []
+    for index, glyph in enumerate(grid.glyphs):
+        if glyph.kind in LINE_END_KINDS:
+            ports = [port for at in cells_of(glyph) for port in grid.cells[at].ports]
+            names = [name for port in ports for name in port.names]
+            names += [glyph.output] if glyph.output is not None else []
+            texts.append((index, None, names))
+    texts += [
+        (stub.glyph, k, stub.to.names) for k, stub in enumerate(grid.stubs) if stub.name == "return"
+    ]
+    for index, stub, names in texts:
+        first: dict[str, PinId] = {}
+        for name in names:
+            if isinstance(name, PinId) and name in figured:
+                first.setdefault(name.tag, name)
+        if first:
+            yield LineEnd(index, stub, tuple(first.values()))
 
 
 def refs_at(at: AtSlot | AtList, text: str) -> Entry:
@@ -335,13 +370,13 @@ def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry
     # A reference can read "(not drawn)", which can be wider than the widest reference.
     one = xref.stand_in(1, wide, style)
     found: list[tuple[Entry, Cite]] = []
+    for index, stub, own in arrow_ends(grid):
+        count = 1 if own.pair is not None else xref.expected(own, room.ends)
+        if count:
+            cite = Cite(index, "arrow", stub=stub)
+            found.append((refs_at(cite.at, xref.stand_in(count, wide, style)), cite))
     for index, glyph in enumerate(grid.glyphs):
         at = AtSlot(index, "refs")
-        own = end(grid, index)
-        if own is not None:
-            count = 1 if own.pair is not None else xref.expected(own, room.ends)
-            if count:
-                found.append((refs_at(at, xref.stand_in(count, wide, style)), Cite(index, "arrow")))
         if glyph.kind in PART_KINDS and glyph.device is not None:
             lists = _lists(index, glyph, room, style)
             found += lists
@@ -362,13 +397,12 @@ def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry
                 text = xref.stand_in(count, wide, style)
                 found.append((figure_ref(index, glyph, text, style), Cite(index, "figure")))
             continue
-        if own is not None:
-            continue
-        pin = output(grid, glyph, room)
-        if pin is not None:
-            found.append((Entry("references", at, one), Cite(index, "output", pin=pin)))
-        elif glyph.kind == "pin" and glyph.joins is None and glyph.device in room.drawn:
+        if glyph.kind == "pin" and glyph.joins is None and glyph.device in room.drawn:
             found.append((Entry("references", at, wide), Cite(index, "pin")))
+    for each in line_ends(grid, room.figured):
+        cite = Cite(each.glyph, "terminal", pins=each.figured, stub=each.stub)
+        text = xref.stand_in(len(each.figured), wide, style)
+        found.append((refs_at(cite.at, text), cite))
     return found
 
 

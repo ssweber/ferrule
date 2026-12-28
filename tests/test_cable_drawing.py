@@ -692,20 +692,20 @@ def test_a_pinned_position_prints_the_point_that_it_is_wired_to(tmp_path: Path) 
 
 
 def test_a_row_that_goes_on_at_a_free_pin_ends_at_the_name_of_its_point(tmp_path: Path) -> None:
-    """The line does not end in the air, on the sheet of the free pin or on another."""
+    """The line does not end in the air. On another sheet than the free pin, it ends at an arrow."""
 
-    def ends(name: str) -> list[tuple[str, str]]:
-        """Return the sheet and the text of each name of a point."""
+    def ends(name: str) -> list[tuple[str, str, str]]:
+        """Return the sheet, the kind and the text of each name of a point."""
         built = build_text(tmp_path, PANEL + WIRED[name], f"{len(name)}.py")[1]
         return [
-            (found.label, glyph.text)
+            (found.label, glyph.kind, glyph.text)
             for found in grids_of(built)
             for glyph in found.glyphs
-            if glyph.kind == "point"
+            if glyph.kind in ("arrow", "point")
         ]
 
-    assert ends("a pin on the point of a row that nothing ends") == [("2", "A")]
-    assert ends("a pin on the point of a row of another sheet") == [("3", "A")]
+    assert ends("a pin on the point of a row that nothing ends") == [("2", "point", "A")]
+    assert ends("a pin on the point of a row of another sheet") == [("3", "arrow", "A")]
     # The sense ends the row, so its line needs no name.
     assert ends("a pin on the point of a row") == []
 
@@ -896,7 +896,10 @@ def test_a_cable_has_one_pitch_and_a_tag_where_a_cut_parts_its_terminals_from_it
 def test_the_check_finds_a_row_whose_line_ends_in_the_air(
     monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    """A row's line that goes on elsewhere ends at a symbol or a name."""
+    """A row's line that goes on elsewhere ends at a symbol or a name.
+
+    A free pin of another sheet needs an arrow there, and the check asks for it too.
+    """
     built = ferrule.build(_record(drawing((SHAPES | SHEETS)[name])))
     sheet = ladders(built)[-1]
     assert check(grid(built, sheet), built, sheet) == []
@@ -908,8 +911,10 @@ def test_the_check_finds_a_row_whose_line_ends_in_the_air(
     # Without the rule for a row with no body, nothing ends the row.
     monkeypatch.setattr(_Composer, "_goes_on", old)
     faults = check(grid(built, sheet), built, sheet)
+    arrow = [("undrawn", "the arrow of LS2:14")] if name in SHEETS else []
     assert [(f.kind, f.text) for f in faults] == [
-        ("loose", "the line at LS2:14, which ends in the air")
+        *arrow,
+        ("loose", "the line at LS2:14, which ends in the air"),
     ]
 
 

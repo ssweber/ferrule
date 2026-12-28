@@ -27,6 +27,7 @@ from ways import STYLES
 
 from ferrule.built import BuiltCords, BuiltProject, chained_cords
 from ferrule.grid import compose
+from ferrule.grid.boxed import boxed
 from ferrule.grid.cells import Port
 from ferrule.grid.nets import _Reasons
 from ferrule.grid.page import draw, package
@@ -197,11 +198,13 @@ def page_faults(built: BuiltProject) -> list[str]:
 def check_clean(built: BuiltProject, known: Sequence[str] = ()) -> None:
     """Check that the pages of *built* have no fault but those of *known*, in each style of `STYLES`."""
     assert page_faults(built) == list(known)
+    # The pages draw this build, which has the arrows to other sheets.
+    drawn = boxed(built)[0]
     for style in STYLES.values():
         pages = package(built, style)
-        for sheet in ladders(built):
+        for sheet in ladders(drawn):
             grids = [p.placed.grid for p in pages.pages if p.number == sheet.number]
-            assert unexpected(grids, built, sheet) == []
+            assert unexpected(grids, drawn, sheet) == []
         assert premade_rules([p.placed.grid for p in pages.pages], built) == []
 
 

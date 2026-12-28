@@ -8,27 +8,17 @@ says itself where the outputs go.
 The composer draws a line from each output that a wire lands on, and the
 line ends at the name of the output's point:
 
-- At an arrow, when another sheet draws a name or a symbol of the output.
+- At an arrow, when another sheet draws a name or a symbol of the output
+  (`ferrule.grid.uses`).
   The arrow cites each of them, and each of them cites the arrow, as the two
   arrows of an `as` name do.
 - At the name alone, when no other sheet draws one. The name of a row that
   goes on at another place of its sheet has no arrow either.
 
-`Outlets` finds the sheets that draw a name or a symbol of an output. Such a
-sheet has a wire of the output, and one of these is true:
-
-- A block starts from the output or returns to it.
-- A load has a Return pin that a `.pin()` puts on the output, with or without
-  contacts before it.
-
-Two other uses don't count, because the page prints no reference there. When
-the other sheets use the output only in these ways, its name has no arrow:
-
-- A sensor in a `wire()` header can have a Return pin on the output. The page
-  draws the pin as a stub.
-- A `.pin()` can put a pin of a device with a figure on the output, such as L of
-  a power supply. The figure prints "T1-X1" and the name of the point. The
-  figures are placed only after the sheets are cut to pages.
+A `.pin()` can also put a pin of a device with a figure on the output, such as L
+of a power supply. The figure prints "T1-X1" at the pin. The output then has an
+arrow too. The arrow cites the terminal of the pin on the figure, and the
+terminal cites the arrow, as with an arrow such as "R3-A1".
 
 An output with no wire keeps its lead, with no line and no name after it.
 
@@ -44,25 +34,17 @@ the sheets draw has every output, and the others have none.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 from ferrule.built import (
-    BuiltEnd,
     BuiltItem,
     BuiltPartRef,
     BuiltPinAt,
-    BuiltPower,
     BuiltProject,
-    BuiltRow,
     BuiltWire,
-    OddReturn,
-    odd_returns,
-    part_refs,
 )
+from ferrule.grid.uses import Uses
 from ferrule.ids import NodeId, PinId, RailId, SupplyId, WireId
-
-_Body = BuiltPower | BuiltRow | BuiltEnd
 
 
 @dataclass(frozen=True)
@@ -71,10 +53,13 @@ class Outlet:
 
     `at` is its pin and its point. `name` is the name of the point, or None
     when no wire lands on the output. `away` is True when another sheet draws a
-    name or a symbol of the output. `rails` lists each rail and each supply name
-    that a wire from the output ends at, such as the name 24vac-A that the
-    drawing gives to the output. `wires` lists each wire with an end at the
-    output that the sheet of the symbol doesn't draw whole (`BuiltWire.sheets`).
+    name or a symbol of the output (`Uses.texts`). `figured` lists each pin of a
+    figure that a `.pin()` alone puts on the output, when no row has an arrow to
+    the pin (`ferrule.grid.boxed`). `rails` lists each rail and
+    each supply name that a wire from the output ends at, such as the name
+    24vac-A that the drawing gives to the output. `wires` lists each wire with an
+    end at the output that the sheet of the symbol doesn't draw whole
+    (`BuiltWire.sheets`).
     A `.pin()` that grounds the output is in neither of the two, because the
     earth rail is another point and the line doesn't show the ground. The wire
     of a ground row is in `wires` (`ferrule.grid.grounds`).
@@ -83,6 +68,7 @@ class Outlet:
     at: BuiltPinAt
     name: str | None
     away: bool
+    figured: tuple[PinId, ...]
     rails: tuple[RailId | SupplyId, ...]
     wires: tuple[WireId, ...]
 
@@ -94,77 +80,35 @@ class Outlets:
     have no point here, so they get no name, no arrow and no wire.
     """
 
-    def __init__(self, built: BuiltProject) -> None:
+    def __init__(self, built: BuiltProject, uses: Uses) -> None:
         names = {point.id: point.name or str(point.id) for point in built.points}
         wired = {wire.point for wire in built.wires}
+        blocks = {device.tag for device in built.devices if device.drawn_as == "block"}
         # The wires of each pin, by the pin and the point of the wire.
         ending: dict[tuple[NodeId, NodeId | None], list[BuiltWire]] = {}
         for wire in built.wires:
             for end in {wire.start, wire.end, *(wire.drawn or ())}:
                 ending.setdefault((end, wire.point), []).append(wire)
-        odd: Mapping[NodeId, OddReturn] = {**odd_returns(built)}
-        primaries: set[tuple[str, str | None]] = set()
+        self.symbols = uses.symbols
         outputs: dict[str, list[BuiltPinAt]] = {}
         for device in built.devices:
-            figured = device.drawn_as == "block"
+            figured = device.tag in blocks
             own = [part for part in device.parts if part.role == "Transform"]
-            if figured and all(part.symbol != "transformer" for part in own):
+            if device.tag not in uses.symbols or (
+                figured and all(part.symbol != "transformer" for part in own)
+            ):
                 continue
-            primaries |= {(device.tag, part.name) for part in own}
             outputs[device.tag] = [
                 BuiltPinAt(PinId(device.tag, pin), None if figured else device.points.get(pin))
                 for part in device.parts
                 if part.role == "Source"
                 for pin in part.pins
             ]
-        # The sheet and the part of the first primary that the sheets draw, by the device.
-        self.first: dict[str, tuple[int, str | None]] = {}
-        # Each pin that a sheet names, and each pin that a load of the sheet returns by, with the
-        # sheet. A load returns by its Return pins and by the contacts of an odd return.
-        named: set[tuple[NodeId, int]] = set()
-        returning: set[tuple[NodeId, int]] = set()
-        for sheet in built.sheets:
-            for item in _items(sheet.blocks):
-                match item:
-                    case BuiltEnd():
-                        heads: tuple[BuiltItem | None, ...] = (item.item,)
-                    case BuiltRow():
-                        heads = item.items
-                    case BuiltPower():
-                        heads = (*item.sources, item.ret)
-                for ref in (ref for head in heads if head is not None for ref in part_refs(head)):
-                    named |= {(at.pin, sheet.number) for line in ref.pins for at in line}
-                    if isinstance(item, BuiltEnd) and item.kind == "load":
-                        returns = {at.pin for line in ref.pins for at in line[1:]}
-                        for pin in returns & odd.keys():
-                            contacts = (line for c in odd[pin].contacts for line in c.pins)
-                            returns |= {at.pin for line in contacts for at in line}
-                        returning |= {(pin, sheet.number) for pin in returns}
-                        if isinstance(ref, BuiltPartRef) and (ref.device, ref.part) in primaries:
-                            self.first.setdefault(ref.device, (sheet.number, ref.part))
-        # Any other Return pin, such as the one of a sensor in a `wire()` header, is a stub.
-        stubbed = {PinId(device.tag, pin) for device in built.devices for pin in device.returns}
-        # The sheets that draw a name or a symbol of each output.
-        used: dict[NodeId, set[int]] = {}
-        for wire in built.wires:
-            ends = wire.drawn or (wire.start, wire.end)
-            for end, far in (ends, ends[::-1]):
-                used.setdefault(end, set()).update(
-                    n
-                    for n in wire.sheets
-                    if (far, n) in returning or ((end, n) in named and far not in stubbed)
-                )
-        # The sheets other than the one of the symbol that draw each output.
-        self.used = {
-            at.pin: used.get(at.pin, set()) - {self.first[tag][0]}
-            for tag in self.first
-            for at in outputs[tag]
-            if at.point is not None
-        }
         self.outlets: dict[str, tuple[Outlet, ...]] = {}
-        for tag, (number, _) in self.first.items():
+        for tag, ats in outputs.items():
+            number, _ = self.symbols[tag]
             found: list[Outlet] = []
-            for at in outputs[tag]:
+            for at in ats:
                 wires = ending.get((at.pin, at.point), ())
                 rails = {
                     end
@@ -172,11 +116,20 @@ class Outlets:
                     for end in (wire.start, wire.end)
                     if isinstance(end, RailId | SupplyId)
                 }
+                # A wire with a sheet has an arrow in a row already (`ferrule.grid.boxed`).
+                figures = {
+                    end
+                    for wire in wires
+                    if not wire.sheets
+                    for end in (wire.drawn or (wire.start, wire.end))
+                    if isinstance(end, PinId) and end.tag in blocks and end not in uses.drawn
+                }
                 found.append(
                     Outlet(
                         at,
                         names.get(at.point) if at.point is not None and at.point in wired else None,
-                        bool(self.used.get(at.pin)),
+                        at.pin in uses.texts,
+                        tuple(sorted(figures)),
                         tuple(sorted(rails)),
                         tuple(sorted(wire.id for wire in wires if number not in wire.sheets)),
                     )
@@ -191,17 +144,5 @@ class Outlets:
         """Return the outputs at the symbol of *item*, where a row of sheet number *sheet* ends."""
         if not isinstance(item, BuiltPartRef):
             return ()
-        drawn = self.first.get(item.device) == (sheet, item.part)
-        return self.outlets[item.device] if drawn else ()
-
-    def elsewhere(self, sheet: int, pin: NodeId) -> bool:
-        """Say whether sheet number *sheet* draws a name or a symbol of *pin*, an output at a symbol of another sheet."""
-        return sheet in self.used.get(pin, ())
-
-
-def _items(items: Sequence[_Body]) -> Iterator[_Body]:
-    """Yield each block, row and end in *items*, at any depth, in the order of the drawing file."""
-    for item in items:
-        yield item
-        if not isinstance(item, BuiltEnd):
-            yield from _items(item.body)
+        drawn = self.symbols.get(item.device) == (sheet, item.part)
+        return self.outlets.get(item.device, ()) if drawn else ()

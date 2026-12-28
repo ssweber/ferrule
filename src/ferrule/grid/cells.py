@@ -343,10 +343,11 @@ class Glyph:
     for, such as `PS1:-` for "PS1 / 0V". The names of its cell list that pin
     only when a wire lands on it. `output` is None on every other glyph.
 
-    `outlets` lists each output, such as T1:X1, whose line goes on to another
-    sheet at the glyph (`ferrule.grid.outlets`). The arrow at the symbol of T1
-    lists one. On each other sheet, a name or a symbol lists the outputs that it
-    stands for, one for each line at most. It is empty on every other glyph.
+    `cites` lists each pin where two sheets share a line at this glyph
+    (`ferrule.grid.uses`), such as LS1:14 or the output T1:X1. The arrow at the
+    pin lists it, and so does each name and each symbol of another sheet that
+    stands for the pin. For the name of a row, that is the pin where the row
+    ends. It is empty on every other glyph.
     """
 
     kind: GlyphKind
@@ -373,7 +374,7 @@ class Glyph:
     interlocked: tuple[int, ...] = ()
     loop: int | None = None
     output: PinId | None = None
-    outlets: tuple[NodeId, ...] = ()
+    cites: tuple[NodeId, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -393,6 +394,9 @@ class Stub:
     `wire` is the id of a wire of the build from one of the pins to the
     point of `to`, the smallest such id. It is None when the build has no
     such wire.
+
+    `cites` lists the pins of another sheet that the name stands for, as it does
+    on a `Glyph`.
     """
 
     glyph: int
@@ -400,6 +404,7 @@ class Stub:
     pins: tuple[Port, ...]
     to: Port
     wire: WireId | None = None
+    cites: tuple[NodeId, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -593,6 +598,12 @@ def columns_of(glyph: Glyph) -> range:
 def tracks_of(glyph: Glyph) -> range:
     """Return the tracks that the lines of *glyph* stand on."""
     return range(glyph.track, glyph.track + (1 if glyph.across else glyph.lines))
+
+
+def goes_out(grid: Grid, glyph: Glyph) -> bool:
+    """Say whether *glyph* is an arrow that a line of *grid* runs into, and not one that a line starts at."""
+    sides = {side for at in cells_of(glyph) if at in grid.cells for side in grid.cells[at].sides}
+    return glyph.kind == "arrow" and sides <= {"W", "N"}
 
 
 def renumbered(glyphs: Iterable[Glyph], moved: Mapping[int, int]) -> tuple[Glyph, ...]:

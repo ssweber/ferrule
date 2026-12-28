@@ -17,7 +17,7 @@ from typing import Any
 import page_drawings as pages
 import pytest
 import test_shapes as shapes
-from page_checks import cites, drawn_keys, part_keys, references_of
+from page_checks import cites, drawn_keys, line_ends, part_keys, references_of
 from test_build import build_text
 from test_cut import DRAWINGS, sweep
 from test_grid import PUMP, SHAPES, TUMBLER, ladders
@@ -136,9 +136,13 @@ def test_each_box_of_a_block_device_names_its_figure(
 def test_a_zone_of_a_figure_names_the_first_row_of_its_pin(
     tumbler: BuiltProject, tumbler_pages: Package
 ) -> None:
-    """A zone names the first row of its pin on the figure's own page, else the first in the package."""
+    """A zone names the first row of its pin on the figure's own page, else the first in the package.
+
+    No row draws + and - of PWS1. Their zones name the first text that stands for the pin.
+    """
     devices = figures.blocks(tumbler)
     rows: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    texts: dict[tuple[str, str], list[tuple[str, str]]] = {}
     for page in tumbler_pages.pages:
         put = page.placed
         for index, glyph in sorted(
@@ -152,6 +156,10 @@ def test_a_zone_of_a_figure_names_the_first_row_of_its_pin(
                 for port in put.grid.cells[track, column].ports:
                     if port.pin is not None and (key := figures.block_pin(devices, port.pin)):
                         rows.setdefault(key, []).append((page.label, xref.cite(spot)))
+        for end in line_ends(page):
+            for pin in end.pins:
+                key = (pin.tag, pin.pin)
+                texts.setdefault(key, []).append((page.label, xref.cite(end.at)))
     zones = 0
     for page in tumbler_pages.pages:
         for figure in page.figures:
@@ -159,7 +167,8 @@ def test_a_zone_of_a_figure_names_the_first_row_of_its_pin(
                 if terminal.zone is None:
                     continue
                 zones += 1
-                found = rows.get((figure.device, terminal.pin), [])
+                key = (figure.device, terminal.pin)
+                found = rows.get(key) or texts.get(key, [])
                 own = [cited for label, cited in found if label == page.label]
                 want = (own or [cited for _, cited in found] or [xref.NOT_DRAWN])[0]
                 assert terminal.zone.text == want

@@ -228,7 +228,7 @@ def line_of(grid: Grid, at: Anchor) -> int | None:
     pin on a line, the PLC address of a line or the marking of a core.
     The marking of a terminal names its line, and so do the name of a
     point on one line and its references. So do the references from a symbol
-    of one line to its output (`Glyph.outlets`).
+    of one line to its output (`Glyph.cites`).
     """
     if not isinstance(at, OnGlyph) or grid.glyphs[at.glyph].across:
         return None
@@ -239,7 +239,7 @@ def line_of(grid: Grid, at: Anchor) -> int | None:
     glyph = grid.glyphs[at.glyph]
     if at.name in ("pin", "address") and at.pin not in ("earth", "return"):
         return at.line
-    own = at.name in ("strip", "screw") or (at.name == "refs" and glyph.outlets)
+    own = at.name in ("strip", "screw") or (at.name == "refs" and glyph.cites)
     whole = glyph.lines == 1 and (glyph.kind in NAME_KINDS or own)
     return 0 if whole else None
 

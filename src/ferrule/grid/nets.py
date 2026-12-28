@@ -62,7 +62,7 @@ arrow that the sheet draws as one page. Each fault is one of these:
   brings another wire into the pin of a W port, or the wire that a port
   lists has no end there. A W port that names no wire is "misnamed" too
   when its line leads to the other end of a wire into the pin. So is a name
-  or an arrow that cites the wrong output.
+  or an arrow that cites the wrong output, or a pin on another point.
 - "join": a wire cell with four open sides. Where two lines cross, the
   cell is a crossing, so a reader never takes a crossing for a join.
 - "continued": an arrow where a line goes on to another page, or a name
@@ -149,19 +149,20 @@ sheet asks its pages for each of these:
 - An earth mark for each row that ends on an earth rail, as with
   `feed(PE)`. The check reads the wire into the rail on the point of the
   row's line, as the composer does (`ferrule.grid.grounds`).
-- An arrow for each `as` name of the sheet that a block of another sheet
-  starts from.
+- An arrow for each pin of the sheet that a text of another sheet stands for
+  (`ferrule.grid.uses`).
 - For each output that a load's symbol draws and a wire lands on, such as X1
   of a transformer (`ferrule.grid.outlets`), a cell of the pin at the load,
   on a net with a name of its point. The name is an arrow that cites the
-  output when another sheet draws the output (`Glyph.outlets`). The arrow
+  output when another sheet draws the output (`Glyph.cites`). The arrow
   stands on the net of that output. Each wire of the output that this sheet
   doesn't draw whole runs along the line from the pin to the name
   (`Outlet.wires`). Its other end can be on this sheet too, such as a terminal
   that a block starts from, and the sheet needs no line between the two.
 - For each output that this sheet draws and another sheet has the symbol of, a
-  name or a symbol that cites the output. Each name and each symbol cites
-  the outputs that it stands for, and no other.
+  name or a symbol that cites the output. It is the same for each pin that
+  this sheet names and only another sheet draws (`Glyph.cites`). Each name and
+  each symbol cites the outputs and the pins that it stands for, and no other.
 - A net that joins the Return pin of each load with a name of the pin's
   point.
 - For a Return pin with an odd return, such as
@@ -423,6 +424,7 @@ from ferrule.grid.cells import (
     Port,
     Side,
     cells_of,
+    goes_out,
     groups,
     parts_of,
 )
@@ -832,40 +834,47 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             if drawn:
                 text += f", drawn {drawn} of {len(items)} times"
             found.append(Fault("undrawn", text, ends=(bank,), part=(bank.tag, bank.bank)))
-    # The arrow of a page cut is no arrow to another sheet, and neither is an arrow to a pin.
-    arrows = {
-        cell.w.point
-        for k, _, cell in every
-        if cell.token == "arrow" and cell.w is not None and not _cut(pages[k], cell)
-        if not any(isinstance(name, PinId) for name in cell.w.names)
-        if cell.glyph is not None and not pages[k].glyphs[cell.glyph].outlets
+    cited = {
+        (pin, goes_out(page, glyph))
+        for page in pages
+        for glyph in page.glyphs
+        if any(at in page.cells for at in cells_of(glyph))
+        for pin in glyph.cites
     }
-    found += [
-        Fault("undrawn", f"the arrow of {point}", ends=(point,))
-        for point in sorted(asked.away - arrows)
-    ]
-    # Another arrow can have the point of an output, so these compare the outputs.
-    cited = {(pin, g.kind == "arrow") for page in pages for g in page.glyphs for pin in g.outlets}
-    lost = asked.outlets ^ cited
+    cited |= {(pin, False) for stub in stubs for pin in stub.cites}
+    lost = asked.cites ^ cited
     found += [
         Fault("undrawn", f"the {'arrow' if arrow else 'name'} of {pin}", ends=(pin,))
         for pin, arrow in sorted(lost)
     ]
+    # A point lists a bank and not its terminals.
+    pins_on = {point.id: {*point.pins} for point in built.points}
     for page in pages:
-        for glyph in (each for each in page.glyphs if each.kind != "arrow"):
+        for glyph in page.glyphs:
             on = [p for at in cells_of(glyph) if at in page.cells for p in page.cells[at].ports]
-            stands = [glyph.output, *(name for p in on for name in (p.pin, *p.names))]
-            due = {pin for pin in stands if pin is not None and (pin, False) in asked.outlets}
+            named = {glyph.output, *(name for p in on for name in (p.pin, *p.names))}
+            stands = {name for name in named if name is not None}
+            arrow = goes_out(page, glyph)
+            near = set().union(*(pins_on.get(p.point, ()) for p in on if p.point is not None))
+            wrong = {pin for pin in glyph.cites if on and screws.bank_of.get(pin, pin) not in near}
+            if arrow:
+                # The arrow of an output is checked by its net below.
+                wrong -= asked.led.keys()
+            else:
+                # The name of a terminal cites no arrow. A block that starts from an `as` name
+                # lists no pin, so `stands` is empty there.
+                due = {p for p in stands if isinstance(p, PinId) and (p, False) in asked.cites}
+                wrong |= (due - {*glyph.cites}) | ({*glyph.cites} - stands if stands else set())
             found += [
                 Fault(
                     "misnamed",
-                    f"the name of {pin}",
+                    f"the {'arrow' if arrow else 'name'} of {pin}",
                     (glyph.track, glyph.column),
                     page.label,
                     ends=(pin,),
                 )
-                for pin in sorted(due ^ {*glyph.outlets})
-                if (pin, False) not in lost
+                for pin in sorted(wrong)
+                if (pin, arrow) not in lost
             ]
     carried = {(p.pin, p.wire) for _, _, cell in every if (p := cell.w) is not None}
     for pin, wires in sorted(asked.into.items()):
@@ -915,8 +924,8 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             on = {p.pin for p in net.ports} if net is not None else set()
             found += [
                 Fault("misnamed", f"the arrow of {pin}", (track, column), label, ends=(pin,))
-                for pin in pages[k].glyphs[cell.glyph].outlets
-                if pin not in on
+                for pin in pages[k].glyphs[cell.glyph].cites
+                if pin in asked.led and pin not in on
             ]
         for port, group in _sides(cell):
             net = of.get((k, (track, column, group))) if group is not None else None

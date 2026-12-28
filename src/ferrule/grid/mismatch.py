@@ -433,8 +433,7 @@ class _Words:
         if fault.text.startswith("the name that ") and len(ends) == 2:
             return f"the line from {ends[0]} to {self.name(ends[1])}"
         if ends and fault.text == f"the arrow of {ends[0]}":
-            point = self.points.get(ends[0])
-            names = point.as_names if point is not None else ()
+            names = next((p.as_names for p in self.points.values() if ends[0] in p.pins), ())
             # The arrow is of an `as` name, and the point can be on a rail too.
             return f"the arrow of {names[0] if len(names) == 1 else self.name(ends[0])}"
         return fault.text

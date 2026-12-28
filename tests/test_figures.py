@@ -325,11 +325,11 @@ def test_a_rails_name_goes_on_with_the_zone_of_its_supply_output(
     tumbler: tuple[BuiltProject, Package],
 ) -> None:
     _, found = tumbler
-    assert rail_zones(found.page("4")) == ["PWS1 / 24vdc (2-A-14)"]
+    assert rail_zones(found.page("4")) == ["PWS1 / 24vdc (2-A-13)"]
     assert rail_zones(found.page("7")) == [
-        "PWS1 / 24vdc (2-A-14)",
-        "PWS1 / 0vdc (2-A-14)",
-        "PWS1 / 0vdc (2-A-14)",
+        "PWS1 / 24vdc (2-A-13)",
+        "PWS1 / 0vdc (2-A-13)",
+        "PWS1 / 0vdc (2-A-13)",
     ]
     # T1 has no figure. The rails from its secondary print the zones of the arrows at its symbol.
     zones = [text for text in rail_zones(found.page("6")) if text.startswith("T1")]

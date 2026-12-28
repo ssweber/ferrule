@@ -1,4 +1,4 @@
-"""Give a figure to each wired device that no row draws, and an arrow to each row that it is wired to.
+"""Give a figure to each wired device that no row draws, and an arrow to each line that goes on to another place.
 
 `boxed(built)` returns the build that `ferrule.grid.page` draws. A device is
 one of these when a `.pin()` alone asks for one of its wires and no row draws
@@ -22,6 +22,11 @@ Sometimes no row names the far end, because the wire leaves a ZIPLink module or
 another terminal of the bank. The block then stands after the first row on the
 same point.
 
+A pin that a row draws can also need an arrow, because a text of another sheet
+stands for the pin, such as "LS1-14". When no `as` name of the sheet has the
+point of the pin, the build gets a block for the arrow in the same way
+(`_with_arrows`). The name of the arrow is the number of the point.
+
 `boxed()` decides once whether the figures print a wire of these devices or an
 arrow has to draw it. It puts the wire on the sheet of its arrow, or on no
 sheet when it has none. The check of a sheet (`ferrule.grid.nets`) then asks
@@ -36,8 +41,8 @@ sheet that has rows.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import replace
 from itertools import permutations
 from typing import Any
 
@@ -49,6 +54,7 @@ from ferrule.built import (
     BuiltPower,
     BuiltProject,
     BuiltRow,
+    BuiltWire,
     odd_returns,
     row_refs,
     windows_of,
@@ -56,18 +62,12 @@ from ferrule.built import (
 from ferrule.grid.outlets import Outlets
 from ferrule.grid.screws import dashed, pins
 from ferrule.grid.started import started
+from ferrule.grid.uses import PinArrow, Uses
 from ferrule.ids import NodeId, PinId, WireId, tag_of
 
 _Body = BuiltPower | BuiltRow | BuiltEnd
 _Row = tuple[BuiltPower | BuiltRow, set[NodeId | None], set[NodeId]]
 """A block or a row, the points that it names, and the pins that it and the rows in it name."""
-
-
-@dataclass(frozen=True)
-class PinArrow(BuiltPointRef):
-    """The name of a row whose line goes on to *pin*, a pin of a device that no row draws."""
-
-    pin: PinId = field(kw_only=True)
 
 
 def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[WireId, bool]]:
@@ -84,7 +84,7 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
     (`ferrule.grid.outlets`). Otherwise an arrow has to draw it. A wire with no
     arrow keeps its `wire-not-drawn` info.
     """
-    built = started(built)
+    built = _with_arrows(started(built))
     free = _undrawn(built)
     owns = {PinId(d.tag, pin): point for d in built.devices for pin, point in d.points.items()}
     # The pins whose wire is one lead of a field box, by the lead.
@@ -112,7 +112,7 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
         if isinstance(pin, PinId) and pin.tag in figured - alone and wire.point is not None
         if wire.sheet is None and owns.get(pin) not in (None, wire.point)
     ]
-    leaving = Outlets(built).leaving
+    leaving = Outlets(built, Uses(built)).leaving
     # The point of each pin, and what the pin goes to.
     goes: dict[NodeId, tuple[NodeId, list[str]]] = {}
     printed: dict[WireId, bool] = {}
@@ -162,25 +162,8 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
             continue
         placed.add(pin.tag)
         name = PinArrow(dashed(pin), (point,), -len(printed), pin=pin)
-        arrow = BuiltRow((), (), (name,), (), None, wire.file, wire.line)
-        start = ((BuiltPinAt(far, point),),)
-        ref = BuiltPartRef(tag, None, str(far), None, False, (), pins=start)
-        block = BuiltPower((ref,), None, (arrow,), None, wire.file, wire.line)
-        # In the row that ends at the pin, the arrow hangs on the line that feeds its loads.
-        row = near[1]
-        last = row.items[-1:] if isinstance(row, BuiltRow) and row.body else ()
-        inside = [at.pin for each in last for at in pins(each)][-1:] == [far]
-        arrows.setdefault((id(row), inside), []).append(block)
-
-    def added(items: Sequence[_Body]) -> tuple[Any, ...]:
-        """Return *items* with the blocks of the arrows."""
-        found: list[_Body] = []
-        for item in items:
-            inside, after = (arrows.get((id(item), body), ()) for body in (True, False))
-            if not isinstance(item, BuiltEnd):
-                item = replace(item, body=(*added(item.body), *inside))
-            found += [item, *after]
-        return tuple(found)
+        block = _arrow(name, (BuiltPinAt(far, point),), wire)
+        arrows.setdefault(_beside(near[1], far), []).append(block)
 
     last = [sheet for sheet in built.sheets if sheet.blocks or sheet is built.sheets[0]][-1]
     left = [device.tag for device in built.devices if device.tag in alone - placed]
@@ -196,7 +179,7 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
         sheets=[
             replace(
                 sheet,
-                blocks=added(sheet.blocks),
+                blocks=_added(sheet.blocks, arrows),
                 show=(
                     *sheet.show,
                     *(tag for tag in left if homes.get(tag, last.number) == sheet.number),
@@ -206,6 +189,56 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
         ],
     )
     return new, {end: f"{', '.join(to)} / {names[at]}" for end, (at, to) in goes.items()}, printed
+
+
+def _arrow(
+    name: BuiltPointRef, ats: tuple[BuiltPinAt, ...], source: BuiltWire | BuiltPower | BuiltRow
+) -> BuiltPower:
+    """Return the block that starts from each pin of *ats* and ends at *name*, at the line of *source*."""
+    pin, at = ats[0].pin, (source.file, source.line)
+    lines = tuple((each,) for each in ats)
+    ref = BuiltPartRef(tag_of(pin) or "", None, str(pin), None, False, (), pins=lines)
+    return BuiltPower((ref,), None, (BuiltRow((), (), (name,), (), None, *at),), None, *at)
+
+
+def _beside(row: BuiltPower | BuiltRow, pin: NodeId) -> tuple[int, bool]:
+    """Return where the block of an arrow at *pin* goes: the `id()` of *row*, and True for a place in it.
+
+    In the row that ends at the pin, the arrow hangs on the line that feeds its loads.
+    """
+    last = row.items[-1:] if isinstance(row, BuiltRow) and row.body else ()
+    return id(row), [at.pin for each in last for at in pins(each)][-1:] == [pin]
+
+
+def _added(
+    items: Sequence[_Body], arrows: Mapping[tuple[int, bool], Sequence[BuiltPower]]
+) -> tuple[Any, ...]:
+    """Return *items* with the blocks of *arrows*, by the place of each (`_beside`)."""
+    found: list[_Body] = []
+    for item in items:
+        inside, after = (arrows.get((id(item), body), ()) for body in (True, False))
+        if not isinstance(item, BuiltEnd):
+            item = replace(item, body=(*_added(item.body, arrows), *inside))
+        found += [item, *after]
+    return tuple(found)
+
+
+def _with_arrows(built: BuiltProject) -> BuiltProject:
+    """Return *built* with an arrow at each pin that another sheet names and no `as` name stands for (`Uses.bare`).
+
+    The arrow is a row with an `as` name, as a user can write it. Its name is the number of
+    the point.
+    """
+    names = {point.id: point.name or str(point.id) for point in built.points}
+    arrows: dict[tuple[int, bool], list[BuiltPower]] = {}
+    for k, (row, ats) in enumerate(Uses(built).bare):
+        points = tuple(at.point for at in ats if at.point is not None)
+        name = BuiltPointRef(", ".join(names[point] for point in points), points, -1 - k)
+        arrows.setdefault(_beside(row, ats[0].pin), []).append(_arrow(name, ats, row))
+    return replace(
+        built,
+        sheets=[replace(each, blocks=_added(each.blocks, arrows)) for each in built.sheets],
+    )
 
 
 def _undrawn(built: BuiltProject) -> set[str]:

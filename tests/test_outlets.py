@@ -23,7 +23,7 @@ import ferrule
 from ferrule import xref
 from ferrule.built import BuiltProject, BuiltSheet, source_pins
 from ferrule.grid import nets
-from ferrule.grid.cells import Glyph, Grid, cells_of
+from ferrule.grid.cells import Glyph, Grid, cells_of, goes_out
 from ferrule.grid.grounds import on_their_lines
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.mismatch import mismatches
@@ -185,7 +185,7 @@ def place(page: Page, index: int, style: Style) -> str:
 
 def ends(page: Page) -> list[tuple[int, Glyph]]:
     """Return each glyph of *page* with an end of an output's line, with its index, from the top track down."""
-    found = [(i, g) for i, g in enumerate(page.placed.grid.glyphs) if g.outlets]
+    found = [(i, g) for i, g in enumerate(page.placed.grid.glyphs) if g.cites]
     return sorted(found, key=lambda each: (each[1].track, each[1].column))
 
 
@@ -201,15 +201,13 @@ def assert_cited(found: Package, style: Style) -> None:
 
     So no arrow is without a reference, and a name that stands for two outputs cites two arrows.
     """
-    arrows = [(p, i, g) for p in found.pages for i, g in ends(p) if g.kind == "arrow"]
-    others = [(p, i, g) for p in found.pages for i, g in ends(p) if g.kind != "arrow"]
+    arrows = [(p, i, g) for p in found.pages for i, g in ends(p) if goes_out(p.placed.grid, g)]
+    others = [(p, i, g) for p in found.pages for i, g in ends(p) if not goes_out(p.placed.grid, g)]
     assert arrows
-    assert {o for _, _, g in others for o in g.outlets} == {
-        o for *_, g in arrows for o in g.outlets
-    }
+    assert {o for _, _, g in others for o in g.cites} == {o for *_, g in arrows for o in g.cites}
     for these, those in ((arrows, others), (others, arrows)):
         for page, index, glyph in these:
-            far = [place(p, i, style) for p, i, g in those if set(g.outlets) & set(glyph.outlets)]
+            far = [place(p, i, style) for p, i, g in those if set(g.cites) & set(glyph.cites)]
             assert far
             assert printed(page, index).split() == list(dict.fromkeys(far)), glyph.text
 
@@ -365,8 +363,8 @@ def test_a_transformer_with_a_figure_keeps_a_lead_with_the_name_of_each_output(
     zones = {t.pin: t.zone.text for f in figures for t in f.terminals if t.zone is not None}
     second = found.pages[1].placed.grid.label
     assert zones["X1"].startswith(f"({second}")
-    # X2 is the return of the block on sheet B, and no symbol there draws it.
-    assert "X2" not in zones
+    # X2 is the return of the block on sheet B. No symbol there draws it, so its name counts.
+    assert zones["X2"].startswith(f"({second}")
     first = found.pages[0].placed.grid.label
     assert {pin for pin, zone in zones.items() if zone.startswith(f"({first}-")} == {"H1", "H2"}
 
@@ -589,31 +587,44 @@ PLAIN = {
         [("arrow", "1"), ("point", "2")],
         ["pin-two-points"],
     ),
+}
+
+
+SHORT = {
     "a return that only a sensor of the sheet uses": (
-        ONE,
         "LT1.pin(Return, N)\n"
         + DRAWN
         + 'with Sheet("B"):\n    with power(T1["X1"], ret=T1["X2"]), wire(PX1): load(LT1)\n',
-        [("arrow", "1"), ("point", "3")],
+        ["1", "3"],
         ["pin-two-points"],
     ),
     "the pins of a device with a figure": (
-        ONE,
         'PS1.pin("L", T1["X1"]).pin("N", T1["X2"]).pin(Earth, PE)\n'
         + DRAWN
         + 'with Sheet("B"):\n    with power(PS1["+"], ret=PS1["-"]): load(LT1)\n',
-        [("point", "3"), ("point", "4")],
+        ["3", "4"],
         [],
     ),
     "the Return pin of a sensor": (
-        ONE,
         'PX1.pin(Return, T1["X2"])\nLT1.pin(Return, N)\n'
         + DRAWN
         + 'with Sheet("B"):\n    with power(T1["X1"]), wire(PX1): load(LT1)\n',
-        [("arrow", "1"), ("point", "3")],
+        ["1", "3"],
         [],
     ),
 }
+"""Drawings where only a short line on another page goes to X2: at a figure, or under a sensor."""
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+@pytest.mark.parametrize(("rows", "said", "errors"), SHORT.values(), ids=SHORT)
+def test_an_output_that_only_a_short_line_goes_to_has_an_arrow(
+    rows: str, said: list[str], errors: list[str], style: Style
+) -> None:
+    """`pages()` checks that the text at the short line cites the arrow, and the arrow the text (#264)."""
+    found = pages(ONE, rows, style, *errors)
+    assert names(found.pages[0]) == [("arrow", name) for name in said]
+    assert all(end.words for end in page_checks.line_ends(found.pages[0]) if end.text in said)
 
 
 @pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
@@ -739,7 +750,7 @@ def test_the_page_check_reports_a_lost_output_beside_an_arrow_of_the_same_point(
     grid = composed(built, sheet, style)
     assert_on_the_lines(built, sheet, grid)
     assert nets.check(grid, built, sheet) == []
-    glyphs = tuple(replace(g, outlets=()) if X1 in g.outlets else g for g in grid.glyphs)
+    glyphs = tuple(replace(g, cites=()) if X1 in g.cites else g for g in grid.glyphs)
     assert glyphs != grid.glyphs
     (fault,) = nets.check(replace(grid, glyphs=glyphs), built, sheet)
     assert (fault.kind, fault.ends) == ("undrawn", (X1,))
@@ -747,18 +758,18 @@ def test_the_page_check_reports_a_lost_output_beside_an_arrow_of_the_same_point(
 
 def swapped(grid: Grid) -> Grid:
     """Return *grid* with the outputs of its two arrows the other way round."""
-    first, last = (i for i, g in enumerate(grid.glyphs) if g.kind == "arrow" and g.outlets)
+    first, last = (i for i, g in enumerate(grid.glyphs) if g.kind == "arrow" and g.cites)
     glyphs = [*grid.glyphs]
-    glyphs[first] = replace(grid.glyphs[first], outlets=grid.glyphs[last].outlets)
-    glyphs[last] = replace(grid.glyphs[last], outlets=grid.glyphs[first].outlets)
+    glyphs[first] = replace(grid.glyphs[first], cites=grid.glyphs[last].cites)
+    glyphs[last] = replace(grid.glyphs[last], cites=grid.glyphs[first].cites)
     return replace(grid, glyphs=tuple(glyphs))
 
 
 def without_one(grid: Grid) -> Grid:
     """Return *grid* with one name less that cites X2."""
-    at = next(i for i, g in enumerate(grid.glyphs) if X2 in g.outlets)
+    at = next(i for i, g in enumerate(grid.glyphs) if X2 in g.cites)
     glyphs = [*grid.glyphs]
-    glyphs[at] = replace(grid.glyphs[at], outlets=())
+    glyphs[at] = replace(grid.glyphs[at], cites=())
     return replace(grid, glyphs=tuple(glyphs))
 
 

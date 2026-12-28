@@ -216,7 +216,6 @@ from ferrule.built import (
     row_lines,
     source_pins,
 )
-from ferrule.grid.boxed import PinArrow
 from ferrule.grid.branches import branched, opened, starts
 from ferrule.grid.cells import (
     Cell,
@@ -239,6 +238,7 @@ from ferrule.grid.screws import Screws, StripEnd, pin_name, pins
 from ferrule.grid.spans import ANY, Carries, Prints, Spans, Spreads, can_spread, is_card, pin_box
 from ferrule.grid.stamp import stamp
 from ferrule.grid.started import started
+from ferrule.grid.uses import PinArrow, Uses
 from ferrule.ids import (
     BankId,
     NodeId,
@@ -736,7 +736,8 @@ class _Composer:
     def __post_init__(self) -> None:
         built = self.built
         self.screws = Screws(built)
-        self.outlets = Outlets(built)
+        self.uses = Uses(built)
+        self.outlets = Outlets(built, self.uses)
         # The wires of the other rows that meet at the end of a wire, by that wire.
         self.meet = meeting_wires(built, self.sheet)
         self.points: dict[NodeId, BuiltPoint] = {p.id: p for p in built.points}
@@ -855,14 +856,10 @@ class _Composer:
         self.quiet: set[int] = set()
         for block in self.sheet.blocks:
             self._quiet(block)
-        # The `as` names of the sheet's rows, and how many blocks of the sheet start from each.
+        # The `as` names of the sheet's rows.
         self.named = {
             name for block in self.sheet.blocks for row in _rows(block) for name in row.points
         }
-        self.here: dict[BuiltPointRef, int] = {}
-        for block in self.sheet.blocks:
-            for name in _started(block):
-                self.here[name] = self.here.get(name, 0) + 1
         lines = max((self._widest(block) for block in self.sheet.blocks), default=1)
         self.group = lines + 1
 
@@ -1020,10 +1017,7 @@ class _Composer:
             tracks=tracks,
             columns=len(done.numbers),
             cells=cells,
-            glyphs=tuple(
-                replace(g, column=done.column(g.column), outlets=self._outlets(g))
-                for g in self.glyphs
-            ),
+            glyphs=tuple(replace(g, column=done.column(g.column)) for g in self.glyphs),
             end=done.column(end),
             rail=done.column(land + 1),
             stubs=stubs,
@@ -1045,7 +1039,8 @@ class _Composer:
             self.prints,
             self.draw_spares,
         )
-        return spans.drawn(found)
+        found = spans.drawn(found)
+        return replace(found, glyphs=tuple(self._citing(g, found) for g in found.glyphs))
 
     def _drawn_yet(self) -> tuple[int, int, int]:
         """Return how many glyphs, waiting ends and waiting names the sheet has."""
@@ -2098,14 +2093,15 @@ class _Composer:
 
         A row with no body always does, because only the name ends its line.
         A row with a body does when a block outside it
-        starts from the name, and when the `ret=` of any block names it. It
+        starts from the name, when a text of another sheet needs its arrow
+        (`Uses.arrows`), and when the `ret=` of any block names it. It
         also does when a block or a header inside it starts at the name and
         not at the row's line. A `power(X)` under a `wire(LS2)` in the row
         `X` starts there.
         """
         if name.name is None:
             return False
-        if not row.body or name in self.ended or name in self.returned:
+        if not row.body or name in self.ended or name in self.returned or name in self.uses.arrows:
             return True
         inside = sum(found == name for item in row.body for found in _started(item))
         if self.starts.get(name, 0) > inside:
@@ -2769,6 +2765,7 @@ class _Composer:
         holds what hangs on the rail of a supply output. When *shown* is
         False, no line leaves the name, and the page leaves it out.
         """
+        cites: tuple[NodeId, ...] = ()
         match source:
             case BuiltRailRef():
                 kind: GlyphKind = "rail"
@@ -2780,6 +2777,7 @@ class _Composer:
                 text = source.name or ""
                 points = on or (None,)
                 names = ()
+                cites = self.uses.cites(self.sheet.number, source)
             case _Pin():
                 kind = "rail"
                 text = self.screws.text(source.pin) or str(source.pin)
@@ -2830,6 +2828,7 @@ class _Composer:
                 across=across,
                 wire=wire,
                 output=output,
+                cites=cites,
             )
         )
         return frozenset(names)
@@ -2843,12 +2842,12 @@ class _Composer:
         point: NodeId | None,
         names: tuple[NodeId, ...] = (),
         output: PinId | None = None,
-        outlets: tuple[NodeId, ...] = (),
+        cites: tuple[NodeId, ...] = (),
         strip: str | None = None,
     ) -> None:
         """Put a name of one line. It stands for *point*, for each of *names*, and for *output*, the pin of a supply.
 
-        *outlets* is as in `Glyph.outlets`. *strip* is the tag of the strip
+        *cites* is as in `Glyph`. *strip* is the tag of the strip
         that a right rail is the power line of.
         """
         token = "arrow" if kind == "arrow" else "name"
@@ -2856,7 +2855,7 @@ class _Composer:
         self.pen.put(track, column, cell)
         wire = self._whole(names, point)
         glyph = Glyph(kind, None, track, column, 1, text, device=strip)
-        self.glyphs.append(replace(glyph, wire=wire, output=output, outlets=outlets))
+        self.glyphs.append(replace(glyph, wire=wire, output=output, cites=cites))
 
     def _whole(self, names: tuple[NodeId, ...], point: NodeId | None) -> WireId | None:
         """Return the id of the wire that a name draws by itself, or None.
@@ -3020,11 +3019,11 @@ class _Composer:
         self._put_name(
             track,
             column,
-            "arrow" if outlet.away else "point",
+            "arrow" if outlet.away or outlet.figured else "point",
             outlet.name,
             outlet.at.point,
-            outlet.rails,
-            outlets=(outlet.at.pin,) if outlet.away else (),
+            (*outlet.rails, *outlet.figured),
+            cites=(outlet.at.pin,) if outlet.away else (),
         )
         self.pen.along(track, end, column, outlet.at.point)
         self.leads.append((track, end, column, outlet))
@@ -3063,8 +3062,17 @@ class _Composer:
             if ret in self.onto:
                 column = land + 1 + ret.depth
                 names = tuple(sorted(ret.names))
+                named = [each for each in ret.on if isinstance(each, BuiltPointRef)]
                 self._put_name(
-                    ret.head, column, "rail", text, ret.point, names, ret.output, strip=ret.strip
+                    ret.head,
+                    column,
+                    "rail",
+                    text,
+                    ret.point,
+                    names,
+                    ret.output,
+                    strip=ret.strip,
+                    cites=self.uses.cites(self.sheet.number, *named),
                 )
 
     def _share(self, apart: list[_Return], reached: dict[_Ret, int], land: int) -> None:
@@ -3201,20 +3209,23 @@ class _Composer:
         name = waiting.name
         points = name.points or (None,)
         index = len(self.glyphs)
-        # The name is an arrow when a block of another sheet starts from it, or when the line goes
-        # on to a pin of a device that no row draws.
+        # The name is an arrow when a text of another sheet stands for its place, or when the line
+        # goes on to a pin of a device that no row draws.
         to = (name.pin,) if isinstance(name, PinArrow) else ()
-        away = name.name is not None and self.starts.get(name, 0) > self.here.get(name, 0)
-        away = away or bool(to)
+        cites = self.uses.arrows.get(name, ())
+        away = bool(to or cites)
         kind: GlyphKind = "arrow" if away else "point"
         for i, point in enumerate(points):
             at = waiting.ats[i] if i < len(waiting.ats) else None
             joined = at is not None and _same(at.point, point)
             number = self.screws.number(point) if joined else None
+            # The name of an arrow that `ferrule.grid.boxed` adds is the number.
+            number = None if number == name.name else number
             port = Port(None, point, to)
             cell = Cell("arrow" if away else "name", "", index, i, port, number=number)
             self.pen.put(waiting.track + i, end, cell)
-        self.glyphs.append(Glyph(kind, None, waiting.track, end, len(points), name.name or ""))
+        text = name.name or ""
+        self.glyphs.append(Glyph(kind, None, waiting.track, end, len(points), text, cites=cites))
         for i, point in enumerate(points):
             at = waiting.ats[i] if i < len(waiting.ats) else None
             if at is not None and _same(at.point, point):
@@ -3404,8 +3415,20 @@ class _Composer:
                     | {w for w, ends in on.get(to.point, ()) if not boxed.isdisjoint(ends)}
                 )
             )
-            return Stub(glyph, name, pins, replace(to, wires=every), every[0] if every else None)
+            cites = self.uses.cites(self.sheet.number, *to.names)
+            wire = every[0] if every else None
+            return Stub(glyph, name, pins, replace(to, wires=every), wire, cites)
 
+        # A `ret=` can give a pin that only sensors return to. The page then draws no right rail
+        # with the name of the pin, so the stub of each sensor gives it. The name of a rail needs
+        # no pin beside it.
+        unsaid = {
+            pin
+            for ret, _ in self.rets
+            if ret not in self.onto and ret.point not in self.rail_ids
+            for pin in (*ret.names, ret.output)
+            if pin is not None
+        }
         found: list[Stub] = []
         for device in self.built.devices:
             if device.drawn_as == "block":
@@ -3424,7 +3447,7 @@ class _Composer:
             for point in sorted({p.point for p in returns if p.point is not None}):
                 ports = tuple(p for p in returns if p.point == point)
                 screws = self.screws.lands(
-                    [p.pin for p in ports if p.pin is not None], None, self.named_returns
+                    [p.pin for p in ports if p.pin is not None], None, self.named_returns | unsaid
                 )
                 # The stub runs through the box's pin, so the name at its end gives the pin
                 # before the rail, such as "BX 0V / N", as it gives a terminal.
@@ -3705,16 +3728,12 @@ class _Composer:
         pins = (at.pin for line in ref.pins for at in line)
         return next((pin for pin in pins if isinstance(pin, PinId) and pin in self.outputs), None)
 
-    def _outlets(self, glyph: Glyph) -> tuple[NodeId, ...]:
-        """Return each output that *glyph* cites the other end of (`Glyph.outlets`)."""
-        if glyph.outlets:
-            return glyph.outlets
-        cells = [self.pen.glyphs[at] for at in cells_of(glyph)]
-        pins = [pin for cell in cells for p in cell.ports for pin in (p.pin, *p.names)]
-        pins.append(glyph.output)
-        number = self.sheet.number
-        found = [pin for pin in pins if pin is not None and self.outlets.elsewhere(number, pin)]
-        return tuple(dict.fromkeys(found))
+    def _citing(self, glyph: Glyph, found: Grid) -> Glyph:
+        """Return *glyph* of *found* with each pin of another sheet that it stands for (`Glyph.cites`)."""
+        ports = [port for at in cells_of(glyph) for port in found.cells[at].ports]
+        stands = [pin for port in ports for pin in (port.pin, *port.names)] + [glyph.output]
+        cites = self.uses.cites(self.sheet.number, *(pin for pin in stands if pin is not None))
+        return replace(glyph, cites=glyph.cites or cites)
 
     def _bar(self, ref: _Ref) -> frozenset[NodeId] | None:
         """Return the jumper bars (`Screws.one`) of `ret=` *ref*, or None when it is on no strip."""

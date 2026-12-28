@@ -40,11 +40,12 @@ from ferrule.built import (
     chained_cords,
     odd_returns,
     part_refs,
+    point_refs,
 )
-from ferrule.grid.boxed import PinArrow
 from ferrule.grid.joined import Meeting, rows_in
 from ferrule.grid.outlets import Outlet, Outlets
 from ferrule.grid.screws import Screws
+from ferrule.grid.uses import PinArrow, Uses
 from ferrule.ids import BankId, RailId, tag_of
 
 if TYPE_CHECKING:
@@ -149,10 +150,9 @@ class Asked:
     point. For a Return pin with an odd return, it holds the pin that the
     line leaves the last contact at, and `switched` counts the odd returns
     that end on that pin. `led` holds each output that the symbol of a load
-    draws and a wire lands on, by its pin. `outlets` holds each output that
-    this sheet and another one both draw, one of them at the symbol of the
-    device. The flag says whether the symbol is on this sheet. `away` holds
-    the points of each `as` name that a block of another sheet starts from.
+    draws and a wire lands on, by its pin. `cites` holds each pin where this sheet
+    and another one share a line (`Glyph.cites`). The flag is True when
+    this sheet has the arrow, and False when it has a text that stands for the pin.
     `full` holds what each symbol of a full bank stands for: a wire that an
     item brings to the bank, or the `id()` of an item that brings none.
     `screws` holds each terminal and each core where a place of the sheet
@@ -179,8 +179,7 @@ class Asked:
     returns: dict[NodeId, NodeId] = field(default_factory=dict)
     switched: dict[NodeId, int] = field(default_factory=dict)
     led: dict[NodeId, Outlet] = field(default_factory=dict)
-    outlets: set[tuple[NodeId, bool]] = field(default_factory=set)
-    away: set[NodeId] = field(default_factory=set)
+    cites: set[tuple[NodeId, bool]] = field(default_factory=set)
     full: dict[BankId, set[WireId | int]] = field(default_factory=dict)
     screws: set[NodeId] = field(default_factory=set)
     by_name: set[NodeId] = field(default_factory=set)
@@ -199,13 +198,6 @@ def asks(built: BuiltProject, sheet: BuiltSheet, used: Users) -> Asked:
     screws = Screws(built)
     strips = screws.strips
     supplied = {p.id: p.rails for p in built.points if p.origin == "rail" and p.name}
-    elsewhere = {
-        name
-        for other in built.sheets
-        if other is not sheet
-        for block in other.blocks
-        for name in _starts(block)
-    }
     uses = Counter(name for each in built.sheets for block in each.blocks for name in _uses(block))
     # The odd return of each Return pin that has one, by the pin.
     switched = odd_returns(built)
@@ -217,8 +209,9 @@ def asks(built: BuiltProject, sheet: BuiltSheet, used: Users) -> Asked:
     # block or a `ret=` names them.
     headed: set[NodeId] = set()
     begun: set[BuiltPointRef] = set()
-    outlets = Outlets(built)
-    found.outlets |= {(pin, False) for pin in outlets.used if outlets.elsewhere(sheet.number, pin)}
+    cites = Uses(built)
+    outlets = Outlets(built, cites)
+    found.cites |= {(pin, False) for pin in cites.on(sheet.number)}
     # The Return pins on a cable that a load above ends at. What stands after such a pin is drawn once.
     cabled: set[NodeId] = set()
 
@@ -291,7 +284,7 @@ def asks(built: BuiltProject, sheet: BuiltSheet, used: Users) -> Asked:
                 for outlet in outlets.of(sheet.number, item.item):
                     if outlet.name is not None:
                         found.led[outlet.at.pin] = outlet
-                        found.outlets |= {(outlet.at.pin, True)} if outlet.away else set()
+                        found.cites |= {(outlet.at.pin, True)} if outlet.away else set()
             case BuiltRow():
                 heads = item.items
                 headed.update(p for name in _uses(replace(item, body=())) for p in name.points)
@@ -301,7 +294,7 @@ def asks(built: BuiltProject, sheet: BuiltSheet, used: Users) -> Asked:
                         # `undrawn_ends()` asks for this arrow, by its wire.
                         continue
                     # A row with a body needs no line to the name when only blocks in it use the name.
-                    needed = not item.body or uses[name] > inside[name]
+                    needed = not item.body or uses[name] > inside[name] or name in cites.arrows
                     for point in name.points:
                         # A point lists a bank and not its terminals.
                         last = {
@@ -312,8 +305,7 @@ def asks(built: BuiltProject, sheet: BuiltSheet, used: Users) -> Asked:
                         ended = {**ended, point: last}
                         for each in last if needed else ():
                             found.leave(each, point, each)
-                    if name in elsewhere:
-                        found.away.update(name.points)
+                    found.cites |= {(pin, True) for pin in cites.arrows.get(name, ())}
             case BuiltPower():
                 heads = ()
                 names = (*item.sources, item.ret)
@@ -425,15 +417,10 @@ def _uses(item: BuiltPower | BuiltRow | BuiltEnd) -> list[BuiltPointRef]:
     if isinstance(item, BuiltEnd):
         return []
     heads = (*item.sources, item.ret) if isinstance(item, BuiltPower) else item.items
-    todo: list[BuiltItem | None] = list(heads)
     found = [name for each in item.body for name in _uses(each)]
-    while todo:
-        each = todo.pop()
-        if isinstance(each, BuiltBranches):
-            todo += each.items
-        elif isinstance(each, BuiltPointRef) and each.name:
-            found.append(each)
-    return found
+    return found + [
+        ref for head in heads if head is not None for ref in point_refs(head) if ref.name
+    ]
 
 
 def _row_ends(

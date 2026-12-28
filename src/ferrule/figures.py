@@ -392,7 +392,7 @@ def place(
     drawn: Mapping[str, Sequence[NodeId]],
     numbered: Mapping[str, Sequence[NodeId]],
     goes: Mapping[NodeId, str],
-    arrows: Collection[NodeId],
+    ends: Collection[NodeId],
     widest: str,
     origin: tuple[float, float],
     style: Style = STYLE,
@@ -401,8 +401,10 @@ def place(
 
     *drawn* holds the ids of the pins that the rows of each page draw, and
     *numbered* those of the outputs that its names give by a number.
-    *arrows* holds each pin that an arrow names. The stub of each pin that a
-    row or an arrow draws has a reference to that place.
+    *ends* holds each pin that a text at the end of a line stands for, such as
+    "R3-A1" or "PS1 - / 6" (`ferrule.grid.refs.line_ends`). The stub of each pin
+    that a row draws, or that such a text stands for, has a reference to that
+    place.
     *widest* is the widest reference to a page. Every zone gets the width of
     that reference, so no place depends on a reference's text. *origin* is a
     place on the grid of the page: the x of the left rail and the y of the
@@ -413,7 +415,7 @@ def place(
     """
     st = style
     devices = blocks(built)
-    named = {*arrows, *(pin for pins in drawn.values() for pin in pins)}
+    named = {*ends, *(pin for pins in drawn.values() for pin in pins)}
     inner = st.margin + st.zone_band
     top = inner + st.figure_top
     bottom = st.page_height - inner - st.title_height - st.row_clear

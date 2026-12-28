@@ -400,7 +400,7 @@ def test_a_rail_of_a_supply_output_that_names_another_place_or_none_is_reported(
         return patched_entry(page, references_of_kind(page, {"rail"}), text)
 
     patched = patched_page(found, "4", change)
-    assert any("PWS1 / 24vdc" in f for f in page_checks.figure_faults(built, patched))
+    assert any("PWS1 / 24vdc" in f for f in page_checks.line_end_faults(built, patched))
 
 
 @pytest.fixture(scope="module")
@@ -432,8 +432,8 @@ def test_a_rail_whose_reference_names_another_figure_is_reported(
     def change(page: Page) -> Page:
         return patched_entry(page, references_of_kind(page, {"rail"}), text)
 
-    faults = page_checks.figure_faults(built, patched_page(found, "4", change))
-    assert any(f"reads {text}, not {entry.text}" in fault for fault in faults), faults
+    faults = page_checks.line_end_faults(built, patched_page(found, "4", change))
+    assert any(f"reads {other}, which it does not stand for" in fault for fault in faults), faults
 
 
 def test_a_rail_that_stands_for_no_supply_output_and_prints_a_reference_is_reported(
@@ -444,8 +444,8 @@ def test_a_rail_that_stands_for_no_supply_output_and_prints_a_reference_is_repor
     glyphs = found.page("2").placed.grid.glyphs
     (index, *_) = (i for i, glyph in enumerate(glyphs) if glyph.text == "L1")
     patched = added(found, "2", Entry("references", AtSlot(index, "refs"), "(2-05)"))
-    faults = page_checks.figure_faults(built, patched)
-    assert any("names no terminal of its supply output" in fault for fault in faults)
+    faults = page_checks.line_end_faults(built, patched)
+    assert faults == ["extra: L1 on page 2 reads (2-05), which it does not stand for"]
 
 
 def test_an_address_that_a_card_leaves_out_or_prints_on_another_line_is_reported(
@@ -492,15 +492,18 @@ def test_a_rail_on_a_screw_of_a_supply_output_names_the_output() -> None:
         )
 
     patched = patched_page(found, page.label, change)
-    assert any("PS1 - / 2" in fault for fault in page_checks.figure_faults(built, patched))
+    assert any("PS1 - / 2" in fault for fault in page_checks.line_end_faults(built, patched))
 
 
-def test_a_rail_named_after_a_plain_pin_of_a_supply_prints_no_reference() -> None:
+def test_a_rail_named_after_a_plain_pin_of_a_supply_names_the_pin() -> None:
     check_grid(RAIL_ON_A_PLAIN_PIN)
     built = ferrule.build(_record(RAIL_ON_A_PLAIN_PIN))
     found = package(built)
-    assert "PS1 -2 / 2" in rails(found)
     assert page_checks.package_faults(built, found) == []
+    (rail,) = (end for end in page_checks.line_ends(found.pages[0]) if end.text == "PS1 -2 / 2")
+    (figure,) = found.pages[0].figures
+    (terminal,) = (each for each in figure.terminals if each.pin == "-2")
+    assert rail.words == (xref.cite(spot(found.pages[0].label, terminal)),)
 
 
 def test_a_rail_whose_own_pin_takes_no_wire_prints_the_zone_of_its_output() -> None:
@@ -509,6 +512,70 @@ def test_a_rail_whose_own_pin_takes_no_wire_prints_the_zone_of_its_output() -> N
     found = package(built)
     assert "PS1 / G" in rails(found)
     assert page_checks.package_faults(built, found) == []
+
+
+OTHER_SHEET = probes.panel(
+    f'{probes._R1}\n{probes._R2}\nLS1 = LimitSwitch("LS1")',
+    "with power(P, ret=N1), wire(LS1):\n    load(R1)\n"
+    'with Sheet("T"):\n    with power(LS1["14"], ret=N1): load(R2)',
+)
+
+
+@pytest.mark.parametrize(
+    ("label", "kind", "said"),
+    [
+        ("3", "source", "sheet: LS1 on page 3 reads nothing, and names no arrow"),
+        ("2", "arrow", "back: the arrow 1 on page 2 does not refer back to (3-08)"),
+    ],
+)
+def test_a_name_of_a_pin_of_another_sheet_without_a_reference_is_reported(
+    label: str, kind: str, said: str
+) -> None:
+    built = ferrule.build(_record(OTHER_SHEET))
+    found = package(built)
+    assert page_checks.package_faults(built, found) == []
+
+    def change(page: Page) -> Page:
+        return patched_entry(page, references_of_kind(page, {kind}), "")
+
+    faults = page_checks.line_end_faults(built, patched_page(found, label, change))
+    assert faults[0].startswith(said), faults
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("(2-05) (3-40)", "reads (3-40), and no text there names it"),
+        ("", "prints no reference"),
+    ],
+    ids=["two", "none"],
+)
+def test_an_arrow_to_a_box_with_another_reference_or_none_is_reported(text: str, said: str) -> None:
+    lamp = 'LT1 = PilotLight("LT1").pin("X1", LS1["14"]).pin("X2", N1)'
+    rows = f'LS1 = LimitSwitch("LS1")\n{probes._R1}\n{lamp}'
+    built = ferrule.build(_record(probes.panel(rows, "with power(P, ret=N1), wire(LS1): load(R1)")))
+    found = package(built)
+    assert page_checks.package_faults(built, found) == []
+
+    def change(page: Page) -> Page:
+        return patched_entry(page, references_of_kind(page, {"arrow"}), text)
+
+    faults = page_checks.line_end_faults(built, patched_page(found, "2", change))
+    assert any(f"the arrow LT1-X1 on page 2 {said}" in fault for fault in faults), faults
+
+
+def test_a_terminal_without_a_zone_that_a_name_stands_for_is_reported() -> None:
+    built = ferrule.build(_record(SCREW_RAIL))
+    found = package(built)
+
+    def change(page: Page) -> Page:
+        def bare(place: FigurePlace) -> FigurePlace:
+            return replace(place, terminals=tuple(replace(t, zone=None) for t in place.terminals))
+
+        return patched_figure(page, "PS1", bare)
+
+    faults = page_checks.line_end_faults(built, patched_page(found, found.pages[0].label, change))
+    assert any("PS1:- prints no zone, and" in fault for fault in faults), faults
 
 
 def test_an_arrow_of_a_cut_that_names_another_place_is_reported() -> None:

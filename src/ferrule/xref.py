@@ -27,7 +27,7 @@ numbers, the reference names the line instead. These are the references:
   secondary. Under the output, one line for each place where wires pass
   through the window.
 - After the name at an arrow to or from another sheet, on the same line,
-  the zone of each arrow at the other end of its point.
+  the zone of each text that shares a pin with it (`ferrule.grid.uses`).
 - After the name at an arrow from an output of a device with no figure, such
   as X1 of a transformer, the zone of each place where another sheet draws a
   name or a symbol of the output. At each of those places, the zone of the
@@ -44,9 +44,10 @@ numbers, the reference names the line instead. These are the references:
   are all free prints this line.
 - At each terminal of a figure, the zone of the first row on the
   figure's own page that draws the pin, or else of the first row in the
-  package that draws it. After the name of a rail on a
-  supply output of a block, the zone of the output's terminal on the
-  figure of the same page, or else on the first figure that draws it.
+  package that draws it. When no row draws the pin, the zone of the first text
+  at the end of a line that stands for it, such as "PS1 - / 6". After each such
+  text, the zone of the terminal on the figure of the same page, or else on the
+  first figure that draws it.
 
 Each reference is worked out from where the pages placed what it names,
 so it cannot go stale, and it names a place where the thing is drawn. A
@@ -122,8 +123,8 @@ class XRef:
 class End:
     """The name at one arrow of a point that continues elsewhere.
 
-    `points` are the points of its arrows: one, or one for each line of a
-    name of several lines. `spot` is where the first arrow is drawn, or
+    `points` holds what the two ends share: each pin of `Glyph.cites`, or the
+    points of the lines of a name at a page cut. `spot` is where the first arrow is drawn, or
     None while the page has not placed it.
 
     `pair` is None for the arrow of a point that continues on another
@@ -138,11 +139,6 @@ class End:
     the first page after a break that its block's rail goes on past. That
     arrow then answers both the arrows of the name and the arrow down on
     the page before.
-
-    `outlets` holds the output, such as T1:X1, of the arrow at the symbol of its
-    device. On another sheet, it holds each output that the name or the symbol
-    there stands for. Such an end matches only the ends that share an output with
-    it. It is empty on every other end.
     """
 
     side: Side
@@ -150,7 +146,6 @@ class End:
     spot: Spot | None = None
     pair: str | None = None
     also: str | None = None
-    outlets: frozenset[NodeId] = frozenset()
 
     @property
     def pairs(self) -> frozenset[str | None]:
@@ -341,14 +336,10 @@ class Moves:
 def matches(end: End, other: End) -> bool:
     """Say whether *other* is at the other end of *end*.
 
-    The two have different sides, and share a point and a break. If either
-    has an output, they share an output too.
+    The two have different sides, and share a point and a break.
     """
     return (
-        other.side != end.side
-        and (bool(other.outlets & end.outlets) or not (other.outlets or end.outlets))
-        and bool(other.points & end.points)
-        and bool(other.pairs & end.pairs)
+        other.side != end.side and bool(other.points & end.points) and bool(other.pairs & end.pairs)
     )
 
 

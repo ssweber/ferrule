@@ -535,8 +535,10 @@ def rulings(
     count = len(whole.tracks)
     feet = {s.track for s in _feet(whole)}
     (sheet,) = [s for s in built.sheets if str(s.number) == whole.label]
-    # What the composer draws when the build lists no free pin.
-    author = composed(replace(built, free_pins=[]), sheet, style) if built.free_pins else whole
+    # What the composer draws when the build lists no free pin on the sheet. A free pin of another
+    # sheet can need an arrow here (`ferrule.grid.uses`).
+    others = [each for each in built.free_pins if each.sheet != sheet.number]
+    author = composed(replace(built, free_pins=others), sheet, style) if built.free_pins else whole
     deepest = max((s.depth for s in whole.ranges), default=0) + 1
     warnings = {
         (f.where.file, f.where.line): f for f in found.findings if f.code == SPLIT[0] if f.where

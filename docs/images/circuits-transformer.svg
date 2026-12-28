@@ -546,42 +546,44 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="figure" data-figure="PS1">
-  <rect x="1020.84" y="47.86" width="152.84" height="52.94" stroke="none" pointer-events="all" />
-  <rect class="symbol" x="1087.2" y="57.6" width="50.4" height="43.2" />
-  <text class="pin" x="1101.2" y="66.8">L</text>
-  <text class="number" x="1069.8" y="67.13" text-anchor="end">3</text>
-  <text class="pin" x="1101.2" y="81.2">N</text>
-  <text class="number" x="1069.8" y="81.53" text-anchor="end">X2</text>
-  <text class="pin" x="1123.6" y="66.8" text-anchor="end">+</text>
-  <text class="number" x="1155" y="67.13">24vdc</text>
-  <text class="pin" x="1123.6" y="81.2" text-anchor="end">-</text>
-  <text class="number" x="1155" y="81.53">0vdc</text>
-  <text class="pin" x="1123.6" y="95.6" text-anchor="end">PE</text>
-  <text class="tag" x="1087.2" y="53.6">PS1</text>
+  <rect x="984.84" y="47.86" width="193.24" height="52.94" stroke="none" pointer-events="all" />
+  <rect class="symbol" x="1051.2" y="57.6" width="50.4" height="43.2" />
+  <text class="pin" x="1065.2" y="66.8">L</text>
+  <text class="number" x="1033.8" y="67.13" text-anchor="end">3</text>
+  <text class="pin" x="1065.2" y="81.2">N</text>
+  <text class="number" x="1033.8" y="81.53" text-anchor="end">X2</text>
+  <text class="pin" x="1087.6" y="66.8" text-anchor="end">+</text>
+  <text class="number" x="1119" y="67.13">24vdc</text>
+  <text class="pin" x="1087.6" y="81.2" text-anchor="end">-</text>
+  <text class="number" x="1119" y="81.53">0vdc</text>
+  <text class="pin" x="1087.6" y="95.6" text-anchor="end">PE</text>
+  <text class="tag" x="1051.2" y="53.6">PS1</text>
   <g class="pin" data-pin="PS1:L" data-point="FU2:2">
-   <circle class="symbol" cx="1094.4" cy="64.8" r="1.8" />
-   <line class="line" x1="1092.6" y1="64.8" x2="1073.16" y2="64.8" />
-   <text class="xref" x="1056.24" y="67.13" text-anchor="end">(2-21)</text>
+   <circle class="symbol" cx="1058.4" cy="64.8" r="1.8" />
+   <line class="line" x1="1056.6" y1="64.8" x2="1037.16" y2="64.8" />
+   <text class="xref" x="1020.24" y="67.13" text-anchor="end">(2-21)</text>
   </g>
   <g class="pin" data-pin="PS1:N" data-point="T1:X2">
-   <circle class="symbol" cx="1094.4" cy="79.2" r="1.8" />
-   <line class="line" x1="1092.6" y1="79.2" x2="1073.16" y2="79.2" />
-   <text class="xref" x="1056.24" y="81.53" text-anchor="end">(2-21)</text>
+   <circle class="symbol" cx="1058.4" cy="79.2" r="1.8" />
+   <line class="line" x1="1056.6" y1="79.2" x2="1037.16" y2="79.2" />
+   <text class="xref" x="1020.24" y="81.53" text-anchor="end">(2-21)</text>
   </g>
   <g class="pin" data-pin="PS1:+" data-point="PS1:+">
-   <circle class="symbol" cx="1130.4" cy="64.8" r="1.8" />
-   <line class="line" x1="1132.2" y1="64.8" x2="1151.64" y2="64.8" />
+   <circle class="symbol" cx="1094.4" cy="64.8" r="1.8" />
+   <line class="line" x1="1096.2" y1="64.8" x2="1115.64" y2="64.8" />
+   <text class="xref" x="1142.68" y="67.13">(4-05)</text>
   </g>
   <g class="pin" data-pin="PS1:-" data-point="PS1:-">
-   <circle class="symbol" cx="1130.4" cy="79.2" r="1.8" />
-   <line class="line" x1="1132.2" y1="79.2" x2="1151.64" y2="79.2" />
+   <circle class="symbol" cx="1094.4" cy="79.2" r="1.8" />
+   <line class="line" x1="1096.2" y1="79.2" x2="1115.64" y2="79.2" />
+   <text class="xref" x="1142.68" y="81.53">(4-05)</text>
   </g>
   <g class="pin" data-pin="PS1:PE" data-point="PE">
-   <circle class="symbol" cx="1130.4" cy="93.6" r="1.8" />
-   <line class="line" x1="1132.2" y1="93.6" x2="1152" y2="93.6" />
-   <line class="symbol" x1="1152" y1="88.2" x2="1152" y2="99" />
-   <line class="symbol" x1="1153.8" y1="90" x2="1153.8" y2="97.2" />
-   <line class="symbol" x1="1155.6" y1="91.8" x2="1155.6" y2="95.4" />
+   <circle class="symbol" cx="1094.4" cy="93.6" r="1.8" />
+   <line class="line" x1="1096.2" y1="93.6" x2="1116" y2="93.6" />
+   <line class="symbol" x1="1116" y1="88.2" x2="1116" y2="99" />
+   <line class="symbol" x1="1117.8" y1="90" x2="1117.8" y2="97.2" />
+   <line class="symbol" x1="1119.6" y1="91.8" x2="1119.6" y2="95.4" />
   </g>
  </g>
 </svg>

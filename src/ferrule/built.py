@@ -1809,6 +1809,17 @@ def part_refs(item: BuiltItem) -> list[BuiltRef]:
             return []
 
 
+def point_refs(item: BuiltItem) -> list[BuiltPointRef]:
+    """Return each reference to an `as` name in *item*, at any depth."""
+    match item:
+        case BuiltPointRef():
+            return [item]
+        case BuiltBranches():
+            return [ref for each in item.items for ref in point_refs(each)]
+        case _:
+            return []
+
+
 def finding_dict(finding: Finding) -> dict[str, Any]:
     """Return *finding* as JSON-ready data: its code, level, problem, hint and frames.
 
