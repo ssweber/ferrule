@@ -85,17 +85,17 @@ RECORDER = {
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its modules
 # is listed by its dotted name, and an import of a sibling counts as "grid". The cells, the pen,
-# the screws, the branches, the stamper, the spans, the composer, the check, the cut and the text
-# form import neither the style nor the symbols. The symbol helper imports both, and each other
-# module of the package gets a symbol through it. The layers and the placement import both too, and the sheet
-# module imports the style. The drawing imports neither, and it reads the placement. The owners
-# module reads only the cells, whose links name the wires of each line.
+# the screws, the branches, the stamper, the spans, the composer, the asked module, the check, the
+# cut and the text form import neither the style nor the symbols. The symbol helper imports both,
+# and each other module of the package gets a symbol through it. The layers and the placement import
+# both too, and the sheet module imports the style. The drawing imports neither, and it reads the
+# placement. The owners module reads only the cells, whose links name the wires of each line.
 # The flow module says which way the lines of a page run, and reads only the box and the sides of
 # the scene. The style names the direction of its pages with it. The drawing module says what
 # draws a symbol, and turns it to the flow. The labels module says where each text stands by its
 # line or its symbol in each flow. It measures a turned text with the fonts. All three stand
 # outside the package, so that the symbols can read them. `GRID` lists every ferrule module that
-# each module of the package imports. It shows that none of the first nine imports the layers,
+# each module of the package imports. It shows that none of the first ten imports the layers,
 # the placement, the drawing or the sheet module. The lists module lays out the contact list of a
 # coil, and the placement puts it on the page. The cut imports findings for the finding of a
 # row that is taller or wider than a page. It asks its caller whether a page fits, and the sheet
@@ -148,6 +148,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.outlets": {"built"},
     "grid.spans": {"built", "grid"},
     "grid.compose": {"boxes", "built", "grid"},
+    "grid.asked": {"built", "grid"},
     "grid.nets": {"built", "grid"},
     "grid.mismatch": {"built", "findings", "grid"},
     "grid.cut": {"built", "findings", "grid"},
@@ -301,7 +302,8 @@ def test_every_module_of_the_grid_package_is_layered() -> None:
 # `grid.boxed` changes the build before a sheet is composed. When a page has no arrow for a wire
 # that needs one, `undrawn_ends()` finds the wire.
 # The claims read only the build. The check does not import them, because a mistake in the claims
-# would then hide the fault that it makes on a page.
+# would then hide the fault that it makes on a page. `grid.asked` tells the check what a sheet asks
+# for, and it does not import them either. It reads the build and no cell.
 # The cut reads the cells and the nets, and nothing of the composer either.
 GRID = {
     "grid": set(),
@@ -345,13 +347,20 @@ GRID = {
     },
     "grid.stamp": {"ferrule.built", "ferrule.grid.cells", "ferrule.ids"},
     "grid.spans": {"ferrule.built", "ferrule.grid.cells", "ferrule.grid.screws", "ferrule.ids"},
-    "grid.nets": {
+    "grid.asked": {
         "ferrule.built",
         "ferrule.grid.boxed",
+        "ferrule.grid.joined",
+        "ferrule.grid.outlets",
+        "ferrule.grid.screws",
+        "ferrule.ids",
+    },
+    "grid.nets": {
+        "ferrule.built",
+        "ferrule.grid.asked",
         "ferrule.grid.cells",
         "ferrule.grid.grounds",
         "ferrule.grid.joined",
-        "ferrule.grid.outlets",
         "ferrule.grid.screws",
         "ferrule.grid.started",
         "ferrule.ids",

@@ -74,6 +74,7 @@ from ferrule.built import (
     odd_returns,
 )
 from ferrule.grid import compose, stamp
+from ferrule.grid.asked import users
 from ferrule.grid.cells import (
     BACK,
     CAPSULES,
@@ -103,7 +104,6 @@ from ferrule.grid.nets import (
     check_pages,
     nets,
     stretches,
-    users,
 )
 from ferrule.grid.page import package
 from ferrule.grid.pen import Finished, Pen
