@@ -837,8 +837,7 @@ def test_the_order_of_the_file_decides_no_finding_beside_a_wrong_name(tmp_path: 
         'H1 = PilotLight("H1").pin("X2", N).pin("X1", D1["C2"])',
         'H2 = PilotLight("H2").pin("X2", N).pin("X1", D1["A2"])',
     ]
-    # Every load at A2 leads to N, so nothing feeds A2.
-    card_wires = 'D1 = Card("D1").pin({"A1": N, "C1": N, "C3": N, "X1": P})'
+    card_wires = 'D1 = Card("D1").pin({"A1": P, "C1": N, "C3": N, "X1": P})'
     decl = 'Joins("A1", "C9"); ok = Joins("A2", "C2")'
     counts = []
     for order in (lamps, lamps[::-1]):
