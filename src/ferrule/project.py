@@ -119,6 +119,17 @@ def quoted_index(part: str) -> str:
     return f"{family}[{json.dumps(index[:-1], ensure_ascii=False)}]"
 
 
+def family_of(part: str) -> str:
+    """Return the name of *part* without its index: `coil` for `coil[2]`."""
+    return part.split("[")[0]
+
+
+def index_of(part: str) -> int:
+    """Return the index of *part*, such as 2 for `coil[2]`, or 0 when it has no whole number."""
+    inside = part[len(family_of(part)) + 1 : -1]
+    return int(inside) if inside.isdigit() else 0
+
+
 def name_order(text: str) -> tuple[list[int | str], str]:
     """Return a sort key for a name, with the numbers in it in order: TB:9, TB:10.
 

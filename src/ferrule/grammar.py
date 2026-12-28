@@ -43,7 +43,6 @@ from ferrule.device import (
     meant_load,
     meant_sides,
     report_labels,
-    report_untagged,
     several_at,
     side_pins,
     spoiled,
@@ -93,6 +92,7 @@ from ferrule.project import (
 )
 from ferrule.quantities import shown
 from ferrule.relays import report_relays
+from ferrule.stacks import report_untagged
 from ferrule.strips import Strip, strip_method
 
 _Item = Element | Lines | Rail | Point

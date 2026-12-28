@@ -40,10 +40,10 @@ import inspect
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from ferrule.context import user_frame
-from ferrule.device import Device, ScrewRef, _family, default_part, relay_part, spoiled
+from ferrule.device import Device, ScrewRef, default_part, relay_part, spoiled
 from ferrule.hints import Code, Names, is_name
 from ferrule.parts import Contact, Load, Part, Pin, Terminal, Through
-from ferrule.project import ContactSide, DeviceRec, Relay, Verb
+from ferrule.project import ContactSide, DeviceRec, Relay, Verb, family_of
 from ferrule.relays import RelayRef
 from ferrule.strips import Strip
 
@@ -154,7 +154,7 @@ def _part_lines(names: Mapping[str, object], rec: DeviceRec) -> list[Line]:
     for name, owner, key in _parts(rec):
         part = owner.parts[key]
         if isinstance(part, Contact):
-            sides = [side for side in rec.contacts_in(_family(name)) if side.name == name]
+            sides = [side for side in rec.contacts_in(family_of(name)) if side.name == name]
             out += _contact_lines(names, sides)
             continue
         verb = _VERBS.get(part.role)

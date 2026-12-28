@@ -46,6 +46,7 @@ RECORDER = {
     "quantities",
     "record",
     "relays",
+    "stacks",
     "strips",
 }
 
