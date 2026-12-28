@@ -659,7 +659,7 @@ def test_a_page_after_a_cut_widens_its_own_gaps(monkeypatch: pytest.MonkeyPatch)
     assert [bool(overlaps(put)) for put in ladders(package(built, STYLES["iec"]))] == [False, True]
 
 
-def test_the_page_names_the_letter_of_a_symbol_that_a_text_stands_on(
+def test_the_page_names_each_letter_of_a_symbol_that_a_text_stands_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The name of an earth wire stands on the next motor when the gap between the two stays as it is."""
@@ -668,7 +668,28 @@ def test_the_page_names_the_letter_of_a_symbol_that_a_text_stands_on(
     built = out_of_step()
     pages = package(built, STYLES["iec"])
     said = [f.problem for f in pages.findings if f.code == "page-crowded"]
-    assert any('"PE" stands on "M" in the symbol of B' in each for each in said)
+    # The name of the rail stands on both letters, and has one warning. The name of the pin, "PE"
+    # too, stands on the ring only.
+    (on_b,) = [each for each in said if "in the symbol of B" in each]
+    assert '"PE" stands on "M" and "3~" in the symbol of B' in on_b
+    assert page_checks.room_faults(built, pages) == []
+
+
+def test_each_line_of_a_description_that_stands_on_a_symbol_has_its_own_warning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each warning quotes the line that stands on the letters it names, and not the first line."""
+    monkeypatch.setattr(_Composer, "_free", lambda self, item, at, column: at)
+    monkeypatch.setattr(_Placer, "lacks", lambda *_: {})
+    built = out_of_step(end="Main circulation fan, east wall")
+    pages = package(built, STYLES["iec"])
+    said = [f.problem for f in pages.findings if f.code == "page-crowded"]
+    assert [each.partition(", ")[2] for each in said if each.endswith("the symbol of A")] == [
+        '"B" stands on the symbol of A',
+        '"Main" stands on "M" in the symbol of A',
+        '"circulation" stands on "M" and "3~" in the symbol of A',
+        '"fan," stands on the symbol of A',
+    ]
     assert page_checks.room_faults(built, pages) == []
 
 

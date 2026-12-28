@@ -8,6 +8,7 @@ at each timed contact, and the coil prints both.
 
 from __future__ import annotations
 
+import math
 from decimal import Decimal
 from pathlib import Path
 
@@ -497,20 +498,28 @@ def test_the_us_mark_is_a_fork_on_delay_and_an_arrowhead_off_delay(way: str, nc:
 
 @pytest.mark.parametrize("nc", [False, True])
 @pytest.mark.parametrize("way", ["on", "off"])
-def test_the_iec_arc_stands_where_the_slow_move_starts(way: str, nc: bool) -> None:
+def test_the_iec_arc_is_a_dome_on_delay_and_a_dish_off_delay(way: str, nc: bool) -> None:
     # Rockwell's guide, page 3, column "International": the contact is slow to move from the arc
     # toward the center of the arc. On an upright page, the blade moves right when the coil
-    # turns on, so the arc of an on-delay stands left of the contact.
+    # turns on, so the center is right of the arc of an on-delay, and left of that of an off-delay.
     drawn = symbol(f"{way}_delay_contact", nc=nc, style=PRESETS["iec"])
     (arc,) = [s for s in drawn.shapes if isinstance(s, Arc)]
     side = -1 if way == "on" else 1
     assert (arc.start + arc.end) / 2 % 360 == (180 if way == "on" else 0)
-    # The arc bulges away from the contact, and the double line joins the two.
+    # Both arcs stand left of the contact, clear of its line, and as far out as each other.
     crown = arc.cx + side * arc.r
-    assert crown * side > arc.cx * side > 0
+    tips = arc.cx + side * arc.r * math.cos(math.radians((arc.end - arc.start) / 2))
+    contact = symbol("contact", nc=nc, style=PRESETS["iec"])
+    assert max(crown, tips) < min(0, contact.box.x)
+    other = symbol(f"{'off' if way == 'on' else 'on'}_delay_contact", nc=nc, style=PRESETS["iec"])
+    assert drawn.box.x == pytest.approx(other.box.x)
+    # The two strokes of the double line run from the blade to the arc.
     stems = [s for s in drawn.shapes if isinstance(s, Line) and s.y1 == s.y2 and s.x1 != s.x2]
-    ends = [max(s.x1 * side, s.x2 * side) for s in stems]
-    assert len([end for end in ends if arc.cx * side < end <= crown * side]) == 2
+    ends = [min(s.x1, s.x2) for s in stems]
+    on_arc = [s for s, end in zip(stems, ends, strict=True) if end < min(0, contact.box.x)]
+    assert len(on_arc) == 2
+    for stem in on_arc:
+        assert math.dist((min(stem.x1, stem.x2), stem.y1), (arc.cx, arc.cy)) == pytest.approx(arc.r)
 
 
 def test_only_the_iec_set_marks_the_coil_of_a_timer() -> None:

@@ -18,7 +18,15 @@ from ferrule.checks._common import (
 from ferrule.findings import Finding, finding
 from ferrule.hints import Hint, Words, spread
 from ferrule.model import Model
-from ferrule.motors import TABLES, MotorLoad, contactor_poles, main_poles, motors, setting, share
+from ferrule.motors import (
+    TABLES,
+    MotorLoad,
+    contactor_poles,
+    main_poles,
+    motors,
+    setting,
+    share,
+)
 from ferrule.opened import Carried, by_name, carried_by, poles_of
 from ferrule.parts import Through, replaces
 from ferrule.project import DeviceRec, py_name
@@ -210,6 +218,12 @@ def _contactor(model: Model, rec: DeviceRec) -> Finding | None:
         lead.append(f"It switches {every}, which {state} no hp=.")
         hint = f"write the horsepower on {mine[0].text}'s nameplate with hp="
         return _note(rec, [*lead, *also], [], False, hint)
+    # Makers rate a contactor for fewer horsepower on one phase than on three.
+    for m in sized:
+        if m.phases_missing:
+            lead.append(f"It switches {every}.")
+            lead.append(f"Nothing states whether {m.text} has one phase or three.")
+            return _note(rec, [*lead, *also], [], False, f"pick {tag} by hand{write}")
     names = joined([m.text for m in sized])
     kinds: dict[str, list[str]] = {}
     for m in sized:
@@ -336,15 +350,20 @@ def _motor(load: LoadVolts) -> bool:
 
 
 def _full_load(load: LoadVolts, motor: MotorLoad | None) -> str:
-    """Return the sentence that gives the full-load current of *load*, and where it comes from.
+    """Return the text that gives the full-load current of *load*, and where it comes from.
 
     *motor* is None for a type that takes no `hp=`, which no NEC table covers.
+    A motor whose phases are missing gets the reason after its nameplate
+    current, because stating them can give the current of the table.
     """
     if motor is not None and motor.phases is not None and isinstance(motor.flc, int | float):
         where = f"in NEC {TABLES[motor.phases]}"
         return f"{load.text}'s full-load current is {amps_text(motor.flc)} {where}."
     if isinstance(load.draw, Amps) and load.draw.amps is not None:
-        return f"{load.text}'s full-load current is {amps_text(load.draw.amps)} on its nameplate."
+        said = f"{load.text}'s full-load current is {amps_text(load.draw.amps)} on its nameplate."
+        if motor is not None and motor.phases_missing and isinstance(motor.flc, Unusable):
+            said += f" The build can't tell the current in the NEC tables: {motor.flc.reason}."
+        return said
     if motor is not None and isinstance(motor.flc, Unusable):
         return f"The build can't tell {load.text}'s full-load current: {motor.flc.reason}."
     return f"{load.text} states {'' if motor is None else 'no hp= and '}no nameplate current."

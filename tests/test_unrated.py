@@ -67,7 +67,7 @@ class FlaMotor(Device):
     takes = {"fla": ("draw", "windings")}
 
 class LineMotor(Device):
-    windings = Load("1", Return("2"), symbol="motor", confirmed=False)
+    windings = Load("1", Return("2"), symbol="motor_1ph", confirmed=False)
     takes = {"hp": ("size", "windings"), "fla": ("draw", "windings")}
 
 class OnePole(Device):
@@ -84,11 +84,11 @@ class OneTrip(Device):
     takes = {"amps": ("setting", "poles")}
 
 class SixLead(Device):
-    windings = Load("U1", "V1", "W1", "U2", "V2", "W2", symbol="motor", confirmed=False)
+    windings = Load("U1", "V1", "W1", "U2", "V2", "W2", symbol="motor_3ph", confirmed=False)
     takes = {"hp": ("size", "windings"), "fla": ("draw", "windings")}
 
 class OnePhase(Device):
-    windings = Load("1", "2", symbol="motor", confirmed=False)
+    windings = Load("1", "2", symbol="motor_1ph", confirmed=False)
     takes = {"hp": ("size", "windings"), "volts": ("volts", "windings")}
 
 class AmpMotor(Motor):

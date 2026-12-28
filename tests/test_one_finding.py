@@ -121,7 +121,7 @@ with Sheet("S"):
     "a star-delta starter": """\
 class SixLead(Device):
     takes = {"hp": ("size", "windings"), "fla": ("draw", "windings"), "volts": ("volts", "windings")}
-    windings = Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor")
+    windings = Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor_3ph")
 with PANEL:
     F1, F2 = Breaker("F1", poles=3, amps=20), Breaker("F2", poles=3, amps=12)
     F3 = Breaker("F3", poles=3)

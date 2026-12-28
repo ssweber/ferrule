@@ -1240,7 +1240,7 @@ def test_a_stub_hangs_only_under_a_symbol_that_has_a_pin_for_it(tumbler) -> None
     two = sheet_of(tumbler, 2)
     assert sorted(two.grid.glyphs[s.glyph].text for s in two.grid.stubs) == ["MTR1", "MTR2"]
     for stub in two.grid.stubs:
-        assert two.grid.glyphs[stub.glyph].symbol == "motor"
+        assert two.grid.glyphs[stub.glyph].symbol == "motor_3ph"
 
 
 @pytest.mark.parametrize("name", [pytest.param("tumbler"), pytest.param("pump"), *SAMPLED_SHAPES])

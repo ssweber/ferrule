@@ -812,7 +812,7 @@ class Load(_Ends):
 
     When both ends of each winding of a motor are on leads of their own,
     write each winding as a pair, its start first:
-    `Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor")`. Its
+    `Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor_3ph")`. Its
     pins are then U1, V1, W1, U2, V2 and W2, in this order. The build reads
     from the pairs whether the wires can put the windings in delta. The draw
     is the current of a line in delta, and a pole that feeds one winding

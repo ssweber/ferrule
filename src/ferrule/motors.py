@@ -9,10 +9,10 @@ the windings of `Motor`:
   480 V, as the table's heading says. The voltage is the one that the
   drawing, the type or the part class states. When none states one, it is the
   voltage across the motor.
-- The motor is three-phase when lines feed three or more of its points.
-  volts.py counts points in the same way for the current of a load in VA.
-  When the build can't tell the voltage across the motor, it can't tell the
-  phases either.
+- The symbol that the page draws for the part says how many phases the motor
+  has (`PHASES`). The ring prints the same number. The build never works it out from
+  the wiring, because a single-phase motor with two speeds has three leads
+  too.
 - Its nameplate current (FLA) is its draw in amps, such as `fla=`.
 - A contactor switches the motor when its main poles carry the motor's
   current: a walk downstream from their load side reaches the motor, or the
@@ -31,8 +31,9 @@ result.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Literal
 
 from ferrule.currents import STAR, WINDING, feeds_one_winding, joins_star
@@ -47,6 +48,9 @@ from ferrule.volts import voltages
 TABLES = {3: "Table 430.250", 1: "Table 430.248"}
 """The NEC table that gives the full-load current of a motor of each number of phases."""
 
+PHASES: Mapping[str, Literal[1, 3]] = MappingProxyType({"motor_1ph": 1, "motor_3ph": 3})
+"""The number of phases that the symbol of a motor states. Any other symbol states none."""
+
 
 @dataclass(frozen=True)
 class MotorLoad:
@@ -55,8 +59,7 @@ class MotorLoad:
     `hp` is the value that states its size, or None. `volts` is the voltage
     that the drawing, the type or the part class states for the part. When none
     states one, `volts` is the voltage across the motor, or None. `phases`
-    is 3 or 1, or None when the build can't tell the voltage across the
-    motor.
+    is 3 or 1, as the symbol that the part draws states it (`PHASES`), or None.
 
     `flc` is the full-load current of NEC Table 430.250 or 430.248, in amps,
     and `source` the table's page. `flc` is None when the motor states no
@@ -96,6 +99,15 @@ class MotorLoad:
             if self.hp is not None and isinstance(self.hp.quantity, HP)
             else None
         )
+
+    @property
+    def phases_missing(self) -> bool:
+        """Whether the build needs the phases of the motor for its table current, and nothing states them.
+
+        It is False for a motor on DC, which has no phases.
+        """
+        dc = self.volts is not None and self.volts.dc
+        return self.horsepower is not None and self.phases is None and not dc
 
     @property
     def current_keywords(self) -> str:
@@ -141,9 +153,7 @@ def _motors(model: Model) -> list[MotorLoad]:
         for part in rec.motors:
             load = loads.get((id(rec), part))
             across = None if load is None else load.across
-            phases: Literal[1, 3] | None = None
-            if across is not None:
-                phases = 3 if across.three_phase else 1
+            phases = PHASES.get(rec.symbol_of(part))
             size = next((v for v in rec.values if v.kind == "size" and v.parts == (part,)), None)
             volts = _stated_volts(rec, part)
             if volts is None and across is not None:
@@ -253,9 +263,7 @@ def _full_load(
             f"the motor runs on {volts}, and the build reads the tables of AC motors only"
         ), None
     if phases is None:
-        return Unusable(
-            "the build can't tell the voltage across the motor, so it can't tell its phases"
-        ), None
+        return Unusable("nothing states whether the motor has one phase or three"), None
     missing = unread("nec", "motor_columns") or unread("nec", "motor_current")
     if missing is not None:
         return Unusable(missing), None

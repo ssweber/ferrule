@@ -585,7 +585,8 @@ text.xref{font-size:7px}
    <line class="symbol" x1="554.4" y1="108" x2="559.8" y2="108" />
    <line class="symbol" x1="554.4" y1="122.4" x2="568.58" y2="122.4" />
    <circle class="symbol" cx="576" cy="108" r="16.2" />
-   <text class="mark" x="576" y="110.67" text-anchor="middle">M</text>
+   <text class="mark" x="576" y="106.27" text-anchor="middle">M</text>
+   <text class="mark" x="576" y="115.07" text-anchor="middle">3~</text>
   </g>
   <g class="layer labels" data-glyph="10" data-device="MTR1">
    <text class="tag" x="576" y="88.8" text-anchor="middle">MTR1</text>

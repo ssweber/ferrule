@@ -38,10 +38,10 @@ from ferrule.parts import Load
 
 class SixLead(Device):
     takes = {"hp": ("size", "windings"), "fla": ("draw", "windings"), "volts": ("volts", "windings")}
-    windings = Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor")
+    windings = Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor_3ph")
 
 class Listed(SixLead):
-    windings = Load("U1", "V1", "W1", "U2", "V2", "W2", symbol="motor")
+    windings = Load("U1", "V1", "W1", "U2", "V2", "W2", symbol="motor_3ph")
 
 class Numbered(SixLead):
     labels = {"U1": "1", "V1": "2", "W1": "3", "U2": "4", "V2": "5", "W2": "6"}

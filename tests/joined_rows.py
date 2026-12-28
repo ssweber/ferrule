@@ -18,8 +18,8 @@ from ferrule.device import Device
 from ferrule.hardware.generic import *
 from ferrule.parts import Load
 class SixLead(Device):
-    starts = Load("U1", "V1", "W1", symbol="motor")
-    ends = Load("W2", "U2", "V2", symbol="motor")
+    starts = Load("U1", "V1", "W1", symbol="motor_3ph")
+    ends = Load("W2", "U2", "V2", symbol="motor_3ph")
 L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
 G1, G2, G3 = Rail.supply("G1", "G2", "G3", volts="480vac")
 P, N = Rail.supply("P", neutral="N", volts="24vdc")

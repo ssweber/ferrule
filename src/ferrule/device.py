@@ -1136,9 +1136,13 @@ class Each(Declared):
     def __init__(self, symbol: str | None = None, *, indexed: bool = True) -> None:
         self.symbol = None if symbol is None else self._symbol(symbol)
         self.indexed = indexed
+        self.owner: type | None = None
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name
+        # A later class that reuses the family does not take it over.
+        if self.owner is None:
+            self.owner = owner
 
     @typing.overload
     def __get__(self, obj: None, owner: type | None = None) -> Self: ...
@@ -1705,6 +1709,8 @@ class Device:
         # block's pins are in `_pins` of the device that names its parts.
         self._owners: dict[str, tuple[DeviceRec, str]] = {}
         description = project.text(self.description, at, example=f'{cls.__name__}("{tag}", "Door")')
+        families = {k: e for k, e in cls._families.items() if e.symbol is not None}
+        picked = self._part_symbols()
         values, ratings = _values(self, tag, parts, at, buses, groups)
         stater = _part_class(cls)
         # The part class's module is loaded while the drawing runs, so its file can be read.
@@ -1741,8 +1747,10 @@ class Device:
             parts_on_host=cls.parts_on_host,
             positioned=cls.positioned,
             contacts=tuple(listing.family for listing in _lists(cls)),
-            part_symbols={k: e.symbol for k, e in cls._families.items() if e.symbol is not None}
-            | self._part_symbols(),
+            part_symbols={k: e.symbol for k, e in families.items() if e.symbol is not None}
+            | picked,
+            symbols_by={k: (e.owner or cls).__name__ for k, e in families.items()}
+            | dict.fromkeys(picked, cls.__name__),
             contactor=cls.contactor,
             soft_starter=cls.soft_starter,
             resistive=cls.resistive,

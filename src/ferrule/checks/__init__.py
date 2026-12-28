@@ -27,7 +27,7 @@ from ferrule.checks.devices import device_rules, stack_depth, unguarded
 from ferrule.checks.headers import branch_twice, or_always_closed, or_jumpered
 from ferrule.checks.inrush import coil_inrush
 from ferrule.checks.lock import lock_chains, lock_layout, lock_terminals
-from ferrule.checks.motors import contactor_hp, overload_range
+from ferrule.checks.motors import contactor_hp, motor_phases, overload_range
 from ferrule.checks.names import (
     lock_contradicts,
     lock_renumbered,
@@ -161,6 +161,7 @@ CHECKS: tuple[Check, ...] = (
     rated_current,
     protection_current,
     wire_gauge,
+    motor_phases,
     contactor_hp,
     overload_range,
     unguarded,

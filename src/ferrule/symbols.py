@@ -467,8 +467,8 @@ def picture(name: str, nc: bool, style: Style) -> Picture:
     there. The rows draw an IEC contact with its blade on the other pin
     (`HINGES`), and the blade of a closed one under the line. So the picture
     of an IEC contact is mirrored, and that of a closed one is upside down
-    too. The mark of a timed contact turns with its blade, because the side
-    of the mark shows which way the blade is slow. *style* has level pages.
+    too. The mark of a timed contact turns with its blade, because the arc
+    shows which way the blade is slow. *style* has level pages.
     """
     drawn = symbol(name, 1, nc, style, style.labels)
     shapes = drawn.shapes
@@ -993,9 +993,16 @@ def _round(
     return draw
 
 
-def _motor(right: bool) -> Draw:
-    """Return a motor: a ring with an "M", pin "earth", and pin "out" on each line when *right* is True."""
-    return _round(lambda k: k.motor_radius, _motor_mark, right, earth=True)
+def _motor(phases: str = "") -> Entry:
+    """Return a motor: a ring with an "M", *phases* such as "3~" under the "M", and pin "earth".
+
+    Only a motor with a `Return` pin has pin "out" (`Entry.through`).
+    """
+    body = _motor_mark(phases)
+    draw, through = (
+        _round(lambda k: k.motor_radius, body, right, earth=True) for right in (False, True)
+    )
+    return Entry(draw, per_line=False, through=through)
 
 
 Span = Callable[[list[float], float, Style], list[Shape]]
@@ -1243,7 +1250,7 @@ def _paddle(x: float, edge: float, k: SymbolSizes) -> list[Shape]:
 
 # QElectroTech's act_thermique_nf_esclave and con_centrifuge_no draw the next two marks.
 def _thermal(x: float, edge: float, k: SymbolSizes) -> list[Shape]:
-    """Return the mark of the contact of an IEC overload: the step of `_iec_overload`, turned toward the contact."""
+    """Return the mark of the contact of an IEC overload: the step of `_iec_overload`, toward the contact."""
     s, half = k.thermal_step, 2 * k.thermal_step
     foot = edge - s
     step = ((x - half, foot), (x - s, foot), (x - s, edge), (x + s, edge), (x + s, foot))
@@ -1318,10 +1325,18 @@ _DELAY_SWEEP = 75
 # CT-C, CT-S, CT-D", page 37: CT-ERS is on-delay and CT-ARS off-delay. Rockwell Automation's
 # guide, page 3, column "International / British". They agree on one rule: the contact is slow
 # to move from the arc toward the center of the arc. A blade moves down when its coil turns on,
-# in both of its forms, so the arc of an on-delay stands above the contact, and the arc of an
-# off-delay below it. Both arcs open toward the contact.
-def _iec_timed(way: int) -> Entry:
-    """Return the entry of an IEC timed contact. *way* is -1 for an on-delay and 1 for an off-delay."""
+# in both of its forms, so an on-delay has the center of its arc under the arc, and an off-delay
+# over it. Only the curve of the arc tells the two apart. The arc can move to the other side of
+# the contact and means the same, as long as it is not mirrored. An off-delay that is mirrored
+# becomes an on-delay. Sam ruled that both marks stand over the contact.
+def _iec_timed(dome: bool) -> Entry:
+    """Return the entry of an IEC timed contact: a contact with an arc over it, on a double line.
+
+    The arc of an on-delay is a dome over the contact. That of an off-delay
+    is a dish, and opens away from the contact. The sources are Capital X
+    225/113 to 116, Siemens B.5, pp. 347 and 349, and QElectroTech's
+    con_simple_tmp_t and con_simple_tmp_r.
+    """
 
     def draw(lines: int, nc: bool, style: Style) -> Drawing:
         k = style.sizes
@@ -1331,19 +1346,22 @@ def _iec_timed(way: int) -> Entry:
         shapes = [move(piece, 0, y) for y in ys for piece in blade]
         if lines > 1:
             shapes.append(Line(x, mid, x, ys[-1] + mid, "link"))
-        base = ys[0] if way < 0 else ys[-1]
         # The double line is no wider than the arc that it meets.
         r, half = k.delay_radius, min(k.sensor_bar_gap, k.delay_radius)
         # The arc clears the line too, because the double line of one form crosses the gap in it.
-        end = base + way * (max(way * mid, 0) + k.delay_reach)
+        top = min(mid, 0) - k.delay_reach
         slope = (tip_y - mid) / (tip_x - x)
-        at_arc = end - way * (r - math.sqrt(r * r - half * half))
+        # The arc and the double line meet at the crown of a dome and at the bottom of a dish. The
+        # tips of a dish are as high as the crown of a dome.
+        cy = top + r if dome else top - r * math.cos(math.radians(_DELAY_SWEEP))
+        out = -1 if dome else 1
+        at_arc = cy + out * math.sqrt(r * r - half * half)
         shapes += [
-            Line(x + side * half, base + mid + side * half * slope, x + side * half, at_arc)
+            Line(x + side * half, mid + side * half * slope, x + side * half, at_arc)
             for side in (-1, 1)
         ]
-        top = 90 * way % 360
-        shapes.append(Arc(x, end - way * r, r, top - _DELAY_SWEEP, top + _DELAY_SWEEP))
+        middle = 90 * out % 360
+        shapes.append(Arc(x, cy, r, middle - _DELAY_SWEEP, middle + _DELAY_SWEEP))
         return finish(shapes, w, line_pins(ys, w), style)
 
     # One timer moves all the blades, so the mark is no part of a pole that repeats on each line.
@@ -2033,9 +2051,20 @@ def _lamp_cross(c: float, cy: float, r: float, style: Style) -> list[Shape]:
     return [Line(c - d, cy - d, c + d, cy + d), Line(c - d, cy + d, c + d, cy - d)]
 
 
-def _motor_mark(c: float, cy: float, r: float, style: Style) -> list[Shape]:
-    size = style.types["mark"].size
-    return [Text(c, cy + size / 3, "M", "mark", "middle")]
+def _motor_mark(phases: str) -> Body:
+    def body(c: float, cy: float, r: float, style: Style) -> list[Shape]:
+        size = style.types["mark"].size
+        if not phases:
+            return [Text(c, cy + size / 3, "M", "mark", "middle")]
+        # The Flow turns the step between the two texts, so that `turned()` turns it back. The
+        # phases then stand under the "M" on every page.
+        dx, dy = style.circuits.xy(0, size * 0.55)
+        return [
+            Text(c - dx, cy - dy + size / 3, "M", "mark", "middle"),
+            Text(c + dx, cy + dy + size / 3, phases, "mark", "middle"),
+        ]
+
+    return body
 
 
 def _valve(lines: int, nc: bool, style: Style) -> Drawing:
@@ -2320,10 +2349,10 @@ def _iec_turned(
 
 
 def _iec_overload(y: float, w: float, style: Style) -> list[Shape]:
-    """Return an IEC thermal overload: a box, with a step in the line through it."""
+    """Return an IEC thermal overload: a box, with a step down in the line through it."""
     k = style.sizes
     c, hw, hh, s = w / 2, k.thermal_half_width, k.thermal_half_height, k.thermal_step
-    step = ((c - hw, y), (c - s, y), (c - s, y - s), (c + s, y - s), (c + s, y), (c + hw, y))
+    step = ((c - hw, y), (c - s, y), (c - s, y + s), (c + s, y + s), (c + s, y), (c + hw, y))
     return _leads(y, w, c - hw, c + hw) + [
         Rect(c - hw, y - hh, 2 * hw, 2 * hh),
         Polyline(step, "symbol"),
@@ -2563,7 +2592,11 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "on_delay_coil": _COIL,
         "off_delay_coil": _COIL,
         **_PILOTS,
-        "motor": Entry(_motor(right=False), per_line=False, through=_motor(right=True)),
+        "motor": _motor(),
+        # These two state the phases of the motor too, and the NEC table of its current follows
+        # from them (`ferrule.motors.PHASES`).
+        "motor_1ph": _motor("1~"),
+        "motor_3ph": _motor("3~"),
         "valve": Entry(_valve, per_line=False),
         "horn": Entry(_spans(_horn), per_line=False),
         "transformer": Entry(_transformer, per_line=False, partial=True),
@@ -2604,8 +2637,8 @@ IEC: Mapping[str, Entry] = MappingProxyType(
         "contact": _IEC_CONTACT,
         "power_contact": Entry(_poles_nc(_iec_power), per_line=True, nc=True),
         "overload_contact": _sensing(_thermal),
-        "on_delay_contact": _iec_timed(-1),
-        "off_delay_contact": _iec_timed(1),
+        "on_delay_contact": _iec_timed(dome=True),
+        "off_delay_contact": _iec_timed(dome=False),
         "limit_switch": _switch(_iec_limit),
         "float_switch": _sensing(_level),
         "pressure_switch": _sensing(_sensed("P")),

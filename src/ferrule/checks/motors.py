@@ -1,4 +1,4 @@
-"""The motor checks: each contactor's horsepower and each overload's range against the motors on it."""
+"""The motor checks: the phases of each motor, and the contactors and overloads against their motors."""
 
 from __future__ import annotations
 
@@ -39,6 +39,33 @@ OTHERS = "all others"
 
 RAISED = ("service factor 1.15 or more", "temperature rise 40 °C or less")
 """The rows of NEC 430.32(A)(1) that allow a higher setting. The hint of the warning names both."""
+
+
+def motor_phases(model: Model) -> list[Finding]:
+    """Note each motor that states `hp=` while its symbol states no phases, at its declaration.
+
+    The build then can't pick the NEC table of the motor's full-load
+    current. The note doesn't depend on what protects or switches the motor.
+    A motor on DC gets none. A motor whose voltage the build can't tell may
+    be a DC motor, so its hint says what to write for one.
+    """
+    found = []
+    for motor in motors(model):
+        if not motor.phases_missing:
+            continue
+        rec = motor.rec
+        # The tag alone is not one motor when the device has several, or when it is the host's.
+        alone = len(rec.motors) == 1 and (rec.tagged or rec.named_on is None)
+        name = motor.text if alone else rec.part_text(motor.part)
+        problem = (
+            f"The symbol of {name} doesn't state whether the motor has one phase or three, "
+            "so the build can't look up its full-load current in the NEC tables."
+        )
+        hint = 'write symbol="motor_3ph" or symbol="motor_1ph" on ' + rec.symbol_place(motor.part)
+        if motor.volts is None:
+            hint += ". For a DC motor, state its DC voltage"
+        found.append(finding("motor-phases", rec.where, problem=problem, hint=hint, level="info"))
+    return found
 
 
 def contactor_hp(model: Model) -> list[Finding]:
@@ -155,12 +182,11 @@ def _off_column(tag: str, rating: Value, mine: list[MotorLoad]) -> Finding:
         None if motor.volts is None or motor.phases is None else column(motor.phases, motor.volts)
     )
     if motor.phases is None or where is None:
-        label = (
-            f"the build can't tell the column of {motor.text} in the NEC tables, "
-            f"so it did not check the rating of {tag}"
-        )
+        why = f"the build can't tell the column of {motor.text} in the NEC tables, so it"
+        if motor.phases_missing:
+            why = f"nothing states whether {motor.text} has one phase or three, so the build"
         hint = f"check by hand that {tag} can switch {motor.text}"
-        return _unchecked(rating, label, hint)
+        return _unchecked(rating, f"{why} did not check the rating of {tag}", hint)
     heading, _ = where
     label = (
         f"{tag} states no rating at {heading} V, the column of {motor.text} in NEC "
@@ -183,10 +209,12 @@ def _at_voltage(value: Value, motor: MotorLoad) -> bool:
         return False
     if rating.volts is None:
         return True
-    if not isinstance(rating.volts, Voltage) or motor.volts is None or motor.phases is None:
+    if not isinstance(rating.volts, Voltage) or motor.volts is None:
         return False
     if motor.volts.dc:
         return rating.volts == motor.volts
+    if motor.phases is None:
+        return False
     mine = column(motor.phases, motor.volts)
     return mine is not None and column(motor.phases, rating.volts) == mine
 

@@ -48,6 +48,17 @@ With `"card"`, your function returns a plain box with its pins. The page then dr
 
 A project can't register a symbol of its own (issue #257).
 
+## Where the mark of a contact stands
+
+A mark on a contact says what moves the contact: a button, a float, a delay. Its side has a meaning too. The sides here are those of a level page. On an upright page, above becomes left and below becomes right.
+
+- **US:** What a person operates stands above the line, such as a pushbutton, a selector switch or a foot switch. What the machine or the process operates hangs below it, such as a limit, float, pressure, flow or temperature switch. The fork or the arrowhead of a delay hangs below the line too. The source is Table 1 of Square D's Wiring Diagram Book. In two of its symbols, the mark is on both sides. The diamond of a proximity switch stands around the contact, and the rod of a speed switch runs through it.
+- **IEC:** A mark stands above the line. An on-delay is a dome, and an off-delay is a dish that opens away from the contact. Only the curve of the arc tells the two apart. The contact is slow when it moves from the arc toward the center of the arc. You can move the arc to the other side of the contact and it means the same, as long as you don't mirror it. If you mirror it, an off-delay becomes an on-delay. The one mark on the other side is the diamond of a proximity switch on one line. It stands below the line, because the third wire of a sensor starts at the diamond. The diamond of a switch with two wires stands there too, so that the two look alike.
+
+The wedge of a limit switch lies along the blade, so it moves with the blade. It is on the lower side of a US blade and on the upper side of an IEC one. So the wedge of a closed IEC contact is under the line. The blade of a held US limit switch that is normally closed stands above the line, and its wedge is above the line too.
+
+Before you draw a symbol, compare it with at least two published sources, and name a source in the docstring of the function. Then add the symbol to `MOVED_BY` in `tests/test_symbols.py`, which says who operates each contact. A test checks the side of its mark. For a limit switch, it checks the side of the blade that the wedge is on.
+
 ## See the whole set
 
 ```bash

@@ -1178,6 +1178,12 @@ class Motor(Device):
     The windings may run 10 % below or above `volts=`. That number is in
     the "motor" row of the tolerances data file, with its source.
     The speed switch closes when the motor turns, so the windings move it.
+
+    The windings have the symbol "motor_3ph", which says that the motor is
+    three-phase. The ring of the symbol prints `3~`, and the full-load
+    current comes from the NEC table for three-phase motors. A subclass that
+    writes its own windings must write their symbol too: "motor_3ph",
+    "motor_1ph" for a single-phase motor, or "motor" for a DC motor.
     """
 
     # AutomationDirect's "IronHorse General Purpose AC Motors User Manual", 11th edition,
@@ -1197,7 +1203,7 @@ class Motor(Device):
         "T1",
         "T2",
         "T3",
-        symbol="motor",
+        symbol="motor_3ph",
         default=True,
         tolerance=tolerance_of("motor"),
         circuit="power",

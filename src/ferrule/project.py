@@ -578,7 +578,8 @@ class DeviceRec:
     `part_symbols` maps each family of the type that names a symbol with
     `Each(symbol=)` to that symbol. A block's part that joins the family
     draws it. It also maps each part whose symbol an option picks, such as
-    the lamp of a colored pilot light.
+    the lamp of a colored pilot light. `symbols_by` maps the same names to
+    the class that states the symbol.
 
     `values` lists each draw, rating and voltage that the declaration
     or the device type states, with the line that states it. `ratings`
@@ -673,6 +674,7 @@ class DeviceRec:
     missing: tuple[str, ...] = ()
     printed: dict[str, str] = field(default_factory=dict)
     part_symbols: dict[str, str] = field(default_factory=dict)
+    symbols_by: dict[str, str] = field(default_factory=dict)
     contactor: bool = False
     soft_starter: bool = False
     resistive: bool = False
@@ -804,6 +806,43 @@ class DeviceRec:
         """
         rec, called = self.named_part(name)
         return rec.relay_at(called)
+
+    def symbol_of(self, name: str) -> str:
+        """Return the name of the symbol that this device's own part *name* draws.
+
+        A device type writes the name, so it can be one that no symbol set
+        lists. A family whose `Each(symbol=)` names a symbol states it for
+        each of its parts, the device's own and those of its blocks. So the
+        part of a block draws the symbol of the family that it joins on the
+        host. When that family names none, the block's own type can state it
+        in the same ways. An option can pick the symbol of a part too, as the color of
+        a pilot light does. A timed contact always has its own, because its
+        symbol has the mark of its delay.
+        """
+        part = self.parts[name]
+        rec, family = self._symbol_family(name)
+        return part.symbol if family is None else rec.part_symbols[family]
+
+    def symbol_place(self, name: str) -> str:
+        """Return where a type states the symbol of `symbol_of()`: "windings in the class Fan"."""
+        rec, family = self._symbol_family(name)
+        if family is not None:
+            return f"{family} in the class {rec.symbols_by[family]}"
+        owner = self.parts[name].owner
+        return f"{name.split('[')[0]} in the class {self.type if owner is None else owner.__name__}"
+
+    def _symbol_family(self, name: str) -> tuple[DeviceRec, str | None]:
+        """Return the device whose `part_symbols` has the symbol of own part *name*, and its key there.
+
+        The host of a block comes before the block itself. The key is None when
+        the part draws the symbol that it states itself.
+        """
+        if self.parts[name].delay is None:
+            for rec, called in (self.named_part(name), (self, name)):
+                family = called.split("[")[0]
+                if family in rec.part_symbols:
+                    return rec, family
+        return self, None
 
     @property
     def host(self) -> DeviceRec | None:

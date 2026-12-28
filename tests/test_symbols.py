@@ -20,7 +20,7 @@ from importlib import import_module
 from itertools import pairwise
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import pytest
 from crossed import HYPOTHESIS, covering
@@ -156,6 +156,8 @@ BETWEEN = {
 UNNAMED = {"marking", "cable"}
 BOXED = {"inside", "card"}
 
+MOTORS = {"motor", "motor_1ph", "motor_3ph"}
+
 
 def whole_units(size: float, unit: float = STYLE.grid) -> bool:
     """Say whether *size* is a whole number of grid units, but for a rounding error."""
@@ -175,7 +177,7 @@ def line_pins(name: str, lines: int, width: float, gap: float) -> list[Pin]:
     found: list[Pin] = []
     if name != "thermocouple":
         found += [symbols.Pin("in", i, 0, i * gap, WAY["left"]) for i in range(lines)]
-    if name != "motor":
+    if name not in MOTORS:
         found += [symbols.Pin("out", i, width, i * gap, WAY["right"]) for i in range(lines)]
     return found
 
@@ -872,6 +874,54 @@ def test_a_held_us_limit_switch_is_closed_when_no_and_open_when_nc(nc: bool) -> 
     post = (style.sizes.width / 2 + k.post, 0.0)
     off = nearest(*post, (blade.x1, blade.y1), (blade.x2, blade.y2)) - k.post_radius
     assert off > style.pens.symbol.width if nc else abs(off) < 1e-6
+
+
+MOVED_BY: dict[str, Literal["person", "machine"]] = {
+    **dict.fromkeys(("pushbutton", "maintained_pushbutton", "mushroom", "foot_switch"), "person"),
+    **{
+        f"selector{way}{end}": "person"
+        for way in ("", "_left", "_right")
+        for end in ("", "_closed")
+    },
+    **dict.fromkeys(("limit_switch", "limit_switch_held", "float_switch"), "machine"),
+    **dict.fromkeys(("pressure_switch", "flow_switch", "temp_switch"), "machine"),
+    **dict.fromkeys(("speed_switch", "prox", "overload_contact"), "machine"),
+    **dict.fromkeys(("on_delay_contact", "off_delay_contact"), "machine"),
+    # A coil moves this one. Its arc says that it is a main contact.
+    "power_contact": "machine",
+}
+"""Who operates each contact that has a mark: a person, or the machine or the process (docs/symbols.md)."""
+
+ELSEWHERE: dict[tuple[SymbolSet, str, bool], str] = {
+    **{("ansi", "prox", nc): "The diamond stands around the contact." for nc in (False, True)},
+    **{("iec", "prox", nc): "The third wire of a sensor starts at it." for nc in (False, True)},
+    **{("ansi", "speed_switch", nc): "The rod runs through the blade." for nc in (False, True)},
+}
+"""Each contact whose mark is not on the side of the rule, as (set, symbol, normally closed), with the reason."""
+
+
+@pytest.mark.parametrize("preset", ["us", "iec"])
+def test_the_side_of_the_mark_on_a_contact_says_who_operates_it(preset: str) -> None:
+    style = directed(PRESETS[preset], LEVEL)
+    drawings = symbols.SYMBOLS[style.symbol_set]
+    plain = [symbols.symbol("contact", 1, nc, style).shapes for nc in (False, True)]
+    marked = {n for n, each in drawings.items() if each.nc and each is not drawings["contact"]}
+    assert marked <= MOVED_BY.keys(), "add the symbol to MOVED_BY, and say who operates it"
+    for name, nc in itertools.product(sorted(marked), (False, True)):
+        shapes = symbols.symbol(name, 1, nc, style).shapes
+        mark = symbols.ink([s for s in shapes if not any(s in each for each in plain)], style)
+        # A mark stands on the side to which its ink reaches further from the line.
+        over, under = -mark.y, mark.y + mark.h
+        if name.startswith("limit_switch"):
+            # The wedge moves with the blade, so its side is the side of the blade that it is on.
+            (wedge,) = [s.points for s in shapes if isinstance(s, Polyline)]
+            hinge, tip, foot = wedge
+            assert any((s.x1, s.y1) == hinge for s in shapes if isinstance(s, Line))
+            blade = hinge[1] + (tip[0] - hinge[0]) * (foot[1] - hinge[1]) / (foot[0] - hinge[0])
+            over, under = blade - tip[1], tip[1] - blade
+        above = preset == "iec" or MOVED_BY[name] == "person"
+        right = over > under + 1e-9 if above else under > over + 1e-9
+        assert right != ((style.symbol_set, name, nc) in ELSEWHERE), (name, nc, over, under)
 
 
 @pytest.mark.parametrize("nc", [False, True])
@@ -1806,7 +1856,7 @@ def test_stub_mark_draws_the_stub_from_a_pin_and_an_earth_mark_only_at_an_earth_
 IEC = styled("iec")
 
 REUSED = {name for name in symbols.ANSI if boxed(name, STYLE)} | {
-    "motor",
+    *MOTORS,
     "horn",
     "thermocouple",
     "core",
@@ -1932,16 +1982,16 @@ def test_an_iec_speed_switch_and_overload_contact_are_a_contact_with_a_mark_over
     assert kinds == ([Polyline] if name == "overload_contact" else [Polyline, Circle, Circle])
 
 
-def test_the_mark_of_an_iec_overload_contact_is_the_step_of_its_heater_turned_toward_the_contact() -> (
-    None
-):
-    def steps(name: str, way: int) -> list[tuple[float, float]]:
+def test_the_step_of_an_iec_overload_goes_down_as_the_mark_of_its_contact_does() -> None:
+    def steps(name: str) -> list[tuple[float, float]]:
         (step,) = [s for s in symbols.symbol(name, style=IEC).shapes if isinstance(s, Polyline)]
         _, *middle, _ = step.points
         x, y = middle[1]
-        return [(a - x, way * (b - y)) for a, b in middle]
+        return [(a - x, b - y) for a, b in middle]
 
-    assert same(steps("overload", 1), steps("overload_contact", -1))
+    assert same(steps("overload"), steps("overload_contact"))
+    # The step starts on the line and ends under it.
+    assert steps("overload")[0][1] == -STYLE.sizes.thermal_step
 
 
 @pytest.mark.parametrize("nc", [False, True])

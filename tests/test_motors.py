@@ -20,7 +20,10 @@ import ferrule
 from ferrule.built import BuiltMotor, BuiltProject
 from ferrule.data import hp_value, motor_columns, motor_current, overload_max, problems
 from ferrule.device import Device
+from ferrule.grid.page import package
 from ferrule.quantities import Unusable, Voltage
+from ferrule.scene import Text
+from ferrule.style import STYLE
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
@@ -31,7 +34,10 @@ from ferrule.quantities import HP
 
 class OnePhase(Device):
     takes = {"hp": ("size", "windings"), "fla": ("draw", "windings"), "volts": ("volts", "windings")}
-    windings = Load("1", Return("2"))
+    windings = Load("1", Return("2"), symbol="motor_1ph")
+
+class DCMotor(OnePhase):
+    windings = Load("1", Return("2"), symbol="motor")
 
 class Rated(Contactor):
     poles = Through(
@@ -240,19 +246,383 @@ def test_a_motor_that_states_no_voltage_reads_the_voltage_across_it(tmp_path: Pa
     assert (found_motor.phases, found_motor.flc, found_motor.source) == (3, 7.6, TABLE_430_250)
 
 
-def test_a_motor_whose_voltage_the_build_cant_tell_has_no_phases(tmp_path: Path) -> None:
+# A single-phase fan with two speeds, the lead of each behind a relay of its own.
+FAN = (
+    "class Fan(Device):\n"
+    '    takes = {"hp": ("size", "run"), "volts": ("volts", "run")}\n'
+    '    run = Load("HI", "LO", "COM", symbol="SYMBOL")\n'
+    'R1, R2 = ControlRelay("R1").spare("coil"), ControlRelay("R2").spare("coil")\n'
+    'E1, E2, E3 = Rail.supply("E1", "E2", "E3", volts="230vac")\n'
+)
+SPEEDS = (
+    "with power(E1):\n    with wire(R1) as hi: ...\nwith power(LOW):\n"
+    '    with wire(R2) as lo: ...\nM1.pin({"HI": hi, "LO": lo, "COM": E2})'
+)
+
+
+@pytest.mark.parametrize("low", ["E1", "E3"])
+def test_a_fan_with_two_speeds_has_the_phases_that_its_type_states(
+    tmp_path: Path, low: str
+) -> None:
+    """The fan has three leads on two or three lines, and its type says that it is single-phase (#620)."""
+    devices = FAN.replace("SYMBOL", "motor_1ph") + 'M1 = Fan("M1", hp=0.5)'
+    built = build(tmp_path, devices, SPEEDS.replace("LOW", low))
+    assert [f.message for f in built.errors] == []
+    fan = motor(built, "M1")
+    assert (fan.phases, fan.flc) == (1, 4.9)
+    assert "Table 430.248" in str(fan.source)
+
+
+STATE = 'write symbol="motor_3ph" or symbol="motor_1ph" on '
+NO_PHASES = "nothing states whether the motor has one phase or three"
+# The words of a note that says how to state the phases.
+HOW = ("motor_3ph", "motor_1ph")
+
+
+def phase_notes(built: BuiltProject) -> list[tuple[str, str, str]]:
+    """Return the level, the message and the hint of each `motor-phases` note."""
+    return [(f.level, f.message, f.hint) for f in built.findings if f.code == "motor-phases"]
+
+
+def no_phases(name: str, place: str) -> tuple[str, str, str]:
+    """Return the note on motor *name*, whose symbol is stated at *place*."""
+    problem = (
+        f"The symbol of {name} doesn't state whether the motor has one phase or three, "
+        "so the build can't look up its full-load current in the NEC tables."
+    )
+    return "info", problem, STATE + place
+
+
+@pytest.mark.parametrize("symbol", ["motor", "box"])
+def test_a_motor_whose_symbol_states_no_phases_gets_the_reason(tmp_path: Path, symbol: str) -> None:
+    devices = FAN.replace("SYMBOL", symbol) + 'M1 = Fan("M1", hp=0.5)\nF1 = Fuse("F1")'
+    sheet = SPEEDS.replace("LOW", "E1").replace("power(E1)", "power(E1), wire(F1)", 1)
+    built = build(tmp_path, devices, sheet)
+    fan = motor(built, "M1")
+    assert (fan.phases, fan.flc, fan.source) == (None, Unusable(NO_PHASES), None)
+    assert phase_notes(built) == [no_phases("M1", "run in the class Fan")]
+    (note,) = [f for f in built.findings if f.message.startswith("F1 states no rating.")]
+    assert f"The build can't tell M1's full-load current: {NO_PHASES}." in note.message
+
+
+# A motor with three leads whose symbol states no phases.
+PLAIN = (
+    "class Plain(Device):\n"
+    '    takes = {"hp": ("size", "coils"), "fla": ("draw", "coils"), "volts": ("volts", "coils")}\n'
+    '    coils = Load("T1", "T2", "T3", symbol="motor")\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("device", "keywords"),
+    [
+        ('X1 = Fuse("X1", poles=3)', "hp=5, fla=7"),
+        ('X1 = Fuse("X1", poles=3, amps=20)', "hp=5, fla=7"),
+        ('X1 = Contactor("X1", hp=5).spare("coil")', "hp=5, fla=7"),
+        ('X1 = Contactor("X1").spare("coil")', "hp=5, fla=7"),
+        ('X1 = Overload("X1", amps=(6, 9)).spare("trip")', "hp=5, fla=7"),
+        ('X1 = Overload("X1").spare("trip")', "hp=5"),
+        ("", "hp=5, fla=7"),
+    ],
+    ids=[
+        "a fuse with no rating",
+        "a fuse with a rating",
+        "a contactor with a rating",
+        "a contactor with no rating",
+        "an overload with a range",
+        "an overload with no range",
+        "the rails alone",
+    ],
+)
+def test_a_motor_with_no_phases_gets_one_note_whatever_feeds_it(
+    tmp_path: Path, device: str, keywords: str
+) -> None:
+    devices = f'{PLAIN}{device}\nM1 = Plain("M1", {keywords})'
+    row = f"with power(L1, L2, L3){', wire(X1)' if device else ''}: load(M1)"
+    built = build(tmp_path, devices, row)
+    assert built.errors == []
+    assert phase_notes(built) == [no_phases("M1", "coils in the class Plain")]
+    (note,) = [f for f in built.findings if f.code == "motor-phases"]
+    lines = drawing(devices, row).splitlines()
+    assert lines[note.where.line - 1].strip() == f'M1 = Plain("M1", {keywords})'
+    # No other finding says what to write.
+    others = [f"{f.message} {f.hint}" for f in built.findings if f is not note]
+    assert not [each for each in others if any(word in each for word in HOW)]
+
+
+def test_the_note_on_a_fuse_says_why_it_gives_the_nameplate_current(tmp_path: Path) -> None:
+    devices = f'{PLAIN}F1 = Fuse("F1", poles=3)\nM1 = Plain("M1", hp=5, fla=7)'
+    built = build(tmp_path, devices, "with power(L1, L2, L3), wire(F1): load(M1)")
+    (note,) = [f for f in built.findings if f.code == "rating-missing"]
+    assert note.message == (
+        "F1 states no rating. It feeds M1. M1's full-load current is 7 A on its nameplate. "
+        f"The build can't tell the current in the NEC tables: {NO_PHASES}. "
+        "The build sizes no breaker or fuse for a motor."
+    )
+
+
+def test_a_motor_on_a_voltage_that_the_build_cant_tell_gets_the_note(tmp_path: Path) -> None:
+    devices = (
+        f'{PLAIN}A, B, C = Rail.supply("A", "B", "C")\nM1 = Plain("M1", hp=5)\nM2 = Plain("M2")'
+    )
+    built = build(tmp_path, devices, "with power(A, B, C):\n    load(M1)\n    load(M2)")
+    level, problem, hint = no_phases("M1", "coils in the class Plain")
+    # M2 states no hp=, so it needs no table.
+    assert phase_notes(built) == [(level, problem, f"{hint}. For a DC motor, state its DC voltage")]
+
+
+@pytest.mark.parametrize("body", ['part = "1234"', 'labels = {"T1": "U"}'])
+def test_the_note_names_the_class_that_declares_the_part(tmp_path: Path, body: str) -> None:
+    """A subclass that changes something else has no symbol to correct."""
+    devices = f'{PLAIN}class Line(Plain):\n    {body}\nM1 = Line("M1", hp=5)'
+    built = build(tmp_path, devices, "with power(L1, L2, L3): load(M1)")
+    assert phase_notes(built) == [no_phases("M1", "coils in the class Plain")]
+
+
+@pytest.mark.parametrize(
+    ("contactor", "code", "said", "hint"),
+    [
+        (
+            'OnePole("C1")',
+            "contactor-unchecked",
+            "nothing states whether M1 has one phase or three, "
+            "so the build did not check the rating of C1",
+            "check by hand that C1 can switch M1",
+        ),
+        (
+            'NoRating("C1")',
+            "rating-missing",
+            "C1 states no horsepower rating. It switches M1. "
+            "Nothing states whether M1 has one phase or three.",
+            "pick C1 by hand. NoRating has no keyword for the rating of poles alone",
+        ),
+    ],
+    ids=["a rating at a voltage", "no rating"],
+)
+def test_the_note_on_a_contactor_says_that_the_phases_are_missing(
+    tmp_path: Path, contactor: str, code: str, said: str, hint: str
+) -> None:
+    devices = (
+        "class NoRating(Device):\n    contactor = True\n"
+        '    poles = Through(("1", "2"), default=True)\n'
+        "class Fan(OnePhase):\n"
+        '    windings = Load("1", Return("2"), symbol="motor")\n'
+        f'C1 = {contactor}\nM1 = Fan("M1", hp=1/2)'
+    )
+    built = build(tmp_path, devices, "with power(UL, ret=UN), wire(C1): load(M1)", rated="115vac")
+    assert [(f.level, f.message, f.hint) for f in built.findings if f.code == code] == [
+        ("info", said, hint)
+    ]
+    assert phase_notes(built) == [no_phases("M1", "windings in the class Fan")]
+
+
+# A block that brings a fan to its host. The family on the host may name a symbol of its own.
+BLOCK = (
+    "class FanBlock(Device):\n"
+    "    parts_on_host = True\n"
+    '    takes = {"hp": ("size", "fan"), "volts": ("volts", "fan")}\n'
+    '    fan = Load("T1", "T2", "T3", symbol="ON_BLOCK")\n'
+    '    plug = Attach(kind="fan", plug=True)\n'
+    "class Unit(Device):\n"
+    "    fan = Each(ON_HOST)\n"
+    "    LABEL\n"
+    '    socket = Attach(kind="fan")\n'
+    'B1 = FanBlock(TAGhp=5, volts="230vac")\n'
+    'U1 = Unit("U1").mount(B1)MORE\n'
+)
+
+
+@pytest.mark.parametrize("clash", [False, True], ids=["", "a label of the host's"])
+@pytest.mark.parametrize("tag", ["", '"B1", '], ids=["no tag", "a tag"])
+@pytest.mark.parametrize(
+    ("on_block", "on_host", "phases", "flc", "place"),
+    [
+        ("motor_3ph", 'symbol="motor_1ph"', 1, 28, None),
+        ("motor_1ph", 'symbol="motor_3ph"', 3, 15.2, None),
+        ("motor", 'symbol="motor_3ph"', 3, 15.2, None),
+        ("motor_3ph", "", 3, 15.2, None),
+        ("motor_3ph", 'symbol="motor"', None, Unusable(NO_PHASES), "fan in the class Unit"),
+        ("motor", "", None, Unusable(NO_PHASES), "fan in the class FanBlock"),
+    ],
+)
+def test_a_motor_in_a_block_has_the_phases_that_its_ring_prints(
+    tmp_path: Path,
+    on_block: str,
+    on_host: str,
+    phases: int | None,
+    flc: object,
+    place: str | None,
+    tag: str,
+    clash: bool,
+) -> None:
+    devices = "from ferrule.device import Each\nfrom ferrule.parts import Attach\n" + BLOCK
+    for word, text in {
+        "ON_BLOCK": on_block,
+        "ON_HOST": on_host,
+        "TAG": tag,
+        # A block with a label that its host prints too is drawn under its own tag.
+        "LABEL": 'x = Through("T1", "X9")' if clash else "pass",
+        "MORE": '.spare("x")' if clash else "",
+    }.items():
+        devices = devices.replace(word, text)
+    devices += 'H1, H2, H3 = Rail.supply("H1", "H2", "H3", volts="230vac")'
+    built = build(tmp_path, devices, "with power(H1, H2, H3): load(U1.fan[1])")
+    assert [f.code for f in built.errors] == (["label-clash"] if clash else [])
+    (fan,) = built.motors
+    assert (fan.phases, fan.flc) == (phases, flc)
+    name = "B1" if tag else "U1.fan[1]"
+    assert phase_notes(built) == ([] if place is None else [no_phases(name, place)])
+    drawn = [
+        shape.text
+        for page in package(built, STYLE).pages
+        for glyph, placed in zip(page.placed.grid.glyphs, page.placed.glyphs, strict=True)
+        if (glyph.part or "").startswith("fan")
+        for shape in placed.shapes
+        if isinstance(shape, Text)
+    ]
+    ring = ["M", f"{phases}~"] if phases else ["M"]
+    # A label clash on a block with no tag of its own leaves the row undrawn.
+    assert drawn == ([] if clash and not tag else ring)
+
+
+def test_a_block_keeps_the_symbol_that_its_own_type_states(tmp_path: Path) -> None:
+    """The family of the block's own type and the color of its lamp count when the host names no symbol."""
+    devices = (
+        "from ferrule.device import Each\nfrom ferrule.parts import Attach\n"
+        "from ferrule.hardware.generic import _Colored\n"
+        "class FanBlock(Device):\n"
+        "    parts_on_host = True\n"
+        '    takes = {"hp": ("size", "fan[1]"), "volts": ("volts", "fan[1]")}\n'
+        '    fan = Each(symbol="motor_1ph")\n'
+        '    plug = Attach(kind="fan", plug=True)\n'
+        "    def define(self):\n"
+        '        return super().define() | {"fan[1]": Load("T1", Return("T2"))}\n'
+        "class LampBlock(_Colored):\n"
+        "    parts_on_host = True\n"
+        '    lamp = Load("X1", Return("X2"), symbol="lamp")\n'
+        '    plug = Attach(kind="lamp", plug=True)\n'
+        "class Unit(Device):\n"
+        '    fans = Attach(kind="fan")\n'
+        '    lamps = Attach(kind="lamp")\n'
+        'U1 = Unit("U1").mount(FanBlock(hp=1/2, volts="120vac"), LampBlock("B1", color="red"))'
+    )
+    sheet = "with power(UL, ret=UN):\n    load(U1.fan)\n    load(U1.lamp)"
+    built = build(tmp_path, devices, sheet)
+    assert [f.message for f in built.errors] == []
+    (fan,) = built.motors
+    assert (fan.phases, fan.flc) == (1, 9.8)
+    assert phase_notes(built) == []
+    assert "lamp_R" in {part.symbol for d in built.devices for part in d.parts}
+
+
+def test_nobody_asks_a_dc_motor_for_its_phases(tmp_path: Path) -> None:
+    devices = (
+        'P, N = Rail.supply("P", "N", volts="90vdc")\n'
+        'F1 = Fuse("F1")\nC1 = OnePole("C1")\nM1 = DCMotor("M1", hp=1/2, volts="90vdc")'
+    )
+    built = build(tmp_path, devices, "with power(P, ret=N), wire(F1, C1): load(M1)")
+    found_motor = motor(built, "M1")
+    why = "the motor runs on 90 VDC, and the build reads the tables of AC motors only"
+    assert (found_motor.phases, found_motor.flc) == (None, Unusable(why))
+    said = [f"{f.message} {f.hint}" for f in built.findings]
+    assert any(why in each for each in said)
+    assert [each for each in said if "phase" in each] == []
+
+
+# Two motors whose supply the build could misread. Each has a lead or a line that differs from the
+# others, and its type states three phases.
+SMALL = (
+    "class Small(Contactor):\n"
+    '    poles = Through(("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"), default=True,\n'
+    '                    rating=HP(2, volts="460vac"))\n'
+    'KM = Small("KM").spare("coil")\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("devices", "sheet"),
+    [
+        (
+            "from ferrule.parts import Pin\n"
+            "class Block(Device):\n"
+            '    takes = {"hp": ("size", "w"), "volts": ("volts", "w"), "fla": ("draw", "w")}\n'
+            '    w = Load("T1", "T2", "T3", symbol="motor_3ph", default=True)\n'
+            '    sensor = Through(("BN", "BK"), symbol="prox")\n'
+            '    bu = Pin("BU", function="Return")\n'
+            'PS = PowerSupply("PS", volts_out="24vdc").pin(Earth, PE).spare("L", "N")\n'
+            'LT = PilotLight("LT", color="green")\n'
+            'M = Block("M", hp=5, volts="480vac")',
+            "with power(L1, L2, L3), wire(KM): load(M)\n"
+            "with power(PS.pos, ret=PS.neg), wire(M.sensor): load(LT)",
+        ),
+        (
+            "class TwoPole(Device):\n    contactor = True\n"
+            '    moves = {"coil": ("poles",)}\n'
+            '    coil = Load("A1", Return("A2"), symbol="coil")\n'
+            '    poles = Through(("1", "2"), ("3", "4"), default=True)\n'
+            'KA = TwoPole("KA").spare("coil")\n'
+            'M = Motor("M", hp=5, volts="460vac").pin(Earth, PE)',
+            "with power(L1, L2, L3), wire(KM) as (a, b, c): ...\n"
+            "with power(a, c), wire(KA) as (u, w): ...\n"
+            'M.pin({"T1": u, "T2": b, "T3": w})',
+        ),
+    ],
+    ids=["a sensor on DC in the motor", "one line straight past a second contactor"],
+)
+def test_an_odd_supply_keeps_the_current_and_the_error_of_a_three_phase_motor(
+    tmp_path: Path, devices: str, sheet: str
+) -> None:
+    built = build(tmp_path, SMALL + devices, sheet)
+    found_motor = motor(built, "M")
+    assert (found_motor.phases, found_motor.flc) == (3, 7.6)
+    assert [f.message for f in built.errors] == [
+        "KM is rated 2 hp, and it switches M, which is 5 hp."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("devices", "sheet"),
+    [
+        (
+            'C1, C2 = (Contactor(f"C{n}").spare("coil") for n in (1, 2))',
+            "with power(L1, L2, L3), wire(C1): load(MTR1)\n"
+            "with power(L3, L2, L1), wire(C2): load(MTR1)",
+        ),
+        (
+            'C1, C2, C3 = (Contactor(f"C{n}").spare("coil") for n in (1, 2, 3))',
+            "with power(L1, L2, L3), wire(C3) as (a, b, c): ...\n"
+            "with power(a, b, c), wire(C1): load(MTR1)\n"
+            "with power(c, b, a), wire(C2): load(MTR1)",
+        ),
+        (
+            'F1, F2, F3 = (Fuse(f"F{n}", amps=20) for n in (1, 2, 3))\n'
+            'C1 = Contactor("C1").spare("coil")',
+            "with power(L1), wire(F1) as a: ...\nwith power(L2), wire(F2) as b: ...\n"
+            "with power(L3), wire(F3) as c: ...\nwith power(a, b, c), wire(C1): load(MTR1)",
+        ),
+    ],
+    ids=["a reversing pair", "a reversing pair behind a main contactor", "a fuse in each line"],
+)
+def test_a_motor_that_contactors_put_on_three_lines_is_three_phase(
+    tmp_path: Path, devices: str, sheet: str
+) -> None:
+    devices += '\nMTR1 = Motor("MTR1", hp=5, volts="460vac").pin(Earth, PE)'
+    built = build(tmp_path, devices, sheet)
+    assert [f.message for f in built.errors] == []
+    found_motor = motor(built)
+    assert (found_motor.phases, found_motor.flc, found_motor.source) == (3, 7.6, TABLE_430_250)
+
+
+def test_a_motor_that_no_row_feeds_has_the_current_of_what_it_states(tmp_path: Path) -> None:
     devices = 'MTR1 = Motor("MTR1", hp=5, volts="460vac").pin(Earth, PE).spare("T1", "T2", "T3")'
     found_motor = motor(build(tmp_path, devices, ""))
-    assert found_motor.phases is None
-    assert found_motor.flc == Unusable(
-        "the build can't tell the voltage across the motor, so it can't tell its phases"
-    )
+    assert (found_motor.phases, found_motor.flc, found_motor.source) == (3, 7.6, TABLE_430_250)
 
 
 def test_a_motor_with_no_voltage_anywhere_gets_the_reason(tmp_path: Path) -> None:
     devices = 'MTR1 = Motor("MTR1", hp=5).pin(Earth, PE).spare("T1", "T2", "T3")'
     found_motor = motor(build(tmp_path, devices, ""))
-    assert (found_motor.volts, found_motor.phases) == (None, None)
+    assert (found_motor.volts, found_motor.phases) == (None, 3)
     assert found_motor.flc == Unusable(
         "the build can't tell the motor's voltage, so it can't pick a column of the NEC table"
     )
@@ -363,26 +733,26 @@ def test_a_dc_motor_is_compared_with_a_dc_rating_only(
     devices = (
         'P, N = Rail.supply("P", "N", volts="230vdc")\n'
         'C1 = OnePole("C1")\n'
-        'M1 = OnePhase("M1", hp=7.5, volts="230vdc")'
+        'M1 = DCMotor("M1", hp=7.5, volts="230vdc")'
     )
     sheet = "with power(P, ret=N):\n    with wire(C1): load(M1)"
     built = build(tmp_path, devices, sheet, rated=rated)
     assert [f.code for f in without_ratings(built.findings)] == codes
-    assert [m.phases for m in built.motors] == [1]
+    assert [m.phases for m in built.motors] == [None]
 
 
 def test_a_motor_for_ac_and_dc_is_not_compared_with_an_ac_rating(tmp_path: Path) -> None:
     devices = (
         'P, N = Rail.supply("P", "N", volts="230vdc")\n'
         'C1 = OnePole("C1")\n'
-        'M1 = OnePhase("M1", hp=7.5, volts="230vac/dc")'
+        'M1 = DCMotor("M1", hp=7.5, volts="230vac/dc")'
     )
     sheet = "with power(P, ret=N):\n    with wire(C1): load(M1)"
     built = build(tmp_path, devices, sheet, rated="230vac")
     assert [f.code for f in without_ratings(built.findings)] == ["contactor-unchecked"]
 
 
-def test_a_dc_motor_with_four_fed_leads_is_not_three_phase(tmp_path: Path) -> None:
+def test_a_dc_motor_with_four_fed_leads_has_no_phases(tmp_path: Path) -> None:
     devices = (
         'P, N = Rail.supply("P", "N", volts="230vdc")\n'
         'FU1, FU2 = Fuse("FU1", amps=10), Fuse("FU2", amps=1)\n'
@@ -393,7 +763,7 @@ def test_a_dc_motor_with_four_fed_leads_is_not_three_phase(tmp_path: Path) -> No
         'M1.pin("A1", A).pin("F1", F)'
     )
     built = build(tmp_path, devices, sheet)
-    assert [m.phases for m in built.motors] == [1]
+    assert [m.phases for m in built.motors] == [None]
 
 
 def test_a_contactor_with_no_rating_in_the_motors_column_is_a_note(tmp_path: Path) -> None:

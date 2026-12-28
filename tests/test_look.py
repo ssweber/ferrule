@@ -487,7 +487,7 @@ def test_principle_2_no_symbol_on_one_line_is_taller_than_0_85_of_the_line_gap(n
     for symbol, nc in _forms(style):
         box = symbols.symbol(symbol, 1, nc, style).box
         high = style.circuits.across(box.w, box.h)
-        if symbol == "motor":
+        if symbol in {"motor", "motor_1ph", "motor_3ph"}:
             assert style.look is not None
             assert math.isclose(high, 6 * module(style.look) * style.pitch.unit)
         else:

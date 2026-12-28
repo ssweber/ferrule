@@ -1155,7 +1155,14 @@ def room_faults(built: BuiltProject, pages: Package) -> list[str]:
     out: list[str] = []
     for page in pages.pages:
         put = page.placed
-        count = len(overlaps(put)) + sum(len(figures.crowded(f, put.style)) for f in page.figures)
+        # A line of text has one warning for each symbol that it stands on, which names each letter
+        # of the symbol that it meets.
+        found = overlaps(put)
+        count = sum(each.glyph is None for each in found)
+        count += len(
+            {(each.entry, each.glyph, each.text) for each in found if each.glyph is not None}
+        )
+        count += sum(len(figures.crowded(f, put.style)) for f in page.figures)
         out += unsaid(built, page, pages)
         start = f"on page {page.label}, "
         said = [f.problem for f in pages.findings if f.code == "page-crowded"]

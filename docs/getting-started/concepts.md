@@ -95,10 +95,10 @@ from ferrule.quantities import tolerance_of
 
 class SixLeadMotor(Motor):
     windings = Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"),
-                    symbol="motor", tolerance=tolerance_of("motor"))
+                    symbol="motor_3ph", tolerance=tolerance_of("motor"))
 ```
 
-A motor for a star-delta starter needs a type of your own too. This one accepts `hp=`, `fla=` and `volts=`, as `Motor` does. Write each winding as a pair, its start first. The build then checks a contactor that feeds one winding against the current of that winding. `tolerance_of("motor")` allows a 460 V motor on a 480 V supply.
+A motor for a star-delta starter needs a type of your own too. This one accepts `hp=`, `fla=` and `volts=`, as `Motor` does. Write each winding as a pair, its start first. The build then checks a contactor that feeds one winding against the current of that winding. `symbol="motor_3ph"` says that the motor is three-phase. Write `symbol="motor_1ph"` in the type of a single-phase motor, and `symbol="motor"` in that of a DC motor. `tolerance_of("motor")` allows a 460 V motor on a 480 V supply.
 
 The class also says what kind of part it is, when the pins can't show it. Write the line `contactor = True` in the class of a contactor, and `soft_starter = True` in the class of a soft starter. The build then knows that the main poles start and stop the motor, and that they are not those of an overload or a disconnect. Write `mech_interlock = True` in the class of a mechanical interlock. The page can then draw the interlock between the two contactors that it is mounted on. A subclass of `Contactor`, `SoftStarter` or `MechInterlock` has its line already.
 

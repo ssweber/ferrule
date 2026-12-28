@@ -1409,9 +1409,9 @@ class BuiltMotor:
     part's name. `hp` is the horsepower that `hp=` states, or None. `volts`
     is the voltage that the drawing, the type or the part class states for the
     part. When none states one, `volts` is the voltage across the motor, or
-    None. `phases` is 3 when lines feed three or more of the
-    motor's points and 1 otherwise. It is None when the build can't tell
-    the voltage across the motor.
+    None. `phases` is 3 when the symbol that the part draws is "motor_3ph"
+    and 1 when it is "motor_1ph". A type states that symbol. `phases` is None
+    for any other symbol, such as the "motor" of a DC motor.
 
     `flc` is the full-load current in amps from NEC Table 430.250 for three
     phases, or Table 430.248 for one, by `hp` and the column that `volts`

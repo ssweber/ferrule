@@ -37,8 +37,8 @@ class Overlap:
     `over` is the other text, or None. `glyph` is the index of the glyph
     whose symbol or stub the text stands on, or None. When both are set,
     the text stands on a letter that the symbol draws, such as the "M" of a
-    motor. `wire` is the track and the column of the cell whose line the
-    text stands on, or None.
+    motor. A text on two letters has an overlap for each. `wire` is the
+    track and the column of the cell whose line the text stands on, or None.
     `entry` is the index of the entry that prints `text`, and `other` the
     index of the entry that prints `over`. `touches` is False when paper
     shows between the two, but less of it than the clear gap
@@ -136,9 +136,9 @@ def overlaps(placed: Placed, own_ink: bool = True) -> list[Overlap]:
         for index, sym in enumerate(placed.glyphs)
     }
 
-    def letter_in(glyph: int, by: Box) -> Text | None:
-        """Return the first letter in the ink of *glyph* that *by* meets, or None."""
-        return next((each for each, at in letters[glyph] if by.meets(at)), None)
+    def letters_in(glyph: int, by: Box) -> list[Text]:
+        """Return each letter in the ink of *glyph* that *by* meets."""
+        return [each for each, at in letters[glyph] if by.meets(at)]
 
     for put in placed.puts:
         entry = placed.entries[put.entry]
@@ -166,14 +166,15 @@ def overlaps(placed: Placed, own_ink: bool = True) -> list[Overlap]:
             if owner != glyph:
                 lack = lacks(one, whole[index], tracks_of(grid.glyphs[owner]), other, symbol=True)
                 touches = box.meets(other)
-                letter = letter_in(owner, box if touches else room)
-                found.append(Overlap(text, letter, owner, index, None, None, touches, lack))
+                for letter in letters_in(owner, box if touches else room) or [None]:
+                    found.append(Overlap(text, letter, owner, index, None, None, touches, lack))
             elif own_ink and owner not in done:
-                touches = letter_in(owner, box) is not None or struck(own[owner], box)
-                letter = letter_in(owner, box if touches else room)
-                if touches or letter or struck(own[owner], room):
+                touches = bool(letters_in(owner, box)) or struck(own[owner], box)
+                met = letters_in(owner, box if touches else room)
+                if touches or met or struck(own[owner], room):
                     done.add(owner)
-                    found.append(Overlap(text, letter, owner, index, touches=touches))
+                    for letter in met or [None]:
+                        found.append(Overlap(text, letter, owner, index, touches=touches))
         # One overlap for a text, whatever number of lines it stands on.
         near = [drawn[i] for i in lined(room)]
         if near:
@@ -210,16 +211,24 @@ def _shelved(boxes: Sequence[Box]) -> Callable[[Box], list[int]]:
 def crowded(placed: Placed) -> list[Problem]:
     """Return a problem for each overlap of *placed*, which quotes the texts that the page prints.
 
-    A mechanical interlock whose mark has no room is a problem too (`ferrule.grid.links`).
+    A line of text has one problem for each symbol, which names every letter
+    of the symbol that the line stands on. A mechanical interlock whose mark
+    has no room is a problem too (`ferrule.grid.links`).
     """
+    groups: dict[tuple[object, ...], list[Overlap]] = {}
+    for i, each in enumerate(overlaps(placed)):
+        key = (each.entry, each.glyph, each.text) if each.glyph is not None else (i,)
+        groups.setdefault(key, []).append(each)
     found: list[Problem] = []
-    for each in overlaps(placed):
-        parts = [f'"{each.over.text}"'] if each.over is not None else []
-        if each.glyph is not None:
-            parts.append(f"the symbol of {placed.grid.glyphs[each.glyph].text}")
-        way = fonts.stands(each.touches)
-        text = f'"{each.text.text}" {way} {" in ".join(parts) or "a line"}'
-        found.append(Problem("crowded", *_cell(placed, each.entry), text))
+    for group in groups.values():
+        near = [each for each in group if each.touches] or group
+        first = near[0]
+        over = " and ".join(dict.fromkeys(f'"{x.over.text}"' for x in near if x.over is not None))
+        parts = [over] if over else []
+        if first.glyph is not None:
+            parts.append(f"the symbol of {placed.grid.glyphs[first.glyph].text}")
+        text = f'"{first.text.text}" {fonts.stands(first.touches)} {" in ".join(parts) or "a line"}'
+        found.append(Problem("crowded", *_cell(placed, first.entry), text))
     found += [
         _unshown(placed, placed.entries[put.entry])
         for put in placed.puts

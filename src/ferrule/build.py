@@ -303,7 +303,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
                 rec.built_name(name),
                 part.role,
                 _shown(rec, part.pin_names, shown),
-                _part_symbol(rec, name, part),
+                _listed(rec.symbol_of(name)),
                 part.address,
                 is_contact_set(part),
                 delay=part.delay,
@@ -650,7 +650,7 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
     block whose labels clash is shown under its own tag, so its pins are
     named `AUX1:53` there. A pin that sits in a socket has the name of the
     socket pin, such as 5 for the coil pin A1 of the first relay in R5-8.
-    Each part draws the symbol of its family on *rec* (`_part_symbol`), so a
+    Each part draws the symbol of its family on *rec* (`DeviceRec.symbol_of`), so a
     contact block on an e-stop draws the mushroom.
     """
     out = []
@@ -659,7 +659,7 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
             continue
         part = owner.parts[key]
         pins = _shown(owner, part.pin_names, rec.tag)
-        symbol = _part_symbol(rec, name, part)
+        symbol = _listed(owner.symbol_of(key))
         contact = is_contact_set(part)
         relay = rec.relay_at(name)
         # The rows draw the part under the same tag and name (`ferrule.sheets`).
@@ -680,20 +680,6 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
             )
         )
     return out
-
-
-def _part_symbol(rec: DeviceRec, name: str, part: Part) -> str:
-    """Return the symbol that part *name* of *rec* draws.
-
-    A family whose `Each(symbol=)` names a symbol draws it for each of its
-    parts, the device's own and those of its blocks. An option can pick the
-    symbol of a part too, as the color of a pilot light does. Any other part
-    draws its own symbol. A timed contact always does, because its symbol
-    has the mark of its delay.
-    """
-    if part.delay is not None:
-        return part.symbol
-    return _listed(rec.part_symbols.get(name.split("[")[0], part.symbol))
 
 
 def _numbers(rec: DeviceRec) -> dict[str, str]:

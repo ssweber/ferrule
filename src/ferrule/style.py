@@ -193,8 +193,8 @@ class SymbolSizes:
 
     # The mark of a timed contact. A US mark is a fork or an arrowhead at the foot of a stem,
     # `delay_head` long and `delay_half` to each side. An IEC mark is an arc of radius
-    # `delay_radius` at the end of a double line. The top of the arc is `delay_reach` from the
-    # middle of the blade, or from the line when the blade is on the other side of the line.
+    # `delay_radius` at the end of a double line. The top of the arc is `delay_reach` over the
+    # middle of the blade, or over the line when the blade is under the line.
     # The box that marks the coil of an IEC timer is `delay_box` deep.
     delay_half: float = _units(3)
     delay_head: float = _units(4.5)

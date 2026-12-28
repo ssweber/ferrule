@@ -39,7 +39,7 @@ DRAWING: tuple[Font, ...] = (
 
 # The symbols that principle 2 leaves out: a motor reaches across the three lines of its
 # phases, so it is six modules across and not one line high.
-TALL = frozenset({"motor"})
+TALL = frozenset({"motor", "motor_1ph", "motor_3ph"})
 
 # The ranges that each principle allows.
 HIGH = 0.85  # Principle 2: a one-line symbol is at most this share of the line gap high.
