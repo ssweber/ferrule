@@ -718,14 +718,13 @@ def test_a_long_name_spreads_only_the_lines_that_it_stands_between(name: str, al
 # ── The names at a page cut ───────────────────────────────────────────
 
 LONG_ROWS = {
-    "a wire that the build names at two places, seed 361": 4,
-    # The cut picks breaks that make 9 pages here, where 6 are possible (#498).
-    "a wire that the build names at two places, seed 529": 9,
+    "a wire that the build names at two places, seed 361": 2,
+    "a wire that the build names at two places, seed 529": 6,
     "a row with no body that does not fit below the rows around it, from Hypothesis": 8,
     "a rail chains past a page that draws it only under names, Hypothesis": 8,
-    "a down arrow toward a page that sets the rest of its block aside, Hypothesis": 4,
+    "a down arrow toward a page that sets the rest of its block aside, Hypothesis": 2,
     "a row set aside on a later page on the 6 pt grid for references that the layout does not "
-    "print, Hypothesis": 8,
+    "print, Hypothesis": 6,
 }
 """Drawings with a row longer than an upright page, and the pages that each takes in the `iec` preset.
 

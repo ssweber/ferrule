@@ -1775,7 +1775,11 @@ def test_the_pages_draw_and_join_the_same_with_the_blocks_in_reverse_order(name:
         assert sorted(f.code for f in one.findings) == sorted(f.code for f in two.findings)
 
 
-@pytest.mark.parametrize("name", sweep(["DEEP", *SHAPES], ["DEEP", *sorted(SHAPES)[::45]]))
+# A page of this drawing gives up the room that a lane can spare.
+CLOSE = "a name of several points, a nested and and or, on the block, 1 lines"
+
+
+@pytest.mark.parametrize("name", sweep(["DEEP", *SHAPES], ["DEEP", CLOSE, *sorted(SHAPES)[::45]]))
 def test_each_page_of_a_cut_places_with_room_for_its_arrows_and_prints_the_other_page(
     name: str,
 ) -> None:

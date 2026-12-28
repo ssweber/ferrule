@@ -175,6 +175,11 @@ cut. The steps run in an order that ends:
    When each such test fits, the page ends right of the last column that
    it may end after. Then go back to step 2.
 
+Step 2 can put two rows on separate pages only because they are too long along
+their rows, and a cut between two columns takes care of that. So step 4 reads
+the pages that step 2 would make if a page could have any length along its
+rows. It then chooses one column for all the rows that fit beside each other.
+
 Step 4 adds a cut each time, and it never takes one away. A sheet has
 only so many columns that a page may end after, so the steps end. They
 end only at step 3, so no page of the sheet is too long along its rows
@@ -302,15 +307,18 @@ def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
         return Cut((grid,))
     splicer = _Splicer(grid, built)
     stops = _stops(grid)
-    columns: list[int] = []
     free = _free_tracks(grid, built)
     written = _without(grid, free) if free else None
+    columns: list[int] = []
     while True:
         author = _Pager(written, _Splicer(written, built), over, columns) if written else None
         found = _Tracker(grid, _Pager(grid, splicer, over, columns), free, author).tracks()
         pages = _splice(splicer, found.cuts, columns) if found.cuts or columns else (grid,)
         wide = {page.piece[1] for page in pages if over(page).along}
-        more = _columns(grid, splicer, over, stops, found.cuts, columns, wide)
+        if not wide:
+            break
+        beside = _Tracker(grid, _Pager(grid, splicer, _across(over), columns)).tracks().cuts
+        more = _columns(grid, splicer, over, stops, beside, columns, wide)
         if more == columns:
             break
         # Each pass adds a cut between two columns, and a sheet has only so many places for one.
@@ -330,6 +338,15 @@ def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
     rest = (f.hinted(failed[at]) if (at := (f.code, f.where)) in failed else f for f in rest)
     findings = (*(f for f, _ in errors), *rest)
     return Cut(pages, findings, tuple(found.cuts), tuple(columns), tuple(found.refused))
+
+
+def _across(over: Measure) -> Measure:
+    """Return *over* as a measure that lets a page be any size along its rows."""
+
+    def across(page: Grid, /, quick: bool = False) -> Over:
+        return Over(None, over(page).across)
+
+    return across
 
 
 def kept(over: Measure) -> Measure:

@@ -257,7 +257,9 @@ def test_the_check_reports_a_joined_row_that_leaves_one_terminal_by_two_branches
 def test_the_later_rows_of_a_sheet_that_a_cut_would_part_end_at_the_terminals(
     text: str, motors: int, terminals: int, way: str
 ) -> None:
-    built = comments.commented(built_of(text), comments.TEXTS["three lines"])
+    # Twice the text of three lines makes each sheet too long for its joined rows.
+    long = f"{comments.THREE_LINES} {comments.THREE_LINES}"
+    built = comments.commented(built_of(text), lambda n: f"{n} {long}")
     pages = package(built, WAYS[way])
     assert all(grid.apart for grid in grids(pages))
     count = sum((places(grid) for grid in grids(pages)), Counter())

@@ -765,7 +765,7 @@ def errors_of(pages: Package) -> list[Finding]:
 def test_a_comment_beside_a_plc_figure_adds_no_page(name: str) -> None:
     """The room for a figure follows the rows that draw the PLC, whatever numbers their pages get."""
     bare = package(build(beside_a_card()), LETTER[name])
-    assert len(bare.pages) == {"us": 9, "iec": 4}[name]
+    assert len(bare.pages) == 4
     assert errors_of(bare) == []
     for first, last in (("", "PLC1|50"), ("the guards", "PLC1|50"), ("", THREE_LINES)):
         pages = package(build(beside_a_card(first, last)), LETTER[name])

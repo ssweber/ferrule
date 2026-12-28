@@ -82,6 +82,13 @@ middle of the body, and a column that holds only such lines has no body.
 A column where lines only pass along the rows has no width. A track has
 room before its line and room after it.
 
+A lane is a column where lines turn, join or cross, and that holds no
+symbol and no name. It has half of `Style.lane` before those lines and half
+after them. It can spare one of the two halves when the next column on that
+side holds symbols and none of them stands on a track of the lane
+(`_Placer._spare`). When a page is too long along its lines, `_fitting()`
+places it without those halves, and keeps the shorter page when it fits.
+
 The last run of each row is long, so the loads stand in line at the
 return rail. In a style with a foot rail (`Style.foot`), the return
 rail stands at one place on every page. Contact lists, comments and the
@@ -340,16 +347,36 @@ def _fitting(
 ) -> tuple[_Placer, Placed | None]:
     """Return the page and its placer, or None for a page that a *quick* placement found past its room.
 
-    The text under each arrow stands before the loads. It stands beside the
-    loads only when the page is too long with the text before them, and fits
-    with the text beside them. The lines then stand further apart.
+    A page that is too long along its lines is placed again in up to three
+    ways, and the first way that fits stays:
+
+    1. The text under each arrow stands beside the loads and not before
+       them. The lines then stand further apart.
+    2. Each lane gives up the room that it can spare (`_Placer._spare`).
+    3. Both.
     """
-    placer, page = _spaced(grid, entries, style, room, quick)
-    if placer.raised and past(placer.extent(page), placer.room, style)[0]:
-        other, beside = _spaced(grid, entries, style, room, quick, beside=True)
-        if not past(other.extent(beside), other.room, style)[0]:
-            return other, beside
-    return placer, page
+
+    def fits(placer: _Placer, page: Placed | None, less: float = 0.0) -> bool:
+        width, height = placer.extent(page)
+        dx, dy = placer.flow.xy(less, 0.0)
+        return not past((width - dx, height - dy), placer.room, style)[0]
+
+    first = _spaced(grid, entries, style, room, quick)
+    if fits(*first):
+        return first
+    tried = [first]
+    if first[0].raised:
+        tried.append(_spaced(grid, entries, style, room, quick, beside=True))
+        if fits(*tried[1]):
+            return tried[1]
+    for beside, (placer, page) in enumerate(tried):
+        # Closer lanes shorten the page by no more than the room that they spare.
+        spare = sum(map(len, placer.spare)) * style.lane / 2
+        if fits(placer, page, spare):
+            close = _spaced(grid, entries, style, room, quick, bool(beside), close=True)
+            if fits(*close):
+                return close
+    return first
 
 
 def _spaced(
@@ -359,6 +386,7 @@ def _spaced(
     room: Box | None,
     quick: bool,
     beside: bool = False,
+    close: bool = False,
 ) -> tuple[_Placer, Placed | None]:
     """Place the page with a gap between two close lines that keeps apart what stands there.
 
@@ -373,7 +401,7 @@ def _spaced(
     where that rule leaves something out.
     """
     while True:
-        placer = _Placer(grid, entries, style, room, beside)
+        placer = _Placer(grid, entries, style, room, beside, close)
         try:
             page = placer.sized(quick)
         except _Past:
@@ -633,6 +661,7 @@ class _Placer:
         style: Style,
         room: Box | None = None,
         beside: bool = False,
+        close: bool = False,
     ) -> None:
         self.grid, self.st, self.beside = grid, style, beside
         self.room = Frame(style).room() if room is None else room
@@ -712,6 +741,12 @@ class _Placer:
             elif cell.glyph is not None or set(cell.sides) & set("NS"):
                 self.before[column] = max(self.before[column], half)
                 self.after[column] = max(self.after[column], half)
+        # The lanes that can give up the room before them, and those that can give up the room after.
+        self.spare = self._spare()
+        if close:
+            for sizes, lanes in zip((self.before, self.after), self.spare, strict=True):
+                for column in lanes:
+                    sizes[column] = 0.0
         self.off = [0.0] * len(grid.glyphs)
         self._fit_symbols()
         # Each line of a contact list, by the index of its entry, from the end of its track.
@@ -1128,6 +1163,36 @@ class _Placer:
         return self.syms[index].cleared(boxes, self.st)
 
     # ── Along and across ───────────────────────────────────────────────
+
+    def _spare(self) -> tuple[list[int], list[int]]:
+        """Return the lanes that can give up the room before them, and those that can give up the room after them.
+
+        A lane is a column where lines turn, join or cross, and that holds no
+        symbol and no name. The room on either side of it keeps it clear of
+        what stands in the next column that has a width. The lane can spare
+        that room when the next column holds symbols and none of them stands on
+        a track of the lane. Those symbols have room of their own around them.
+        """
+        lanes: dict[int, set[int]] = {}
+        held: dict[int, set[int]] = {}
+        names: set[int] = set()
+        for (track, column), cell in self.grid.cells.items():
+            if cell.glyph is not None:
+                held.setdefault(column, set()).add(track)
+                if self.grid.glyphs[cell.glyph].kind in NAME_KINDS:
+                    names.add(column)
+            elif {"N", "S"} & {*cell.sides}:
+                lanes.setdefault(column, set()).add(track)
+
+        def spares(lane: int, other: int) -> bool:
+            if lane in held or other not in held or other in names:
+                return False
+            return lanes[lane].isdisjoint(held[other])
+
+        pairs = [*pairwise(sorted(lanes.keys() | held.keys()))]
+        before = [lane for other, lane in pairs if spares(lane, other)]
+        after = [lane for lane, other in pairs if spares(lane, other)]
+        return before, after
 
     def _full(self, column: int) -> float:
         return self.before[column] + self.body[column] + self.after[column]

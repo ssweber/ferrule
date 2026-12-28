@@ -180,6 +180,9 @@ def reaches_its_open_sides(found: Placed, track: int, column: int) -> None:
     side only. Its line runs to the other side too, past its marking.
     It ends free there, so it stops short of the middle
     of that side by `Style.free_end`.
+
+    The lines of a wire join in the middle of its cell. That middle stands
+    on the edge of the cell where a lane has given up its room on one side.
     """
     held = found.grid.cells[track, column]
     box = found.box(track, column)
@@ -194,8 +197,9 @@ def reaches_its_open_sides(found: Placed, track: int, column: int) -> None:
         assert any(close(at, (stop.x2, stop.y2)) for at in drawn), (track, column, held)
         if found.style.free_end == 0:
             open_sides.append(free)
+    joint = [found.middle(track, column)] if held.token == "wire" else []
     for end in ends:
-        assert any(close(end, side) for side in open_sides), (track, column, held)
+        assert any(close(end, at) for at in open_sides + joint), (track, column, held)
     if box.w > 0 and box.h > 0:
         for side in open_sides:
             assert any(close(end, side) for end in ends), (track, column, held)
