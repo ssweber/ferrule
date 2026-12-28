@@ -613,7 +613,9 @@ bold = true
     for page in pages.pages:
         text = svg(draw(built, page), found.style)
         assert "text.pin{font-size:7px;font-weight:bold}" in text
-        assert re.search(rf">{page.label}\d\d</text>", text)
+        # The page that has only tables of strips numbers no line.
+        numbered = re.search(rf">{page.label}\d\d</text>", text) is not None
+        assert numbered == (not page.tables), page.label
 
 
 def odd(kind: Any, rng: random.Random) -> object:

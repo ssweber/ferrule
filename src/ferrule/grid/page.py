@@ -55,6 +55,11 @@ Where things stand on a page:
   upright page they are one band, each centered under the first line of its
   row, along the foot of the room (`ferrule.grid.comments`).
 
+The tables of the strips in a `show=` (`ferrule.striptable`) come last, so
+they move nothing on the other pages. They start on the page of a sheet that
+has no rows, left of its figures. A sheet with rows gets a page of its own
+for them, after the pages of its rows.
+
 A reference names the middle of the symbol of a part, the end of the line
 at an arrow, and the terminal of a figure. A reference by line names the
 first line of a part. Under a coil, the places of a contact follow the
@@ -69,7 +74,7 @@ that ferrule does not draw yet, and for the wires that no sheet asks for
 and no page draws (`ferrule.grid.mismatch`), a
 `page-crowded` warning for each place where the placement found a text
 or a symbol with no room of its own and for each figure that does not fit
-on its page, an `earth-not-drawn` warning for
+on its page, one for each strip whose table is too wide for a page, an `earth-not-drawn` warning for
 each earth `.pin()` of a device whose symbols have no earth pin and for
 each ground wire on a pin of a supply that no row and no figure draws, a `show-item`
 warning for each device in a `show=` that has no figure on the sheet, a
@@ -92,7 +97,7 @@ from dataclasses import dataclass, field, replace
 from itertools import combinations
 from typing import NamedTuple, TypeAlias
 
-from ferrule import figures, fonts, principles, symbols, xref
+from ferrule import figures, fonts, principles, striptable, symbols, xref
 from ferrule.built import (
     BuiltEnd,
     BuiltPower,
@@ -105,6 +110,7 @@ from ferrule.built import (
     source_pins,
 )
 from ferrule.coils import Moved
+from ferrule.ends import Ends, other_end
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
 from ferrule.frame import Frame, border, page_note, page_title, title_cells, title_overflow
@@ -134,8 +140,9 @@ from ferrule.grid.refs import (
 )
 from ferrule.grid.sheet import composed, edges, measure
 from ferrule.grid.symbol import stubs
-from ferrule.ids import NodeId, PinId
-from ferrule.scene import Group, Item, Scene, Text
+from ferrule.ids import BankId, NodeId, PinId, TerminalId
+from ferrule.rows import CLEAR
+from ferrule.scene import Box, Group, Item, Scene, Text
 from ferrule.style import STYLE, Style
 
 # How many times `package()` cuts the sheets before it gives up. Each pass after the first
@@ -154,7 +161,8 @@ class Page:
     devices, each with its zones. `lines` holds the number of each line
     of the page that a reference names (`xref.line_of`). `cited` holds the
     number of the page that each reference of the package names, by the
-    text of the reference, such as "4.1" for "(4.1-06)". `note` says that
+    text of the reference, such as "4.1" for "(4.1-06)". `tables` holds the
+    tables of strips that the page draws. `note` says that
     the page may be wrong, when the build or the drawing of the package
     has an error.
     """
@@ -164,6 +172,7 @@ class Page:
     figures: tuple[FigurePlace, ...] = ()
     lines: frozenset[int] = frozenset()
     cited: Mapping[str, str] = field(default_factory=dict)
+    tables: tuple[Group, ...] = ()
     note: str = ""
 
     @property
@@ -300,6 +309,8 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     findings += _marks_left(built, pages)
     findings += _interlocks_left(built, pages)
     findings += _principles(built, style)
+    pages, wide = _tables(built, pages, style)
+    findings += wide
     findings += _titles(built, pages, style)
     if not settled:
         # The last pass still changed these pages.
@@ -349,19 +360,22 @@ def draw(built: BuiltProject, page: Page) -> Scene:
     """
     grid, style = page.placed.grid, page.placed.style
     frame = Frame(style)
+    # No reference names a line of a page that has only tables, so it prints no line numbers.
+    span = None if page.tables and not page.figures else frame.span
     edge = border(
         built.project,
         grid.title,
         grid.label,
         page.continued,
         page.lines,
-        frame.span,
+        span,
         style,
         built.title_block,
     )
     items: list[Item] = [Group(("border",), tuple(edge))]
     items += draw_rows(page.placed, built).items
     items += [figures.draw(figure, style) for figure in page.figures]
+    items += page.tables
     items += _links(page)
     items += page_note(page.note, style)
     return Scene(
@@ -372,8 +386,8 @@ def draw(built: BuiltProject, page: Page) -> Scene:
 def _links(page: Page) -> list[Group]:
     """Return the area of a link over each reference of *page*, to the page that the reference names.
 
-    The references are on the rows, at the terminals of the figures and in
-    the notes of the figures. "(not drawn)" names no page.
+    The references are on the rows, at the terminals of the figures, in
+    the notes of the figures and in the tables. "(not drawn)" names no page.
     """
     placed, style = page.placed, page.placed.style
     texts = [
@@ -385,6 +399,12 @@ def _links(page: Page) -> list[Group]:
     for figure in page.figures:
         named = [*figure.noted(style), *(terminal.zone for terminal in figure.terminals)]
         texts += [Text(t.x, t.y, t.text, t.role, t.anchor) for t in named if t is not None]
+    texts += [
+        text
+        for table in page.tables
+        for text in table.items
+        if isinstance(text, Text) and text.role == "xref"
+    ]
     return [
         Group(("reference",), (), box=fonts.piece_box(text, *each.span(), style), href=label)
         for text in texts
@@ -765,6 +785,124 @@ def _refer(
         )
         for number, put in pages
     )
+
+
+def _tables(
+    built: BuiltProject, pages: tuple[Page, ...], style: Style
+) -> tuple[tuple[Page, ...], list[Finding]]:
+    """Return *pages* with a table of each strip that a `show=` lists, and a warning for each one that is too wide.
+
+    The references of the tables add line numbers to the borders of the
+    pages that they name. Nothing else on those pages changes.
+    """
+    strips = {strip.tag: strip for strip in built.strips}
+    shown = {
+        s.number: [strips[t] for t in dict.fromkeys(s.show) if t in strips] for s in built.sheets
+    }
+    if not any(shown.values()):
+        return pages, []
+    ends = Ends(built)
+    seen: set[xref.Spot] = set()
+    drawn: dict[NodeId, str] = {
+        node: " ".join(dict.fromkeys(xref.cite(spot, style, seen) for spot in spots))
+        for node, spots in _terminal_spots(pages, ends).items()
+        if any(ends.end(node).tag == strip.tag for found in shown.values() for strip in found)
+    }
+    for node in {end for wire in built.wires for end in (wire.start, wire.end)}:
+        if isinstance(node, TerminalId | BankId):
+            drawn.setdefault(node, xref.NOT_DRAWN)
+    cited = {xref.cite(spot, style): spot.sheet for spot in seen}
+    lines: dict[str, set[int]] = {}
+    for spot in seen:
+        lines.setdefault(spot.sheet, set()).add(xref.line_of(spot, style))
+
+    def room(page: Page | None) -> Box:
+        """Return the room for tables on *page*, left of its figures, or on a page with none."""
+        frame, gap = Frame(style), CLEAR * style.grid
+        taken = figures.width(page.figures, style) if page is not None else 0.0
+        x, y = frame.inner.x + gap, frame.inner.y + gap
+        return Box(x, y, frame.inner.w - 2 * gap - taken, frame.title.y - gap - y)
+
+    out: list[Page] = []
+    findings: list[Finding] = []
+    # Two sheets with one number are a finding, and `package()` draws only the last of them.
+    for sheet in {sheet.number: sheet for sheet in built.sheets}.values():
+        own = [
+            replace(page, lines=page.lines | lines.get(page.label, set()))
+            for page in pages
+            if page.number == sheet.number
+        ]
+        out += own
+        if not shown[sheet.number]:
+            continue
+        tables: list[striptable.Table] = []
+        for strip in shown[sheet.number]:
+            table = striptable.table(strip, ends, drawn, room(None).w, style)
+            if table.width > room(None).w:
+                table = striptable.too_wide(table)
+                hint = edges(style)[0].hint("give the strip fewer levels or shorter names")
+                findings.append(
+                    finding(
+                        "page-crowded",
+                        Where(sheet.file, sheet.line),
+                        problem=f"the table of {strip.tag} is too wide for the sheet",
+                        hint=f"{hint}. The page prints only the name of the strip",
+                        level="warning",
+                    )
+                )
+            tables.append(table)
+        if sheet.blocks:
+            # A grid with no cells, so the page can draw nothing of the rows.
+            empty = Grid(str(sheet.number), sheet.title or "", (), 0, {}, (), 0, 0)
+            first = Page(sheet.number, place(empty, (), style))
+            before = len(own)
+        else:
+            first, before = out.pop(), 0
+        for k, placed in enumerate(striptable.laid(tables, room(first), room(None), style)):
+            n = before + k
+            grid = first.placed.grid
+            label = f"{sheet.number}.{n}" if n else str(sheet.number)
+            put = replace(first.placed, grid=replace(grid, label=label, piece=(n, 0)))
+            page = first if k == 0 else Page(sheet.number, put)
+            out.append(
+                replace(page, placed=put, tables=tuple(placed), cited={**page.cited, **cited})
+            )
+    return tuple(out), findings
+
+
+def _terminal_spots(pages: tuple[Page, ...], ends: Ends) -> dict[NodeId, list[xref.Spot]]:
+    """Return the places where *pages* draw each terminal, in the order of the pages.
+
+    They are the symbols of the terminal, and the names at the end of a
+    line that stand for it, such as the head of the rail of
+    `power(TB1[1])`. The name of a rail that comes from another page of its
+    sheet stands for no terminal, so it is not one of them. When a terminal
+    has no such place, they are the terminals of the figures whose wires
+    end at it.
+    """
+    inked: dict[NodeId, list[xref.Spot]] = {}
+    figured: dict[NodeId, list[xref.Spot]] = {}
+    for page in pages:
+        put, grid = page.placed, page.placed.grid
+        for index, glyph in _in_order(grid):
+            for track, column in cells_of(glyph):
+                for port in grid.cells[track, column].ports:
+                    if port.pin is not None and glyph.kind not in NAME_KINDS:
+                        spot = xref.Spot(grid.label, *put.middle(track, column))
+                        inked.setdefault(port.pin, []).append(spot)
+                    for name in port.names:
+                        inked.setdefault(name, []).append(_line_end(put, index, None))
+        for k, stub in enumerate(grid.stubs):
+            for name in stub.to.names:
+                inked.setdefault(name, []).append(_line_end(put, stub.glyph, k))
+        for figure in page.figures:
+            for terminal in figure.terminals:
+                pin = PinId(figure.device, terminal.pin)
+                for wire in ends.wires_at(pin):
+                    spot = figures.spot(grid.label, terminal)
+                    figured.setdefault(other_end(wire, pin), []).append(spot)
+    found = figured | inked
+    return {node: at for node, at in found.items() if isinstance(node, TerminalId | BankId)}
 
 
 _FEWER = "move some of the rows, or of the devices in `show=`, to another sheet"

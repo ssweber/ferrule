@@ -102,7 +102,9 @@ def line_number_problems(scenes: Mapping[str, Scene], style: Style = STYLE) -> l
     that a reference on any page names and that is not numbered. It also
     reports a number that touches a tick or an edge of the column, and a
     shape that is not part of the border and that reaches into the column.
-    A border with zones alone has no numbers, so it has no problems.
+    A border with zones alone has no numbers, so it has no problems. A page
+    with a table of a strip can have no column. It then numbers no line.
+    The check reports any other page that has no column.
     """
     if style.border == "zones":
         return []
@@ -121,15 +123,18 @@ def line_number_problems(scenes: Mapping[str, Scene], style: Style = STYLE) -> l
                 continue
             for shape in _flat((item,)):
                 left = _box(shape, style)[0]
-                if left < column_edge(scene, style) - EPS:
+                if (edge := column_edge(scene, style)) is not None and left < edge - EPS:
                     found.append(f"{shape} on sheet {page} reaches into the column of line numbers")
     for page, scene in scenes.items():
         borders = [i for i in scene.items if isinstance(i, Group) and i.classes == ("border",)]
         shapes = [s for g in borders for s in _flat(g.items)]
         edge = column_edge(scene, style)
+        tables = any(isinstance(i, Group) and i.classes == ("strip",) for i in scene.items)
+        if edge is None and not tables:
+            found.append(f"sheet {page} has no column of line numbers")
         printed: set[int] = set()
         for t in shapes:
-            if not isinstance(t, Text) or abs(t.x - (inner + edge) / 2) > EPS:
+            if edge is None or not isinstance(t, Text) or abs(t.x - (inner + edge) / 2) > EPS:
                 continue
             if style.border == "hundreds":
                 number = next(
@@ -157,19 +162,20 @@ def line_number_problems(scenes: Mapping[str, Scene], style: Style = STYLE) -> l
     return found
 
 
-def column_edge(scene: Scene, style: Style) -> float:
-    """Return the x of the line at the right of the column of line numbers inside the frame.
+def column_edge(scene: Scene, style: Style) -> float | None:
+    """Return the x of the line at the right of the column of line numbers inside the frame, or None.
 
     It is the first upright line of the border that starts at the top of the inner frame.
     """
     inner = style.margin + style.zone_band
-    return min(
+    edges = (
         line.x1
         for group in scene.items
         if isinstance(group, Group) and group.classes == ("border",)
         for line in _flat(group.items)
         if isinstance(line, Line) and line.x1 == line.x2 > inner + EPS and line.y1 == inner
     )
+    return min(edges, default=None)
 
 
 def _ys(shape: Shape, style: Style) -> tuple[float, float]:

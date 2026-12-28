@@ -287,7 +287,10 @@ def grid(
     apart: bool = False,
     outputs: Outputs | None = None,
 ) -> Grid:
-    """Return the grid of *sheet*.
+    """Return the grid of *sheet*, which is one of the sheets of *built*.
+
+    The composer reads the blocks from the sheet of *built* with the same
+    number. So it ignores a change to a copy of the sheet.
 
     Each glyph of a part has the symbol that the build gives the part
     (`BuiltPart.symbol`), which every symbol set lists. *prints* tells the

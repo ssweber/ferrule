@@ -318,10 +318,12 @@ def test_the_border_of_a_page_is_the_border_of_the_frame(
     """The page draws its border with `frame.border()`.
 
     It numbers the lines from the top of the room for the rows
-    (`Frame.span`), where the name of a rail can stand.
+    (`Frame.span`), where the name of a rail can stand. The page that has
+    only tables of strips numbers no line.
     """
-    span = frame.Frame(STYLE).span
+    assert [page.label for page in tumbler_pages.pages if page.tables] == ["3"]
     for page in tumbler_pages.pages:
+        span = None if page.tables else frame.Frame(STYLE).span
         (mine,) = groups(draw(tumbler, page).items, "border")
         grid = page.placed.grid
         assert mine.items == tuple(

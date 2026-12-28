@@ -113,6 +113,18 @@ def test_a_bank_names_its_jumper_bars_and_a_spare_past_the_last_wire(tmp_path: P
     ]
 
 
+def test_a_comb_is_in_the_jumper_column_of_both_its_terminals(tmp_path: Path) -> None:
+    built = build_any(tmp_path, loads("A=Bank(2), J=Comb(), B=Bank(2)", 2))[1]
+    assert without_ratings(built.findings) == []
+    # The comb joins TB:2 to TB:3, and the bars join the terminals inside each bank.
+    assert [(row[2], row[5]) for row in terminal_list(built) if row[5]] == [
+        ("1", "to TB:2"),
+        ("2", "to TB:1, TB:3"),
+        ("3", "to TB:2, TB:4"),
+        ("4", "to TB:3"),
+    ]
+
+
 def test_a_bank_with_repeated_markings_names_the_bars_by_marking(tmp_path: Path) -> None:
     built = build_any(tmp_path, loads('A=Bank(["U", "V", "U"]), T=Terminals(1)', 2))[1]
     assert without_ratings(built.findings) == []

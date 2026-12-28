@@ -70,7 +70,7 @@ with panel:
     TB1 = Strip("TB1", P=Bank(4), T=Terminals(4))
 ```
 
-`P` is a bank: four terminals jumpered together, so they are one point. `T` is four separate terminals. A row names a bank, `TB1.P`, and the build picks the terminal. Or a row names the terminal itself, `TB1[5]`. A row never names the whole strip `TB1`. For a row of three lines, the run `TB1["5..7"]` names terminals 5 to 7, as `TB1[5, 6, 7]` does.
+`P` is a bank: four terminals jumpered together, so they are one point. `T` is four separate terminals. A row names a bank, `TB1.P`, and the build picks the terminal. Or a row names the terminal itself, `TB1[5]`. A row never names the whole strip `TB1`. For a row of three lines, the run `TB1["5..7"]` names terminals 5 to 7, as `TB1[5, 6, 7]` does. A sheet can also [show the strip as a table](#a-strip-as-a-table).
 
 To choose where the build starts in a bank, leave the end of the run open. `TB1["2.."]` names the bank that holds terminal 2. With `ret=TB1["2.."]`, the first return of the block lands on 2 and the next ones on 3 and 4. After the last terminal of the bank, the build goes on at the first. When you write `TB1["2.."]` again, the count goes on where it stopped. A terminal that is already in `ferrule.lock` stays, so free it with `ferrule unlock` to count again.
 
@@ -436,6 +436,18 @@ A `GroundFaultTransformer` goes around all lines of a circuit. The other sensors
 
 A `CurrentSwitch` also has a contact that goes in `wire()`, so a row names its opening as `heat_on.line` and its contact as `heat_on.contact`. In a type of your own, the opening is `line = Window()`, from `ferrule.parts`.
 
+## A strip as a table
+
+```python
+with Sheet("Terminals", show=[TB1, X1]): ...
+```
+
+![The Terminals sheet, with a table for TB1 and one for X1. Each has a row for each terminal](../images/concepts-strips.svg)
+
+`show=` draws each strip in its list as a table, for the person who lands the wires. INTERIOR lists what is wired to a terminal in the location of the strip, and EXTERIOR lists everything else. The dots are jumper bars. DRAWN AT says where the rows draw the terminal.
+
+A long table goes on in the next column and then on the next page. On a sheet that has rows too, the tables get a page of their own after the rows.
+
 ## The names of a device
 
 ```python
@@ -463,7 +475,7 @@ M1  Contactor
 |------|---------------|
 | `conveyor.package.pdf` | all the pages, to print or to send |
 | `conveyor.page-1.svg` | the cover |
-| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-11` |
+| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-13` |
 | `conveyor.wires.csv` | every wire, from pin to pin, with its color, gauge and kind |
 | `conveyor.field.csv` | each end of the wires between locations |
 | `conveyor.terminals.csv` | what lands on each terminal |

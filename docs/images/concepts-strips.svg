@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="766pt" height="360pt" viewBox="0 0 766 360" fill="none" stroke="black" stroke-linecap="butt" stroke-linejoin="miter" font-family="Helvetica, 'Nimbus Sans', 'Nimbus Sans L', 'TeX Gyre Heros', Arial, 'Liberation Sans', Arimo, sans-serif">
+ <style>
+text{fill:black;stroke:none}
+.fill{fill:black}
+.line{stroke-width:0.72;stroke-linecap:square}
+.symbol{stroke-width:0.72}
+.detail{stroke-width:0.48}
+.link{stroke-width:0.48;stroke-dasharray:2.7}
+.location{stroke-width:0.48;stroke-dasharray:8.1 1.8 1.08 1.8}
+.outline{stroke-width:1.08}
+.grid{stroke-width:0.48}
+text.tag{font-size:8px;font-weight:bold}
+text.port{font-size:8px}
+text.cable{font-size:7px}
+text.description{font-size:7px}
+text.pin{font-size:6px}
+text.number{font-size:7px}
+text.rail{font-size:7px}
+text.mark{font-size:8px}
+text.note{font-size:7px}
+text.zone{font-size:6px}
+text.title{font-size:10px;font-weight:bold}
+text.caption{font-size:6px}
+text.xref{font-size:7px}
+</style>
+ <rect x="0" y="0" width="1224" height="792" fill="white" stroke="none" />
+ <g class="border">
+  <rect class="outline" x="18" y="18" width="1188" height="756" />
+  <rect class="grid" x="32" y="32" width="1160" height="728" />
+  <text class="zone" x="60.43" y="27" text-anchor="middle">1</text>
+  <text class="zone" x="60.43" y="769" text-anchor="middle">1</text>
+  <line class="grid" x1="102.86" y1="18" x2="102.86" y2="32" />
+  <line class="grid" x1="102.86" y1="760" x2="102.86" y2="774" />
+  <text class="zone" x="145.29" y="27" text-anchor="middle">2</text>
+  <text class="zone" x="145.29" y="769" text-anchor="middle">2</text>
+  <line class="grid" x1="187.71" y1="18" x2="187.71" y2="32" />
+  <line class="grid" x1="187.71" y1="760" x2="187.71" y2="774" />
+  <text class="zone" x="230.14" y="27" text-anchor="middle">3</text>
+  <text class="zone" x="230.14" y="769" text-anchor="middle">3</text>
+  <line class="grid" x1="272.57" y1="18" x2="272.57" y2="32" />
+  <line class="grid" x1="272.57" y1="760" x2="272.57" y2="774" />
+  <text class="zone" x="315" y="27" text-anchor="middle">4</text>
+  <text class="zone" x="315" y="769" text-anchor="middle">4</text>
+  <line class="grid" x1="357.43" y1="18" x2="357.43" y2="32" />
+  <line class="grid" x1="357.43" y1="760" x2="357.43" y2="774" />
+  <text class="zone" x="399.86" y="27" text-anchor="middle">5</text>
+  <text class="zone" x="399.86" y="769" text-anchor="middle">5</text>
+  <line class="grid" x1="442.29" y1="18" x2="442.29" y2="32" />
+  <line class="grid" x1="442.29" y1="760" x2="442.29" y2="774" />
+  <text class="zone" x="484.71" y="27" text-anchor="middle">6</text>
+  <text class="zone" x="484.71" y="769" text-anchor="middle">6</text>
+  <line class="grid" x1="527.14" y1="18" x2="527.14" y2="32" />
+  <line class="grid" x1="527.14" y1="760" x2="527.14" y2="774" />
+  <text class="zone" x="569.57" y="27" text-anchor="middle">7</text>
+  <text class="zone" x="569.57" y="769" text-anchor="middle">7</text>
+  <line class="grid" x1="612" y1="18" x2="612" y2="32" />
+  <line class="grid" x1="612" y1="760" x2="612" y2="774" />
+  <text class="zone" x="654.43" y="27" text-anchor="middle">8</text>
+  <text class="zone" x="654.43" y="769" text-anchor="middle">8</text>
+  <line class="grid" x1="696.86" y1="18" x2="696.86" y2="32" />
+  <line class="grid" x1="696.86" y1="760" x2="696.86" y2="774" />
+  <text class="zone" x="739.29" y="27" text-anchor="middle">9</text>
+  <text class="zone" x="739.29" y="769" text-anchor="middle">9</text>
+  <line class="grid" x1="781.71" y1="18" x2="781.71" y2="32" />
+  <line class="grid" x1="781.71" y1="760" x2="781.71" y2="774" />
+  <text class="zone" x="824.14" y="27" text-anchor="middle">10</text>
+  <text class="zone" x="824.14" y="769" text-anchor="middle">10</text>
+  <line class="grid" x1="866.57" y1="18" x2="866.57" y2="32" />
+  <line class="grid" x1="866.57" y1="760" x2="866.57" y2="774" />
+  <text class="zone" x="909" y="27" text-anchor="middle">11</text>
+  <text class="zone" x="909" y="769" text-anchor="middle">11</text>
+  <line class="grid" x1="951.43" y1="18" x2="951.43" y2="32" />
+  <line class="grid" x1="951.43" y1="760" x2="951.43" y2="774" />
+  <text class="zone" x="993.86" y="27" text-anchor="middle">12</text>
+  <text class="zone" x="993.86" y="769" text-anchor="middle">12</text>
+  <line class="grid" x1="1036.29" y1="18" x2="1036.29" y2="32" />
+  <line class="grid" x1="1036.29" y1="760" x2="1036.29" y2="774" />
+  <text class="zone" x="1078.71" y="27" text-anchor="middle">13</text>
+  <text class="zone" x="1078.71" y="769" text-anchor="middle">13</text>
+  <line class="grid" x1="1121.14" y1="18" x2="1121.14" y2="32" />
+  <line class="grid" x1="1121.14" y1="760" x2="1121.14" y2="774" />
+  <text class="zone" x="1163.57" y="27" text-anchor="middle">14</text>
+  <text class="zone" x="1163.57" y="769" text-anchor="middle">14</text>
+  <text class="zone" x="25" y="54.36" text-anchor="middle">A</text>
+  <text class="zone" x="1199" y="54.36" text-anchor="middle">A</text>
+  <line class="grid" x1="18" y1="86.73" x2="32" y2="86.73" />
+  <line class="grid" x1="1192" y1="86.73" x2="1206" y2="86.73" />
+  <text class="zone" x="25" y="123.09" text-anchor="middle">B</text>
+  <text class="zone" x="1199" y="123.09" text-anchor="middle">B</text>
+  <line class="grid" x1="18" y1="155.45" x2="32" y2="155.45" />
+  <line class="grid" x1="1192" y1="155.45" x2="1206" y2="155.45" />
+  <text class="zone" x="25" y="191.82" text-anchor="middle">C</text>
+  <text class="zone" x="1199" y="191.82" text-anchor="middle">C</text>
+  <line class="grid" x1="18" y1="224.18" x2="32" y2="224.18" />
+  <line class="grid" x1="1192" y1="224.18" x2="1206" y2="224.18" />
+  <text class="zone" x="25" y="260.55" text-anchor="middle">D</text>
+  <text class="zone" x="1199" y="260.55" text-anchor="middle">D</text>
+  <line class="grid" x1="18" y1="292.91" x2="32" y2="292.91" />
+  <line class="grid" x1="1192" y1="292.91" x2="1206" y2="292.91" />
+  <text class="zone" x="25" y="329.27" text-anchor="middle">E</text>
+  <text class="zone" x="1199" y="329.27" text-anchor="middle">E</text>
+  <line class="grid" x1="18" y1="361.64" x2="32" y2="361.64" />
+  <line class="grid" x1="1192" y1="361.64" x2="1206" y2="361.64" />
+  <text class="zone" x="25" y="398" text-anchor="middle">F</text>
+  <text class="zone" x="1199" y="398" text-anchor="middle">F</text>
+  <line class="grid" x1="18" y1="430.36" x2="32" y2="430.36" />
+  <line class="grid" x1="1192" y1="430.36" x2="1206" y2="430.36" />
+  <text class="zone" x="25" y="466.73" text-anchor="middle">G</text>
+  <text class="zone" x="1199" y="466.73" text-anchor="middle">G</text>
+  <line class="grid" x1="18" y1="499.09" x2="32" y2="499.09" />
+  <line class="grid" x1="1192" y1="499.09" x2="1206" y2="499.09" />
+  <text class="zone" x="25" y="535.45" text-anchor="middle">H</text>
+  <text class="zone" x="1199" y="535.45" text-anchor="middle">H</text>
+  <line class="grid" x1="18" y1="567.82" x2="32" y2="567.82" />
+  <line class="grid" x1="1192" y1="567.82" x2="1206" y2="567.82" />
+  <text class="zone" x="25" y="604.18" text-anchor="middle">I</text>
+  <text class="zone" x="1199" y="604.18" text-anchor="middle">I</text>
+  <line class="grid" x1="18" y1="636.55" x2="32" y2="636.55" />
+  <line class="grid" x1="1192" y1="636.55" x2="1206" y2="636.55" />
+  <text class="zone" x="25" y="672.91" text-anchor="middle">J</text>
+  <text class="zone" x="1199" y="672.91" text-anchor="middle">J</text>
+  <line class="grid" x1="18" y1="705.27" x2="32" y2="705.27" />
+  <line class="grid" x1="1192" y1="705.27" x2="1206" y2="705.27" />
+  <text class="zone" x="25" y="741.64" text-anchor="middle">K</text>
+  <text class="zone" x="1199" y="741.64" text-anchor="middle">K</text>
+  <line class="outline" x1="32" y1="706" x2="1192" y2="706" />
+  <line class="grid" x1="554" y1="706" x2="554" y2="760" />
+  <line class="grid" x1="1072" y1="706" x2="1072" y2="760" />
+  <text class="caption" x="38" y="716">PROJECT</text>
+  <text class="title" x="38" y="736.33">Conveyor</text>
+  <text class="caption" x="560" y="716">TITLE</text>
+  <text class="title" x="560" y="736.33">Terminals</text>
+  <text class="caption" x="1078" y="716">SHEET</text>
+  <text class="title" x="1078" y="736.33">Sheet 13</text>
+ </g>
+ <g class="strip" data-strip="TB1">
+  <text class="tag" x="208.4" y="60.8" text-anchor="middle">TB1</text>
+  <text class="description" x="208.4" y="70.88" text-anchor="middle">Panel</text>
+  <text class="caption" x="134.24" y="84.4" text-anchor="end">INTERIOR</text>
+  <text class="caption" x="161.6" y="84.4" text-anchor="middle">WIRE</text>
+  <text class="caption" x="255.2" y="84.4" text-anchor="middle">WIRE</text>
+  <text class="caption" x="282.56" y="84.4">EXTERIOR</text>
+  <text class="caption" x="361.76" y="84.4">DRAWN AT</text>
+  <rect class="symbol" x="183.2" y="89.6" width="50.4" height="4.32" />
+  <line class="grid" x1="60.8" y1="93.92" x2="420.8" y2="93.92" />
+  <line class="grid" x1="60.8" y1="108.32" x2="420.8" y2="108.32" />
+  <rect class="symbol" x="183.2" y="93.92" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="93.92" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="103.45" text-anchor="middle">1</text>
+  <text class="note" x="134.24" y="103.45" text-anchor="end">FU1:2</text>
+  <text class="number" x="161.6" y="103.45" text-anchor="middle">103</text>
+  <text class="number" x="255.2" y="103.45" text-anchor="middle">103</text>
+  <text class="note" x="282.56" y="103.45">LS1:13</text>
+  <text class="xref" x="361.76" y="103.45">(2-19) (3-09)</text>
+  <circle class="line fill" cx="222.8" cy="101.12" r="1.44" />
+  <line class="line" x1="222.8" y1="101.12" x2="222.8" y2="108.32" />
+  <line class="grid" x1="60.8" y1="108.32" x2="420.8" y2="108.32" />
+  <line class="grid" x1="60.8" y1="122.72" x2="420.8" y2="122.72" />
+  <rect class="symbol" x="183.2" y="108.32" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="108.32" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="117.85" text-anchor="middle">2</text>
+  <text class="number" x="255.2" y="117.85" text-anchor="middle">103</text>
+  <text class="note" x="282.56" y="117.85">PX1:BN</text>
+  <text class="xref" x="361.76" y="117.85">(3-21)</text>
+  <circle class="line fill" cx="222.8" cy="115.52" r="1.44" />
+  <line class="line" x1="222.8" y1="108.32" x2="222.8" y2="115.52" />
+  <circle class="line fill" cx="222.8" cy="115.52" r="1.44" />
+  <line class="line" x1="222.8" y1="115.52" x2="222.8" y2="122.72" />
+  <line class="grid" x1="60.8" y1="122.72" x2="420.8" y2="122.72" />
+  <line class="grid" x1="60.8" y1="137.12" x2="420.8" y2="137.12" />
+  <rect class="symbol" x="183.2" y="122.72" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="122.72" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="132.25" text-anchor="middle">3</text>
+  <text class="note" x="282.56" y="132.25">spare</text>
+  <circle class="line fill" cx="222.8" cy="129.92" r="1.44" />
+  <line class="line" x1="222.8" y1="122.72" x2="222.8" y2="129.92" />
+  <circle class="line fill" cx="222.8" cy="129.92" r="1.44" />
+  <line class="line" x1="222.8" y1="129.92" x2="222.8" y2="137.12" />
+  <line class="grid" x1="60.8" y1="137.12" x2="420.8" y2="137.12" />
+  <line class="grid" x1="60.8" y1="151.52" x2="420.8" y2="151.52" />
+  <rect class="symbol" x="183.2" y="137.12" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="137.12" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="146.65" text-anchor="middle">4</text>
+  <text class="note" x="282.56" y="146.65">spare</text>
+  <circle class="line fill" cx="222.8" cy="144.32" r="1.44" />
+  <line class="line" x1="222.8" y1="137.12" x2="222.8" y2="144.32" />
+  <line class="grid" x1="60.8" y1="151.52" x2="420.8" y2="151.52" />
+  <line class="grid" x1="60.8" y1="165.92" x2="420.8" y2="165.92" />
+  <rect class="symbol" x="183.2" y="151.52" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="151.52" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="161.05" text-anchor="middle">5</text>
+  <text class="note" x="134.24" y="161.05" text-anchor="end">PLC1:X2</text>
+  <text class="number" x="161.6" y="161.05" text-anchor="middle">104</text>
+  <text class="number" x="255.2" y="161.05" text-anchor="middle">104</text>
+  <text class="note" x="282.56" y="161.05">PX1:BK</text>
+  <text class="xref" x="361.76" y="161.05">(3-21)</text>
+  <line class="grid" x1="60.8" y1="165.92" x2="420.8" y2="165.92" />
+  <line class="grid" x1="60.8" y1="180.32" x2="420.8" y2="180.32" />
+  <rect class="symbol" x="183.2" y="165.92" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="165.92" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="175.45" text-anchor="middle">6</text>
+  <text class="note" x="282.56" y="175.45">spare</text>
+  <line class="grid" x1="60.8" y1="180.32" x2="420.8" y2="180.32" />
+  <line class="grid" x1="60.8" y1="194.72" x2="420.8" y2="194.72" />
+  <rect class="symbol" x="183.2" y="180.32" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="180.32" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="189.85" text-anchor="middle">7</text>
+  <text class="note" x="282.56" y="189.85">spare</text>
+  <line class="grid" x1="60.8" y1="194.72" x2="420.8" y2="194.72" />
+  <line class="grid" x1="60.8" y1="209.12" x2="420.8" y2="209.12" />
+  <rect class="symbol" x="183.2" y="194.72" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="194.72" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="204.25" text-anchor="middle">8</text>
+  <text class="note" x="282.56" y="204.25">spare</text>
+  <rect class="symbol" x="183.2" y="209.12" width="50.4" height="4.32" />
+  <line class="grid" x1="60.8" y1="93.92" x2="60.8" y2="209.12" />
+  <line class="grid" x1="140" y1="93.92" x2="140" y2="209.12" />
+  <line class="grid" x1="183.2" y1="93.92" x2="183.2" y2="209.12" />
+  <line class="grid" x1="212" y1="93.92" x2="212" y2="209.12" />
+  <line class="grid" x1="276.8" y1="93.92" x2="276.8" y2="209.12" />
+  <line class="grid" x1="356" y1="93.92" x2="356" y2="209.12" />
+  <line class="grid" x1="420.8" y1="93.92" x2="420.8" y2="209.12" />
+ </g>
+ <g class="strip" data-strip="X1">
+  <text class="tag" x="208.4" y="249.44" text-anchor="middle">X1</text>
+  <text class="description" x="208.4" y="259.52" text-anchor="middle">Panel</text>
+  <text class="caption" x="134.24" y="273.04" text-anchor="end">INTERIOR</text>
+  <text class="caption" x="161.6" y="273.04" text-anchor="middle">WIRE</text>
+  <text class="caption" x="255.2" y="273.04" text-anchor="middle">WIRE</text>
+  <text class="caption" x="282.56" y="273.04">EXTERIOR</text>
+  <text class="caption" x="361.76" y="273.04">DRAWN AT</text>
+  <rect class="symbol" x="183.2" y="278.24" width="50.4" height="4.32" />
+  <line class="grid" x1="60.8" y1="282.56" x2="420.8" y2="282.56" />
+  <line class="grid" x1="60.8" y1="296.96" x2="420.8" y2="296.96" />
+  <rect class="symbol" x="183.2" y="282.56" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="282.56" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="292.09" text-anchor="middle">1</text>
+  <text class="note" x="134.24" y="292.09" text-anchor="end">CB2:2</text>
+  <text class="number" x="161.6" y="292.09" text-anchor="middle">121</text>
+  <text class="number" x="255.2" y="292.09" text-anchor="middle">121</text>
+  <text class="note" x="282.56" y="292.09">W1:BN</text>
+  <text class="xref" x="361.76" y="292.09">(11-09)</text>
+  <line class="grid" x1="60.8" y1="296.96" x2="420.8" y2="296.96" />
+  <line class="grid" x1="60.8" y1="311.36" x2="420.8" y2="311.36" />
+  <rect class="symbol" x="183.2" y="296.96" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="296.96" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="306.49" text-anchor="middle">2</text>
+  <text class="note" x="134.24" y="306.49" text-anchor="end">CB2:4</text>
+  <text class="number" x="161.6" y="306.49" text-anchor="middle">122</text>
+  <text class="number" x="255.2" y="306.49" text-anchor="middle">122</text>
+  <text class="note" x="282.56" y="306.49">W1:BK</text>
+  <text class="xref" x="361.76" y="306.49">(11-11)</text>
+  <line class="grid" x1="60.8" y1="311.36" x2="420.8" y2="311.36" />
+  <line class="grid" x1="60.8" y1="325.76" x2="420.8" y2="325.76" />
+  <rect class="symbol" x="183.2" y="311.36" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="311.36" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="320.89" text-anchor="middle">3</text>
+  <text class="note" x="134.24" y="320.89" text-anchor="end">CB2:6</text>
+  <text class="number" x="161.6" y="320.89" text-anchor="middle">123</text>
+  <text class="number" x="255.2" y="320.89" text-anchor="middle">123</text>
+  <text class="note" x="282.56" y="320.89">W1:GY</text>
+  <text class="xref" x="361.76" y="320.89">(11-13)</text>
+  <line class="grid" x1="60.8" y1="325.76" x2="420.8" y2="325.76" />
+  <line class="grid" x1="60.8" y1="340.16" x2="420.8" y2="340.16" />
+  <rect class="symbol" x="183.2" y="325.76" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="325.76" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="335.29" text-anchor="middle">PE</text>
+  <text class="note" x="134.24" y="335.29" text-anchor="end">PE</text>
+  <text class="number" x="161.6" y="335.29" text-anchor="middle">PE</text>
+  <text class="number" x="255.2" y="335.29" text-anchor="middle">PE</text>
+  <text class="note" x="282.56" y="335.29">W1:GNYE</text>
+  <text class="xref" x="361.76" y="335.29">(11-17)</text>
+  <rect class="symbol" x="183.2" y="340.16" width="50.4" height="4.32" />
+  <line class="grid" x1="60.8" y1="282.56" x2="60.8" y2="340.16" />
+  <line class="grid" x1="140" y1="282.56" x2="140" y2="340.16" />
+  <line class="grid" x1="183.2" y1="282.56" x2="183.2" y2="340.16" />
+  <line class="grid" x1="212" y1="282.56" x2="212" y2="340.16" />
+  <line class="grid" x1="276.8" y1="282.56" x2="276.8" y2="340.16" />
+  <line class="grid" x1="356" y1="282.56" x2="356" y2="340.16" />
+  <line class="grid" x1="420.8" y1="282.56" x2="420.8" y2="340.16" />
+ </g>
+</svg>

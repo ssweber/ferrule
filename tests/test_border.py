@@ -290,13 +290,17 @@ def test_the_border_numbers_the_lines_that_references_name(built: dict[str, Buil
         assert set(page.lines) == named, page.label
         texts = border_texts(drawn[page.label])
         numbers = {int(t.text) for t in texts if t.x == column}
+        # The zones print on all four edges.
+        assert {t.text for t in texts if t.x != column} >= {"A", "K", "1", "14"}
+        if page.tables:
+            # The page has only tables of strips, and no reference names a line of it.
+            assert (page.label, named, numbers) == ("3", set(), set())
+            continue
         # Every fifth line prints too, unless a line beside it prints its number.
         counted = {
             n for n in range(first, last + 1) if n % every == 0 and not {n - 1, n + 1} & named
         }
         assert numbers == named | counted, page.label
-        # The zones still print on all four edges.
-        assert {t.text for t in texts if t.x != column} >= {"A", "K", "1", "14"}
 
 
 def test_the_oracle_finds_a_named_line_that_the_border_does_not_number(
@@ -309,6 +313,26 @@ def test_the_oracle_finds_a_named_line_that_the_border_does_not_number(
     drawn["4"] = draw(project, replace(found.page("4"), lines=frozenset()))
     problems = oracle.line_number_problems(drawn, style)
     assert any("of sheet 4 is named and not numbered" in f for f in problems)
+
+
+def test_the_oracle_finds_a_page_of_rows_with_no_column_of_line_numbers(
+    built: dict[str, BuiltProject],
+) -> None:
+    style = PRESETS["us"]
+    project = built["tumbler"]
+    found = package(project, style)
+    drawn = scenes(project, found, style)
+    # No reference names a line of sheet 5, so only the missing column is wrong.
+    page = replace(found.page("5"), lines=frozenset())
+    bare = Group(("border",), tuple(border("P", "T", "5", False, [], None, style)))
+    rows = [i for i in draw(project, page).items if not is_border(i)]
+    drawn["5"] = replace(drawn["5"], items=(bare, *rows))
+    problems = oracle.line_number_problems(drawn, style)
+    assert "sheet 5 has no column of line numbers" in problems
+
+
+def is_border(item: object) -> bool:
+    return isinstance(item, Group) and item.classes == ("border",)
 
 
 STARTS_AT_A_PIN = """\

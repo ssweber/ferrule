@@ -45,6 +45,7 @@ PICTURES = {
     "concepts-oven.svg": (CONCEPTS, "conveyor.page-10.svg", "0 0 766 225"),
     "concepts-ground.svg": (CONCEPTS, "conveyor.page-11.svg", "0 0 766 235"),
     "concepts-pump.svg": (CONCEPTS, "conveyor.page-12.svg", "0 0 766 280"),
+    "concepts-strips.svg": (CONCEPTS, "conveyor.page-13.svg", "0 0 766 360"),
     "circuits-transformer.svg": (CIRCUITS, "circuits.page-2.svg", "0 0 766 285"),
     "circuits-reversing.svg": (CIRCUITS, "circuits.page-3.svg", "0 0 766 245"),
     "circuits-reversing-control.svg": (CIRCUITS, "circuits.page-4.svg", "0 0 766 330"),

@@ -34,6 +34,10 @@ The 150 are the same on every run. `make test-hypothesis` draws 2000 more, and o
 
 `tests/test_cover.py` reads the table of the sheets back from the drawn cover. It draws tables of 0 to 200 pages, and long texts, on each paper in both layouts and both presets. No text leaves its room, touches another text or stands on a line.
 
+## The tables of strips
+
+`tests/test_striptable.py` reads the table of each strip in a `show=` back from the drawn shapes, and compares it with the terminal list: each terminal once, with its wires, its far ends and its jumpers. It does so on each paper in both layouts and in each preset, with levels, bars, a comb, a ground block, spares and a strip that runs over to more pages. The tables of TB4 and TB5 of Tumbler have what its PDF prints. Each reference names a line where the page of the rows prints the name of the terminal. No text leaves the page, touches another text or stands on a line.
+
 ## Figures
 
 `tests/test_figures.py` reads the figures of each page of Tumbler and of the pump back from the drawn shapes. Each page draws the figures that it lists, inside the frame and above the title band, and the rows of the page end left of its figures.

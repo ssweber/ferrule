@@ -30,21 +30,15 @@ from ferrule import fonts
 from ferrule.built import BuiltProject, not_clean
 from ferrule.frame import TITLE_CAPTIONS, Frame, border, page_note, page_title
 from ferrule.grid.page import Package
+from ferrule.rows import CLEAR, LEADING, ROW, cell, height
 from ferrule.scene import Font, Group, Line, Rect, Scene, Shape, Text
 from ferrule.style import STYLE, Style
 
 # The caption of each field that stands under the description, by its keyword in `Project(...)`.
 _CAPTIONS = {"company": "COMPANY", **TITLE_CAPTIONS}
 
-# These lengths count grid units. `_ROW` is the height of a line of the table or of a field, and
-# `_WIDTH` the least width of a column of the table. `_CLEAR` is the paper between two parts of
-# the cover, and between the cover and its border.
-_ROW = 2
+# The least width of a column of the table, in grid units.
 _WIDTH = 50
-_CLEAR = 4
-
-# From one line of a text to the next, as a share of the size of the text.
-_LEADING = 1.2
 
 
 @dataclass(frozen=True)
@@ -93,9 +87,9 @@ def _head(built: BuiltProject, style: Style) -> tuple[list[Shape], float]:
     """Return the texts above the table, and the y where the table can start."""
     unit, stated = style.grid, built.title_block
     inner = Frame(style).inner
-    room = inner.w - 2 * _CLEAR * unit
+    room = inner.w - 2 * CLEAR * unit
     middle = inner.x + inner.w / 2
-    y = inner.y + _CLEAR * unit
+    y = inner.y + CLEAR * unit
     shapes: list[Shape] = []
     heads: list[tuple[str, Font]] = [(built.project, "package")]
     if stated.get("description"):
@@ -104,7 +98,7 @@ def _head(built: BuiltProject, style: Style) -> tuple[list[Shape], float]:
         size = style.types[role].size
         for line in _lines(text, role, room, style):
             shapes.append(Text(middle, y + size, line, role, "middle"))
-            y += _LEADING * size
+            y += LEADING * size
         y += unit
     fields = [(caption, stated[key]) for key, caption in _CAPTIONS.items() if key in stated]
     if fields:
@@ -116,16 +110,16 @@ def _head(built: BuiltProject, style: Style) -> tuple[list[Shape], float]:
         wide = max(fonts.text_width(line, "note", style) for lines in texts for line in lines)
         x = middle - (captions + gap + wide) / 2
         for (caption, _), lines in zip(fields, texts, strict=True):
-            shapes += _cell(x, y, (caption,), "caption", style)
-            shapes += _cell(x + captions + gap, y, lines, "note", style)
-            y += _height(lines, style)
-    return shapes, y + _CLEAR * unit
+            shapes += cell(x, y, (caption,), "caption", style)
+            shapes += cell(x + captions + gap, y, lines, "note", style)
+            y += height(len(lines), "note", style)
+    return shapes, y + CLEAR * unit
 
 
 def _tables(pages: Sequence[tuple[str, str]], top: float, style: Style) -> list[list[Shape]]:
     """Return the table of *pages* as the shapes of each page of the cover. It starts at *top* on the first one."""
     unit, inset, frame = style.grid, style.title_inset, Frame(style)
-    gap = _CLEAR * unit
+    gap = CLEAR * unit
     bottom, later = frame.title.y - gap, frame.inner.y + gap
     # The first column is as wide as its widest text, and the second one takes the rest.
     first, second = (
@@ -136,20 +130,20 @@ def _tables(pages: Sequence[tuple[str, str]], top: float, style: Style) -> list[
         most = (frame.inner.w - (columns + 1) * gap) / columns
         width = min(most, max(first + second, _WIDTH * unit))
         rows = [(n, _lines(title, "note", width - first - 2 * inset, style)) for n, title in pages]
-        if top + _ROW * unit + sum(_height(lines, style) for _, lines in rows) <= bottom:
+        if top + ROW * unit + sum(height(len(lines), "note", style) for _, lines in rows) <= bottom:
             break
     # The rows of each column, on each page.
     leaves: list[list[list[_Row]]] = [[[]]]
-    y = top + _ROW * unit
+    y = top + ROW * unit
     for row in rows:
-        tall = _height(row[1], style)
+        tall = height(len(row[1]), "note", style)
         # A row that is taller than a page still draws, alone in its column of a later page.
         if y + tall > bottom and (leaves[-1][-1] or len(leaves) == 1):
             if len(leaves[-1]) < columns:
                 leaves[-1].append([])
             else:
                 leaves.append([[]])
-            y = (top if len(leaves) == 1 else later) + _ROW * unit
+            y = (top if len(leaves) == 1 else later) + ROW * unit
         leaves[-1][-1].append(row)
         y += tall
     step = width + gap
@@ -175,23 +169,11 @@ def _column(
         role: Font = "note" if shapes else "caption"
         if shapes:
             shapes.append(Line(x, y, x + width, y, "grid"))
-        shapes += _cell(x + inset, y, (label,), role, style)
-        shapes += _cell(x + first + inset, y, lines, role, style)
-        y += _height(lines, style)
+        shapes += cell(x + inset, y, (label,), role, style)
+        shapes += cell(x + first + inset, y, lines, role, style)
+        y += height(len(lines), "note", style)
     shapes.append(Line(x + first, top, x + first, y, "grid"))
     return [Rect(x, top, width, y - top, "grid"), *shapes]
-
-
-def _cell(x: float, y: float, lines: Sequence[str], role: Font, style: Style) -> list[Text]:
-    """Return *lines* at *x*, with the first one in the middle of a row that starts at *y*."""
-    size = style.types[role].size
-    base = y + _ROW * style.grid / 2 + size / 3
-    return [Text(x, base + n * _LEADING * size, line, role) for n, line in enumerate(lines)]
-
-
-def _height(lines: Sequence[str], style: Style) -> float:
-    """Return the height of a row of the table, or of a field, whose text has *lines*."""
-    return _ROW * style.grid + (len(lines) - 1) * _LEADING * style.types["note"].size
 
 
 def _lines(text: str, role: Font, width: float, style: Style) -> tuple[str, ...]:

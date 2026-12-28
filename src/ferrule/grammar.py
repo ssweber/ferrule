@@ -239,9 +239,10 @@ class _Block:
 class Sheet(_Block):
     """`with Sheet("PLC"):` groups power blocks onto one drawing sheet.
 
-    A sheet is layout only and never changes a connection. `show=` places
-    generated drawings of strips and cables on this sheet. It also places
-    the figure of a block, and the box of a device that no row draws.
+    A sheet is layout only and never changes a connection. `show=` lists what
+    the sheet draws besides its rows: a strip as a table of its terminals,
+    the figure of a block, and the box of a device that no row draws. It
+    accepts a cable too, and the sheet draws nothing for it.
     `number=` overrides the number the build gives the sheet.
     """
 
