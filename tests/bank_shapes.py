@@ -1021,7 +1021,7 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "a comb, a feed, and an Or of the bank after a terminal of the other bank": (
         "A=Bank(6), J=Comb(), B=Bank(6)",
         (
-            "P > N / feed(TB.A) / TB.A > N / with wire(TB[1], LS3): load(R3)"
+            "P > N / feed(TB.A) / TB.A > N"
             " / with wire(TB.B, Or(And(TB.A, LS1), And(TB.A, LS2))): load(R1)",
         ),
     ),

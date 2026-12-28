@@ -204,12 +204,13 @@ FULL = {
         "make one of the banks larger, or write a larger wires= if the part accepts more; "
         "each of their terminals accepts 1 wire",
     ),
-    # The other two banks have room, but a wire that joins two banks can't move to them.
+    # The feed takes the terminal of the bank A. The other two banks have room, but the wires
+    # that join A to them can't move there.
     "one full bank": (
         "A=Bank(1, wires=1), B=Bank(3), C=Bank(3)",
         "with power(TB.A): feed(TB.B)\nwith power(TB.A): feed(TB.C)",
         "BC",
-        "TB:A has no room for 1 wire.",
+        "TB:A has no room for 2 wires.",
         "make the bank larger, or write a larger wires= if the part accepts more; "
         "each of its terminals accepts 1 wire",
     ),
@@ -279,12 +280,12 @@ LOADS = [f"TB:A R{i}:A1" for i in range(1, 6)]
                 *zip(LOADS[2:], ["3", "4", "4"], strict=True),
             ],
         ),
-        # The build picks the terminal of the wire that joins the two banks first.
+        # The wire that joins the two banks gets its terminal right after the feed.
         (
             "with power(TB.A): feed(TB[4])\n",
             [
-                ("TB:A TB:4", "1"),
                 ("TB:A P", "1"),
+                ("TB:A TB:4", "1"),
                 *zip(LOADS[:3], ["2", "2", "3"], strict=True),
                 ("TB:A R5:A1", "3"),
                 ("TB:A R4:A1", "4"),

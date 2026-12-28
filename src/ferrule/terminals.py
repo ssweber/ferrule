@@ -19,13 +19,16 @@ other wire is a line of its own. A single wire is one whose end at the bank is
 in no `wire()` header, such as each one from `power(TB2.P)`. The lines go in
 this order, and otherwise in source order:
 
-1. Wires that join two banks. They can't move to another bank.
-2. Lines that a join or the lock began.
-3. Lines with a field wire.
-4. The panel wires of 2 and 3 that find no room beside their line.
-5. The other lines.
-6. Single field wires.
-7. Single panel wires.
+1. Feeds, which are the wires that a `feed()` lands on the bank. A wire from
+   another bank of the strip comes first, and feeds from the field come before
+   the others.
+2. The start of each wire that joins two banks. It can't move to another bank.
+3. Lines that a feed, a join or the lock began.
+4. Lines with a field wire.
+5. The panel wires of 3 and 4 that find no room beside their line.
+6. The other lines.
+7. Single field wires.
+8. Single panel wires.
 
 In a line, the panel wires that leave go last.
 
@@ -34,19 +37,22 @@ room. Of terminals with equal room, those of its own bank come before those of a
 bank that is joined to it. A line with a field wire avoids a terminal that
 already has a field wire, while another one has as much room.
 
-A single wire goes to the first terminal with the fewest wires, and to a joined
-bank only when its own bank is full. The build counts the wires that come into a
-bank and the wires that leave it apart, so a feed can share the terminal of the
-first load.
+A feed or a single wire goes to the first terminal with the fewest wires, and to
+a joined bank only when its own bank is full. The build counts the wires that
+come into a bank and the wires that leave it apart, so a feed can share its
+terminal with the first load. A feed from another bank of the strip goes to the
+first terminal with room, whatever is there. When a row such as
+`wire(TB2.P, LS2)` uses the same wire from the rail as a `feed()`, that wire is a
+feed. A wire that comes into the bank only through a `wire()` header is no feed.
 
 A name such as `TB2["6.."]` is the bank that holds terminal 6. Its terminals are
 then in the order 6, 7 and so on, and the ones before 6 come last. A single wire
 goes to the first of the terminals with the fewest wires that `TB2["6.."]` put
 there. Wires that another name put on a terminal only use up its room. The name
 has one count, wherever the file writes it, so a second block with it goes on
-where the first one stops. Its wires take their turn with the field lines: the
-rows that name it in `power()` or `wire()`, then the returns of `ret=`, each in the
-order of the file, and the `.pin()` lines last.
+where the first one stops. After the feeds, its wires take their turn with the
+field lines: the rows that name it in `power()` or `wire()`, then the returns of
+`ret=`, each in the order of the file, and the `.pin()` lines last.
 
 When a bank and the banks that are joined to it accept one wire on each
 terminal, no wires can share one. Each wire is then a line of its own, and none
@@ -73,7 +79,7 @@ from typing import TYPE_CHECKING, Literal
 
 from ferrule.connect import groups
 from ferrule.ids import BankId, CoreId, TerminalId
-from ferrule.project import DeviceRec
+from ferrule.project import DeviceRec, Element
 
 if TYPE_CHECKING:
     from ferrule.resolve import Model, ModelWire
@@ -288,6 +294,13 @@ def _banks(
     start: dict[tuple[ModelWire, int], str] = {}
     # The keys that the lock may still hold from before a row named the terminal.
     old: list[str] = []
+    # The name in the `feed()` that lands each feed on the bank. A row above the `feed()` can
+    # use the same wire, and the connection of the wire then has the name in that row.
+    ends_row = {el for el, _, verb in col.lands if verb == "feed"}
+    feeds: dict[tuple[ModelWire, int], Element] = {}
+    for c, index in model.wire_of:
+        if c.b_by in ends_row:
+            feeds.setdefault((model.wires[index], c.b), c.b_by)
     for wire in model.wires:
         c = wire.connection
         for at, far in ((c.a, c.b), (c.b, c.a)):
@@ -305,6 +318,10 @@ def _banks(
                 joins.add(end)
                 others = []
             by, own = c.a_by if at == c.a else c.b_by, places_of[bank]
+            fed = feeds.get(end)
+            if fed is not None and by is not None and by.start != fed.start:
+                # The row above starts at another terminal than the feed, so it is another line.
+                by = fed
             if by is not None and by.start is not None:
                 # The count goes from the start to the end of the bank, and on at its first place.
                 turned = [str(marks[n]) for n in own].index(by.start)
@@ -394,7 +411,7 @@ def _banks(
 
         def rank(n: int) -> tuple[float, ...]:
             count = used[n, start.get(end), _arrives(*end)]
-            if end in single:
+            if end in single or (end in feeds and end not in joins):
                 return n not in own, count
             avoid = count if end in start else n in taken
             return n not in near, -min(room[n], len(left)), n not in own, avoid
@@ -406,11 +423,13 @@ def _banks(
         else:
             put(end, place, "unkeyed" if keys[end] in picks.ambiguous else "derived")
 
+    no_room: list[tuple[ModelWire, int]] = []
+    for end in sorted((end for line in lines.values() for end in line if end in feeds), key=turn):
+        settle(end)
     # The panel wires go last in their line, so the first field wire is on its terminal.
     by_line = (sorted(line, key=panel_leaves.__contains__) for line in lines.values())
     turns = {end: turn(end) for line in by_line for end in line}
     order = sorted(turns, key=turns.__getitem__)
-    no_room: list[tuple[ModelWire, int]] = []
     late: list[tuple[ModelWire, int]] = []
     for end in (end for end in order if turns[end][1] < 2):
         near = spots[line_of[end]]

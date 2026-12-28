@@ -137,7 +137,7 @@ def test_a_field_wire_shares_a_terminal_only_when_each_one_has_a_field_wire(
 ) -> None:
     _, built = build_any(tmp_path, drawing("F=Bank(4)", "F1 F2 F3 F4 F5"))
     assert codes(built) == []
-    assert landed(built) == {"F1": 1, "F2": 2, "F3": 3, "F4": 4, "F5": 1, "P": 2}
+    assert landed(built) == {"F1": 1, "F2": 2, "F3": 3, "F4": 4, "F5": 2, "P": 1}
 
 
 def test_a_bank_is_full_with_the_same_number_of_wires(tmp_path: Path) -> None:
@@ -160,10 +160,11 @@ def test_a_bank_that_accepts_one_wire_on_each_terminal(tmp_path: Path) -> None:
 
 def test_a_field_wire_takes_the_free_terminal_beside_a_comb(tmp_path: Path) -> None:
     # The comb leaves room for one wire on TB:3. F3 goes there and doesn't share TB:2.
+    # The feed and F1 fill TB:1, so F4 shares TB:2.
     text = drawing("F=Bank(3), J=Comb(), G=Bank(2)", "F1 F2 F3 F4")
     _, built = build_any(tmp_path, text)
     assert codes(built) == []
-    assert landed(built) == {"F1": 1, "F2": 2, "F3": 3, "F4": 1, "P": 2}
+    assert landed(built) == {"P": 1, "F1": 1, "F2": 2, "F3": 3, "F4": 2}
 
 
 @pytest.mark.parametrize("feed_last", [False, True])
@@ -171,8 +172,10 @@ def test_a_field_wire_takes_the_free_terminal_beside_a_comb(tmp_path: Path) -> N
 def test_no_panel_wire_takes_the_place_that_a_comb_leaves_from_a_field_wire(
     tmp_path: Path, tags: str, feed_last: bool
 ) -> None:
-    # The comb leaves room for one wire on TB:3, the first terminal of the bank F.
-    text = drawing("G=Bank(2), J=Comb(), F=Bank(3)", tags, feed_last=feed_last)
+    # The comb leaves room for one wire on TB:3, the first terminal of the bank F. The row of
+    # the feed names TB:4, so the feed doesn't take that place.
+    rows = "with power(P): feed(TB[4])"
+    text = drawing("G=Bank(2), J=Comb(), F=Bank(3)", tags, rows, feed_last=feed_last)
     _, built = build_any(tmp_path, text)
     assert codes(built) == []
     got = landed(built)
@@ -183,7 +186,8 @@ def test_field_wires_that_go_to_a_joined_bank_get_terminals_of_their_own(tmp_pat
     text = drawing("F=Bank(1), J=Comb(), G=Bank(3)", "F1 F2 F3")
     _, built = build_any(tmp_path, text)
     assert codes(built) == []
-    assert landed(built) == {"F1": 1, "F2": 2, "F3": 3, "P": 3}
+    # The feed takes the place that the comb leaves on TB:1, so all three go to the bank G.
+    assert landed(built) == {"P": 1, "F1": 2, "F2": 3, "F3": 4}
 
 
 def test_a_field_wire_that_a_row_puts_on_a_terminal_counts_first(tmp_path: Path) -> None:
@@ -226,16 +230,16 @@ def test_a_drawing_with_a_lock_keeps_every_pick(tmp_path: Path) -> None:
 def test_a_field_wire_shares_a_terminal_of_its_bank_before_it_goes_to_a_joined_one(
     tmp_path: Path,
 ) -> None:
-    # The comb takes a place on TB:2 and on TB:3.
+    # The comb takes a place on TB:2 and on TB:3. The feed and F1 fill TB:1.
     text = drawing("F=Bank(2), J=Comb(), G=Bank(2)", "F1 F2 F3 F4")
     _, built = build_any(tmp_path, text)
     assert codes(built) == []
-    assert landed(built) == {"F1": 1, "F2": 2, "F3": 1, "F4": 3, "P": 4}
+    assert landed(built) == {"P": 1, "F1": 1, "F2": 2, "F3": 3, "F4": 4}
     _, built = build_any(tmp_path, text.replace("F=Bank(2)", "F=Bank(2, wires=3)"))
     assert landed(built) == {"F1": 1, "F2": 2, "F3": 1, "F4": 2, "P": 1}
 
 
-def test_a_wire_that_joins_two_banks_lands_first(tmp_path: Path) -> None:
+def test_a_wire_that_joins_two_banks_lands_right_after_the_feed(tmp_path: Path) -> None:
     text = drawing(
         "F=Bank(1), G=Bank(2)", "F1 F2", FEED, "with power(TB.F): feed(TB.G)", feed_last=True
     )
@@ -243,7 +247,8 @@ def test_a_wire_that_joins_two_banks_lands_first(tmp_path: Path) -> None:
     assert "strip-too-small" not in {f.code for f in built.findings}
     got = picks(built)
     assert (got["TB:F TB:G"], got["TB:G TB:F"]) == (1, 2)
-    assert got["TB:F F1:1"] == 1
+    # The feed and the joining wire fill TB:1, so F1 goes to the bank G.
+    assert (got["TB:F P"], got["TB:F F1:1"]) == (1, 2)
 
 
 @pytest.mark.parametrize(

@@ -74,12 +74,14 @@ GOOD = {"issue": ISSUE, "levels": LEVELED, "wraps": WRAPS, "two blocks": SHARED}
         (WRAPS, [3, 4, 1, 2]),
         # The name has one count, so the second block goes on where the first one stops.
         (SHARED, [6, 7, 8, 1, 2]),
-        (SHARED.replace("Bank(8)", "Bank(8, wires=1)"), [6, 7, 8, 1, 2]),
+        # The feed of TB.N has terminal 1 for itself.
+        (SHARED.replace("Bank(8)", "Bank(8, wires=1)"), [6, 7, 8, 2, 3]),
         (bank('N=Bank(["A", "B", "C"])', FEED_N + block('TB["B.."]', 1, 3), 3), ["B", "C", "A"]),
-        # The bank fills up before the one that a comb joins to it. The comb takes a place on 2.
+        # The bank fills up before the one that a comb joins to it. The comb takes a place on 2,
+        # and the feed of TB.N takes one on 1.
         (
             bank("N=Bank(2), J=Comb(), M=Bank(3)", FEED_N + block('TB["2.."]', 1, 4), 4),
-            [2, 1, 1, 3],
+            [2, 1, 3, 4],
         ),
     ],
     ids=["issue", "levels", "wraps", "two blocks", "one wire each", "markings", "comb"],
