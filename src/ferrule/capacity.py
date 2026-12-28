@@ -35,10 +35,10 @@ from dataclasses import dataclass
 from typing import Literal, assert_never
 
 from ferrule.built import BuiltCurrent, BuiltLimit
+from ferrule.model import Model
 from ferrule.parts import Group, Through
 from ferrule.project import DeviceRec
 from ferrule.quantities import Unusable
-from ferrule.resolve import Model
 from ferrule.volts import LoadVolts, normalize, pins_of, voltages
 
 Why = Literal[

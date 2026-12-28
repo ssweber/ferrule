@@ -35,6 +35,7 @@ from ferrule.findings import Finding, Where, finding, site
 from ferrule.groups import groups
 from ferrule.hints import Code, Hint, Words, code_list, spread
 from ferrule.markings import NOTE_HINT
+from ferrule.model import Meet, Model, OtherStart
 from ferrule.mount import pair
 from ferrule.parts import Contact, Input, Through
 from ferrule.project import (
@@ -45,7 +46,6 @@ from ferrule.project import (
     name_order,
     part_name,
 )
-from ferrule.resolve import Meet, Model, OtherStart
 from ferrule.spares import lead_notes, lead_of
 
 

@@ -90,7 +90,7 @@ from ferrule.checks.unrated import rating_missing
 from ferrule.checks.volts import lines_not_ac, tolerance_unlisted, volts_mismatch, volts_missing
 from ferrule.checks.windows import sensor_current, unconnected_windows, window_jumper
 from ferrule.findings import Finding
-from ferrule.resolve import Model
+from ferrule.model import Model
 
 Check = Callable[[Model], list[Finding]]
 

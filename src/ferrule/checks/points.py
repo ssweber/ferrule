@@ -29,6 +29,7 @@ from ferrule.findings import Finding, Where, finding, site
 from ferrule.grammar import code_of
 from ferrule.groups import groups
 from ferrule.hints import Code, Hint, Words
+from ferrule.model import Bond, Conflict, Model, ModelPoint
 from ferrule.parts import Through
 from ferrule.project import (
     DECLARE_EARTH,
@@ -39,7 +40,6 @@ from ferrule.project import (
     labeled_code,
     name_order,
 )
-from ferrule.resolve import Bond, Conflict, Model, ModelPoint
 from ferrule.volts import pole_links
 
 

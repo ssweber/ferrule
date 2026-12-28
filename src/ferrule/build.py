@@ -94,6 +94,7 @@ from ferrule.feeders import interlocks
 from ferrule.findings import Where
 from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 from ferrule.lock import lock_path, read_lock
+from ferrule.model import Model, ModelWire
 from ferrule.motors import motors
 from ferrule.nicknames import Joined, join_nicknames, read_nicknames
 from ferrule.parts import Contact, Part, Through, is_contact_set, lone_returns
@@ -106,7 +107,7 @@ from ferrule.protection import (
     standard_rating,
 )
 from ferrule.quantities import Unusable
-from ferrule.resolve import Model, ModelWire, resolve
+from ferrule.resolve import resolve
 from ferrule.sheets import Drawing, built_cables
 from ferrule.spares import lead_notes
 from ferrule.symbols import NAMES

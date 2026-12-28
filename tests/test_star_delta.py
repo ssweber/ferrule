@@ -24,10 +24,11 @@ from ferrule.built import BuiltProject
 from ferrule.connect import collect
 from ferrule.findings import Finding
 from ferrule.lock import read_lock
+from ferrule.model import Model
 from ferrule.opened import Pole
 from ferrule.parts import Load, Pin, Return, Through
 from ferrule.project import RecordedProject
-from ferrule.resolve import Model, resolve
+from ferrule.resolve import resolve
 
 HEAD = """
 from ferrule import *

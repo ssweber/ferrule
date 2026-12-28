@@ -15,8 +15,8 @@ from ferrule.declare import Rail
 from ferrule.findings import Finding, finding, site
 from ferrule.grammar import And, Or, code_of
 from ferrule.hints import Code, Hint, code_list
+from ferrule.model import Model
 from ferrule.project import Element, Endpoint, Lines, Point, PowerBlock, WireBlock, py_name
-from ferrule.resolve import Model
 
 _Around = tuple[PowerBlock, ...]
 """The blocks around a nested `power()`, innermost first."""

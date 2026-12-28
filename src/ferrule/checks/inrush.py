@@ -7,9 +7,9 @@ import math
 from ferrule.checks._common import amps_text, at_least, joined, left_texts, pair_text
 from ferrule.coils import COILS
 from ferrule.findings import Finding, finding
+from ferrule.model import Model
 from ferrule.project import name_order, py_name
 from ferrule.quantities import VA
-from ferrule.resolve import Model
 from ferrule.totals import Inrush, SupplyTotal, supply_totals
 from ferrule.volts import LoadVolts
 

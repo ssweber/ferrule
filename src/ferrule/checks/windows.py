@@ -10,11 +10,11 @@ from ferrule.currents import pole_current
 from ferrule.findings import Finding, finding, site
 from ferrule.hints import Code, Hint, New
 from ferrule.ids import BankId, TerminalId
+from ferrule.model import Model
 from ferrule.parts import Load, Through, Window
 from ferrule.phasors import Sum
 from ferrule.project import Element, name_order, py_name
 from ferrule.quantities import AmpRange, Ratio
-from ferrule.resolve import Model
 from ferrule.volts import LoadVolts, points_of, voltages
 
 

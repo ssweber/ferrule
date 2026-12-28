@@ -18,6 +18,7 @@ from ferrule.checks._common import (
 from ferrule.currents import STAR, WINDING, unsettled
 from ferrule.data import overload_max
 from ferrule.findings import Finding, Where, finding, site
+from ferrule.model import Model
 from ferrule.motors import (
     TABLES,
     MotorLoad,
@@ -32,7 +33,6 @@ from ferrule.opened import poles_of
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, name_order, py_name
 from ferrule.quantities import HP, AmpRange, Value, Voltage
-from ferrule.resolve import Model
 
 OTHERS = "all others"
 """The row of NEC 430.32(A)(1) that covers every motor that the drawing says nothing more about."""

@@ -14,9 +14,9 @@ from ferrule.feeders import supply_of
 from ferrule.findings import Finding, Frame, Level, finding
 from ferrule.groups import groups
 from ferrule.hints import Hint, Words
+from ferrule.model import Model
 from ferrule.parts import Load, Through
 from ferrule.project import DeviceRec, name_order, py_name
-from ferrule.resolve import Model
 from ferrule.view import through_poles
 from ferrule.volts import Feed, between, spread, voltages
 

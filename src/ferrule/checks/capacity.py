@@ -16,9 +16,9 @@ from ferrule.checks._common import (
 )
 from ferrule.findings import Finding, Level, finding, site
 from ferrule.hints import Hint, spread
+from ferrule.model import Model
 from ferrule.project import Element, part_name, py_name
 from ferrule.quantities import VA, Ambiguous, Amps, Unusable, Value, Watts
-from ferrule.resolve import Model
 from ferrule.totals import SupplyTotal, supply_totals
 
 

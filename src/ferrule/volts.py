@@ -39,6 +39,7 @@ from typing import Literal, TypeVar, assert_never
 
 from ferrule.declare import Rail
 from ferrule.hints import Code
+from ferrule.model import Model
 from ferrule.parts import Load, Part, Resistance, Source, lone_returns
 from ferrule.project import BusPower, DeviceRec, py_name
 from ferrule.quantities import (
@@ -55,7 +56,6 @@ from ferrule.quantities import (
     Wrong,
     parse,
 )
-from ferrule.resolve import Model
 from ferrule.view import Circuit, resistors
 
 T = TypeVar("T")

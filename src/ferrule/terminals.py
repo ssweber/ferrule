@@ -83,7 +83,7 @@ from ferrule.ids import BankId, CoreId, TerminalId
 from ferrule.project import DeviceRec, Element
 
 if TYPE_CHECKING:
-    from ferrule.resolve import Model, ModelWire
+    from ferrule.model import Model, ModelWire
     from ferrule.strips import BankRec
 
 Origin = Literal["derived", "lock", "unkeyed"]

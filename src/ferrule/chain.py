@@ -163,7 +163,7 @@ from ferrule.project import name_order
 if TYPE_CHECKING:
     from ferrule.collected import Node
     from ferrule.ids import PinId
-    from ferrule.resolve import Model, ModelWire
+    from ferrule.model import Model, ModelWire
 
 MOVABLE = frozenset({"row", "or", "pin", "ret"})
 """The kinds of connection whose wire the chain may move."""

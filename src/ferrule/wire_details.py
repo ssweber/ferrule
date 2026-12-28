@@ -40,8 +40,8 @@ from ferrule.collected import Connection, SupplyLine
 from ferrule.details import DETAILS, Detail, LineValues, Value
 from ferrule.findings import Where
 from ferrule.ids import CoreId
+from ferrule.model import Model, ModelPoint, ModelWire
 from ferrule.project import DeviceRec, PinDecl, is_supply, name_order
-from ferrule.resolve import Model, ModelPoint, ModelWire
 from ferrule.volts import spread
 
 

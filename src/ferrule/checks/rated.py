@@ -8,11 +8,11 @@ from typing import assert_never
 from ferrule.checks._common import amps_text, at_least, by_hand, doubt_text, joined, rating_at
 from ferrule.findings import Finding, finding
 from ferrule.hints import Code, Hint
+from ferrule.model import Model
 from ferrule.phasors import Sum
 from ferrule.project import py_name
 from ferrule.quantities import VA, Ambiguous, Unusable
 from ferrule.rated import Rated, rated
-from ferrule.resolve import Model
 
 
 def rated_current(model: Model) -> list[Finding]:

@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from collections.abc import Collection, Hashable, Set
 
+from ferrule.model import Model
 from ferrule.parts import Through
-from ferrule.resolve import Model
 
 _Links = dict[Hashable, set[Hashable]]
 """The places that each place is linked to. A place is a pin, by its node, or a wire."""

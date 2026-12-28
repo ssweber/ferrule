@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ferrule.colors import Color, ShopColors
 from ferrule.findings import Finding, finding, site
-from ferrule.resolve import Model
+from ferrule.model import Model
 from ferrule.wire_details import Conflict, Stated, conflicts, unused
 
 

@@ -17,13 +17,13 @@ from ferrule.checks._common import (
 )
 from ferrule.findings import Finding, finding
 from ferrule.hints import Hint, Words, spread
+from ferrule.model import Model
 from ferrule.motors import TABLES, MotorLoad, contactor_poles, main_poles, motors, setting, share
 from ferrule.opened import Carried, by_name, carried_by, poles_of
 from ferrule.parts import Through, replaces
 from ferrule.project import DeviceRec, py_name
 from ferrule.protection import FACTOR, Protection, protections, standard_rating
 from ferrule.quantities import Amps, Unusable, Voltage
-from ferrule.resolve import Model
 from ferrule.totals import SupplyTotal, supply_totals
 from ferrule.volts import UNITS, LoadVolts, keywords_for
 

@@ -13,10 +13,10 @@ from ferrule.feeders import supply_of
 from ferrule.findings import Finding, Level, Where, finding, site
 from ferrule.groups import groups
 from ferrule.hints import Code, Hint, Words, spread
+from ferrule.model import Model
 from ferrule.opened import paths_in
 from ferrule.parts import Load, Part, Source, Through, own_power
 from ferrule.project import DeviceRec, name_order, py_name
-from ferrule.resolve import Model
 from ferrule.view import resistors, through_poles
 from ferrule.volts import spread as spread_over
 

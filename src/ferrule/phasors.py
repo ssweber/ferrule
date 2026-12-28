@@ -32,8 +32,8 @@ from itertools import combinations, pairwise
 from typing import Literal
 
 from ferrule.declare import Rail
+from ferrule.model import Model
 from ferrule.project import DeviceRec, name_order
-from ferrule.resolve import Model
 from ferrule.volts import LoadVolts, voltages
 
 Places = dict[Hashable, complex]

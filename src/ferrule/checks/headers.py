@@ -11,10 +11,10 @@ from ferrule.findings import Finding, finding, site
 from ferrule.grammar import And, Or, code_of
 from ferrule.hints import Code, Hint, code_list
 from ferrule.ids import BankId, CoreId, TerminalId
+from ferrule.model import Model
 from ferrule.movers import moved_in_panel
 from ferrule.parts import Terminal
 from ferrule.project import Element, Endpoint, Lines, Point, PowerBlock, Windows, WireBlock
-from ferrule.resolve import Model
 
 
 def _ors(model: Model) -> Iterator[tuple[Or, object]]:

@@ -7,7 +7,7 @@ from typing import assert_never
 
 from ferrule.data import Problem, data_problems, unsure_sizes
 from ferrule.findings import Finding, Where, count, finding, site
-from ferrule.resolve import Model
+from ferrule.model import Model
 
 ANY_SIZE = 'gauge= accepts any size, even one that no ampacity table lists, such as "17 AWG".'
 NO_READER = "No check reads an ampacity table."

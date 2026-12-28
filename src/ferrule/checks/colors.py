@@ -14,9 +14,9 @@ from ferrule.checks._common import joined
 from ferrule.colors import CIRCUITS, NAMED_HERE, ShopColors
 from ferrule.data import nfpa_colors, rows
 from ferrule.findings import Finding, Where, finding, site
+from ferrule.model import Model, ModelWire
 from ferrule.parts import Source
 from ferrule.project import name_order
-from ferrule.resolve import Model, ModelWire
 from ferrule.volts import spread
 from ferrule.wire_colors import WireColor, supplies_in_doubt
 from ferrule.wire_details import Stated, names_supply, wire_name

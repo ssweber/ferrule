@@ -13,8 +13,8 @@ from ferrule.data import tolerance, unlisted, with_tolerances
 from ferrule.declare import Rail
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.hints import Code, Hint, New, Words, py_name, spread
+from ferrule.model import Model
 from ferrule.quantities import TableTolerance, Tolerance, Value, Voltage
-from ferrule.resolve import Model
 from ferrule.view import resistors
 from ferrule.volts import Across, Lines, has_lines, points_of, untold, voltages
 

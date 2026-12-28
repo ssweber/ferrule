@@ -41,10 +41,10 @@ from ferrule.data import (
     rows,
     standard_ratings,
 )
+from ferrule.model import Model
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, py_name
 from ferrule.quantities import Unusable, Value
-from ferrule.resolve import Model
 from ferrule.volts import normalize
 
 FACTOR = 1.25

@@ -7,8 +7,9 @@ from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.hints import Code, Hint, Words
 from ferrule.ids import keyable
 from ferrule.lock import Entry, Key, add_entries, lock_entry
+from ferrule.model import Model
 from ferrule.project import DeviceRec
-from ferrule.resolve import Model, colon_miss
+from ferrule.resolve import colon_miss
 
 
 def lock_layout(model: Model) -> list[Finding]:

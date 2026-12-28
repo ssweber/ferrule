@@ -8,9 +8,9 @@ from itertools import combinations
 from ferrule.checks._common import connection_at, joined, soft_starter_hint
 from ferrule.feeders import Feeders, Side, interlocks
 from ferrule.findings import Finding, Where, finding
+from ferrule.model import Model
 from ferrule.parts import Contact, Part, Source, Transform
 from ferrule.project import DeviceRec
-from ferrule.resolve import Model
 from ferrule.rules import coils
 from ferrule.view import device_views
 

@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ferrule.ids import NodeId, PinId
+    from ferrule.model import Model
     from ferrule.project import DeviceRec
-    from ferrule.resolve import Model
 
 
 def chain(rec: DeviceRec, name: str, cords: list[tuple[DeviceRec, str]]) -> tuple[DeviceRec, str]:

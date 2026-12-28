@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.hints import Hint
-from ferrule.resolve import Model
+from ferrule.model import Model
 from ferrule.sheets import Drawing, sheet_numbers
 from ferrule.symbols import NAMES
 

@@ -29,11 +29,11 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Set
 
 from ferrule.feeders import Side
+from ferrule.model import Model
 from ferrule.movers import coil_of, throw_of, trips
 from ferrule.opened import paths_in
 from ferrule.parts import Input, Load, Source
 from ferrule.project import DeviceRec
-from ferrule.resolve import Model
 from ferrule.view import Circuit
 from ferrule.view import Side as Key
 

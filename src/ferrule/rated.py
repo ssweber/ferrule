@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ferrule.currents import Carries, Doubt, line_currents, pole_current
+from ferrule.model import Model
 from ferrule.opened import by_name, poles_of
 from ferrule.parts import Source as Output
 from ferrule.parts import Through, is_output_pair
@@ -35,7 +36,6 @@ from ferrule.phasors import Sum, largest
 from ferrule.project import DeviceRec
 from ferrule.protection import rating_of
 from ferrule.quantities import HP, VA, Unusable, Value
-from ferrule.resolve import Model
 from ferrule.volts import LoadVolts, normalize, voltages
 
 

@@ -11,6 +11,7 @@ from ferrule.checks.headers import code_in
 from ferrule.findings import Finding, finding
 from ferrule.grammar import And, Or, elements
 from ferrule.hints import Code, Hint, code_list
+from ferrule.model import Model
 from ferrule.parts import Terminal, Through
 from ferrule.project import (
     Element,
@@ -22,7 +23,6 @@ from ferrule.project import (
     WireBlock,
     name_order,
 )
-from ferrule.resolve import Model
 
 _Row = tuple[Endpoint, tuple[PowerBlock | WireBlock, ...]]
 """The end of a row, and the blocks around it from the outside in."""

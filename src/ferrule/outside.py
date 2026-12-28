@@ -24,9 +24,9 @@ from dataclasses import dataclass, field
 
 from ferrule.another_panel import Answers, Supply
 from ferrule.between import wires_between
+from ferrule.model import Model
 from ferrule.parts import Contact, Through
 from ferrule.project import DeviceRec
-from ferrule.resolve import Model
 from ferrule.volts import hosted, pins_of, pole_links, spread
 
 

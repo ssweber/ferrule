@@ -15,9 +15,9 @@ from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.grammar import ground_hint
 from ferrule.groups import groups
 from ferrule.hints import Code, Hint, Words
+from ferrule.model import Model
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, Element, name_order, part_name
-from ferrule.resolve import Model
 from ferrule.screws import UnfedScrew
 from ferrule.strips import TerminalPart
 from ferrule.terminals import Full

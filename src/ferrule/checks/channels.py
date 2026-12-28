@@ -44,10 +44,10 @@ from ferrule.checks._common import contact_use, contacts_like, joined, what_at
 from ferrule.findings import Finding, Where, finding
 from ferrule.grammar import elements
 from ferrule.hints import Code, Hint
+from ferrule.model import Model
 from ferrule.parts import Contact
 from ferrule.positions import Turn
 from ferrule.project import DeviceRec
-from ferrule.resolve import Model
 from ferrule.view import Circuit, Edge, Side
 
 

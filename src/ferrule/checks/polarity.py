@@ -10,10 +10,10 @@ from ferrule.checks._common import joined
 from ferrule.declare import Rail
 from ferrule.findings import Finding, finding, site
 from ferrule.hints import Hint, Words
+from ferrule.model import Model
 from ferrule.parts import Load, Reference
 from ferrule.project import DeviceRec, name_order, part_name
 from ferrule.quantities import Voltage
-from ferrule.resolve import Model
 from ferrule.volts import Feed, LoadVolts, Pair, voltages
 
 

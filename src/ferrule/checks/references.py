@@ -6,9 +6,9 @@ from dataclasses import dataclass
 
 from ferrule.checks._common import connection_at, joined, target_at
 from ferrule.findings import Finding, Where, finding, site
+from ferrule.model import Model
 from ferrule.parts import Reference
 from ferrule.project import DeviceRec
-from ferrule.resolve import Model
 from ferrule.volts import Feed, across, point_voltage, tells, voltages
 
 

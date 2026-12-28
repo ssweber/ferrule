@@ -6,9 +6,9 @@ from ferrule.checks._common import joined
 from ferrule.checks.devices import open_guards
 from ferrule.findings import Finding, finding, site
 from ferrule.hints import Code, Hint
+from ferrule.model import Model
 from ferrule.parts import Load, Part, Through, is_contact_set
 from ferrule.project import DeviceRec, py_name
-from ferrule.resolve import Model
 
 # A part of a device: the device's record, and the name of the part on it.
 _At = tuple[DeviceRec, str]

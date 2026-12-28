@@ -37,11 +37,11 @@ from typing import Literal
 
 from ferrule.currents import STAR, WINDING, feeds_one_winding, joins_star
 from ferrule.data import Source, motor_columns, motor_current, unread
+from ferrule.model import Model
 from ferrule.opened import Pole, carried_by, poles_of
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, name_order, py_name
 from ferrule.quantities import HP, NUMBERS, AmpRange, Amps, Unusable, Value, Voltage
-from ferrule.resolve import Model
 from ferrule.volts import voltages
 
 TABLES = {3: "Table 430.250", 1: "Table 430.248"}

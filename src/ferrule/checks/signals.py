@@ -8,10 +8,10 @@ from typing import assert_never
 
 from ferrule.feeders import Side
 from ferrule.findings import Finding, Where, finding, site
+from ferrule.model import Model
 from ferrule.parts import Capacitance, Input, Load, Part, Resistance, Source, Through
 from ferrule.project import DeviceRec, part_name, py_name
 from ferrule.quantities import Signal, UnreadSignal, Unusable, Value
-from ferrule.resolve import Model
 from ferrule.view import Circuit, through_poles
 from ferrule.volts import voltages
 

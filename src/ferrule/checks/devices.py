@@ -8,9 +8,9 @@ from dataclasses import dataclass
 from ferrule.checks.trips import Coil, Trips
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.hints import Code, Hint, py_name, spread
+from ferrule.model import Model
 from ferrule.parts import Through, pins_named, split_face
 from ferrule.project import DeviceRec, name_order
-from ferrule.resolve import Model
 from ferrule.view import device_views
 
 

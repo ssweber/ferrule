@@ -15,11 +15,11 @@ from ferrule.currents import Link, Net, Sides, Source, either, narrow, net_in
 from ferrule.feeders import Side
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.hints import Code, Hint, spread
+from ferrule.model import Model
 from ferrule.movers import coil_of, throw_of
 from ferrule.opened import paths_in
 from ferrule.parts import Contact, Through
 from ferrule.project import DeviceRec, name_order
-from ferrule.resolve import Model
 
 STEPS = 2000
 """How many steps the search takes from one source, at most."""

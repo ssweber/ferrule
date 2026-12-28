@@ -58,10 +58,10 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ferrule.capacity import Current, Reach, carried, current_pins, left_out, reach
+from ferrule.model import Model
 from ferrule.parts import Through
 from ferrule.phasors import Places, potentials
 from ferrule.project import DeviceRec, name_order
-from ferrule.resolve import Model
 from ferrule.view import Circuit
 from ferrule.volts import LoadVolts, pins_of, spread, voltages
 

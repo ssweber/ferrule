@@ -19,6 +19,7 @@ from ferrule.data import Source, awg_order, protection_max
 from ferrule.details import Gauge
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.hints import Hint, spread
+from ferrule.model import Model
 from ferrule.phasors import largest
 from ferrule.protection import (
     Protection,
@@ -30,7 +31,6 @@ from ferrule.protection import (
     thinnest_electronic,
 )
 from ferrule.quantities import Ambiguous, Unusable, Value
-from ferrule.resolve import Model
 from ferrule.wire_details import Stated, core_sizes, place, settled
 
 

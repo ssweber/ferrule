@@ -15,6 +15,7 @@ from ferrule.findings import Frame, Level, Where, site
 from ferrule.hints import Hint, Words, spread
 from ferrule.ids import PinId
 from ferrule.lock import lock_path, unlock_command
+from ferrule.model import Model, ModelPoint
 from ferrule.movers import throw_of, trips
 from ferrule.parts import Contact
 from ferrule.project import (
@@ -28,7 +29,6 @@ from ferrule.project import (
     py_name,
 )
 from ferrule.quantities import Value
-from ferrule.resolve import Model, ModelPoint
 from ferrule.volts import LoadVolts, Pair, voltages
 
 

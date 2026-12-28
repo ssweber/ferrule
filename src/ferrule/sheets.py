@@ -67,8 +67,8 @@ if TYPE_CHECKING:
 
     from ferrule.collected import Connection, Place
     from ferrule.declare import Cable
+    from ferrule.model import Model, ModelWire
     from ferrule.project import DeviceRec, SheetBlock
-    from ferrule.resolve import Model, ModelWire
     from ferrule.strips import Strip
 
 

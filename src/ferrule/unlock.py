@@ -39,8 +39,9 @@ from ferrule.connect import collect
 from ferrule.findings import Where, count, location, shown
 from ferrule.ids import pin_key
 from ferrule.lock import Lock, counted, unlock_command, without_entry
+from ferrule.model import Model, ModelPoint
 from ferrule.project import RecordedProject
-from ferrule.resolve import Model, ModelPoint, resolve
+from ferrule.resolve import resolve
 
 UNLOCKED = ("numbers", "terminals", "chains")
 """The tables of the lock whose entries a build derives, and `ferrule unlock` deletes."""

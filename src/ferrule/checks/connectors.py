@@ -29,10 +29,10 @@ Two leads of one cable at one place are parallel conductors, and no fault.
 from __future__ import annotations
 
 from ferrule.findings import Finding, Where, finding, site
+from ferrule.model import Model
 from ferrule.mount import Pair
 from ferrule.parts import Attach
 from ferrule.project import DeviceRec
-from ferrule.resolve import Model
 
 
 def _faces(rec: DeviceRec, *, plug: bool) -> list[tuple[str, Attach]]:

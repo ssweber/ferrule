@@ -50,12 +50,12 @@ from typing import Literal, TypeVar
 
 from ferrule.another_panel import Answers, Supply, from_another_panel
 from ferrule.colors import Circuit, Color, ShopColors
+from ferrule.model import Model, ModelPoint
 from ferrule.opened import paths_in
 from ferrule.outside import outside
 from ferrule.parts import Load, LoadCircuit, Source
 from ferrule.project import DeviceRec
 from ferrule.quantities import HP, Voltage
-from ferrule.resolve import Model, ModelPoint
 from ferrule.volts import across, pins_of, points_of, spread, to_neutral, voltages
 from ferrule.wire_details import Stated, detailed_wires, of_supplies
 

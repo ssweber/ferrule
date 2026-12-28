@@ -137,13 +137,13 @@ from operator import and_, or_
 from typing import Literal
 
 from ferrule.feeders import Side as PartSide
+from ferrule.model import Model
 from ferrule.movers import throw_of
 from ferrule.opened import Pole, Source, by_name, paths_in
 from ferrule.parts import Load
 from ferrule.parts import Source as Output
 from ferrule.phasors import Share, Sum, Way, angle, direction, largest, most, plain, rank
 from ferrule.project import DeviceRec, name_order
-from ferrule.resolve import Model
 from ferrule.view import Circuit
 from ferrule.volts import LoadVolts, pins_of, voltages
 

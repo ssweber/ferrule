@@ -10,8 +10,8 @@ from ferrule.checks._common import sources_at
 from ferrule.collected import Connection
 from ferrule.declare import Rail
 from ferrule.groups import groups
+from ferrule.model import Bond, Model
 from ferrule.parts import Source
-from ferrule.resolve import Bond, Model
 
 # The hints for a ground that has no row to give, because the row depends on what the user means.
 ONE_LINE = (

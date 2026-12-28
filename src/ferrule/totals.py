@@ -43,10 +43,10 @@ from typing import Literal, assert_never
 
 from ferrule.capacity import LeftOut, Why, in_order, left_out, load_text
 from ferrule.currents import most_at_once
+from ferrule.model import Model
 from ferrule.parts import Transform
 from ferrule.project import name_order
 from ferrule.quantities import VA, Unusable, Value
-from ferrule.resolve import Model
 from ferrule.volts import LoadVolts, Pair, normalize, pins_of, voltages
 
 

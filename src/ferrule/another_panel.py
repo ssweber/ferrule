@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping
 
 from ferrule.colors import Circuit, Color, ShopColors
 from ferrule.declare import Location, Rail
-from ferrule.resolve import Model
+from ferrule.model import Model
 
 Supply = tuple[str, ...]
 """A `Rail.supply()`, as the names of its rails."""

@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING
 from ferrule.collected import Collected, Connection, Place
 
 if TYPE_CHECKING:
-    from ferrule.resolve import Model
+    from ferrule.model import Model
 
 Ends = tuple[frozenset[Place], frozenset[Place]]
 """The places of the two ends of a wire, in the order of the ends that the rows draw."""

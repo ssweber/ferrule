@@ -36,9 +36,9 @@ import ferrule
 from ferrule import motors, opened
 from ferrule.built import BuiltCurrent, BuiltProject
 from ferrule.capacity import reach
+from ferrule.model import Model
 from ferrule.opened import Carried, Pole
 from ferrule.parts import Through
-from ferrule.resolve import Model
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 

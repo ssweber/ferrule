@@ -21,7 +21,7 @@ from ferrule.project import py_name
 from ferrule.quantities import Value
 
 if TYPE_CHECKING:
-    from ferrule.resolve import Model
+    from ferrule.model import Model
 
 # What a file that writes its own device type imports from this module.
 __all__ = ["DeviceView", "PartView"]
