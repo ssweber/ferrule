@@ -129,8 +129,12 @@ class C0_10DD2E_D(PlcModule):
         parts = super().define()
         # CLICK addresses the points of the CPU itself from 001: X1 is X001 and Y1 is Y001.
         # The project reader of pyclickplc (project.py, `_discrete`) gives them the same addresses.
+        # The "Built-in I/O Specifications - Inputs" table of the spec sheet, page tCLP-97, gives
+        # an input voltage range of 21.6-26.4 VDC, sink or source. Read on 2026-12-28.
         for n in range(1, 9):
-            parts[f"x[{n}]"] = Input(f"X{n}", symbol="plc_input", address=f"X{n:03d}")
+            parts[f"x[{n}]"] = Input(
+                f"X{n}", symbol="plc_input", address=f"X{n:03d}", volts="21.6..26.4vdc"
+            )
         # V1 feeds Y1-Y4 and V2 feeds Y5-Y6, as the CLICK wiring diagram shows.
         for n in range(1, 7):
             parts[f"y[{n}]"] = Through(
@@ -305,7 +309,12 @@ class C0_16ND3(PlcModule):
             # all inputs on. The power budget table of "CLICK PLCs", page tCLP-20 of the same
             # PDF, gives 40 mA from the bus and 0 mA from the external 24 VDC.
             "logic": Bus("cpu", "logic", draw=Amps(0.04)),
-            **{f"x[{n}]": Input(str(n), symbol="plc_input") for n in range(1, 17)},
+            # The Input Specifications table on page tCLP-142 gives an input voltage range of
+            # 21.6-26.4 VDC, sink or source. Read on 2026-12-28.
+            **{
+                f"x[{n}]": Input(str(n), symbol="plc_input", volts="21.6..26.4vdc")
+                for n in range(1, 17)
+            },
         }
         # The same table lists 4 isolated commons with 4 points each, and the wiring diagram
         # puts 1-4 on C1, 5-8 on C2, 9-12 on C3 and 13-16 on C4. The groups are named as the

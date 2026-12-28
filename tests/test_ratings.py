@@ -653,13 +653,15 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
     (r5_8,) = [d for d in built.devices if d.tag == "R5-8"]
     relays = [[(v.parts, v.kind, v.quantity) for v in d.values] for d in r5_8.fitted]
     # The generic Contactor and Motor give each coil and winding the tolerance of its data row.
-    # The part classes C0_10DD2E_D, C0_04THM and RB105_DE state draws and the coil voltage.
+    # The part classes C0_10DD2E_D, C0_04THM and RB105_DE state draws, the voltage of the PLC's
+    # inputs and the coil voltage.
     # The stand-in for C1 and C2 states the draw of a WEG coil.
     coil = [
         (("coil",), "draw", VA(7.5, inrush=75)),
         (("coil",), "tolerance", Tolerance(0.15, 0.10)),
     ]
     windings = [(("windings",), "tolerance", Tolerance(0.10, 0.10))]
+    inputs = Voltage(21.6, 26.4, ac=False, dc=True)
     assert {tag: shown for tag, shown in listed.items() if shown} == {
         "PWS1": [
             (("pos", "neg"), "rating", Amps(5)),
@@ -676,7 +678,10 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
         "C2": coil,
         "MTR1": windings,
         "MTR2": windings,
-        "PLC1": [(("logic",), "draw", Amps(0.12))],
+        "PLC1": [
+            *(((f"x[{n}]",), "volts", inputs) for n in range(1, 9)),
+            (("logic",), "draw", Amps(0.12)),
+        ],
         "AI2": [(("logic",), "draw", Amps(0.025))],
     }
     assert relays == [[(("coil",), "draw", Watts(0.2)), (("coil",), "volts", dc(24))]] * 4

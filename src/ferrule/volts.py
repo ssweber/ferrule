@@ -27,7 +27,8 @@ own contacts. `across()` returns each voltage that the load can get.
 A rail or a supply output with no stated voltage feeds nothing. Neither
 does the output of a device that is not a supply with a stated voltage,
 such as an ignition control's valve output. Nothing here reports a
-finding. The `volts-mismatch` check (checks/volts.py) reads the loads.
+finding. The `volts-mismatch` check (checks/volts.py) reads the loads and
+the inputs.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ from typing import Literal, TypeVar, assert_never
 from ferrule.declare import Rail
 from ferrule.hints import Code
 from ferrule.model import Model
-from ferrule.parts import Load, Part, Resistance, Source, lone_returns
+from ferrule.parts import Input, Load, Part, Resistance, Source, lone_returns
 from ferrule.project import BusPower, DeviceRec, py_name
 from ferrule.quantities import (
     NUMBERS,
@@ -301,10 +302,15 @@ class Voltages:
     `pairs` maps the key of each supply output pair, as `Feed.pair` writes
     it, to the pair, in declaration order. `lines` does the same for each
     output with three pins.
+
+    `inputs` holds each input, such as a PLC's. An input is in `loads` too
+    only when something states its draw, so no total lists the others as a
+    load with no draw.
     """
 
     feeds: dict[int, frozenset[Feed]]
     loads: list[LoadVolts]
+    inputs: list[LoadVolts]
     pairs: dict[tuple[int, int], Pair]
     lines: dict[tuple[int, int], Lines]
 
@@ -314,13 +320,20 @@ class Voltages:
         found = {k for load in self.loads for x in load.each if x.three_phase for k in x.pairs}
         return frozenset(found & self.lines.keys())
 
+    @property
+    def checked(self) -> list[LoadVolts]:
+        """The parts that `volts-mismatch` checks: each load and each input, once."""
+        return [
+            x for x in self.loads if not isinstance(x.rec.parts.get(x.part), Input)
+        ] + self.inputs
+
 
 def voltages(model: Model) -> Voltages:
     """Return the voltages of *model*. The first call works them out and keeps them on the model."""
     if model.voltages is None:
         stated, lines = supply_pairs(model), supply_lines(model)
         fed = feeds(model, stated, lines)
-        model.voltages = Voltages(fed, loads(model, fed), stated, lines)
+        model.voltages = Voltages(fed, loads(model, fed), inputs(model, fed), stated, lines)
     return model.voltages
 
 
@@ -365,7 +378,7 @@ def supply_lines(model: Model) -> dict[tuple[int, int], Lines]:
 
 
 def untold(model: Model) -> list[tuple[Untold, ...]]:
-    """Return, for each load of `voltages()`, the supplies that `Untold` describes."""
+    """Return the supplies that `Untold` describes, for each part in `Voltages.checked`."""
     col = model.collected
     outputs = _outputs(model, voltages(model).pairs, voltages(model).lines)
     # The pairs that shared outputs link, such as those of each tap of one winding.
@@ -415,9 +428,10 @@ def untold(model: Model) -> list[tuple[Untold, ...]]:
         return Untold((rec.tag,), volts, fix)
 
     found = []
-    for load in voltages(model).loads:
+    for load in voltages(model).checked:
         carrier = load.carrier
-        points = [] if carrier is None else points_of(model, carrier[0], pins_of(*carrier))
+        pins = () if carrier is None else load.pins or pins_of(*carrier)
+        points = [] if carrier is None else points_of(model, carrier[0], pins)
         met = {
             supply(x, y)
             for i, a in enumerate(points)
@@ -591,6 +605,17 @@ def pins_of(rec: DeviceRec, name: str) -> tuple[str, ...]:
     return tuple(pins)
 
 
+def commons_of(rec: DeviceRec, name: str) -> tuple[str, ...]:
+    """Return the pins that the type states as the common of input *name* of *rec*.
+
+    An input of two pins measures against its second pin, and an input in a
+    `Group` against the common of the group. For any other input the type
+    states no common, and the result is empty.
+    """
+    stated = tuple(pin.name for pin in rec.parts[name].pins[1:])
+    return stated or tuple(x for g in rec.groups.values() if name in g.parts for x in g.common)
+
+
 def points_of(model: Model, rec: DeviceRec, pins: tuple[str, ...]) -> list[int]:
     """Return the points that *pins* of *rec* are on."""
     nodes = [model.collected.pin(rec, pin) for pin in pins]
@@ -745,6 +770,8 @@ def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
 
     A resistor is a load too when different sources feed its two ends.
     The voltage of a Source is what it supplies, so it makes the part no load.
+    An Input with a voltage is no load either, unless something states its
+    draw. `inputs()` returns it.
     They come in declaration order. A device's Bus draws come after its
     parts. A part's draw is the first one that the drawing, the device type
     or the part class states for it. The voltages across a Bus draw are the
@@ -766,7 +793,7 @@ def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
             elif (
                 not isinstance(part, Load)
                 and draw is None
-                and (not own or isinstance(part, Source))
+                and (not own or isinstance(part, Source | Input))
             ):
                 continue
             pins = pins_of(rec, name)
@@ -789,4 +816,28 @@ def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
             each = () if carrier is None else across(model, fed, carrier[0], pins_of(*carrier))
             amps = None if draw is None else current(draw, lone(each))
             found.append(LoadVolts(rec, name, (), each, draw, amps, bus))
+    return found
+
+
+def inputs(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
+    """Return each Input part with each voltage that it can get between its first pin and a common.
+
+    When the type states no common (`commons_of()`), the other pins of
+    `pins_of()` stand in for it. No voltage between two commons counts,
+    because the input doesn't get it.
+    """
+    found = []
+    for rec in model.project.devices:
+        for name, part in rec.parts.items():
+            if not isinstance(part, Input):
+                continue
+            pin, *others = pins_of(rec, name)
+            commons = commons_of(rec, name) or tuple(others)
+            # Two commons can give the same voltage from the same supply. It is kept once.
+            each: dict[Across, Across] = {}
+            for common in commons:
+                for x in across(model, fed, rec, (pin, common)):
+                    same = replace(x, spots=frozenset())
+                    each[same] = replace(x, spots=x.spots | each.get(same, x).spots)
+            found.append(LoadVolts(rec, name, (pin, *commons), tuple(each.values()), None, None))
     return found

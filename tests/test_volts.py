@@ -1271,9 +1271,8 @@ def test_a_load_that_holds_none_of_the_voltages_it_can_get_is_one_error(tmp_path
 
 
 CHOICE = (
-    "if contacts switch it to that voltage on purpose, such as for a brake or a low heat, leave "
-    "it as it is; if H1 must take both, {both}; otherwise change the wiring so that H1 gets only "
-    "120 VAC"
+    "if contacts switch it to that voltage on purpose, leave it as it is; if H1 must take both, "
+    "{both}; otherwise change the wiring so that H1 gets only 120 VAC"
 )
 
 

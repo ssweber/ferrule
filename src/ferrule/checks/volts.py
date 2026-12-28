@@ -1,4 +1,4 @@
-"""The checks of voltage: a load across a voltage not its own, and a supply whose loads go unchecked."""
+"""The checks of voltage: a part across a voltage not its own, and a supply whose loads go unchecked."""
 
 from __future__ import annotations
 
@@ -25,6 +25,9 @@ def volts_mismatch(model: Model) -> list[Finding]:
     A range holds any voltage inside it, and "vac/dc" holds AC and DC. A
     part with a tolerance must hold the whole swing of its supply (`holds()`).
     A part whose voltage the build can't tell, as behind a resistor, is not reported.
+
+    A part is a load, or an input such as a PLC's. An input gets the voltage
+    between its pin and its common, whichever of the two is the plus.
 
     Two supplies can feed one part through different contacts. When the part
     holds none of the voltages, it gets one error that names them all. When
@@ -78,7 +81,7 @@ def volts_mismatch(model: Model) -> list[Finding]:
     names = class_names(model)
     lines = voltages(model).lines
     guessed = lines.keys() - voltages(model).three_phase
-    for load, unknown_from in zip(voltages(model).loads, untold(model), strict=True):
+    for load, unknown_from in zip(voltages(model).checked, untold(model), strict=True):
         if not load.each or not dropped.isdisjoint(points_of(model, load.rec, load.pins)):
             continue
         rec = load.rec
@@ -144,8 +147,7 @@ def volts_mismatch(model: Model) -> list[Finding]:
                     else "use a part that is built for both"
                 )
                 hint: Words = Hint(
-                    "if contacts switch it to that voltage on purpose, such as for a brake or a low "
-                    "heat, leave it as it is; if ",
+                    "if contacts switch it to that voltage on purpose, leave it as it is; if ",
                     code,
                     f" must take both, {both}; otherwise change the wiring so that ",
                     code,

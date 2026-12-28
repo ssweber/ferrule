@@ -13,7 +13,7 @@ from ferrule.parts import Capacitance, Input, Load, Part, Resistance, Source, Th
 from ferrule.project import DeviceRec, part_name, py_name
 from ferrule.quantities import Signal, UnreadSignal, Unusable, Value
 from ferrule.view import Circuit, through_poles
-from ferrule.volts import voltages
+from ferrule.volts import commons_of, voltages
 
 
 def signal_mismatch(model: Model) -> list[Finding]:
@@ -113,19 +113,15 @@ def _shunted(model: Model, rec: DeviceRec, name: str, points: Collection[int]) -
     return False
 
 
-def _commons(rec: DeviceRec, name: str) -> list[str]:
+def _commons(rec: DeviceRec, name: str) -> Collection[str]:
     """Return the pins of *rec* that can be the common of input *name*.
 
-    An input of two pins measures against its second pin, and an input in a
-    `Group` against the common of the group. For any other input the type
-    states no common. Each pin of the device then counts, except an earth pin,
-    another input that reads a signal, and a pin that is on the + side: that
-    of a load without the Return function, of a source that is no minus, or
-    of a `Through` part.
+    They are the pins of `commons_of()`. When the type states no common,
+    each pin of the device counts, except an earth pin, another input that
+    reads a signal, and a pin that is on the + side: that of a load without
+    the Return function, of a source that is no minus, or of a `Through` part.
     """
-    stated = [pin.name for pin in rec.parts[name].pins[1:]]
-    stated = stated or [x for g in rec.groups.values() if name in g.parts for x in g.common]
-    if stated:
+    if stated := commons_of(rec, name):
         return stated
     others = {pin for pin, each in rec.pins.items() if each.function == "Earth"}
     for other, part in rec.parts.items():

@@ -952,7 +952,9 @@ class PlcModule(Device):
     The type has no pins of its own. A part class lists them with the
     primitives:
 
-    - A digital input is `Input("X1")`, in a `Group` with its common.
+    - A digital input is `Input("X1", volts="24vdc")`, in a `Group` with its
+      common. `volts=` is the voltage or the range from the datasheet, and
+      an input on another voltage is a `volts-mismatch`.
     - A digital output is `Through(common, "Y1")`, in a `Group` with its
       common. A transistor output adds `Reference(common, other)`, where
       *other* is the other side of the output's supply. `plus=` names the one

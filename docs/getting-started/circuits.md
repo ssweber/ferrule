@@ -161,3 +161,5 @@ with Sheet("Oven"):
 ![The Oven sheet, with the supply of the controller, its contact in the row of the contactor, and its ground](../images/circuits-controller.svg)
 
 A device with more pins has one part for each job: its supply, a contact, its ground. `default=True` marks the part that the bare name means, so `load(oven_control)` lands on `supply`. A row names the other parts. The box symbol has no ground pin, so the ground wire has a row of its own.
+
+A pin that reads a signal, such as one of a PLC card, is an `Input` in a `Group` with its common: `run = Input("5", volts="12..24vdc")`, `com = Pin("6")` and `inputs = Group("run", common="6")`. All three come from `ferrule.parts`. `volts=` is the voltage or the range that the input is made for. The build compares it with the voltage of the supply that the two pins are on.

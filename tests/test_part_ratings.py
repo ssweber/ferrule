@@ -219,6 +219,7 @@ def test_tumbler_lists_the_ratings_of_its_part_classes() -> None:
                 (r.parts, r.kind, r.quantity, r.keyword, r.part_class)
             )
     outputs = tuple(f"y[{n}]" for n in range(1, 7))
+    inputs = Voltage(21.6, 26.4, ac=False, dc=True)
     pair = ("pos", "neg")
     assert ratings == {
         "AI2": {(("logic",), "draw", Amps(0.025), None, AD + "C0_04THM")},
@@ -226,6 +227,7 @@ def test_tumbler_lists_the_ratings_of_its_part_classes() -> None:
             (("logic",), "draw", Amps(0.12), None, AD + "C0_10DD2E_D"),
             (outputs, "rating", Amps(0.1), "per_point", AD + "C0_10DD2E_D"),
             (outputs, "rating", Amps(0.6), "per_common", AD + "C0_10DD2E_D"),
+            *(((f"x[{n}]",), "volts", inputs, None, AD + "C0_10DD2E_D") for n in range(1, 9)),
         },
         "PWS1": {
             (pair, "rating", Amps(5), "amps", AD + "PSR_24_120_3"),

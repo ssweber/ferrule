@@ -32,6 +32,7 @@ from ferrule.quantities import (
     quantity,
     shown,
     signal,
+    voltage,
     written_at,
 )
 from ferrule.quantities import tolerance as read_tolerance
@@ -428,10 +429,12 @@ class Part(Declared):
     `stated` maps "draw" or "rating" to the quantity that the type writes on
     the part. `at` is the line that writes it. A Load takes `draw=`, and a
     Through part takes `rating=` and `draw=`. An Input, a Source and a
-    Through part take `signal=`, kept under "signal". `declared` is the line that
-    makes the part, in the device type. `owner` is the device type whose own
-    `define()` made the part (`DEFINING`), or the class whose body holds it.
-    It is None for a part made anywhere else.
+    Through part take `signal=`, kept under "signal". An Input takes `volts=`,
+    kept under "volts". A Load and an Input take `tolerance=`, kept under
+    "tolerance". `declared` is the line that makes the part, in the device
+    type. `owner` is the device type whose own `define()` made the part
+    (`DEFINING`), or the class whose body holds it. It is None for a part made
+    anywhere else.
 
     `address` is the PLC address of a channel, which an Input, a Through or
     a Source part may state with `address=`, such as
@@ -922,6 +925,15 @@ class Input(_Ends):
     unit: `Input("CH1", signal="0..20ma")`. The text reads as a voltage
     does, with ma or vdc for the unit. The `signal-mismatch` check compares
     it with the output that a row connects to the first pin.
+
+    `volts=` is the voltage that the input is made for, from its datasheet:
+    `Input("X1", volts="21.6..26.4vdc")`. "24vac/dc" accepts AC and DC. The
+    `volts-mismatch` check compares it with the voltage between the first pin
+    and the common. The common is the second pin of the input, or the
+    `common=` of its `Group`. Without either one, it is a `Return` pin that
+    no part of the device has. An input with none of the three is not
+    checked. Either of the two pins may be the plus. `tolerance=` works as
+    on a `Load`.
     """
 
     role = "Input"
@@ -935,10 +947,16 @@ class Input(_Ends):
         confirmed: bool = True,
         address: str | None = None,
         signal: str | None = None,
+        volts: str | None = None,
+        tolerance: float | tuple[float, float] | TableTolerance | None = None,
     ) -> None:
         super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
         self._address(address)
         self._signal(signal)
+        if volts is not None:
+            self._read("volts", voltage("volts", volts))
+        if tolerance is not None:
+            self._read("tolerance", read_tolerance("tolerance", tolerance))
 
 
 class Source(_Ends):
