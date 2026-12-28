@@ -29,9 +29,10 @@ from ferrule.checks.grounding import (
 from ferrule.checks.headers import bank_for_each, chained_or, or_jumpers
 from ferrule.checks.strips import open_mates
 from ferrule.collected import Connection
-from ferrule.connect import groups, side_code, side_text
+from ferrule.connect import side_code, side_text
 from ferrule.feeders import Past, supply_of
 from ferrule.findings import Finding, Where, finding, site
+from ferrule.groups import groups
 from ferrule.hints import Code, Hint, Words, code_list, spread
 from ferrule.markings import NOTE_HINT
 from ferrule.mount import pair

@@ -8,10 +8,10 @@ from dataclasses import dataclass
 
 from ferrule.bonds import is_bond
 from ferrule.checks._common import connection_at, joined, shorted, source_text, target_at
-from ferrule.connect import groups
 from ferrule.currents import net_in
 from ferrule.feeders import supply_of
 from ferrule.findings import Finding, Level, Where, finding, site
+from ferrule.groups import groups
 from ferrule.hints import Code, Hint, Words, spread
 from ferrule.opened import paths_in
 from ferrule.parts import Load, Part, Source, Through, own_power

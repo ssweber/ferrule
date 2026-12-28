@@ -13,9 +13,9 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from ferrule.connect import groups
 from ferrule.data import with_tolerances
 from ferrule.findings import Where
+from ferrule.groups import groups
 from ferrule.parts import Load, Part, Through
 from ferrule.project import py_name
 from ferrule.quantities import Value

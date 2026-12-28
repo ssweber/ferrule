@@ -155,7 +155,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, TypeAlias
 
-from ferrule.connect import groups
+from ferrule.groups import groups
 from ferrule.movers import moved_in_panel
 from ferrule.parts import Contact, Through
 from ferrule.project import name_order

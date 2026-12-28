@@ -10,9 +10,10 @@ from ferrule.bonds import groundable
 from ferrule.checks._common import connection_at, joined, sources_at
 from ferrule.checks.grounding import ONE_LINE, lines_to_ground, shorts_on_earth
 from ferrule.checks.series import meeting, not_fed
-from ferrule.connect import groups, side_code
+from ferrule.connect import side_code
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.grammar import ground_hint
+from ferrule.groups import groups
 from ferrule.hints import Code, Hint, Words
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, Element, name_order, part_name

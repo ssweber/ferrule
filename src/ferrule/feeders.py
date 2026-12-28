@@ -57,7 +57,8 @@ from typing import Literal
 
 from ferrule.bonds import is_bond
 from ferrule.collected import Collected, Connection, Node
-from ferrule.connect import groups, side_name
+from ferrule.connect import side_name
+from ferrule.groups import groups
 from ferrule.movers import coil_of, moved_in_panel, throw_of, trips
 from ferrule.parts import Contact, Through
 from ferrule.project import DeviceRec, RecordedProject, name_order

@@ -18,7 +18,8 @@ from texts import without_ratings
 
 import ferrule
 from ferrule.built import BuiltProject
-from ferrule.connect import collect, groups
+from ferrule.connect import collect
+from ferrule.groups import groups
 from ferrule.lock import read_lock
 from ferrule.resolve import resolve
 

@@ -8,8 +8,8 @@ from itertools import combinations, product
 from ferrule.bonds import groundable
 from ferrule.checks._common import sources_at
 from ferrule.collected import Connection
-from ferrule.connect import groups
 from ferrule.declare import Rail
+from ferrule.groups import groups
 from ferrule.parts import Source
 from ferrule.resolve import Bond, Model
 

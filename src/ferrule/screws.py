@@ -14,7 +14,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 
 from ferrule.collected import JOINING, Collected, Connection, Node, Ret
-from ferrule.connect import groups
+from ferrule.groups import groups
 from ferrule.parts import Pin, Through
 from ferrule.project import DeviceRec, Element
 

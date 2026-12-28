@@ -7,7 +7,7 @@ brings no source to the place that it starts from.
 from __future__ import annotations
 
 from ferrule.collected import Collected, Connection, Node
-from ferrule.connect import groups
+from ferrule.groups import groups
 
 
 def is_bond(collected: Collected, c: Connection) -> bool:

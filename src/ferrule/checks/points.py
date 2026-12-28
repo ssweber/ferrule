@@ -25,9 +25,9 @@ from ferrule.checks.grounding import (
     shorts_on_earth,
 )
 from ferrule.collected import Connection, Node
-from ferrule.connect import groups
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.grammar import code_of
+from ferrule.groups import groups
 from ferrule.hints import Code, Hint, Words
 from ferrule.parts import Through
 from ferrule.project import (

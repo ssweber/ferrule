@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import math
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from itertools import groupby, zip_longest
 from typing import Any
@@ -49,6 +49,7 @@ from ferrule.details import Details, LineValues, Value
 from ferrule.device import contact_names, meant_load
 from ferrule.findings import Frame, Level, Where, count, finding, site
 from ferrule.grammar import And, Or, code_of, elements
+from ferrule.groups import groups
 from ferrule.hints import Code, Hint, Words, code_list, spread
 from ferrule.ids import (
     BankId,
@@ -2096,24 +2097,6 @@ def side_code(rec: DeviceRec, part: str, nc: bool) -> Code:
     """Return one side of the Through part *part* of *rec*, as `side_name` writes it, in code."""
     whole = len(rec.parts) == 1 and rec.named_on is None and len(rec.names) < 2
     return Code("~" if nc else "", rec.code if whole else rec.part_code(part))
-
-
-def groups(links: Sequence[tuple[int, int]]) -> Callable[[int], int]:
-    """Return a function that maps a node to the first node of the group that *links* join."""
-    parent: dict[int, int] = {}
-
-    def find(node: int) -> int:
-        parent.setdefault(node, node)
-        while parent[node] != node:
-            parent[node] = parent[parent[node]]
-            node = parent[node]
-        return node
-
-    for a, b in links:
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[max(ra, rb)] = min(ra, rb)
-    return find
 
 
 def _count(n: int, word: str) -> str:

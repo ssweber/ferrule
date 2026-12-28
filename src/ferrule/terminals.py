@@ -78,7 +78,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
-from ferrule.connect import groups
+from ferrule.groups import groups
 from ferrule.ids import BankId, CoreId, TerminalId
 from ferrule.project import DeviceRec, Element
 

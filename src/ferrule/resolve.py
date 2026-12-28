@@ -48,7 +48,7 @@ the wires back on their screws. The steps:
    group's joins are left out and the model lists it in `apart`, for a
    check to report. Source pins that `Joins` put in one group, such as the
    two + screws of a supply, are one source. Every step puts them in one
-   group from the start (`_UnionFind`), so every step sees them as one
+   group from the start (`UnionFind`), so every step sees them as one
    point. Only the wire list keeps each wire on the screw that its row
    names. A plus pin and a minus pin are never one source.
 5. Returns. The steps above read no `ret=`, and no `ret=` removes a
@@ -101,6 +101,7 @@ from ferrule.collected import DRAWN, JOINING, Collected, Connection, Label, Node
 from ferrule.connect import run_connections
 from ferrule.feeders import Feeders, Joint, Parallel, Past, Side, may_share
 from ferrule.findings import Where
+from ferrule.groups import UnionFind, name_at, point_at
 from ferrule.ids import NodeId, PinId, keyable
 from ferrule.lock import Lock, counted
 from ferrule.parts import Contact, is_contact_set
@@ -659,37 +660,6 @@ def resolve(project: RecordedProject, collected: Collected, lock: Lock) -> Model
     return _Resolver(project, without_screws(collected), lock).run()
 
 
-class _UnionFind:
-    """Groups of nodes.
-
-    *joined* maps each Source pin that a device joins inside to the first pin
-    of its group (`_same_sources`). Every new grouping starts with those pins
-    together. The argument has no default, so no grouping can leave out the
-    joined screws of a supply by mistake.
-    """
-
-    def __init__(self, size: int, joined: Mapping[int, int]) -> None:
-        self.parent = list(range(size))
-        for pin, first in joined.items():
-            self.union(pin, first)
-
-    def copy(self) -> _UnionFind:
-        new = _UnionFind(0, {})
-        new.parent = list(self.parent)
-        return new
-
-    def find(self, node: int) -> int:
-        while self.parent[node] != node:
-            self.parent[node] = self.parent[self.parent[node]]
-            node = self.parent[node]
-        return node
-
-    def union(self, a: int, b: int) -> None:
-        ra, rb = self.find(a), self.find(b)
-        if ra != rb:
-            self.parent[max(ra, rb)] = min(ra, rb)
-
-
 class _Resolver:
     def __init__(self, project: RecordedProject, screws: Screws, lock: Lock) -> None:
         collected = screws.plain
@@ -730,7 +700,7 @@ class _Resolver:
         self.printed = printed_pins(collected)
         self.lock_nodes = {key: self.printed.get(key) for key in lock.numbers}
         # Every tie is closed here, once, before any step judges a pin or a ret=.
-        self.closed = self._united([c for c in collected.connections if c.kind in _TIES])
+        self.closed = UnionFind(self.joined, [c for c in collected.connections if c.kind in _TIES])
         self.groups = _closed(collected, self.closed)
 
     def run(self) -> Model:
@@ -746,7 +716,7 @@ class _Resolver:
         standing = self._land(standing, groups)
         standing = self._stand_joins(standing, groups)
         standing = self._keep_names(standing)
-        uf = self._united([c for c in standing if not is_bond(col, c)])
+        uf = UnionFind(self.joined, [c for c in standing if not is_bond(col, c)])
         drawn = self._drawn(standing, uf)
         wires_by_root, wire_list, wire_of = self._wires(drawn, run_pins, uf)
         bonded = {uf.find(n) for c in standing if is_bond(col, c) for n in (c.a, c.b)}
@@ -835,7 +805,7 @@ class _Resolver:
         """
         col = self.col
         drawn = [c for c in col.connections if c.kind in DRAWN and not is_bond(col, c)]
-        body = self._united([c for c in drawn if JOINING[c.kind] == "tie"])
+        body = UnionFind(self.joined, [c for c in drawn if JOINING[c.kind] == "tie"])
         self.feeders = Feeders(self.project, col)
         loads: dict[int, list[Connection]] = {}
         ors: dict[int, list[Connection]] = {}
@@ -859,7 +829,7 @@ class _Resolver:
         drawn = [c for c in drawn if id(c) not in out]
         rows = [c for c in drawn if c.line and c.b not in col.terminals]
         rest = [c for c in drawn if not c.line]
-        point = self._united(rest)
+        point = UnionFind(self.joined, rest)
         starts = self._starts(rest)
         circuit, inside = self._joined_starts(rest, point, starts)
         own = self._own_starts(rows, rest, point, starts)
@@ -887,7 +857,7 @@ class _Resolver:
         if self.meets:
             self._leave_out({id(c) for meet in self.meets for c in meet.rows})
 
-    def _supplies(self, body: _UnionFind) -> None:
+    def _supplies(self, body: UnionFind) -> None:
         """Fill `supplies_meet` from `Feeders.supplies`, for each place where every row stands.
 
         The check `wrong-test-output` reports test outputs at an input of their own relay.
@@ -907,9 +877,9 @@ class _Resolver:
         self,
         drawn: list[Connection],
         rest: list[Connection],
-        first: _UnionFind,
+        first: UnionFind,
         ways: list[_Way],
-    ) -> tuple[list[int], _UnionFind]:
+    ) -> tuple[list[int], UnionFind]:
         """Judge the rows that bring a circuit to a terminal.
 
         Return the terminals that the rows which stand land on, and the
@@ -940,14 +910,14 @@ class _Resolver:
         # An `Or` that joins two terminals is a drawn parallel, so it does not make them
         # one place.
         links = [c for c in rest if c.kind != "or" and c.a in terminals and c.b in terminals]
-        place = self._united(links)
+        place = UnionFind(self.joined, links)
         landed: dict[int, list[Connection]] = {}
         for c in drawn:
             if c.b in terminals:
                 landed.setdefault(place.find(c.b), []).append(c)
         ors = [c for c in rest if self._or_at_terminal(c)]
 
-        def join(circuit: _UnionFind, passed: Set[int], left: Set[int]) -> None:
+        def join(circuit: UnionFind, passed: Set[int], left: Set[int]) -> None:
             for at in passed:
                 for c in landed[at]:
                     circuit.union(c.a, at)
@@ -1054,8 +1024,8 @@ class _Resolver:
     def _paths(
         self,
         rows: list[Connection],
-        first: _UnionFind,
-        joined: _UnionFind,
+        first: UnionFind,
+        joined: UnionFind,
         ways: list[_Way],
         parallel: Parallel,
     ) -> PathsMeet | None:
@@ -1119,7 +1089,7 @@ class _Resolver:
         each = not more and all(any(way.solid for way in path) for path in paths)
         outputs = parallel.apart and each
         pins = [way.to for way in ways if joined.find(way.to) == wire]
-        name = self._point_name(joined, [wire], pins)
+        name = name_at(point_at(self.col, joined, [wire], pins))
         nodes = [self.nodes[n] for n in pins or [wire]]
         begin = min(nodes, key=lambda n: (n.text != name, n.kind != "rail", n.key)).index
         return PathsMeet(tuple(rows), name, begin, frozenset(paths), more, outputs)
@@ -1167,7 +1137,7 @@ class _Resolver:
         return len(used) == len(rows)
 
     def _own_starts(
-        self, rows: list[Connection], rest: list[Connection], point: _UnionFind, starts: set[int]
+        self, rows: list[Connection], rest: list[Connection], point: UnionFind, starts: set[int]
     ) -> dict[int, int]:
         """Return the first start on each point that has one, by the node that stands for the point.
 
@@ -1184,7 +1154,7 @@ class _Resolver:
         return own
 
     def _places(
-        self, rows: list[Connection], point: _UnionFind, body: _UnionFind, own: dict[int, int]
+        self, rows: list[Connection], point: UnionFind, body: UnionFind, own: dict[int, int]
     ) -> list[tuple[list[Connection], frozenset[int]]]:
         """Return the line-side rows that land on each place, with the pins of the place.
 
@@ -1203,7 +1173,7 @@ class _Resolver:
     def _leave_out(self, out: set[int]) -> None:
         """Drop the rows in *out*, and mark the pins that lose a connection as covered."""
         self.kept = [c for c in self.col.connections if id(c) not in out]
-        tied = self._united([c for c in self.kept if _inside(c)])
+        tied = UnionFind(self.joined, [c for c in self.kept if _inside(c)])
         ends = {n for meet in self.meets for n in meet.ends}
         lost = {tied.find(c.b) for meet in self.meets for c in meet.rows}
         self.unresolved.update(
@@ -1224,8 +1194,8 @@ class _Resolver:
         """
         col = self.col
         inside = [c for c in col.connections if _inside(c)]
-        tied = self._united(inside)
-        whole = self._united([*rest, *inside])
+        tied = UnionFind(self.joined, inside)
+        whole = UnionFind(self.joined, [*rest, *inside])
         poles = [(a, b) for a, b in col.poles if whole.find(a) != whole.find(b)]
         starts = {n.index for n in self.nodes if n.source or n.kind == "supply"}
         reached = {n for c in col.connections if not _inside(c) for n in (c.a, c.b)}
@@ -1243,8 +1213,8 @@ class _Resolver:
         return starts
 
     def _joined_starts(
-        self, rest: list[Connection], point: _UnionFind, starts: set[int]
-    ) -> tuple[_UnionFind, dict[int, list[int]]]:
+        self, rest: list[Connection], point: UnionFind, starts: set[int]
+    ) -> tuple[UnionFind, dict[int, list[int]]]:
         """Return the circuits, and the starts that a `Joins` alone would bring to each pin.
 
         The circuits leave out the wires of an `Or` at a terminal. `_terminals` adds them.
@@ -1254,7 +1224,7 @@ class _Resolver:
         it on the point of the other pins of its group.
         """
         col = self.col
-        circuit = self._united([c for c in rest if not self._or_at_terminal(c)])
+        circuit = UnionFind(self.joined, [c for c in rest if not self._or_at_terminal(c)])
         drawn = {n for c in rest for n in (c.a, c.b)}
         reached = {n for c in col.connections if c.kind != "join" for n in (c.a, c.b)}
         inside: dict[int, list[int]] = {}
@@ -1330,7 +1300,7 @@ class _Resolver:
         because that place may be live.
         """
         rows = [c for c in self.kept if c.decl is None and not is_bond(self.col, c)]
-        uf = self._united([*rows, *(ret.connection for ret in self.col.rets)])
+        uf = UnionFind(self.joined, [*rows, *(ret.connection for ret in self.col.rets)])
         for n in self.nodes:
             if n.supply_of is not None:
                 uf.union(n.index, n.supply_of)
@@ -1379,7 +1349,7 @@ class _Resolver:
 
     def _groups(
         self, pin: int, claims: list[Claim], contested: set[int], galvanic: list[Connection]
-    ) -> tuple[dict[int, list[Claim]], _UnionFind]:
+    ) -> tuple[dict[int, list[Claim]], UnionFind]:
         """Return the claims on *pin* grouped by the point that the evidence puts their far end on.
 
         The evidence is every connection that touches neither *pin* nor a pin
@@ -1390,12 +1360,13 @@ class _Resolver:
             id(c.connection.decl) for other in contested for c in self.claims[other] if c.rank
         }
         group = set(self.tied.get(pin, [pin]))
-        uf = self._united(
+        uf = UnionFind(
+            self.joined,
             [
                 c
                 for c in galvanic
                 if c.a not in group and c.b not in group and id(c.decl) not in barred
-            ]
+            ],
         )
         found: dict[int, list[Claim]] = {}
         for claim in claims:
@@ -1403,7 +1374,7 @@ class _Resolver:
         return found, uf
 
     def _lose(
-        self, pin: int, groups: dict[int, list[Claim]], winners: set[int], uf: _UnionFind
+        self, pin: int, groups: dict[int, list[Claim]], winners: set[int], uf: UnionFind
     ) -> None:
         """Leave out the `.pin()` claims on *pin* outside the *winners* groups, and report them.
 
@@ -1470,7 +1441,7 @@ class _Resolver:
         kind = "linked-apart" if id(decl) in self.runs else "pin-two-points"
         self.conflicts.append(
             Conflict(
-                *(kind, claim.pin, decl, _name_at(at), cause),
+                *(kind, claim.pin, decl, name_at(at), cause),
                 cause_where=where,
                 at=at,
                 named=named,
@@ -1478,9 +1449,7 @@ class _Resolver:
             )
         )
 
-    def _describe(
-        self, uf: _UnionFind, claims: list[Claim], pin: int | None = None
-    ) -> Node | Point:
+    def _describe(self, uf: UnionFind, claims: list[Claim], pin: int | None = None) -> Node | Point:
         """Return what names the point that *claims* put a pin on.
 
         That is a rail or a supply output, else a point that `as` named, else
@@ -1488,26 +1457,7 @@ class _Resolver:
         or a jumper ties puts each on the other's point.
         """
         fars = [c.far for c in claims]
-        return self._point_at(uf, fars, [n for n in fars if n != pin] or fars)
-
-    def _point_name(self, uf: _UnionFind, nodes: list[int], pins: list[int] | None = None) -> str:
-        """Return the name of the point of *nodes*, or the first of *pins* when it has none."""
-        return _name_at(self._point_at(uf, nodes, pins))
-
-    def _point_at(
-        self, uf: _UnionFind, nodes: list[int], pins: list[int] | None = None
-    ) -> Node | Point:
-        """Return what names the point of *nodes*, or the first of *pins* when nothing does."""
-        roots = {uf.find(n) for n in nodes}
-        named = [
-            n for n in self.nodes if n.kind in ("rail", "supply") and uf.find(n.index) in roots
-        ]
-        if named:
-            return min(named, key=lambda n: (n.kind != "rail", n.key))
-        points = [p for p, node in self.col.bound if p.name and uf.find(node) in roots]
-        if points:
-            return min(points, key=lambda p: p.name or "")
-        return min((self.nodes[n] for n in pins or nodes), key=lambda n: n.key)
+        return point_at(self.col, uf, fars, [n for n in fars if n != pin] or fars)
 
     def text(self, node: int) -> str:
         return self.nodes[node].text
@@ -1557,7 +1507,7 @@ class _Resolver:
         """
         others = [c for c in standing if c.kind != "join"]
         points = [c for c in others if not is_bond(self.col, c)]
-        uf = self._united(points)
+        uf = UnionFind(self.joined, points)
         # A cable joins a port's pins to no point, so only a connection puts a pin on one.
         reached = {n for c in points for n in (c.a, c.b)}
         firm = self._firm(points, uf)
@@ -1620,16 +1570,6 @@ class _Resolver:
         assert rec is not None and pin is not None
         return rec.tag, list(rec.pins).index(pin)
 
-    def _united(self, connections: list[Connection]) -> _UnionFind:
-        """Return the groups of nodes that *connections* join.
-
-        The Source pins that a device joins inside are in one group too.
-        """
-        uf = _UnionFind(len(self.nodes), self.joined)
-        for c in connections:
-            uf.union(c.a, c.b)
-        return uf
-
     def _mounted_alone(
         self, standing: list[Connection], spared: Container[int], idle: set[int]
     ) -> tuple[set[int], set[int]]:
@@ -1674,16 +1614,17 @@ class _Resolver:
         """
         col = self.col
         inside = ("mount", "join")
-        uf = self._united([c for c in standing if c.kind in inside])
+        uf = UnionFind(self.joined, [c for c in standing if c.kind in inside])
         mounts = [c for c in standing if c.kind == "mount"]
         mounted_ids = {id(self.nodes[c.b].device) for c in mounts}
-        mounted = self._united(
+        mounted = UnionFind(
+            self.joined,
             [
                 c
                 for c in standing
                 if c.kind == "mount"
                 or (c.kind == "join" and id(self.nodes[c.a].device) in mounted_ids)
-            ]
+            ],
         )
         wired = {uf.find(n) for c in standing if c.kind not in inside for n in (c.a, c.b)}
         wired |= {uf.find(n) for n in col.ports}
@@ -1759,7 +1700,7 @@ class _Resolver:
         return hosts, spare
 
     def _leads_past_hosts(
-        self, uf: _UnionFind, mounts: list[Connection]
+        self, uf: UnionFind, mounts: list[Connection]
     ) -> tuple[set[int], list[tuple[int, int]]]:
         """Return where the mounted devices of *mounts* lead past their hosts.
 
@@ -1817,7 +1758,7 @@ class _Resolver:
         (`_hooked_up`). The build reports the device or its pins.
         """
         col = self.col
-        uf = self._united([c for c in standing if c.kind == "mount"])
+        uf = UnionFind(self.joined, [c for c in standing if c.kind == "mount"])
         wired = {n for c in standing if c.kind not in ("mount", "join") for n in (c.a, c.b)}
         wired |= col.ports | {
             col.pin(decl.device, name) for decl in self.project.pin_decls for name in decl.pins
@@ -1857,7 +1798,7 @@ class _Resolver:
                 return idle
             own = kept
 
-    def _hooked_up(self, ends: set[int], rows: Iterable[Element], uf: _UnionFind) -> set[int]:
+    def _hooked_up(self, ends: set[int], rows: Iterable[Element], uf: UnionFind) -> set[int]:
         """Return the ids of the devices that a row names or that a wire reaches.
 
         *ends* are the pins with a wire, a `.pin()` or a port, and *uf* holds
@@ -1892,7 +1833,7 @@ class _Resolver:
         rec, pin = self.nodes[node].device, self.nodes[node].pin
         return rec is not None and pin is not None and rec.pins[pin].spare
 
-    def _firm(self, connections: list[Connection], uf: _UnionFind) -> set[int]:
+    def _firm(self, connections: list[Connection], uf: UnionFind) -> set[int]:
         """Return the points of *uf* that a row, a `.pin()`, a Source jumper or a crossed jumper is on."""
         return {
             uf.find(c.a)
@@ -1928,8 +1869,8 @@ class _Resolver:
         points = [c for c in base if not is_bond(col, c)]
         reached = {n for c in points for n in (c.a, c.b)}
         joins = [c for group in groups if reached.intersection(group.nodes) for c in group.joins]
-        uf = self._united([*points, *joins])
-        same = self._united([*points, *(c for group in groups for c in group.joins)])
+        uf = UnionFind(self.joined, [*points, *joins])
+        same = UnionFind(self.joined, [*points, *(c for group in groups for c in group.joins)])
         drawn, pinned = self._placings(base)
         # Findings cover these pins before any ret= is judged.
         covered = self.unresolved | {conflict.pin for conflict in self.conflicts}
@@ -2011,7 +1952,7 @@ class _Resolver:
         return drawn, pinned
 
     def _tied_source(
-        self, tied: list[int], own: list[int], uf: _UnionFind, targets: set[int]
+        self, tied: list[int], own: list[int], uf: UnionFind, targets: set[int]
     ) -> int | None:
         """Return a Source pin among the *tied* pins that some target disagrees with, or None.
 
@@ -2026,7 +1967,7 @@ class _Resolver:
         return min(sources, key=lambda n: self.nodes[n].key)
 
     def _ret_pins(
-        self, rets: list[Ret], own: list[int], pinned: dict[int, list[PinDecl]], uf: _UnionFind
+        self, rets: list[Ret], own: list[int], pinned: dict[int, list[PinDecl]], uf: UnionFind
     ) -> None:
         """Report each `.pin()` on the *own* pins that names another point than *rets* do."""
         decls: dict[int, tuple[PinDecl, int]] = {}
@@ -2045,7 +1986,7 @@ class _Resolver:
                         Conflict(kind, pin, decl, name, "ret", cause_where=where, asked=on)
                     )
 
-    def _ret_conflict(self, rets: list[Ret], uf: _UnionFind, source: int | None) -> None:
+    def _ret_conflict(self, rets: list[Ret], uf: UnionFind, source: int | None) -> None:
         """Note that no wire lands, because *rets* disagree with each other or with *source*."""
         names = [self._ret_name(asked, uf) for asked in self._by_point(rets, uf).values()]
         self.ret_apart.append(
@@ -2062,7 +2003,7 @@ class _Resolver:
         self.unresolved.update(tied)
         self.unresolved.update(self._ret_pin(ret) for ret in rets)
 
-    def _by_point(self, rets: list[Ret], uf: _UnionFind) -> dict[int, list[Ret]]:
+    def _by_point(self, rets: list[Ret], uf: UnionFind) -> dict[int, list[Ret]]:
         """Return *rets* grouped by the point that they name."""
         found: dict[int, list[Ret]] = {}
         for ret in sorted(rets, key=self._ret_key):
@@ -2080,13 +2021,14 @@ class _Resolver:
         row = c.element.where if c.element is not None else c.where
         return self.nodes[c.b].key, self.nodes[c.a].key, _spot(row)
 
-    def _ret_name(self, rets: list[Ret], uf: _UnionFind) -> str:
+    def _ret_name(self, rets: list[Ret], uf: UnionFind) -> str:
         """Return the name of the one point that *rets* name."""
-        return self._point_name(uf, [n for r in rets for n in (r.connection.a, self._ret_pin(r))])
+        nodes = [n for r in rets for n in (r.connection.a, self._ret_pin(r))]
+        return name_at(point_at(self.col, uf, nodes))
 
     # ── wires and points ────────────────────────────────────────────────
 
-    def _drawn(self, standing: list[Connection], uf: _UnionFind) -> list[Connection]:
+    def _drawn(self, standing: list[Connection], uf: UnionFind) -> list[Connection]:
         """Return *standing* with each wire from a named screw back on its screw.
 
         A wire that closes a loop of screws says nothing about points, so the
@@ -2115,7 +2057,7 @@ class _Resolver:
         return drawn
 
     def _wires(
-        self, standing: list[Connection], run_pins: dict[int, tuple[str, ...]], uf: _UnionFind
+        self, standing: list[Connection], run_pins: dict[int, tuple[str, ...]], uf: UnionFind
     ) -> tuple[
         dict[int, int], list[tuple[Connection, Connection | None]], list[tuple[Connection, int]]
     ]:
@@ -2200,7 +2142,7 @@ class _Resolver:
         self,
         standing: list[Connection],
         run_pins: dict[int, tuple[str, ...]],
-        uf: _UnionFind,
+        uf: UnionFind,
         seat: Mapping[int, int],
     ) -> set[int]:
         """Return the ids of the rows and `.pin()`s that the links of a jumpered run make already.
@@ -2214,7 +2156,7 @@ class _Resolver:
         fed = self._link_fed(standing, run_pins)
         found = {id(c): c for c in standing if c.kind in ("row", "pin") and _down(c.b, seat) in fed}
         names: dict[tuple[int, str], int] = {}
-        piece = _UnionFind(len(self.nodes), self.joined)
+        piece = UnionFind(self.joined)
         for c in standing:
             for n in (c.a, c.b):
                 piece.union(n, names.setdefault(self._end(n, uf), n))
@@ -2345,7 +2287,7 @@ class _Resolver:
         lead = self.lead_at.get(self.col.bar(under))
         return under if lead is None else lead
 
-    def _end(self, n: int, uf: _UnionFind) -> tuple[int, str]:
+    def _end(self, n: int, uf: UnionFind) -> tuple[int, str]:
         """Return a key that is the same for two nodes that are one end of a wire.
 
         Supply names with one text on one point are one end.
@@ -2374,7 +2316,7 @@ class _Resolver:
         return fed
 
     def _points(
-        self, uf: _UnionFind, first_wire: dict[int, int], bonded: set[int]
+        self, uf: UnionFind, first_wire: dict[int, int], bonded: set[int]
     ) -> tuple[list[ModelPoint], dict[int, int]]:
         """Return the points, and the point of each node on one.
 
@@ -2574,9 +2516,7 @@ def _same_sources(col: Collected) -> dict[int, int]:
     make one group, whether or not the shared pin is a Source pin.
     """
     joins = [c for c in col.connections if c.kind == "join"]
-    uf = _UnionFind(len(col.nodes), {})
-    for c in joins:
-        uf.union(c.a, c.b)
+    uf = UnionFind({}, joins)
     groups: dict[tuple[int, bool], set[int]] = {}
     for n in {n for c in joins for n in (c.a, c.b)}:
         if col.nodes[n].source:
@@ -2584,7 +2524,7 @@ def _same_sources(col: Collected) -> dict[int, int]:
     return {n: min(same) for same in groups.values() if len(same) > 1 for n in sorted(same)}
 
 
-def _closed(col: Collected, ties: _UnionFind) -> list[_Group]:
+def _closed(col: Collected, ties: UnionFind) -> list[_Group]:
     """Return each group of pins that *ties* connect, with a `Joins` among its ties.
 
     *ties* holds every tie of *col*: mounting, a device's jumper and a
@@ -2621,9 +2561,7 @@ def _tied(ties: list[Connection], joined: Mapping[int, int]) -> dict[int, list[i
     The *joined* Source pins are tied to each other too.
     """
     ends = [(c.a, c.b) for c in ties] + list(joined.items())
-    uf = _UnionFind(max((max(pair) for pair in ends), default=-1) + 1, joined)
-    for a, b in ends:
-        uf.union(a, b)
+    uf = UnionFind(joined, ties)
     groups: dict[int, list[int]] = {}
     for pair in ends:
         for node in pair:
@@ -2692,11 +2630,6 @@ def _name_points(model: Model) -> None:
                 model.highest_used = highest
 
 
-def _name_at(at: Node | Point) -> str:
-    """Return how findings write *at*, a node or a point with a name."""
-    return at.text if isinstance(at, Node) else at.name or ""
-
-
 def _anchor(model: Model, point: ModelPoint) -> PinId | None:
     """Return the pin that keys the point's number in the lock.
 
@@ -2717,7 +2650,7 @@ def _anchor(model: Model, point: ModelPoint) -> PinId | None:
 
 
 def _spread(
-    uf: _UnionFind, start: set[int], leads: list[tuple[int, int]], ends: set[int]
+    uf: UnionFind, start: set[int], leads: list[tuple[int, int]], ends: set[int]
 ) -> set[int]:
     """Return the groups of *start*, and each group that a lead takes to one of them.
 
