@@ -208,7 +208,6 @@ SAMPLE = set(covering([(drawing, kind(name)) for drawing, name, _ in FOUND], lon
 # change adds one.
 DOUBLED: dict[tuple[str, str], str] = {
     ("a relay in a socket", "power(P, ret=N) with ret=5"): "bad-item unconnected-pin",
-    ("a relay in a socket", "~PB1 in wire(PB1)"): "no-nc unconnected-pin",
     ("a relay in a socket", "R1.nope in load(R1)"): "unconnected-pin unconnected-pin unknown-part",
     (
         "a relay in a socket",

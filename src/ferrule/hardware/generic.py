@@ -56,10 +56,10 @@ coils of `Reactor` are A1-A2, B1-B2 and C1-C2. `Resistor` and `Capacitor`
 are on 1 and 2, and so is `HeatingElement`, which is a load.
 `Potentiometer` has its ends on 3 and 1 and its wiper on 2.
 
-The leads of `Motor` are T1, T2 and T3, as US makers mark them, and its
-earth is PE. `PowerSupply` takes its input on L and N, or on L1, L2 and
-L3 with `phases=3`. `Transformer` has its primary on H1-H2 and its
-secondary on X1-X2.
+The leads of `Motor` are T1, T2 and T3, as US makers mark them, or T1 and
+T4 with `phases=1`. Its earth is PE. `PowerSupply` takes its input on L and
+N, or on L1, L2 and L3 with `phases=3`. `Transformer` has its primary on
+H1-H2 and its secondary on X1-X2.
 
 A wire passes uncut through the opening (`ferrule.parts.Window`) of
 `CurrentTransformer`, `GroundFaultTransformer`, `CurrentSwitch` and
@@ -418,6 +418,37 @@ class PowerSupply(Device):
             return faces
         west = " ".join(pin.name for pin in part.pins)
         return Faces(north=faces.north, south=faces.south, east=faces.east, west=west)
+
+    @staticmethod
+    def check(view: DeviceView) -> list[Finding]:
+        """Report a `phases=` that doesn't fit the pins of the input that a class restates."""
+        supply = view.parts.get("input")
+        fits = 2 if view.options["phases"] == 1 else 3
+        if supply is None or (len(supply.pins) >= 3) == (fits == 3):
+            return []
+        has = f"the input of {view.type} has the pins {' '.join(supply.pins)}"
+        return _wrong_phases(view, has, f"write an input with {fits} pins")
+
+
+def _wrong_phases(view: DeviceView, has: str, fix: str) -> list[Finding]:
+    """Return the finding about a written `phases=` that the part of the class contradicts.
+
+    *has* says what the part has, and *fix* how to change it. The default of
+    `phases` is no statement, so it gets no finding.
+    """
+    if "phases" not in view.stated_by:
+        return []
+    phases = f"phases={view.options['phases']}"
+    drop = "leave phases= out"
+    if view.stated_by["phases"] == "class":
+        drop = f"remove {phases} from the class that fixes it"
+    return [
+        finding(
+            "option-value",
+            site(view.where, f"{phases}, but {has}", "phases="),
+            hint=f"{drop}, or {fix}",
+        )
+    ]
 
 
 class Tap:
@@ -1165,9 +1196,16 @@ class SolidStateRelay(Device):
 
 @dataclass(kw_only=True)
 class Motor(Device):
-    """A three-phase motor, with its leads on T1, T2 and T3 and an optional speed switch (MTR1).
+    """An AC motor, with its leads on T1, T2 and T3 and an optional speed switch (MTR1).
 
-    T1 to T3 are the lead markings that US makers print. The earth is PE,
+    `phases` is the number of phases of the motor. With `phases=3`, the
+    default, its leads are T1, T2 and T3. With `phases=1`, they are T1 and
+    T4, and T4 is a Return pin. So a 120 V motor is wired
+    `with power(L, ret=N): load(MTR1)`, and a 230 V motor
+    `with power(L1, L2): load(MTR1)`. A part class of a single-phase motor
+    is written `class Fan(Motor, phases=1)`.
+
+    T1 to T4 are the lead markings that US makers print. The earth is PE,
     the protective earth. It is not GND, because GND reads like 0 V, which
     the shop never bonds. No cut sheet in the repo shows
     PE yet, so it is marked unconfirmed. A motor whose leads are marked U,
@@ -1179,16 +1217,18 @@ class Motor(Device):
     the "motor" row of the tolerances data file, with its source.
     The speed switch closes when the motor turns, so the windings move it.
 
-    The windings have the symbol "motor_3ph", which says that the motor is
-    three-phase. The ring of the symbol prints `3~`, and the full-load
-    current comes from the NEC table for three-phase motors. A subclass that
-    writes its own windings must write their symbol too: "motor_3ph",
-    "motor_1ph" for a single-phase motor, or "motor" for a DC motor.
+    The symbol of the windings says how many phases the motor has. The ring
+    prints `3~` or `1~`, and the full-load current comes from the NEC table
+    for that number. A subclass that writes its own windings must write their
+    symbol too: "motor_3ph", "motor_1ph" for a single-phase motor, or "motor"
+    for a DC motor. A `phases=` that doesn't fit that symbol is an
+    `option-value` error.
     """
 
     # AutomationDirect's "IronHorse General Purpose AC Motors User Manual", 11th edition,
     # revision D, page 2-14, marks the leads of its three-phase motors T1 to T9, and wires
-    # T1, T2 and T3 to L1, L2 and L3.
+    # T1, T2 and T3 to L1, L2 and L3. Page 2-13 wires its MTR2 single-phase motors with LINE 1 on T1
+    # and LINE 2 on T4, at the low voltage and at the high one.
     # https://cdn.automationdirect.com/static/manuals/ironhorsemanual/ch2.pdf
 
     moves = {"windings": ("speed",)}
@@ -1197,6 +1237,7 @@ class Motor(Device):
         "fla": ("draw", "windings"),
         "volts": ("volts", "windings"),
     }
+    phases: Literal[1, 3] = 3
     speed_switch: Literal["NO"] | None = None
 
     windings = Load(
@@ -1210,8 +1251,28 @@ class Motor(Device):
     )
     earth = Earth("PE", confirmed=False)
 
+    @staticmethod
+    def check(view: DeviceView) -> list[Finding]:
+        """Report a `phases=` that doesn't fit the symbol of the windings that a class restates."""
+        windings = view.parts.get("windings")
+        fits = "motor_1ph" if view.options["phases"] == 1 else "motor_3ph"
+        if windings is None or windings.symbol == fits:
+            return []
+        has = f'the windings of {view.type} have symbol="{windings.symbol}"'
+        return _wrong_phases(view, has, f'write symbol="{fits}" on these windings')
+
     def define(self) -> dict[str, Decl]:
         parts = super().define()
+        # The windings that a subclass restates in its body stay as they are.
+        if self.phases == 1 and parts["windings"] is Motor.windings:
+            parts["windings"] = Load(
+                "T1",
+                Return("T4"),
+                symbol="motor_1ph",
+                default=True,
+                tolerance=tolerance_of("motor"),
+                circuit="power",
+            )
         if self.speed_switch == "NO":
             parts["speed"] = Contact(no=("1", "2"), symbol="speed_switch")
         return parts
@@ -1991,11 +2052,12 @@ class HeatingElement(Device):
     `amps=` for what it draws. An element is resistive, so its watts give a
     current on AC too.
 
-    An element between two lines has one of them in `power()` and the other
-    in `ret=`: `with power(L1, ret=L2): load(HTR1)`. Three elements in delta
-    are three devices, with a row for each: L1 to L2, L2 to L3 and L3 to L1.
-    No source in the repo shows the labels 1 and 2, so they are marked
-    unconfirmed.
+    A row brings an element its two lines: `with power(L1, L2): load(HTR1)`.
+    When only one line goes through a contact, the other one can stand in
+    `ret=`: `with power(L1, ret=L2), wire(TS1): load(HTR1)`. Three elements
+    in delta are three devices, with a row for each: L1 to L2, L2 to L3 and
+    L3 to L1. No source in the repo shows the labels 1 and 2, so they are
+    marked unconfirmed.
     """
 
     resistive = True

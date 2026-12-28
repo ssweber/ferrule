@@ -39,6 +39,27 @@ class OnePhase(Device):
 class DCMotor(OnePhase):
     windings = Load("1", Return("2"), symbol="motor")
 
+class Fan(Motor, phases=1):
+    part = "FAN-1"
+
+class OwnFan(Motor, phases=1):
+    windings = Load("L", Return("N"), symbol="motor_1ph")
+
+class OnePhaseMotor(Motor):
+    windings = Load("L", Return("N"), symbol="motor_1ph")
+
+class WrongFan(Motor, phases=1):
+    windings = Load("U", "V", "W", symbol="motor_3ph")
+
+class Brushed(Motor):
+    windings = Load("A1", Return("A2"), symbol="motor")
+
+class SixLead(Motor):
+    windings = Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor_3ph")
+
+class FixedSixLead(Motor, phases=3):
+    windings = Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor_3ph")
+
 class Rated(Contactor):
     poles = Through(
         ("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"), default=True,
@@ -207,8 +228,18 @@ def test_a_three_phase_motor_reads_its_current_from_table_430_250(
     assert found(built) == []
 
 
-def test_a_single_phase_motor_reads_its_current_from_table_430_248(tmp_path: Path) -> None:
-    devices = 'MTR1 = OnePhase("MTR1", hp=1/2, volts="115vac")'
+@pytest.mark.parametrize(
+    "declared",
+    [
+        'OnePhase("MTR1", hp=1/2, volts="115vac")',
+        'Motor("MTR1", hp=1/2, volts="115vac", phases=1).pin(Earth, Rail.earth("PE"))',
+        'Fan("MTR1", hp=1/2, volts="115vac").pin(Earth, Rail.earth("PE"))',
+    ],
+)
+def test_a_single_phase_motor_reads_its_current_from_table_430_248(
+    tmp_path: Path, declared: str
+) -> None:
+    devices = f"MTR1 = {declared}"
     built = build(tmp_path, devices, "with power(UL, ret=UN): load(MTR1)")
     found_motor = motor(built)
     assert (found_motor.phases, found_motor.flc) == (1, 9.8)
@@ -216,6 +247,41 @@ def test_a_single_phase_motor_reads_its_current_from_table_430_248(tmp_path: Pat
         "NFPA, NFPA 70, National Electrical Code, 2026 edition, "
         "Table 430.248, viewer page 414, printed page 70-411"
     )
+
+
+WINDINGS = 'phases=1, but the windings of {} have symbol="{}"'
+
+
+@pytest.mark.parametrize(
+    ("declared", "messages"),
+    [
+        ('SixLead("MTR1", phases=1)', [WINDINGS.format("SixLead", "motor_3ph")]),
+        ('Brushed("MTR1", phases=1)', [WINDINGS.format("Brushed", "motor")]),
+        ('FixedSixLead("MTR1", phases=1)', ["phases=1 is not allowed: FixedSixLead allows 3"]),
+        ('Fan("MTR1", phases=3)', ["phases=3 is not allowed: Fan allows 1"]),
+        (
+            'OnePhaseMotor("MTR1", phases=3)',
+            ['phases=3, but the windings of OnePhaseMotor have symbol="motor_1ph"'],
+        ),
+        ('WrongFan("MTR1")', [WINDINGS.format("WrongFan", "motor_3ph")]),
+        ('OnePhaseMotor("MTR1")', []),
+        ('SixLead("MTR1", phases=3)', []),
+        ('OwnFan("MTR1", phases=1)', []),
+        ('SixLead("MTR1")', []),
+        ('Brushed("MTR1")', []),
+    ],
+)
+def test_a_motor_never_takes_phases_that_its_windings_dont_have(
+    tmp_path: Path, declared: str, messages: list[str]
+) -> None:
+    built = build(tmp_path, f"MTR1 = {declared}", "with power(L1): ...")
+    found = [f for f in built.findings if f.code == "option-value"]
+    assert [f.message for f in found] == messages
+    # The hint names the class line when the class wrote the number.
+    if declared.startswith("WrongFan"):
+        assert found[0].hint == (
+            'remove phases=1 from the class that fixes it, or write symbol="motor_1ph" on these windings'
+        )
 
 
 @pytest.mark.parametrize(

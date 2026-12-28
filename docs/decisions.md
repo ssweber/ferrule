@@ -36,7 +36,7 @@ To change a ruling, ask Sam, and change the line here in the same pull request.
 
 - **ferrule computes, and a person or an agent picks the part.** Types are generic. A maker's part is a subclass that anybody can write, and the classes in `ferrule.hardware.automationdirect` have no special treatment. No check names a part.
 - **A part's facts stand in its class.** There is no parts file. The source of a rating is a comment beside it.
-- **A motor says how many phases it has**, with the symbol that its type states. ferrule never works it out from the wiring, because a single-phase motor with two speeds has three leads too. The ring of the symbol and the NEC table for its current both follow what the motor says. A motor whose symbol states no phases gets no current from the table.
+- **A motor says how many phases it has**, with `phases=` on a `Motor`, or with the symbol that its type states. ferrule never works it out from the wiring, because a single-phase motor with two speeds has three leads too. The ring of the symbol and the NEC table for its current both follow what the motor says. A motor whose symbol states no phases gets no current from the table.
 - **Types compose small primitives**, one or two levels deep and never over three. A type takes no keyword for each variant.
 - **`labels` is a dict.** A string in the order of the pins would hide two labels that are swapped, and no check could tell.
 - **An IO-Link sensor is a plain 3-wire or 4-wire sensor.** It gets no type of its own.

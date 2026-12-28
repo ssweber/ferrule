@@ -185,7 +185,7 @@ def test_the_concepts_page_shows_what_print_shows(
 
 
 def test_the_motor_type_of_the_concepts_page_gets_the_current_of_a_winding(tmp_path: Path) -> None:
-    own, six, *_ = (x for x in blocks(CONCEPTS, "python") if "(Device)" in x or "(Motor)" in x)
+    own, six, *_ = (x for x in blocks(CONCEPTS, "python") if "(Device)" in x or "(Motor" in x)
     text = f"""from ferrule import *
 from ferrule.hardware.generic import *
 {own.split("with machine")[0]}

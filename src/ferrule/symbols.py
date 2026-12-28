@@ -338,6 +338,11 @@ class Entry:
     `outputs` is how many outputs the symbol has a place for when its part
     has a `Return` pin, such as the one wiper of a potentiometer. A part with
     any other number of outputs there is drawn as a plain box.
+
+    `across` draws one body over all the lines, for a symbol that `draw`
+    repeats on each line. The part is a load with one end on each line, such
+    as a heating element on L1 and L2. A load whose symbol has `per_line` and
+    no `across` is drawn as a plain box there.
     """
 
     draw: Draw
@@ -348,6 +353,7 @@ class Entry:
     through: Draw | None = None
     partial: bool = False
     outputs: int = 0
+    across: Draw | None = None
 
 
 @cache
@@ -361,6 +367,7 @@ def symbol(
     through: bool = False,
     terminals: Terminals | None = None,
     loop: int | None = None,
+    ends: bool = False,
 ) -> Symbol:
     """Return symbol *name* on *lines* lines, in its own coordinates, from the set that *style* names.
 
@@ -375,7 +382,9 @@ def symbol(
     transformer or a potentiometer, draws a lead only there. None stands for
     every pin. No other symbol reads it. *loop* is the number of the one line that a
     sensor's window goes around. The other lines run straight past, and None
-    puts the window around every line.
+    puts the window around every line. *ends* is True for a part where two
+    lines or more end, such as a coil on L1 and L2. The symbol then has one
+    body over the lines (`Entry.across`), and no lead on its right.
 
     The slots stand where *labels* says, whatever `style.labels` holds.
     `ferrule.grid` passes `style.labels`.
@@ -384,6 +393,8 @@ def symbol(
         style = replace(style, labels=labels)
     found = entry(name, style.symbol_set)
     draw = (found.through or found.draw) if through else found.draw
+    if ends and found.per_line:
+        draw = found.across or _BOX.draw
     drawing = draw(max(lines, 1) if loop is None else 1, nc and found.nc, style)
     if loop is not None:
         ys, w = line_ys(lines, style), drawing.width
@@ -391,7 +402,9 @@ def symbol(
         around = [move(shape, 0, ys[loop]) for shape in drawing.shapes]
         drawing = finish([*straight, *around], w, line_pins(ys, w), style)
     # The build names no pin of a part when the row has a mistake there. Every lead stays then.
-    if found.partial and terminals:
+    # A thermocouple has its only leads on its right, and `through` moves them to its left.
+    ends = ends and any(pin.name == "in" for pin in drawing.pins)
+    if (found.partial or ends) and terminals:
         drawing = _without_leads(drawing, terminals, style)
     return _symbol(drawing, plugs, style, terminals)
 
@@ -1740,6 +1753,23 @@ def _element(word: str) -> Pole:
     return pole
 
 
+def _element_across(word: str) -> Draw:
+    """Return a US resistor or heating element with one end on each line: a box over the lines, with *word* in it."""
+
+    def draw(lines: int, nc: bool, style: Style) -> Drawing:
+        k = style.sizes
+        ys, w = line_ys(lines, style), snap(k.width, style)
+        c, hw, cy = w / 2, k.element_half_width, (ys[0] + ys[-1]) / 2
+        shapes: list[Shape] = [Line(0, y, c - hw, y) for y in ys]
+        shapes += [
+            Rect(c - hw, ys[0] - k.round_margin, 2 * hw, ys[-1] - ys[0] + 2 * k.round_margin),
+            Text(c, cy + style.types.mark.size / 3, word, "mark", "middle"),
+        ]
+        return finish(shapes, w, line_pins(ys, w, out=False), style)
+
+    return draw
+
+
 def _potentiometer(resistor: Pole, half: Callable[[SymbolSizes], float]) -> Draw:
     """Return a potentiometer: *resistor* on the first line, and its wiper on the lines under it.
 
@@ -1811,8 +1841,8 @@ def _held(w: float, nc: bool, k: SymbolSizes) -> tuple[list[Shape], float]:
 
 
 def _coiled(y: float, w: float, style: Style) -> list[Shape]:
-    """Return a winding of four half loops over the line."""
-    r = style.sizes.loop_radius
+    """Return a winding of four half loops over the line, no longer than *w*."""
+    r = min(style.sizes.loop_radius, w / 8)
     left = w / 2 - 4 * r
     loops = [Arc(left + (2 * i + 1) * r, y, r, 180, 360) for i in range(4)]
     return [*_leads(y, w, left, left + 8 * r), *loops]
@@ -1824,7 +1854,8 @@ def _reactor(y: float, w: float, style: Style) -> list[Shape]:
     The source is Table 1, "Inductors, Iron Core".
     """
     k = style.sizes
-    r, core = k.loop_radius, y - k.loop_radius - k.core_width
+    r = min(k.loop_radius, w / 8)
+    core = y - r - k.core_width
     return [*_coiled(y, w, style), Line(w / 2 - 4 * r, core, w / 2 + 4 * r, core)]
 
 
@@ -1847,6 +1878,34 @@ def _capacitor(y: float, w: float, style: Style) -> list[Shape]:
         Line(c - g, y - h, c - g, y + h),
         Arc(c + g + r, y, r, 180 - _PLATE_SWEEP, 180 + _PLATE_SWEEP),
     ]
+
+
+def _upended(pole: Pole) -> Draw:
+    """Return the symbol of a load with one end on each of two lines: *pole* stands between them.
+
+    On more lines, it is a plain box, because nothing says which two lines
+    each body would stand between.
+    """
+
+    def draw(lines: int, nc: bool, style: Style) -> Drawing:
+        if lines != 2:
+            return _BOX.draw(lines, nc, style)
+        ys, w = line_ys(lines, style), snap(style.sizes.width, style)
+        top, bottom = ys
+        c, long = w / 2, bottom - top
+        shapes: list[Shape] = [Line(0, y, c, y) for y in ys]
+        # A quarter turn clockwise puts the start of the pole's line at the upper line.
+        for shape in pole(0, long, style):
+            match shape:
+                case Line(x1, y1, x2, y2) if (x1, y1) != (x2, y2):
+                    shapes.append(replace(shape, x1=c - y1, y1=top + x1, x2=c - y2, y2=top + x2))
+                case Arc(cx, cy, _, start, end):
+                    shapes.append(
+                        replace(shape, cx=c - cy, cy=top + cx, start=start + 90, end=end + 90)
+                    )
+        return finish(shapes, w, line_pins(ys, w, out=False), style)
+
+    return draw
 
 
 # ── Cables ─────────────────────────────────────────────────────────────
@@ -2492,6 +2551,27 @@ def _iec_heating(y: float, w: float, style: Style) -> list[Shape]:
     return _iec_resistor(y, w, style) + [Line(x, y - hh, x, y + hh) for x in bars]
 
 
+def _iec_across(bars: int) -> Draw:
+    """Return an IEC resistor or heating element with one end on each line: a body that stands over the lines.
+
+    *bars* is how many bars it has across it: none for a resistor, and three for a heating element.
+    """
+
+    def draw(lines: int, nc: bool, style: Style) -> Drawing:
+        k = style.sizes
+        ys, w = line_ys(lines, style), snap(k.width, style)
+        c, hw = w / 2, k.resistor_half_height
+        top, high = ys[0] - k.round_margin, ys[-1] - ys[0] + 2 * k.round_margin
+        shapes: list[Shape] = [Line(0, y, c - hw, y) for y in ys]
+        shapes.append(Rect(c - hw, top, 2 * hw, high))
+        for i in range(1, bars + 1):
+            y = top + high * i / (bars + 1)
+            shapes.append(Line(c - hw, y, c + hw, y))
+        return finish(shapes, w, line_pins(ys, w, out=False), style)
+
+    return draw
+
+
 def _iec_reactor(y: float, w: float, style: Style) -> list[Shape]:
     """Return an IEC reactor: a winding alone.
 
@@ -2577,16 +2657,24 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "shielded_cable": Entry(_evenly(_SHIELDED_CABLE), per_line=False, spread=_SHIELDED_CABLE),
         # The window of a sensor that the lines pass through, whatever the sensor puts out.
         "current_transformer": Entry(_spans(_window), per_line=False, rated=True),
-        "resistor": Entry(_poles(_element("RES"), link=False), per_line=True),
+        "resistor": Entry(
+            _poles(_element("RES"), link=False), per_line=True, across=_element_across("RES")
+        ),
         "potentiometer": Entry(
             _potentiometer(_element("RES"), lambda k: k.element_half_height),
             per_line=False,
             partial=True,
             outputs=1,
         ),
-        "reactor": Entry(_poles(_reactor, link=False), per_line=True, rated=True),
-        "capacitor": Entry(_poles(_capacitor, link=False), per_line=True),
-        "heating_element": Entry(_poles(_element("H"), link=False), per_line=True),
+        "reactor": Entry(
+            _poles(_reactor, link=False), per_line=True, rated=True, across=_upended(_reactor)
+        ),
+        "capacitor": Entry(
+            _poles(_capacitor, link=False), per_line=True, across=_upended(_capacitor)
+        ),
+        "heating_element": Entry(
+            _poles(_element("H"), link=False), per_line=True, across=_element_across("H")
+        ),
         "coil": _COIL,
         # A US drawing marks the timer's contact, and prints the delay in words at the coil.
         "on_delay_coil": _COIL,
@@ -2673,16 +2761,27 @@ IEC: Mapping[str, Entry] = MappingProxyType(
             per_line=True,
         ),
         "current_transformer": Entry(_spans(_iec_window), per_line=False, rated=True),
-        "resistor": Entry(_poles(_iec_resistor, link=False), per_line=True),
+        "resistor": Entry(
+            _poles(_iec_resistor, link=False), per_line=True, across=_iec_across(bars=0)
+        ),
         "potentiometer": Entry(
             _potentiometer(_iec_resistor, lambda k: k.resistor_half_height),
             per_line=False,
             partial=True,
             outputs=1,
         ),
-        "reactor": Entry(_poles(_iec_reactor, link=False), per_line=True, rated=True),
-        "capacitor": Entry(_poles(_iec_capacitor, link=False), per_line=True),
-        "heating_element": Entry(_poles(_iec_heating, link=False), per_line=True),
+        "reactor": Entry(
+            _poles(_iec_reactor, link=False),
+            per_line=True,
+            rated=True,
+            across=_upended(_iec_reactor),
+        ),
+        "capacitor": Entry(
+            _poles(_iec_capacitor, link=False), per_line=True, across=_upended(_iec_capacitor)
+        ),
+        "heating_element": Entry(
+            _poles(_iec_heating, link=False), per_line=True, across=_iec_across(bars=3)
+        ),
         "coil": _IEC_COIL,
         "on_delay_coil": Entry(_iec_timer_coil("on"), per_line=False),
         "off_delay_coil": Entry(_iec_timer_coil("off"), per_line=False),

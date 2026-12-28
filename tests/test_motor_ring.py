@@ -33,6 +33,9 @@ class SixLead(Device):
 class SixLeadMotor(Motor):
     windings = Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor_3ph")
 
+class Fan(Motor, phases=1):
+    part = "FAN-1"
+
 class ThreeParts(Device):
     u = Load("U1", "U2", symbol="motor")
     v = Load("V1", "V2", symbol="motor")
@@ -88,6 +91,21 @@ CASES = {
         'M = SixLeadMotor("M1").pin(Earth, PE)',
         SIX,
         "motor_3ph",
+    ),
+    "a single-phase motor on two lines": (
+        'M = Motor("M1", phases=1).pin(Earth, PE)',
+        "with power(L1, L2): load(M)",
+        "motor_1ph",
+    ),
+    "a single-phase motor on a line and a return": (
+        'M = Motor("M1", phases=1).pin(Earth, PE)',
+        "with power(L1, ret=L2): load(M)",
+        "motor_1ph",
+    ),
+    "a part class of a single-phase motor": (
+        'M = Fan("M1").pin(Earth, PE)',
+        "with power(L1, L2): load(M)",
+        "motor_1ph",
     ),
     "two lines": ('M = TwoLead("M1")', "with power(L1, L2): load(M)", "motor_1ph"),
     "two lines with no voltage": ('M = TwoLead("M1")', "with power(A, B): load(M)", "motor_1ph"),

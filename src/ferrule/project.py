@@ -498,6 +498,8 @@ class DeviceRec:
     option that the declaration chooses among several allowed values, such
     as a sensor's `switching`, to the chosen value as text.
     An option that the part class fixes to one value is not a setting.
+    `stated_by` maps each of `options` that a class line or a keyword of the
+    declaration writes to "class" or "declaration".
     `leads` maps pin names to the texts of `leads=`. `conductors` maps each
     pin that is a conductor of a maker to its color, or to None when its
     marking is no color. Such a pin is a lead of `leads=`, a core of a cable,
@@ -708,6 +710,7 @@ class DeviceRec:
     relabeled: dict[str, str] = field(default_factory=dict)
     unprinted: tuple[str, ...] = ()
     settings: dict[str, str] = field(default_factory=dict)
+    stated_by: dict[str, Literal["class", "declaration"]] = field(default_factory=dict)
     tagged: bool = True
     lender: DeviceRec | None = None
     mates: list[DeviceRec] = field(default_factory=list)

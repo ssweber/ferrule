@@ -93,12 +93,12 @@ When ferrule has no type for your part, write one. This valve has a coil between
 from ferrule.hardware.generic import Motor
 from ferrule.quantities import tolerance_of
 
-class SixLeadMotor(Motor):
+class SixLeadMotor(Motor, phases=3):
     windings = Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"),
                     symbol="motor_3ph", tolerance=tolerance_of("motor"))
 ```
 
-A motor for a star-delta starter needs a type of your own too. This one accepts `hp=`, `fla=` and `volts=`, as `Motor` does. Write each winding as a pair, its start first. The build then checks a contactor that feeds one winding against the current of that winding. `symbol="motor_3ph"` says that the motor is three-phase. Write `symbol="motor_1ph"` in the type of a single-phase motor, and `symbol="motor"` in that of a DC motor. `tolerance_of("motor")` allows a 460 V motor on a 480 V supply.
+A motor for a star-delta starter needs a type of your own too. This one accepts `hp=`, `fla=` and `volts=`, as `Motor` does. Write each winding as a pair, its start first. The build then checks a contactor that feeds one winding against the current of that winding. `symbol="motor_3ph"` says that the motor is three-phase. `phases=3` fixes that number for the class, so a declaration with `phases=1` is an error. Write `phases=1` and `symbol="motor_1ph"` in the type of a single-phase motor, and `symbol="motor"` in that of a DC motor. `tolerance_of("motor")` allows a 460 V motor on a 480 V supply.
 
 The class also says what kind of part it is, when the pins can't show it. Write the line `contactor = True` in the class of a contactor, and `soft_starter = True` in the class of a soft starter. The build then knows that the main poles start and stop the motor, and that they are not those of an overload or a disconnect. Write `mech_interlock = True` in the class of a mechanical interlock. The page can then draw the interlock between the two contactors that it is mounted on. A subclass of `Contactor`, `SoftStarter` or `MechInterlock` has its line already.
 
@@ -121,6 +121,8 @@ A `Sheet` is a sheet of the drawing. `power` is where the current starts, and `w
 - `feed`: a feed wire, to a terminal or a part that passes the power on. A ground wire that has a row of its own ends with `feed` too.
 
 `ret=` names the return for every load in the block. Name three points in `power`, and each row has three lines, as the motor circuit in the [quickstart](quickstart.md) does.
+
+A load with two pins can take both of its lines from the row, such as a 240 V heater: `with power(L1, L2), wire(breaker): load(heater)`. The second line lands on the pin that `ret=` would connect. A motor has three phases unless you say otherwise. Write `Motor("MTR2", "Fan", hp=0.5, phases=1)` for a single-phase one, which has two leads and is wired like the heater, or with `ret=N`.
 
 ## Named points
 

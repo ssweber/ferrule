@@ -258,7 +258,10 @@ def test_ret_on_a_block_of_several_lines_is_a_finding(tmp_path: Path) -> None:
     finding = found(built.findings, "ret-lines", path, 12)
     assert finding.message == "power() starts 2 lines, and ret= needs one"
     assert caret_text(finding) == "N"
-    assert finding.hint == "remove ret=, and connect each return with .pin(Return, point)"
+    assert finding.hint == (
+        "remove ret=. The second line lands on the Return pin of a load with two pins. Connect "
+        "the return of any other load with .pin(Return, point)"
+    )
     # The finding covers K1:C, which the build connects to nothing.
     assert [f.code for f in built.findings] == ["ret-lines"]
     assert ends(built, "K1:C") == []

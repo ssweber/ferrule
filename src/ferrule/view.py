@@ -11,7 +11,7 @@ from collections import deque
 from collections.abc import Iterable, Iterator, Mapping, Set
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from ferrule.data import with_tolerances
 from ferrule.findings import Where
@@ -187,7 +187,8 @@ class PartView:
     the part's pins. `default` is True for the part that a row means when
     it names the bare device, such as a contactor's coil. For a Through
     part, `poles` lists the (in, out) pins of each pole that a row without
-    `~` uses, and `nc` those of its NC side.
+    `~` uses, and `nc` those of its NC side. `symbol` is the name of the
+    symbol that the part states.
     """
 
     name: str
@@ -196,15 +197,18 @@ class PartView:
     default: bool = False
     poles: tuple[tuple[str, str], ...] = ()
     nc: tuple[tuple[str, str], ...] = ()
+    symbol: str = ""
 
 
 @dataclass(frozen=True, eq=False)
 class DeviceView:
     """One device as a `check(view)` rule sees it.
 
-    `options` are the declaration's options. `parts` maps the name of each
-    part that the type declares to the part. `pins` lists the pin names in
-    drawing order, and `points` maps each to the point it is on, or None.
+    `options` are the declaration's options. `stated_by` maps each option that
+    a class line or a keyword of the declaration writes to "class" or
+    "declaration". `parts` maps the name of each part that the type
+    declares to the part. `pins` lists the pin names in drawing order, and
+    `points` maps each to the point it is on, or None.
     `uses` lists the rows that use its parts, in the order of the files.
     `jumpers` lists the jumpers that the build adds with an end on it.
     `parts_on_host` is True for a block, a device whose type sets
@@ -237,6 +241,7 @@ class DeviceView:
     catalog: str | None = None
     values: tuple[Value, ...] = ()
     ratings: tuple[Value, ...] = ()
+    stated_by: Mapping[str, Literal["class", "declaration"]] = field(default_factory=dict)
     _index: int = field(default=0, repr=False)
     _hosts: tuple[int, ...] = field(default=(), repr=False)
     _mounted: tuple[int, ...] = field(default=(), repr=False)
@@ -342,6 +347,7 @@ def device_views(model: Model) -> list[DeviceView]:
                 catalog=rec.catalog,
                 ratings=with_tolerances(rec.ratings),
                 values=with_tolerances(rec.values),
+                stated_by=MappingProxyType(dict(rec.stated_by)),
                 _index=index,
                 # A strip that takes a plug, such as a ZIPLink module, has no view.
                 _hosts=tuple(indexes[id(host)] for host in rec.hosts if id(host) in indexes)
@@ -361,7 +367,7 @@ def device_views(model: Model) -> list[DeviceView]:
 
 def _part(name: str, part: Part) -> PartView:
     if not isinstance(part, Through):
-        return PartView(name, part.role, part.pin_names, part.default)
+        return PartView(name, part.role, part.pin_names, part.default, symbol=part.symbol)
     poles = tuple((a.name, b.name) for a, b in part.poles)
     nc = tuple((a.name, b.name) for a, b in part.nc)
-    return PartView(name, part.role, part.pin_names, part.default, poles, nc)
+    return PartView(name, part.role, part.pin_names, part.default, poles, nc, part.symbol)

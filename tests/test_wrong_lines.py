@@ -57,8 +57,10 @@ def pages_of(built: BuiltProject, style: Style) -> Package:
     return pages
 
 
-def ends(rec: DeviceRec) -> list[tuple[str, int]]:
-    """Return each end that a row can write for *rec*, with "{}" for the lines, and how many it takes.
+def ends(rec: DeviceRec) -> list[tuple[str, range]]:
+    """Return each end that a row can write for *rec*, with "{}" for the lines, and the counts it takes.
+
+    A load with one pin and one `Return` pin takes one line or two.
 
     One part of each family is enough, such as one of 16 inputs.
     """
@@ -70,15 +72,18 @@ def ends(rec: DeviceRec) -> list[tuple[str, int]]:
         match part:
             case Load():
                 verb, takes = "load", len(part.ins)
+                most = 2 if takes == len(part.returns) == 1 else takes
             case Input():
                 verb, takes = "sense", len(part.pin_names)
+                most = takes
             case Through(poles=[_, *_]):
                 verb, takes = "feed", len(part.poles)
+                most = takes
             case _:
                 continue
         # The primary of a transformer has no name of its own in a row, only the name of its device.
         text = rec.tag if part.default and verb == "load" else rec.part_text(name)
-        found.append((f"with power({{}}): {verb}({text})", takes))
+        found.append((f"with power({{}}): {verb}({text})", range(takes, most + 1)))
     return found
 
 
@@ -100,7 +105,7 @@ def test_a_part_with_the_wrong_number_of_lines_is_drawn(
     recs = [rec for rec in ferrule.record(path).devices if rec.tag == "X1"]
     for row, takes in (end for rec in recs for end in ends(rec)):
         # A row brings at least one line.
-        if (brings := takes + more) in range(1, len(RAILS) + 1):
+        if (brings := takes[-1 if more > 0 else 0] + more) in range(1, len(RAILS) + 1):
             text = drawing(declared, *[row.format(", ".join(RAILS[:brings]))] * count)
             built = build_all(tmp_path, text)[1]
             assert [f.code for f in built.findings].count("line-count") == count, row

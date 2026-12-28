@@ -496,6 +496,54 @@ def test_a_part_class_narrows_the_phases_of_a_supply(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("line", "pins", "declared", "message", "hint"),
+    [
+        (
+            "",
+            '"L", Return("N")',
+            "phases=3",
+            "phases=3, but the input of Own has the pins L N",
+            "leave phases= out, or write an input with 3 pins",
+        ),
+        (
+            "",
+            '"L1", "L2", "L3"',
+            "phases=1",
+            "phases=1, but the input of Own has the pins L1 L2 L3",
+            "leave phases= out, or write an input with 2 pins",
+        ),
+        (
+            ", phases=3",
+            '"L", Return("N")',
+            "",
+            "phases=3, but the input of Own has the pins L N",
+            "remove phases=3 from the class that fixes it, or write an input with 3 pins",
+        ),
+        ("", '"L1", "L2", "L3"', "", "", ""),
+        (", phases=3", '"L1", "L2", "L3"', "", "", ""),
+        ("", '"L1", Return("L2/N")', "phases=1", "", ""),
+    ],
+)
+def test_the_phases_of_a_supply_fit_the_input_of_its_class(
+    tmp_path: Path, line: str, pins: str, declared: str, message: str, hint: str
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(
+        "from ferrule import *\n"
+        "from ferrule.hardware.generic import PowerSupply\n"
+        "from ferrule.parts import Transform\n"
+        f"class Own(PowerSupply{line}):\n"
+        f'    input = Transform({pins}, symbol="power_supply", default=True)\n'
+        'with Location("Main"):\n'
+        f'    PS1 = Own("PS1", {declared})\n',
+        encoding="utf-8",
+    )
+    findings = ferrule.build(ferrule.record(path)).findings
+    found = [(f.message, f.hint) for f in findings if f.code == "option-value"]
+    assert found == ([(message, hint)] if message else [])
+
+
 def test_a_generic_supply_with_three_phases_gives_24_vdc(tmp_path: Path) -> None:
     text = (
         "from ferrule import *\n"

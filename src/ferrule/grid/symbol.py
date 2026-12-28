@@ -33,11 +33,15 @@ def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
     each plug of `Glyph.plugs`. When a line of the glyph has a pin on its
     right, such as the `Return` pin of a load, every symbol has pin "out".
     When a line comes to the glyph from the left, every symbol has pin "in".
-    A thermocouple has none where a block starts from it.
+    A thermocouple has none where a block starts from it. A load where two
+    lines or more end, such as a coil on L1 and L2, has no lead on its right.
     """
     assert glyph.symbol is not None
     if glyph.parts:
         return spread(glyph, tuple(i * style.line_gap for i in range(glyph.lines)), style)
+
+    ends = glyph.kind == "end" and glyph.lines > 1
+    ends = ends and all(first and last is None for first, last in glyph.pins)
 
     def drawn(through: bool) -> symbols.Symbol:
         assert glyph.symbol is not None
@@ -51,6 +55,7 @@ def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
             through,
             _terminals(glyph),
             glyph.loop,
+            ends,
         )
 
     found = drawn(any(last is not None for _, last in glyph.pins))

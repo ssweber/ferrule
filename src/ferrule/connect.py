@@ -22,12 +22,14 @@ that ends a row, a `power()` on a part that no row feeds, and a jumpered
 
 from __future__ import annotations
 
+import inspect
 import json
 import math
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from itertools import groupby, zip_longest
+from string import ascii_uppercase
 from typing import Any
 
 from ferrule.collected import (
@@ -713,10 +715,16 @@ class _Collector:
             self.out.begins[id(item)] = begins
             starts = [line for lines in begins for line in lines]
             if item.ret_at is not None and len(starts) > 1:
+                fix = "remove ret=, and connect each return with .pin(Return, point)"
+                if len(starts) == 2:
+                    fix = (
+                        "remove ret=. The second line lands on the Return pin of a load with two "
+                        "pins. Connect the return of any other load with .pin(Return, point)"
+                    )
                 self._report(
                     "ret-lines",
                     site(item.ret_at, f"power() starts {len(starts)} lines, and ret= needs one"),
-                    hint="remove ret=, and connect each return with .pin(Return, point)",
+                    hint=fix,
                 )
             self._body(item.body, starts)
         elif isinstance(item, WireBlock):
@@ -1387,7 +1395,7 @@ class _Collector:
         spare = len(self._poles(rec, part, el.nc)) - len(poles)
         after = max(takes, min(len(lines), takes + spare))
         if len(lines) != takes and not _any_dead(lines):
-            self._line_count(el, part, takes, len(lines), via, poles)
+            self._line_count(el, part, takes, len(lines), via, poles, ends_row)
             return self._fail(el, part, lines, after)
         for line, (i, _) in zip(lines, routes, strict=False):
             into = poles[i][0].name
@@ -1401,7 +1409,9 @@ class _Collector:
         self._pass(el, poles, routes)
         ends: list[_Line] = [end for _, end in routes]
         if _any_dead(lines):
-            self._unresolved(ends)
+            # The mistake before the part can have cost the row a line, so no pole has a finding
+            # of its own beside it.
+            self._unresolved([*ends, *(out.pin(rec, poles[i][0].name) for i, _ in routes)])
             return [None for _ in range(after)]
         if not ends_row:
             self._label_ends(el, ends)
@@ -1574,14 +1584,15 @@ class _Collector:
         if part is None or part.role not in roles:
             self._fail(el, part, lines, 0)
             return
-        ins = part.ins if isinstance(part, Load) else part.pin_names
+        ins = part.lands(len(lines)) if isinstance(part, Load) else part.pin_names
         self._label_endpoint(
             el, "move the number to the last part of the wire header, or to the source in power()"
         )
         paths: list[tuple[int, ...]] = [(self.out.pin(rec, name),) for name in ins]
         if isinstance(part, Load):
-            # Each input's line lists the Return pins, even a pin that the inputs share.
-            returns = tuple(self.out.pin(rec, name) for name in part.returns)
+            # Each input's line lists the Return pins, even a pin that the inputs share. A
+            # Return pin that a line of the row lands on has only that line.
+            returns = tuple(self.out.pin(rec, name) for name in part.returns if name not in ins)
             paths = [path + returns for path in paths]
         # The page draws the part with its pins, even when the row brings another number of lines.
         self._path(el, paths)
@@ -1590,6 +1601,11 @@ class _Collector:
             self._fail(el, part, lines, 0)
             return
         self.out.endpoints.append(el)
+        if _any_dead(lines):
+            # The mistake before the end can have cost the row a line, such as the one to the
+            # Return pin of a heater. So no pin of the end has a finding of its own beside it.
+            missed = ins if self._ret_block(ep) is not None else part.pin_names
+            self._unresolved([self.out.pin(rec, name) for name in missed])
         for line, name in zip(lines, ins, strict=False):
             node = self.out.pin(rec, name)
             if line is None:
@@ -1747,10 +1763,11 @@ class _Collector:
         if load is None:
             return
         owner, _, part = load
-        if len(part.ins) != len(lines) and not _any_dead(lines):
+        landed = part.lands(len(lines))
+        if len(landed) != len(lines) and not _any_dead(lines):
             return
         returned = self._ret_block(ep) is not None
-        pins = [p.name for p in part.pins if returned or p.function != "Return"]
+        pins = [p.name for p in part.pins if returned or p.name in landed]
         ins, each = ({self.out.pin(owner, n) for n in names} for names in (part.ins, pins))
         self.meant.append((self._with_mounted(ins), self._with_mounted(each)))
 
@@ -1787,6 +1804,7 @@ class _Collector:
         given: int,
         via: Sequence[AddedJumper] = (),
         poles: Sequence[tuple[Pin, Pin]] = (),
+        ends_row: bool = False,
     ) -> None:
         rec = el.device
         name = py_name(rec.tag)
@@ -1794,6 +1812,17 @@ class _Collector:
         what = _count(takes, "pole") if isinstance(part, Through) else lines
         label = f"takes {what}, and the row brings {_count(given, 'line')}"
         hint: Words = f"start the row from {lines}, or use a part of {name} that takes {given}"
+        if isinstance(part, Load):
+            hint = f"start the row from {lines}"
+            if len(part.ins) == len(part.returns) == 1:
+                label = f"takes {_TWO_WAYS}, and the row brings {given}"
+                hint = (
+                    "start the row from 1 line and write the other side in ret=, or start it from "
+                    f"the 2 lines that {name} is between"
+                )
+            hint = Hint(hint, _phases(rec, part, takes, given))
+        elif isinstance(part, Through) and takes == 1:
+            hint = _one_line(given, ends_row)
         # The name of a contactor means its poles, and the row can mean one of its contacts.
         fit = contact_names(rec, el.nc, given) if isinstance(part, Through) else None
         contacts = "" if fit is None else Hint(f", or name a contact that takes {given}: ", fit)
@@ -2097,6 +2126,56 @@ def side_code(rec: DeviceRec, part: str, nc: bool) -> Code:
     """Return one side of the Through part *part* of *rec*, as `side_name` writes it, in code."""
     whole = len(rec.parts) == 1 and rec.named_on is None and len(rec.names) < 2
     return Code("~" if nc else "", rec.code if whole else rec.part_code(part))
+
+
+# What a load with one pin and one `Return` pin takes (`Load.lands`).
+_TWO_WAYS = "1 line and a ret=, or 2 lines"
+
+
+def _phases(rec: DeviceRec, part: Load, takes: int, given: int) -> Words:
+    """Return the end of a hint that says which `phases=` gives *rec* a part for *given* lines, or "".
+
+    It is "" when the option can't change *part*. That is a part that a
+    subclass writes itself, or one whose pins the class labels, because a
+    label names a pin that the other number of phases doesn't have.
+    `settings` has no option that the class line fixes to one value.
+    """
+    builds = part.owner is not None and "phases" in inspect.get_annotations(part.owner)
+    if not builds or rec.relabeled:
+        return ""
+    match rec.settings.get("phases"), takes, given:
+        case "3", 3, 1 | 2:
+            kind, phases, then = "single-phase", 1, f", which takes {_TWO_WAYS}"
+        case "1", 1, 3:
+            kind, phases, then = "three-phase", 3, ""
+        case _:
+            return ""
+    declared = Code(f'{rec.type}("{rec.tag}", ..., phases={phases})')
+    return Hint(f", or, for a {kind} load, declare ", declared, then)
+
+
+def _one_line(given: int, ends_row: bool) -> str:
+    """Return the hint for a part that takes 1 line, in a row that brings *given*.
+
+    It holds for any load, and for any parts before this one and after it.
+    With 2 lines, the likely mistake is a second line that belongs in ret=,
+    so that comes first.
+    """
+    names = ", ".join(ascii_uppercase[:given])
+    named = f"After another part, `as ({names})` names the lines"
+    if ends_row:
+        return (
+            f"feed a part that takes {given} lines, or end a row of 1 line there, "
+            f"`with power(A): feed(...)`. {named}"
+        )
+    whole = f"wire a part that takes {given} lines"
+    own = "put the part that takes 1 line in a row of its own, `with power(A), wire(...) as T: ...`"
+    if given == 2:
+        return (
+            f"start the row from 1 line, `with power(A, ret=B), wire(...): load(...)`, or {whole}. "
+            f"If the rest of the row needs both lines, {own}, and start the rest from T and B. {named}"
+        )
+    return f"{whole}, or {own}, and start the rest from T and the other lines. {named}"
 
 
 def _count(n: int, word: str) -> str:

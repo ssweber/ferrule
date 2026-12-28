@@ -804,7 +804,10 @@ class Load(_Ends):
 
     A row lands on the pins without a function. Pins with the Return function
     are the always-connected side: `Load("A1", Return("A2"))`. The row's power
-    block connects them with `ret=`, or you connect them with `.pin()`.
+    block connects them with `ret=`, or you connect them with `.pin()`. A load
+    with one pin and one Return pin takes a row of two lines too, such as
+    `with power(L1, L2): load(HTR1)`. The first line lands on the pin and the
+    second on the Return pin.
 
     A load with the marks of three lines needs all three: L1 L2 L3, T1 T2 T3,
     or U V W with or without a number. One AC line on two of them is a
@@ -902,6 +905,17 @@ class Load(_Ends):
     def returns(self) -> tuple[str, ...]:
         """The pins with the Return function."""
         return tuple(p.name for p in self.pins if p.function == "Return")
+
+    def lands(self, lines: int) -> tuple[str, ...]:
+        """Return the pins that a row of *lines* lines lands on, one for each line in order.
+
+        They are `ins`, however many lines the row brings. A load with one
+        such pin and one Return pin also takes a row of two lines, such as a
+        heater on L1 and L2. The second line then lands on the Return pin.
+        """
+        if lines == 2 and len(self.ins) == len(self.returns) == 1:
+            return self.ins + self.returns
+        return self.ins
 
 
 class Transform(Load):

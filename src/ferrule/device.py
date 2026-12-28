@@ -1781,6 +1781,11 @@ class Device:
             relabeled={old: new for old, new in names.items() if old != new},
             unprinted=unprinted,
             settings=_settings(cls, options, self),
+            stated_by={
+                name: "class" if len(cls._narrowed.get(name, ())) == 1 else "declaration"
+                for name in options
+                if name in self.__dict__["_given"] or len(cls._narrowed.get(name, ())) == 1
+            },
             call=call,
         )
         if cls.labels:

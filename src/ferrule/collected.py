@@ -352,8 +352,10 @@ class Collected:
     pole's line pin and then its load pin, and the same for each further
     pole that a jumper or mounting runs the line through. A line that ends
     on a load runs on to all the load's Return pins, so when two lines of
-    one load share a Return pin, each line lists it. A part that
-    the pass could not resolve has no entry.
+    one load share a Return pin, each line lists it. In a row of two lines,
+    the Return pin of a load can be the end of the second line, and only that
+    line then lists it (`Load.lands`). A part that the pass could not resolve
+    has no entry.
     `detailed` lists what each `color=`, `gauge=` and `kind=` in a row states,
     on a part that a line leaves or on a supply output. The details of a rail
     are on the rail (`Rail.details`), and those of a `.pin()` on its `PinDecl`.
