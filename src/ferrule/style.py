@@ -157,29 +157,30 @@ class SymbolSizes:
     # A switch: a blade between two posts.
     post: float = _units(8)
     post_radius: float = _units(1.5)
-    # The mark of a temperature switch hangs this far below the contact's plates, on a stem.
     # The rod of an IEC float and the paddle of an IEC flow switch are this long.
     hang: float = _units(4)
-    # The wedge on the blade of a limit switch, square to the blade in the US symbol.
+    # The wedge on the blade of a limit switch, square to the blade.
     wedge_height: float = _units(4)
-    # The zigzag of a temperature switch, about as tall as a contact's plates.
-    zigzag_half: float = _units(3)
-    zigzag_step: float = _units(2.5)
-    zigzag_turns: int = 3
+    # The thermal element of a US temperature switch: a line with two steps. It reaches
+    # `element_step_half` to each side of its stem, and each step is `element_step` high.
+    element_step_half: float = _units(4)
+    element_step: float = _units(3)
     # A pushbutton, from Table 1 of Square D's Wiring Diagram Book: a bridge across the two
     # posts of a switch. The bridge stands `bridge_rise` above the line when normally open,
     # and under the posts when normally closed. A push rod rises from the middle of the
     # bridge to `push_rod` above an open bridge. A mushroom head is a shallow arc of radius
     # `head_radius` whose top is the top of the rod. An IEC mushroom head is a half circle of
-    # radius `dome_radius` on the actuator.
+    # radius `dome_radius`.
     bridge_rise: float = _units(4)
     push_rod: float = _units(5)
     head_radius: float = _units(6)
-    dome_radius: float = _units(3)
-    # An IEC pushbutton: a dashed link from the middle of the blade up to the actuator. The
-    # actuator is a bar `push_half` to each side, `push_gap` above the highest point of the
-    # contact, with a tail `push_tail` long at each end, toward the contact.
-    push_gap: float = _units(3)
+    dome_radius: float = _units(4.5)
+    # The dashed link from the middle of an IEC blade up to the head that a hand or a foot
+    # moves is `push_link` long. The link to any other actuator is `sense_link` long. The head
+    # of a pushbutton is a bar `push_half` to each side, with a tail `push_tail` long at each
+    # end, toward the contact.
+    push_link: float = _units(9)
+    sense_link: float = _units(8)
     push_half: float = _units(3)
     push_tail: float = _units(1.5)
     # The lever of a selector switch, from the table "Selectors" of the same book: a rod ends
@@ -272,23 +273,26 @@ class SymbolSizes:
     lamp_gap: float = _units(1.05)
     lamp_ray: float = _units(3.5)
 
-    # A solenoid valve: a box with a diagonal.
-    valve_half_width: float = _units(8)
-    valve_pad: float = _units(5)
+    # A US solenoid valve: a bolt between two posts. Its upright stroke reaches `bolt_rise` over
+    # and under the line, and each slanted stroke is `bolt_half` wide.
+    bolt_half: float = _units(3)
+    bolt_rise: float = _units(6)
     # A horn: a body and a flare.
     horn_half_width: float = _units(8)
     horn_body: float = _units(5)
     horn_flare: float = _units(5)
     horn_pad: float = _units(4)
-    # A transformer: half loops for each winding, and a core of two lines between them.
+    # A transformer: `winding_loops` half loops from each lead to the next for each winding, and a
+    # core of two lines between the windings.
     winding_lead: float = _units(6)
     winding_loops: int = 4
-    winding_pad: float = _units(6)
     core_gap: float = _units(6)
     core_width: float = _units(2)
     winding_gap: float = _units(14)
-    # A thermocouple: a junction dot, with a lead from it to each line.
-    junction_inset: float = _units(6)
+    # A thermocouple: a junction dot `junction_reach` from the end of its lines, with a lead from
+    # it to each line. The last `junction_lead` of each lead is level.
+    junction_reach: float = _units(9)
+    junction_lead: float = _units(2)
     junction_radius: float = _units(1.5)
 
     # The IEC set. Its contacts and switches have a blade that leans off the line, between
@@ -310,13 +314,11 @@ class SymbolSizes:
     thermal_half_width: float = _units(8)
     thermal_half_height: float = _units(5)
     thermal_step: float = _units(3)
-    # An IEC proximity switch: a small diamond with two bars in it, on a dashed link from the
-    # middle of the blade. The top of the diamond is `sensor_gap` below the lowest point of
-    # the contact.
-    sensor_gap: float = _units(1.5)
+    # The actuator of an IEC process switch or proximity switch is three times `sensor_half`
+    # across. Each stroke of the double line of an IEC timed contact stands `sensor_bar_gap` from
+    # the middle.
     sensor_half: float = _units(3)
     sensor_bar_gap: float = _units(1)
-    sensor_bar_half: float = _units(1.5)
     # An IEC coil: a box `coil_half_along` from its middle along the line. Across the line,
     # it is as tall as the ring of an ANSI coil.
     coil_half_along: float = _units(6)
@@ -625,13 +627,14 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "post_radius": (1 / 2, "O"),
     "hang": (1 / 3, "M"),
     "wedge_height": (2 / 3, "M"),
-    "zigzag_half": (1 / 2, "M"),
-    "zigzag_step": (1 / 4, "M"),
+    "element_step_half": (2 / 3, "M"),
+    "element_step": (1 / 2, "M"),
     "bridge_rise": (3 / 4, "M"),
     "push_rod": (1, "M"),
     "head_radius": (1, "M"),
-    "dome_radius": (1 / 2, "M"),
-    "push_gap": (1 / 2, "M"),
+    "dome_radius": (3 / 4, "M"),
+    "push_link": (3 / 2, "M"),
+    "sense_link": (7 / 6, "M"),
     "push_half": (1 / 2, "M"),
     "push_tail": (1 / 4, "M"),
     "delay_half": (1 / 2, "M"),
@@ -680,18 +683,18 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "lamp_radius": (7 / 6, "M"),
     "lamp_gap": (3 / 20, "M"),
     "lamp_ray": (1 / 2, "M"),
-    "valve_half_width": (1, "U"),
-    "valve_pad": (1, "M"),
+    "bolt_half": (1 / 2, "M"),
+    "bolt_rise": (1, "M"),
     "horn_half_width": (1, "U"),
     "horn_body": (2 / 3, "U"),
     "horn_flare": (1 / 2, "M"),
     "horn_pad": (2 / 3, "M"),
     "winding_lead": (1, "M"),
-    "winding_pad": (1, "M"),
     "core_gap": (13 / 12, "M"),
     "core_width": (1 / 3, "M"),
     "winding_gap": (5 / 2, "M"),
-    "junction_inset": (1, "M"),
+    "junction_reach": (3 / 2, "M"),
+    "junction_lead": (1 / 3, "M"),
     "junction_radius": (1 / 2, "F"),
     "blade_tilt": (1, "M"),
     "blade_over": (1 / 4, "M"),
@@ -701,12 +704,8 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "thermal_half_width": (1, "U"),
     "thermal_half_height": (1, "M"),
     "thermal_step": (1 / 2, "M"),
-    # The diamond of a normally open IEC prox ends 3/2 modules below the line, where the ANSI
-    # diamond ends. So the pin "return" stands two units below the line in both sets.
-    "sensor_gap": (1 / 2, "M"),
     "sensor_half": (1 / 2, "M"),
     "sensor_bar_gap": (1 / 6, "M"),
-    "sensor_bar_half": (1 / 4, "M"),
     "coil_half_along": (1, "M"),
     "transformer_radius": (5 / 4, "M"),
     "transformer_overlap": (1, "M"),
@@ -1075,7 +1074,7 @@ class Style:
 
 @cache
 def _in_points(sizes: SymbolSizes, unit: float) -> SymbolSizes:
-    """Return *sizes* with each length times *unit*. A count, such as `zigzag_turns`, stays."""
+    """Return *sizes* with each length times *unit*. A count, such as `winding_loops`, stays."""
     return replace(
         sizes, **{f.name: getattr(sizes, f.name) * unit for f in fields(sizes) if f.type == "float"}
     )

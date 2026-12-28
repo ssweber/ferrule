@@ -728,7 +728,8 @@ text.xref{font-size:7px}
    <line class="symbol" x1="254.7" y1="122.4" x2="266.4" y2="122.4" />
    <line class="symbol" x1="249.3" y1="117" x2="249.3" y2="127.8" />
    <line class="symbol" x1="254.7" y1="117" x2="254.7" y2="127.8" />
-   <line class="link" x1="252" y1="90.9" x2="252" y2="125.1" style="stroke-dasharray:2.58 2.7" />
+   <line class="link" x1="252" y1="99" x2="252" y2="102.6" style="stroke-dasharray:3.6 2.7" />
+   <line class="link" x1="252" y1="113.4" x2="252" y2="117" style="stroke-dasharray:3.6 2.7" />
   </g>
   <g class="layer labels" data-glyph="4" data-device="MF">
    <text class="tag" x="252" y="85.2" text-anchor="middle">MF</text>
@@ -760,19 +761,20 @@ text.xref{font-size:7px}
  </g>
  <g class="part" data-device="OL1" data-part="OL1.poles">
   <g class="cell part" data-cell="1,11" data-device="OL1">
-   <line class="symbol" x1="352.8" y1="93.6" x2="361.8" y2="93.6" />
-   <line class="symbol" x1="372.6" y1="93.6" x2="381.6" y2="93.6" />
-   <path class="symbol" d="M 361.8 93.6 A 2.7 2.7 0 0 1 367.2 93.6" />
-   <path class="symbol" d="M 372.6 93.6 A 2.7 2.7 0 0 1 367.2 93.6" />
-   <line class="symbol" x1="352.8" y1="108" x2="361.8" y2="108" />
-   <line class="symbol" x1="372.6" y1="108" x2="381.6" y2="108" />
-   <path class="symbol" d="M 361.8 108 A 2.7 2.7 0 0 1 367.2 108" />
-   <path class="symbol" d="M 372.6 108 A 2.7 2.7 0 0 1 367.2 108" />
-   <line class="symbol" x1="352.8" y1="122.4" x2="361.8" y2="122.4" />
-   <line class="symbol" x1="372.6" y1="122.4" x2="381.6" y2="122.4" />
-   <path class="symbol" d="M 361.8 122.4 A 2.7 2.7 0 0 1 367.2 122.4" />
-   <path class="symbol" d="M 372.6 122.4 A 2.7 2.7 0 0 1 367.2 122.4" />
-   <line class="link" x1="367.2" y1="90.9" x2="367.2" y2="125.1" style="stroke-dasharray:2.58 2.7" />
+   <line class="symbol" x1="352.8" y1="93.6" x2="362.07" y2="93.6" />
+   <line class="symbol" x1="372.33" y1="93.6" x2="381.6" y2="93.6" />
+   <path class="symbol" d="M 362.07 93.6 A 2.7 2.7 0 1 1 364.77 96.3" />
+   <path class="symbol" d="M 372.33 93.6 A 2.7 2.7 0 1 1 369.63 90.9" />
+   <line class="symbol" x1="352.8" y1="108" x2="362.07" y2="108" />
+   <line class="symbol" x1="372.33" y1="108" x2="381.6" y2="108" />
+   <path class="symbol" d="M 362.07 108 A 2.7 2.7 0 1 1 364.77 110.7" />
+   <path class="symbol" d="M 372.33 108 A 2.7 2.7 0 1 1 369.63 105.3" />
+   <line class="symbol" x1="352.8" y1="122.4" x2="362.07" y2="122.4" />
+   <line class="symbol" x1="372.33" y1="122.4" x2="381.6" y2="122.4" />
+   <path class="symbol" d="M 362.07 122.4 A 2.7 2.7 0 1 1 364.77 125.1" />
+   <path class="symbol" d="M 372.33 122.4 A 2.7 2.7 0 1 1 369.63 119.7" />
+   <line class="link" x1="367.2" y1="96.3" x2="367.2" y2="105.3" style="stroke-dasharray:3.15 2.7" />
+   <line class="link" x1="367.2" y1="110.7" x2="367.2" y2="119.7" style="stroke-dasharray:3.15 2.7" />
   </g>
   <g class="layer labels" data-glyph="6" data-device="OL1">
    <text class="tag" x="367.2" y="87.9" text-anchor="middle">OL1</text>
@@ -848,7 +850,8 @@ text.xref{font-size:7px}
    <line class="symbol" x1="254.7" y1="208.8" x2="266.4" y2="208.8" />
    <line class="symbol" x1="249.3" y1="203.4" x2="249.3" y2="214.2" />
    <line class="symbol" x1="254.7" y1="203.4" x2="254.7" y2="214.2" />
-   <line class="link" x1="252" y1="177.3" x2="252" y2="211.5" style="stroke-dasharray:2.58 2.7" />
+   <line class="link" x1="252" y1="185.4" x2="252" y2="189" style="stroke-dasharray:3.6 2.7" />
+   <line class="link" x1="252" y1="199.8" x2="252" y2="203.4" style="stroke-dasharray:3.6 2.7" />
   </g>
   <g class="layer labels" data-glyph="5" data-device="MR">
    <text class="tag" x="252" y="171.6" text-anchor="middle">MR</text>
@@ -880,7 +883,6 @@ text.xref{font-size:7px}
  </g>
  <g class="layer links" data-cell="3,7">
   <polygon class="detail" points="247.95,153.75 256.05,153.75 252,160.23" />
-  <line class="link" x1="252" y1="127.8" x2="252" y2="131.64" style="stroke-dasharray:3.84 2.7" />
   <line class="link" x1="252" y1="149.12" x2="252" y2="153.75" style="stroke-dasharray:4.63 2.7" />
   <line class="link" x1="252" y1="160.23" x2="252" y2="164.86" style="stroke-dasharray:4.63 2.7" />
  </g>

@@ -118,8 +118,15 @@ def drawn(put: Put) -> list[Line]:
 
 
 def pole_link(sym: symbols.Symbol) -> list[Shape]:
-    """Return the dashed link of the poles of *sym*, or all its shapes when it has none."""
-    return [s for s in sym.shapes if isinstance(s, Line) and s.role == "link"] or [*sym.shapes]
+    """Return the dashed link of *sym* when it runs through all the poles, or all the shapes of *sym*."""
+    links = [s for s in sym.shapes if isinstance(s, Line) and s.role == "link"]
+    outer = [{(pin.x, pin.y)[axis] for pin in sym.pins} for axis in (0, 1)]
+    if len(links) == 1 and any(
+        min(ends) < min(lines) and max(lines) < max(ends)
+        for ends, lines in zip(zip(*tips(links[0]), strict=True), outer, strict=True)
+    ):
+        return [*links]
+    return [*sym.shapes]
 
 
 def left_open(placed: Placed, put: Put) -> list[tuple[float, float]]:
@@ -287,8 +294,11 @@ def flat(items: tuple[Item, ...]) -> list[Item]:
 def test_the_line_goes_straight_on_from_link_to_link(way: str) -> None:
     placed, put = the_mark(pages(PANEL, way)[1])
     _, first, _, last = ends(placed, put)
-    links = [shape for sym in (first, last) for shape in pole_link(sym) if isinstance(shape, Line)]
-    assert len(links) == 2
+    links = [
+        s for sym in (first, last) for s in sym.shapes if isinstance(s, Line) and s.role == "link"
+    ]
+    # A US contactor has a link from each pole to the next.
+    assert len(links) == (2 if way.startswith("iec") else 4)
     places = [placed.flow.along(*at) for line in (*links, *drawn(put)) for at in tips(line)]
     assert places == pytest.approx([places[0]] * len(places))
 

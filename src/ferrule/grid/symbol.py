@@ -32,22 +32,31 @@ def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
     line gap apart (`spread()`). Every symbol has a chevron at a pin for
     each plug of `Glyph.plugs`. When a line of the glyph has a pin on its
     right, such as the `Return` pin of a load, every symbol has pin "out".
+    When a line comes to the glyph from the left, every symbol has pin "in".
+    A thermocouple has none where a block starts from it.
     """
     assert glyph.symbol is not None
     if glyph.parts:
         return spread(glyph, tuple(i * style.line_gap for i in range(glyph.lines)), style)
-    through = any(last is not None for _, last in glyph.pins)
-    return symbols.symbol(
-        glyph.symbol,
-        glyph.lines,
-        glyph.nc,
-        style,
-        style.labels,
-        glyph.plugs,
-        through,
-        _terminals(glyph),
-        glyph.loop,
-    )
+
+    def drawn(through: bool) -> symbols.Symbol:
+        assert glyph.symbol is not None
+        return symbols.symbol(
+            glyph.symbol,
+            glyph.lines,
+            glyph.nc,
+            style,
+            style.labels,
+            glyph.plugs,
+            through,
+            _terminals(glyph),
+            glyph.loop,
+        )
+
+    found = drawn(any(last is not None for _, last in glyph.pins))
+    if glyph.kind != "source" and found.pin("in", 0) is None:
+        return drawn(True)
+    return found
 
 
 def _terminals(glyph: Glyph) -> symbols.Terminals:

@@ -474,21 +474,21 @@ text.xref{font-size:7px}
   <g class="cell part" data-cell="1,5" data-device="T1">
    <line class="symbol" x1="568.8" y1="86.4" x2="574.2" y2="86.4" />
    <line class="symbol" x1="568.8" y1="100.8" x2="574.2" y2="100.8" />
-   <path class="symbol" d="M 574.2 81 A 3.15 3.15 0 0 1 574.2 87.3" />
-   <path class="symbol" d="M 587.7 87.3 A 3.15 3.15 0 0 1 587.7 81" />
-   <path class="symbol" d="M 574.2 87.3 A 3.15 3.15 0 0 1 574.2 93.6" />
-   <path class="symbol" d="M 587.7 93.6 A 3.15 3.15 0 0 1 587.7 87.3" />
-   <path class="symbol" d="M 574.2 93.6 A 3.15 3.15 0 0 1 574.2 99.9" />
-   <path class="symbol" d="M 587.7 99.9 A 3.15 3.15 0 0 1 587.7 93.6" />
-   <path class="symbol" d="M 574.2 99.9 A 3.15 3.15 0 0 1 574.2 106.2" />
-   <path class="symbol" d="M 587.7 106.2 A 3.15 3.15 0 0 1 587.7 99.9" />
-   <line class="symbol" x1="580.05" y1="81" x2="580.05" y2="106.2" />
-   <line class="symbol" x1="581.85" y1="81" x2="581.85" y2="106.2" />
+   <path class="symbol" d="M 574.2 86.4 A 1.8 1.8 0 0 1 574.2 90" />
+   <path class="symbol" d="M 587.7 90 A 1.8 1.8 0 0 1 587.7 86.4" />
+   <path class="symbol" d="M 574.2 90 A 1.8 1.8 0 0 1 574.2 93.6" />
+   <path class="symbol" d="M 587.7 93.6 A 1.8 1.8 0 0 1 587.7 90" />
+   <path class="symbol" d="M 574.2 93.6 A 1.8 1.8 0 0 1 574.2 97.2" />
+   <path class="symbol" d="M 587.7 97.2 A 1.8 1.8 0 0 1 587.7 93.6" />
+   <path class="symbol" d="M 574.2 97.2 A 1.8 1.8 0 0 1 574.2 100.8" />
+   <path class="symbol" d="M 587.7 100.8 A 1.8 1.8 0 0 1 587.7 97.2" />
+   <line class="symbol" x1="580.05" y1="86.4" x2="580.05" y2="100.8" />
+   <line class="symbol" x1="581.85" y1="86.4" x2="581.85" y2="100.8" />
    <line class="symbol" x1="587.7" y1="86.4" x2="597.6" y2="86.4" />
    <line class="symbol" x1="587.7" y1="100.8" x2="597.6" y2="100.8" />
   </g>
   <g class="layer labels" data-glyph="6" data-device="T1">
-   <text class="tag" x="583.2" y="78" text-anchor="middle">T1</text>
+   <text class="tag" x="583.2" y="83.4" text-anchor="middle">T1</text>
   </g>
   <g class="layer pins" data-glyph="6" data-device="T1">
    <text class="pin" x="567.8" y="93.4" text-anchor="end">H1</text>
