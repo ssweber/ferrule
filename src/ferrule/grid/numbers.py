@@ -43,14 +43,12 @@ from __future__ import annotations
 import math
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, TypeAlias
+from typing import TypeAlias
 
 from ferrule import fonts, symbols
 from ferrule.grid.layers import AtBox, AtLead, AtWire
+from ferrule.grid.placed import Placed
 from ferrule.scene import Box
-
-if TYPE_CHECKING:
-    from ferrule.grid.place import Placed
 
 _Key: TypeAlias = tuple[int, int]
 """The glyph that a run goes into, and its line. The line is 0 when the numbers of all lines move as one."""

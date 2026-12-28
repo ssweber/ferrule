@@ -30,7 +30,8 @@ from ferrule.grid.cells import NAME_KINDS, Glyph, Grid
 from ferrule.grid.layers import AtComment, AtList, AtSlot, Entry, OnGlyph, layers
 from ferrule.grid.nets import check
 from ferrule.grid.page import Package, package
-from ferrule.grid.place import Placed, place, size
+from ferrule.grid.place import place, size
+from ferrule.grid.placed import Placed
 from ferrule.grid.sheet import composed
 from ferrule.scene import Box
 from ferrule.style import PRESETS, Style

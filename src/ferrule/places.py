@@ -42,7 +42,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ferrule.connect import Collected, Connection, Place
+from ferrule.collected import Collected, Connection, Place
 
 if TYPE_CHECKING:
     from ferrule.resolve import Model

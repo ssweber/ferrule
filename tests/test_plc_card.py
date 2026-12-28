@@ -27,8 +27,8 @@ from ferrule.drawing import Slot
 from ferrule.flow import LEVEL
 from ferrule.grid.cells import Glyph, parts_of
 from ferrule.grid.layers import AtSlot
+from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, Page, package
-from ferrule.grid.place import overlaps
 from ferrule.grid.sheet import composed
 from ferrule.grid.symbol import roomy
 from ferrule.iolist import channels

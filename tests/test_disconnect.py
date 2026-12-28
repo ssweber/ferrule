@@ -10,7 +10,7 @@ from ways import directed
 from ferrule import fonts
 from ferrule.flow import FLOWS, Flow
 from ferrule.grid.page import package
-from ferrule.grid.place import wires
+from ferrule.grid.placed import wires
 from ferrule.ids import PinId
 from ferrule.scene import Box, Polyline
 from ferrule.style import PRESETS, STYLE

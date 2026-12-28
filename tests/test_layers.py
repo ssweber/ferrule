@@ -55,6 +55,8 @@ RECORDER = {
 # through the tables module, and sort names with `name_order` from the project module. The
 # wire list reads the pages that `ferrule.grid.page` returns, without importing the grid. The
 # data files' reader imports only quantities and colors, for the types that it parses each row into.
+# The collected module holds the nodes and the connections that the build collects. It may import
+# only recording modules, so it can't import the collector or the resolver.
 # The colors module reads the text of a color and imports nothing. The details module reads the
 # size and the kind of a wire too. It is the only recording module that imports data, because
 # the data files list the wire sizes that exist.
@@ -87,9 +89,12 @@ RECORDER = {
 # is listed by its dotted name, and an import of a sibling counts as "grid". The cells, the pen,
 # the screws, the branches, the stamper, the spans, the composer, the asked module, the check, the
 # cut and the text form import neither the style nor the symbols. The symbol helper imports both,
-# and each other module of the package gets a symbol through it. The layers and the placement import
-# both too, and the sheet module imports the style. The drawing imports neither, and it reads the
-# placement. The owners module reads only the cells, whose links name the wires of each line.
+# and each other module of the package gets a symbol through it. The layers, the placement and the
+# placed module import both too, and the sheet module imports the style. The placed module says where
+# everything stands on a placed page. The placement makes that page. The overlaps module finds what
+# has no room on it, and imports the symbols and not the style. The drawing imports neither the style
+# nor the symbols, and it reads the placed page. The owners module reads only the cells, whose links
+# name the wires of each line.
 # The flow module says which way the lines of a page run, and reads only the box and the sides of
 # the scene. The style names the direction of its pages with it. The drawing module says what
 # draws a symbol, and turns it to the flow. The labels module says where each text stands by its
@@ -101,6 +106,7 @@ RECORDER = {
 # row that is taller or wider than a page. It asks its caller whether a page fits, and the sheet
 # module answers from the placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
+    "collected": RECORDER,
     "colors": set(),
     "details": {"colors", "data", "findings", "quantities"},
     "tables": {"built"},
@@ -156,11 +162,13 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.symbol": {"grid", "labels", "style", "symbols"},
     "grid.locations": {"built", "grid"},
     "grid.layers": {"built", "coils", "grid", "style", "symbols", "under"},
+    "grid.placed": {"flow", "fonts", "grid", "scene", "style", "symbols"},
     "grid.links": {"fonts", "grid", "scene", "symbols"},
     "grid.lists": {"coils", "fonts", "grid", "labels", "scene", "style", "symbols"},
     "grid.numbers": {"fonts", "grid", "scene", "symbols"},
     "grid.comments": {"fonts", "grid", "labels", "scene", "style"},
-    "grid.place": {"flow", "fonts", "frame", "grid", "labels", "scene", "style", "symbols"},
+    "grid.overlaps": {"fonts", "grid", "scene", "symbols"},
+    "grid.place": {"fonts", "frame", "grid", "labels", "scene", "style", "symbols"},
     "grid.draw": {"built", "grid", "scene"},
     "grid.owners": {"grid"},
     "grid.refs": {"built", "coils", "fonts", "grid", "style", "xref"},
@@ -376,9 +384,19 @@ GRID = {
     "grid.cut": {"ferrule.built", "ferrule.findings", "ferrule.grid.cells"},
     "grid.text": {"ferrule.grid.cells"},
     "grid.symbol": {"ferrule.grid.cells", "ferrule.labels", "ferrule.style", "ferrule.symbols"},
+    "grid.placed": {
+        "ferrule.flow",
+        "ferrule.fonts",
+        "ferrule.grid.cells",
+        "ferrule.grid.layers",
+        "ferrule.scene",
+        "ferrule.style",
+        "ferrule.symbols",
+    },
     "grid.links": {
         "ferrule.fonts",
         "ferrule.grid.layers",
+        "ferrule.grid.placed",
         "ferrule.scene",
         "ferrule.symbols",
     },
@@ -394,6 +412,7 @@ GRID = {
     "grid.numbers": {
         "ferrule.fonts",
         "ferrule.grid.layers",
+        "ferrule.grid.placed",
         "ferrule.scene",
         "ferrule.symbols",
     },
@@ -417,8 +436,15 @@ GRID = {
         "ferrule.symbols",
         "ferrule.under",
     },
+    "grid.overlaps": {
+        "ferrule.fonts",
+        "ferrule.grid.cells",
+        "ferrule.grid.layers",
+        "ferrule.grid.placed",
+        "ferrule.scene",
+        "ferrule.symbols",
+    },
     "grid.place": {
-        "ferrule.flow",
         "ferrule.fonts",
         "ferrule.frame",
         "ferrule.grid.cells",
@@ -427,6 +453,8 @@ GRID = {
         "ferrule.grid.links",
         "ferrule.grid.lists",
         "ferrule.grid.numbers",
+        "ferrule.grid.overlaps",
+        "ferrule.grid.placed",
         "ferrule.grid.symbol",
         "ferrule.labels",
         "ferrule.scene",
@@ -438,7 +466,7 @@ GRID = {
         "ferrule.grid.cells",
         "ferrule.grid.layers",
         "ferrule.grid.owners",
-        "ferrule.grid.place",
+        "ferrule.grid.placed",
         "ferrule.ids",
         "ferrule.scene",
     },
@@ -463,6 +491,7 @@ GRID = {
         "ferrule.grid.draw",
         "ferrule.grid.layers",
         "ferrule.grid.place",
+        "ferrule.grid.placed",
         "ferrule.grid.refs",
         "ferrule.grid.symbol",
         "ferrule.scene",
@@ -483,6 +512,7 @@ GRID = {
         "ferrule.grid.layers",
         "ferrule.grid.mismatch",
         "ferrule.grid.place",
+        "ferrule.grid.placed",
         "ferrule.grid.refs",
         "ferrule.grid.sheet",
         "ferrule.grid.symbol",

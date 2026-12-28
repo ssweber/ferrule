@@ -20,7 +20,7 @@ import math
 
 from ferrule import fonts, symbols
 from ferrule.grid.layers import AtPort, AtSlot
-from ferrule.grid.place import Placed
+from ferrule.grid.placed import Placed
 from ferrule.scene import Box
 
 

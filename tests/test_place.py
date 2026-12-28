@@ -60,7 +60,9 @@ from ferrule.grid.layers import (
     layers,
 )
 from ferrule.grid.nets import check
-from ferrule.grid.place import Placed, overlaps, place, reworded, wires
+from ferrule.grid.overlaps import overlaps
+from ferrule.grid.place import place, reworded
+from ferrule.grid.placed import Placed, wires
 from ferrule.grid.sheet import placed, scene
 from ferrule.grid.symbol import NAME_MARKS, name_mark
 from ferrule.scene import Arc, Box, Circle, Group, Line, Text

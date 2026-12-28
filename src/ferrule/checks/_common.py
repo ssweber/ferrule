@@ -7,7 +7,7 @@ from collections.abc import Collection, Sequence, Set
 from typing import Literal, assert_never
 
 from ferrule.capacity import Current, LeftOut
-from ferrule.connect import Connection
+from ferrule.collected import Connection
 from ferrule.currents import STAR, WINDING, Doubt
 from ferrule.declare import Rail
 from ferrule.feeders import may_share

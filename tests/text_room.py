@@ -2,7 +2,7 @@
 
 `near_texts()` returns each text that another text or a stroke comes too
 near. It reads the scene that `draw()` returns, so it needs no help from
-`ferrule.grid.place.overlaps()`, which the build uses for its findings.
+`ferrule.grid.overlaps.overlaps()`, which the build uses for its findings.
 """
 
 from __future__ import annotations

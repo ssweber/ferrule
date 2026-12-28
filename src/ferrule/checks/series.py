@@ -9,7 +9,8 @@ from itertools import combinations
 from typing import NamedTuple
 
 from ferrule.checks._common import joined
-from ferrule.connect import Node, groups
+from ferrule.collected import Node
+from ferrule.connect import groups
 from ferrule.feeders import supply_of
 from ferrule.findings import Finding, Frame, Level, finding
 from ferrule.hints import Hint, Words

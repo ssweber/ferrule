@@ -65,7 +65,7 @@ from ferrule.strips import Seat, TerminalPart
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ferrule.connect import Connection, Place
+    from ferrule.collected import Connection, Place
     from ferrule.declare import Cable
     from ferrule.project import DeviceRec, SheetBlock
     from ferrule.resolve import Model, ModelWire

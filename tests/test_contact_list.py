@@ -27,8 +27,9 @@ from ferrule.drawing import mirrored
 from ferrule.frame import Frame
 from ferrule.grid.cells import cells_of
 from ferrule.grid.layers import AtList, AtSlot
+from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, Page, package
-from ferrule.grid.place import overlaps, wires
+from ferrule.grid.placed import wires
 from ferrule.grid.refs import PART_KINDS
 from ferrule.grid.symbol import picture
 from ferrule.ids import NodeId, PinId

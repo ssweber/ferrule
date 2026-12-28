@@ -149,7 +149,8 @@ from texts import printed
 import ferrule
 from ferrule.checks import CHECKS as REGISTRY
 from ferrule.checks import two_sources
-from ferrule.connect import DRAWN, JOINING, Connection, Kind, collect
+from ferrule.collected import DRAWN, JOINING, Connection, Kind
+from ferrule.connect import collect
 from ferrule.ids import NodeId
 from ferrule.lock import read_lock
 from ferrule.project import PowerBlock, RecordedProject, WireBlock

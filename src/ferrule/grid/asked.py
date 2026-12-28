@@ -39,6 +39,7 @@ from ferrule.built import (
     BuiltWindow,
     chained_cords,
     odd_returns,
+    part_refs,
 )
 from ferrule.grid.boxed import PinArrow
 from ferrule.grid.joined import Meeting, rows_in
@@ -91,7 +92,7 @@ def users(sheet: BuiltSheet, screws: Screws) -> Users:
         line[0].wire
         for row in rows_in(sheet.blocks)
         for head in row.items
-        for ref in _parts(head)
+        for ref in part_refs(head)
         for line in ref.pins
         if line
     }
@@ -105,7 +106,7 @@ def users(sheet: BuiltSheet, screws: Screws) -> Users:
         for k, into in (
             (k, line[0])
             for k, head in enumerate(heads)
-            for ref in _parts(head)
+            for ref in part_refs(head)
             for line in ref.pins
             if line
         ):
@@ -256,7 +257,9 @@ def asks(built: BuiltProject, sheet: BuiltSheet, used: Users) -> Asked:
     def idle(item: BuiltPower | BuiltRow | BuiltEnd) -> bool:
         """Say whether *item* only feeds banks that no wire ends at, so that the page draws none of it."""
         if isinstance(item, BuiltEnd):
-            return not isinstance(item.item, BuiltGround) and all(map(nowhere, _parts(item.item)))
+            return not isinstance(item.item, BuiltGround) and all(
+                map(nowhere, part_refs(item.item))
+            )
         return isinstance(item, BuiltPower) and bool(item.body) and all(map(idle, item.body))
 
     def walk(
@@ -283,7 +286,7 @@ def asks(built: BuiltProject, sheet: BuiltSheet, used: Users) -> Asked:
                 if isinstance(item.item, BuiltGround):
                     found.marks[item.item.name] += 1
                 heads: tuple[BuiltItem, ...] = (item.item,)
-                for ref in _parts(item.item) if item.kind == "load" else ():
+                for ref in part_refs(item.item) if item.kind == "load" else ():
                     heads += tuple(returns(ref))
                 for outlet in outlets.of(sheet.number, item.item):
                     if outlet.name is not None:
@@ -323,7 +326,7 @@ def asks(built: BuiltProject, sheet: BuiltSheet, used: Users) -> Asked:
                 # The pin that each line of the block starts at. The name of a supply output's
                 # rail stands for a one-pin start on it. A bank is a rail too, and `screws` asks
                 # for the terminal that each of its rows passes.
-                for ref in (ref for source in item.sources for ref in _parts(source)):
+                for ref in (ref for source in item.sources for ref in part_refs(source)):
                     if isinstance(ref, BuiltBankRef):
                         bank = BankId(ref.device, ref.part)
                         # The name of a full bank lists only the rail.
@@ -336,7 +339,7 @@ def asks(built: BuiltProject, sheet: BuiltSheet, used: Users) -> Asked:
                             found.outputs[line[-1].pin] = rails
                         elif line:
                             found.started.add(line[-1].pin)
-        for ref in (ref for head in heads for ref in _parts(head)):
+        for ref in (ref for head in heads for ref in part_refs(head)):
             key = (ref.device, ref.part)
             if nowhere(ref):
                 continue
@@ -489,16 +492,3 @@ def _follow(item: BuiltItem, lines: list[set[NodeId]], steps: list[_Step]) -> li
             ]
         case _:
             return [set()]
-
-
-def _parts(item: BuiltItem) -> list[BuiltRef]:
-    """Return each part reference in *item*, at any depth."""
-    match item:
-        case BuiltPartRef() | BuiltBankRef():
-            return [item]
-        case BuiltLines():
-            return list(item.places)
-        case BuiltBranches():
-            return [ref for each in item.items for ref in _parts(each)]
-        case _:
-            return []

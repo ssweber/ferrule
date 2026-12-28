@@ -115,7 +115,8 @@ from ferrule.grid.draw import draw as draw_rows
 from ferrule.grid.joined import rows_joined
 from ferrule.grid.layers import AtList, AtSlot, Entry, marked
 from ferrule.grid.mismatch import mismatches, off_sheets, row_hint, undrawn_ends
-from ferrule.grid.place import Placed, inks, pitched, place, reworded
+from ferrule.grid.place import pitched, place, reworded
+from ferrule.grid.placed import Placed, inks
 from ferrule.grid.refs import (
     PART_KINDS,
     Cite,

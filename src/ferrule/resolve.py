@@ -97,17 +97,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from ferrule.bonds import is_bond
 from ferrule.chain import Chain, Stale, chain
-from ferrule.connect import (
-    DRAWN,
-    JOINING,
-    Collected,
-    Connection,
-    Label,
-    Node,
-    Ret,
-    Run,
-    run_connections,
-)
+from ferrule.collected import DRAWN, JOINING, Collected, Connection, Label, Node, Ret, Run
+from ferrule.connect import run_connections
 from ferrule.feeders import Feeders, Joint, Parallel, Past, Side, may_share
 from ferrule.findings import Where
 from ferrule.ids import NodeId, PinId, keyable

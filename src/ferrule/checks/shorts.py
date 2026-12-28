@@ -9,7 +9,8 @@ from functools import reduce
 from ferrule.checks._common import connection_at, joined, source_text
 from ferrule.checks.contactors import never_both
 from ferrule.checks.signals import signal_of
-from ferrule.connect import Node, side_code, side_name
+from ferrule.collected import Node
+from ferrule.connect import side_code, side_name
 from ferrule.currents import Link, Net, Sides, Source, either, narrow, net_in
 from ferrule.feeders import Side
 from ferrule.findings import Finding, Where, finding, site

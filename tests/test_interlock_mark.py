@@ -29,7 +29,7 @@ from ferrule.flow import UPRIGHT
 from ferrule.grid.cells import Glyph
 from ferrule.grid.layers import AtCell, AtSlot
 from ferrule.grid.page import Page, draw, package
-from ferrule.grid.place import Placed, Put, wires
+from ferrule.grid.placed import Placed, Put, wires
 from ferrule.pdf import pdf
 from ferrule.scene import Circle, Group, Item, Line, Polygon, Shape, struck
 from ferrule.strokes import num

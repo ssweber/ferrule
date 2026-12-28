@@ -56,8 +56,9 @@ from windows import WINDOWS
 
 import ferrule
 from ferrule.grid.mismatch import undrawn_ends
+from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import draw, package
-from ferrule.grid.place import Placed, overlaps, wires
+from ferrule.grid.placed import Placed, wires
 from ferrule.grid.sheet import composed
 from ferrule.grid.symbol import spreads
 from ferrule.ids import PinId, SupplyId, WireId

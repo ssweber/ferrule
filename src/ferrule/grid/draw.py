@@ -71,7 +71,7 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.layers import AtBox, AtCell, AtComment, AtLead, AtRoom, AtWire, Entry
 from ferrule.grid.owners import Owners, owners
-from ferrule.grid.place import Placed
+from ferrule.grid.placed import Placed
 from ferrule.ids import NodeId, WireId
 from ferrule.scene import Arc, Circle, Group, Item, Line, Scene, Shape
 

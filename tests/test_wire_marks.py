@@ -17,8 +17,8 @@ from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
 from ferrule.grid.cells import cells_of
 from ferrule.grid.layers import AtWire
+from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, Page, draw, package
-from ferrule.grid.place import overlaps
 from ferrule.grid.sheet import placed
 from ferrule.scene import Box, Line
 from ferrule.svg import svg

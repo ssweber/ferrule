@@ -50,8 +50,9 @@ from ferrule.grid.compose import grid
 from ferrule.grid.joined import rows_joined
 from ferrule.grid.layers import AtComment
 from ferrule.grid.nets import check_pages
+from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, Page, package
-from ferrule.grid.place import overlaps, wires
+from ferrule.grid.placed import wires
 from ferrule.scene import Box, Text
 from ferrule.style import PRESETS, Style
 

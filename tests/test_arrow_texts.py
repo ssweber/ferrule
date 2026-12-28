@@ -23,7 +23,8 @@ from ferrule.frame import Frame
 from ferrule.grid.cells import cells_of
 from ferrule.grid.layers import AtSlot, Entry
 from ferrule.grid.page import Package, package
-from ferrule.grid.place import Placed, reworded
+from ferrule.grid.place import reworded
+from ferrule.grid.placed import Placed
 from ferrule.scene import Text
 from ferrule.style import PRESETS, Style
 from ferrule.xref import NOT_DRAWN

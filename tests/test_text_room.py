@@ -28,8 +28,8 @@ from ferrule.flow import UPRIGHT
 from ferrule.grid import refs, sheet
 from ferrule.grid.cells import Grid
 from ferrule.grid.layers import AtBox, AtComment, AtLead, AtSlot, AtWire, Entry, layers
+from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, package
-from ferrule.grid.place import overlaps
 from ferrule.scene import Font
 from ferrule.style import PRESETS, Look, Style, TextLevel, looked
 

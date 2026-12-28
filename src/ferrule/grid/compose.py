@@ -212,6 +212,7 @@ from ferrule.built import (
     drawn_cords,
     earth_ends,
     odd_returns,
+    part_refs,
     row_lines,
     source_pins,
 )
@@ -816,7 +817,7 @@ class _Composer:
             pin
             for end in ends
             if end.kind == "load"
-            for ref in _parts(end.item)
+            for ref in part_refs(end.item)
             for line in ref.pins
             for contact in self._contacts(line)
             for pin in self._cell_pins(contact)
@@ -836,7 +837,7 @@ class _Composer:
             for block in self.sheet.blocks
             for row in _rows(block)
             for item in row.items
-            for ref in _parts(item)
+            for ref in part_refs(item)
             for pin in self._cell_pins(ref)
             for home in (0, self.homes.get((id(row), self.screws.one(pin)), 0))
         }
@@ -845,7 +846,7 @@ class _Composer:
         for block in self.sheet.blocks:
             for row in _rows(block):
                 for item in row.items:
-                    for ref in _parts(item):
+                    for ref in part_refs(item):
                         for line in ref.pins:
                             if self._through(ref, line):
                                 takers.setdefault(line[0].pin, set()).add(ref.part)
@@ -896,7 +897,7 @@ class _Composer:
         match found.kind:
             case "part" | "group":
                 held: set[NodeId] = set()
-                for ref in _parts(found.item) if found.item is not None else []:
+                for ref in part_refs(found.item) if found.item is not None else []:
                     for line in ref.pins:
                         pieces = self._pieces_out(line)
                         last = pieces[-1] if pieces else line[-1].pin if line else None
@@ -1795,7 +1796,7 @@ class _Composer:
         refs = (
             [ref for each in found.boxes for ref in self._entered(each)]
             if found.boxes
-            else _parts(found.item)
+            else part_refs(found.item)
             if found.item is not None
             else []
         )
@@ -3548,7 +3549,7 @@ class _Composer:
             isinstance(ref, BuiltPartRef)
             and ref.device in self.blocks
             and len(ref.pins) == 1
-            and any(ref in _parts(source) for source in block.sources)
+            and any(ref in part_refs(source) for source in block.sources)
             and any(at.pin in self.outputs for at in ref.pins[0])
             and sum(box(source, self.rails).lines for source in block.sources) > 1
         )
@@ -3673,7 +3674,7 @@ class _Composer:
         name alone on a track. A row always draws.
         """
         if isinstance(item, BuiltEnd):
-            inside = [self._away(ref) for ref in _parts(item.item)]
+            inside = [self._away(ref) for ref in part_refs(item.item)]
         else:
             inside = [self._quiet(each) for each in item.body]
         if isinstance(item, BuiltRow) or not inside or not all(inside):
@@ -3874,7 +3875,7 @@ def _entries(item: BuiltItem, line: int | None = None) -> list[BuiltPinAt]:
         case BuiltBranches():
             return [pin for each in item.items for pin in _entries(each, line)]
         case _:
-            found = [each for ref in _parts(item) for each in ref.pins]
+            found = [each for ref in part_refs(item) for each in ref.pins]
             return [each[0] for i, each in enumerate(found) if each and line in (None, i)]
 
 
@@ -3920,9 +3921,9 @@ def _sorted(names: Iterable[BuiltPointRef]) -> list[BuiltPointRef]:
 def _drawn(item: _Body) -> list[BuiltRef]:
     """Return each part reference that *item* draws, in its headers, its sources and its ends, at any depth."""
     if isinstance(item, BuiltEnd):
-        return _parts(item.item)
+        return part_refs(item.item)
     heads = item.sources if isinstance(item, BuiltPower) else item.items
-    found = [ref for each in heads for ref in _parts(each)]
+    found = [ref for each in heads for ref in part_refs(each)]
     return found + [ref for each in item.body for ref in _drawn(each)]
 
 
@@ -3932,16 +3933,3 @@ def _rows(item: _Body) -> list[BuiltRow]:
         return []
     found = [row for each in item.body for row in _rows(each)]
     return [item, *found] if isinstance(item, BuiltRow) else found
-
-
-def _parts(item: BuiltItem) -> list[BuiltRef]:
-    """Return each part reference in a header item, at any depth."""
-    match item:
-        case BuiltPartRef() | BuiltBankRef():
-            return [item]
-        case BuiltLines():
-            return list(item.places)
-        case BuiltBranches():
-            return [ref for each in item.items for ref in _parts(each)]
-        case _:
-            return []

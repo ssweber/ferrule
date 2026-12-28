@@ -19,7 +19,7 @@ stand further up in that column.
 The triangle points down on every page. It stands in the middle of the longest
 part of the line where it touches no text, no symbol and no wire. When the
 triangle or the line has no room, the page draws neither, and it gets a
-`page-crowded` warning (`ferrule.grid.place`).
+`page-crowded` warning (`ferrule.grid.overlaps`).
 """
 
 from __future__ import annotations
@@ -27,14 +27,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import replace
 from itertools import pairwise
-from typing import TYPE_CHECKING, TypeAlias
+from typing import TypeAlias
 
 from ferrule import fonts, symbols
 from ferrule.grid.layers import AtCell, Entry
+from ferrule.grid.placed import Placed
 from ferrule.scene import Box, Line, Polygon, Shape
-
-if TYPE_CHECKING:
-    from ferrule.grid.place import Placed
 
 _Part: TypeAlias = tuple[float, float]
 """A part of a straight line: where it starts and where it ends."""

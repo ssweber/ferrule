@@ -32,8 +32,9 @@ from ferrule import figures, fonts, principles, symbols
 from ferrule.built import BuiltProject
 from ferrule.grid.layers import AtPort, AtSlot
 from ferrule.grid.nets import check_pages
+from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, draw, package
-from ferrule.grid.place import Placed, overlaps
+from ferrule.grid.placed import Placed
 from ferrule.scene import Box, Circle, Font, Group, Item, Line, Polyline, Rect, Scene, Shape, Text
 from ferrule.strokes import fitted
 from ferrule.style import (

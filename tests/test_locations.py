@@ -40,8 +40,10 @@ from ferrule.grid.layers import (
     OnGlyph,
 )
 from ferrule.grid.locations import areas
+from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, Page, draw, package
-from ferrule.grid.place import Placed, Put, _Placer, overlaps, place
+from ferrule.grid.place import _Placer, place
+from ferrule.grid.placed import Placed, Put
 from ferrule.scene import Box, Polyline, Scene, Text
 from ferrule.strokes import dashes
 from ferrule.style import PAPERS, PRESETS, STYLE, Pen, Style

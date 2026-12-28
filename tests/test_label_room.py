@@ -33,8 +33,10 @@ from ferrule.flow import UPRIGHT
 from ferrule.grid.cells import CUT_KINDS, Grid, fixed_tracks
 from ferrule.grid.compose import _Composer
 from ferrule.grid.layers import AtSlot
+from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, package
-from ferrule.grid.place import Placed, _Placer, overlaps
+from ferrule.grid.place import _Placer
+from ferrule.grid.placed import Placed
 from ferrule.scene import Text
 from ferrule.style import Style, Type
 

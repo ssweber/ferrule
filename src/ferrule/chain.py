@@ -161,7 +161,7 @@ from ferrule.parts import Contact, Through
 from ferrule.project import name_order
 
 if TYPE_CHECKING:
-    from ferrule.connect import Node
+    from ferrule.collected import Node
     from ferrule.ids import PinId
     from ferrule.resolve import Model, ModelWire
 

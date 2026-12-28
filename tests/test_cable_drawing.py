@@ -46,8 +46,10 @@ from ferrule.grid.cells import Cell, Glyph, Grid, Link, Port, cells_of
 from ferrule.grid.compose import _Composer, grid
 from ferrule.grid.cut import split
 from ferrule.grid.nets import check
+from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, Page, draw, package
-from ferrule.grid.place import _Laid, _Placer, overlaps, wires
+from ferrule.grid.place import _Laid, _Placer
+from ferrule.grid.placed import wires
 from ferrule.grid.sheet import composed
 from ferrule.grid.symbol import symbol
 from ferrule.ids import PinId, TerminalId

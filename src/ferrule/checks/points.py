@@ -24,7 +24,8 @@ from ferrule.checks.grounding import (
     shorted_bonds,
     shorts_on_earth,
 )
-from ferrule.connect import Connection, Node, groups
+from ferrule.collected import Connection, Node
+from ferrule.connect import groups
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.grammar import code_of
 from ferrule.hints import Code, Hint, Words

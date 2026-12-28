@@ -64,8 +64,9 @@ from ferrule.frame import Frame
 from ferrule.grid.boxed import boxed
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
 from ferrule.grid.layers import AtBox, AtLead, AtList, AtPort, AtSlot, Entry, OnGlyph
+from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, Page, draw
-from ferrule.grid.place import overlaps, wires
+from ferrule.grid.placed import wires
 from ferrule.grid.refs import PART_KINDS, arrow_to, end
 from ferrule.grid.sheet import composed
 from ferrule.ids import NodeId, PinId, TerminalId
@@ -960,7 +961,7 @@ def _inside(outer: Box, inner: Box) -> bool:
 def room_faults(built: BuiltProject, pages: Package) -> list[str]:
     """Return each text with no room that the page does not report, as a sentence.
 
-    `ferrule.grid.place.overlaps()` finds a text on another text, on a
+    `ferrule.grid.overlaps.overlaps()` finds a text on another text, on a
     symbol or on a line, and `ferrule.figures.crowded()` does so in a
     figure. The page reports each one. The name of a pin inside a box
     stands inside the box, which neither of the two looks at.
@@ -1411,7 +1412,7 @@ def chevron_faults(pages: Package) -> list[str]:
     glyph (`Glyph.plugs`). Its box stays clear of
     every text of the page and of the other ink of its symbol: a slash,
     a capsule or a body. The line that it stands on runs through it, so
-    a level or upright line does not count. `ferrule.grid.place.overlaps()`
+    a level or upright line does not count. `ferrule.grid.overlaps.overlaps()`
     compares texts with ink, and does not see ink on ink. The check finds
     one chevron for each plug, or it reports the glyph.
     """
@@ -1610,7 +1611,7 @@ def spare_faults(pages: Package) -> list[str]:
     A spare core of a cable is a stub from the capsule to its pin "spare".
     No line of a cell may meet it, so the stub reads as
     a core that joins nothing. Whether its "spare" stands on a line,
-    `ferrule.grid.place.overlaps()` reports.
+    `ferrule.grid.overlaps.overlaps()` reports.
     """
     out: list[str] = []
     for page in pages.pages:

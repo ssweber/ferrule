@@ -36,7 +36,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from ferrule.connect import Connection, SupplyLine
+from ferrule.collected import Connection, SupplyLine
 from ferrule.details import DETAILS, Detail, LineValues, Value
 from ferrule.findings import Where
 from ferrule.ids import CoreId

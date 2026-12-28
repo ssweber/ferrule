@@ -32,8 +32,10 @@ from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Grid, cells_of, parts_of
 from ferrule.grid.compose import _Composer
 from ferrule.grid.layers import AtComment, AtSlot, Entry
+from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, draw, package
-from ferrule.grid.place import Placed, _Placer, overlaps, place, reworded
+from ferrule.grid.place import _Placer, place, reworded
+from ferrule.grid.placed import Placed
 from ferrule.grid.sheet import composed, placed
 from ferrule.ids import NodeId
 from ferrule.ladder import ladder_sheet

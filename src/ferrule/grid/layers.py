@@ -221,6 +221,29 @@ class Entry:
     contact: Moved | None = None
 
 
+def line_of(grid: Grid, at: Anchor) -> int | None:
+    """Return the line of its glyph that the text at *at* names, or None for a text of the whole glyph.
+
+    That is a wire number, the mark of a wire on a line, the name of a
+    pin on a line, the PLC address of a line or the marking of a core.
+    The marking of a terminal names its line, and so do the name of a
+    point on one line and its references. So do the references from a symbol
+    of one line to its output (`Glyph.outlets`).
+    """
+    if not isinstance(at, OnGlyph) or grid.glyphs[at.glyph].across:
+        return None
+    if isinstance(at, AtLead) or (isinstance(at, AtWire) and at.pin in ("in", "out")):
+        return at.line
+    if not isinstance(at, AtSlot):
+        return None
+    glyph = grid.glyphs[at.glyph]
+    if at.name in ("pin", "address") and at.pin not in ("earth", "return"):
+        return at.line
+    own = at.name in ("strip", "screw") or (at.name == "refs" and glyph.outlets)
+    whole = glyph.lines == 1 and (glyph.kind in NAME_KINDS or own)
+    return 0 if whole else None
+
+
 def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
     """Return the entries of the labels, pins, numbers, stubs, marks, comments, links and locations of *grid*."""
     under = Under(built, style)

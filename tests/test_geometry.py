@@ -34,7 +34,7 @@ from ferrule.built import BuiltProject
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, cells_of, groups
 from ferrule.grid.nets import nets
 from ferrule.grid.page import Page, draw, package
-from ferrule.grid.place import Placed
+from ferrule.grid.placed import Placed
 from ferrule.ids import NodeId
 from ferrule.scene import Arc, Group, Item, Line, Polyline
 from ferrule.style import PRESETS

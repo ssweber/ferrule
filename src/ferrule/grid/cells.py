@@ -585,6 +585,16 @@ def cells_of(glyph: Glyph) -> tuple[tuple[int, int], ...]:
     return tuple((glyph.track + i, glyph.column) for i in range(glyph.lines))
 
 
+def columns_of(glyph: Glyph) -> range:
+    """Return the columns that the lines of *glyph* stand in."""
+    return range(glyph.column, glyph.column + (glyph.lines if glyph.across else 1))
+
+
+def tracks_of(glyph: Glyph) -> range:
+    """Return the tracks that the lines of *glyph* stand on."""
+    return range(glyph.track, glyph.track + (1 if glyph.across else glyph.lines))
+
+
 def renumbered(glyphs: Iterable[Glyph], moved: Mapping[int, int]) -> tuple[Glyph, ...]:
     """Return *glyphs* with each index in `joins` and `interlocked` changed to its new number in *moved*.
 

@@ -28,7 +28,8 @@ from ferrule.built import BuiltProject
 from ferrule.grid import numbers
 from ferrule.grid import place as placing
 from ferrule.grid.layers import AtBox, AtLead, AtWire
-from ferrule.grid.place import Placed, overlaps, wires
+from ferrule.grid.overlaps import overlaps
+from ferrule.grid.placed import Placed, sides_of, wires
 from ferrule.grid.sheet import placed
 from ferrule.scene import Box
 
@@ -116,7 +117,7 @@ def astray(found: Placed) -> set[tuple[int, str, str]]:
         found.flow.spans(side)
         for put in found.puts
         if isinstance(found.entries[put.entry].at, AtBox)
-        for side in placing._sides(symbols.ink(list(put.shapes), st))
+        for side in sides_of(symbols.ink(list(put.shapes), st))
     ]
     spans = drawn_lines + sides
     faults = set()
