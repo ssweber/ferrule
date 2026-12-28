@@ -262,7 +262,7 @@ class Glyph:
     cable. Every symbol set lists it. It is "box" when the device type
     writes a `symbol=` that no set lists, and for a reference to a part
     that the device does not have. A part of a PLC card that would be a
-    plain box has the symbol of the card (`ferrule.grid.compose.Prints`).
+    plain box has the symbol of the card (`ferrule.grid.spans.Prints`).
     `symbol` is None on each kind of `NAME_KINDS`, which draws its
     text only. `track` and
     `column` are the cell of line 0. Line i is the cell i tracks below it.

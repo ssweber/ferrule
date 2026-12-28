@@ -85,8 +85,8 @@ RECORDER = {
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its modules
 # is listed by its dotted name, and an import of a sibling counts as "grid". The cells, the pen,
-# the screws, the branches, the stamper, the composer, the check, the cut and the text form import
-# neither the style nor the symbols. The symbol helper imports both, and each other module of the
+# the screws, the branches, the stamper, the spans, the composer, the check, the cut and the text
+# form import neither the style nor the symbols. The symbol helper imports both, and each other module of the
 # package gets a symbol through it. The layers and the placement import both too, and the sheet
 # module imports the style. The drawing imports neither, and it reads the placement. The owners
 # module reads only the cells, whose links name the wires of each line.
@@ -95,7 +95,7 @@ RECORDER = {
 # draws a symbol, and turns it to the flow. The labels module says where each text stands by its
 # line or its symbol in each flow. It measures a turned text with the fonts. All three stand
 # outside the package, so that the symbols can read them. `GRID` lists every ferrule module that
-# each module of the package imports. It shows that none of the first eight imports the layers,
+# each module of the package imports. It shows that none of the first nine imports the layers,
 # the placement, the drawing or the sheet module. The lists module lays out the contact list of a
 # coil, and the placement puts it on the page. The cut imports findings for the finding of a
 # row that is taller or wider than a page. It asks its caller whether a page fits, and the sheet
@@ -146,6 +146,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.started": {"built"},
     "grid.joined": {"boxes", "built", "grid"},
     "grid.outlets": {"built"},
+    "grid.spans": {"built", "grid"},
     "grid.compose": {"boxes", "built", "grid"},
     "grid.nets": {"built", "grid"},
     "grid.mismatch": {"built", "findings", "grid"},
@@ -337,11 +338,13 @@ GRID = {
         "ferrule.grid.outlets",
         "ferrule.grid.pen",
         "ferrule.grid.screws",
+        "ferrule.grid.spans",
         "ferrule.grid.stamp",
         "ferrule.grid.started",
         "ferrule.ids",
     },
     "grid.stamp": {"ferrule.built", "ferrule.grid.cells", "ferrule.ids"},
+    "grid.spans": {"ferrule.built", "ferrule.grid.cells", "ferrule.grid.screws", "ferrule.ids"},
     "grid.nets": {
         "ferrule.built",
         "ferrule.grid.boxed",
