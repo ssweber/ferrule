@@ -98,7 +98,8 @@ reads the build through `ferrule.grid.started`, and through
 
 - A cell for each pin that a header, a `load()`, a `sense()` or a
   `feed()` names: the first and the last pin of each line of a part, and
-  the first terminal of a bank. A bank that no wire ends at asks for
+  the first terminal of a bank. The name that a row starts at, such as
+  "TB-1 / P", stands for the terminal. A bank that no wire ends at asks for
   none, and a block that only feeds such banks asks for nothing.
 - A glyph with a cell for each part that a header or an end names. A part
   that the sheet names twice needs two glyphs. The rule for a cell of each
@@ -142,6 +143,8 @@ reads the build through `ferrule.grid.started`, and through
 - A name for each rail that a block starts from, when a row or an end
   starts there. The rail of a `ret=` needs a name only where a load
   returns to it. The rule for Return pins asks for that name.
+- A line from each name at the head of a block, when the build has no error.
+  An arrow from another sheet can stand there with no line.
 - An earth mark for each row that ends on an earth rail, as with
   `feed(PE)`. The check reads the wire into the rail on the point of the
   row's line, as the composer does (`ferrule.grid.grounds`).
@@ -215,9 +218,10 @@ place (`Screws.bar_of`). So a line to one terminal of a
 bar stands for a line to any other terminal of that bar. A line at a bar
 is "false" when no wire joins the bar to anything else on the line, and
 every other port of the line gives a pin. The terminal list says which
-terminal each wire lands on. A name can give a bank and no terminal, such
-as "TC / P". It stands for the bar of that bank, so a line from it to a
-terminal of another bar needs a wire that joins the two bars. The rules for terminal symbols still ask
+terminal each wire lands on. The text of a name can give a strip and no
+terminal, such as "TC / P". It stands for each terminal of TC on P, so a line
+from it to a terminal of another strip needs a wire that joins one of those
+to the bar of that terminal. The rules for terminal symbols still ask
 for a symbol or a name of each terminal where the sheet puts the end of
 a wire.
 
@@ -287,6 +291,8 @@ a sheet:
     the terminal (`BuiltWire.places`).
   - A row of the sheet names the terminal, or a block of the sheet
     starts at it.
+  - A row of the sheet takes a wire from the terminal (`users`), also
+    when the build places the wire on another sheet only.
   - The sheet draws a wire that ends at the terminal (`drawing_sheets`).
   - The terminal is tied to a free pin that the sheet draws.
   - A pre-made cable joins the terminal to a pin that the sheet names.
@@ -435,7 +441,7 @@ from ferrule.grid.cells import (
     parts_of,
 )
 from ferrule.grid.grounds import on_their_lines
-from ferrule.grid.joined import Meeting, rows_joined
+from ferrule.grid.joined import Meeting, rows_in, rows_joined
 from ferrule.grid.outlets import Outlet, Outlets
 from ferrule.grid.screws import Screws
 from ferrule.grid.started import started
@@ -782,6 +788,15 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if cell.glyph is not None and pages[k].glyphs[cell.glyph].kind in _ROWS
         for p in cell.ports
     }
+    # A name such as "TB-1 / P" that a row starts at stands for the terminal.
+    titles = Counter(
+        name
+        for k, _, cell in every
+        if cell.glyph is not None and pages[k].glyphs[cell.glyph].kind == "rail"
+        if cell.w is not None and cell.sides == "E"
+        for name in cell.w.names
+    )
+    in_rows |= titles.keys()
     found += [
         Fault("undrawn", str(pin), ends=(pin,))
         for pin in sorted((asked.named | asked.led.keys()) - in_rows)
@@ -827,7 +842,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if pages[k].glyphs[cell.glyph].kind in _ROWS
     )
     for bank, items in sorted(asked.full.items(), key=str):
-        if (drawn := symbols[bank]) < len(items):
+        if (drawn := symbols[bank] + titles[bank]) < len(items):
             text = f"{bank.tag}.{bank.bank}"
             if drawn:
                 text += f", drawn {drawn} of {len(items)} times"
@@ -972,8 +987,16 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if f.kind != "undrawn" or Fault("undrawn", str(f.ends[0]), ends=f.ends) not in found
     ]
     reasons = _Reasons(built, screws)
+    # The bars that each name such as "TB / P" stands for.
+    heads = {
+        (k, at): set(map(screws.one, screws.on(text.partition(" / ")[0], cell.w.point)))
+        for k, at, cell in every
+        if cell.token == "name" and cell.glyph is not None and cell.w is not None
+        if " / " in (text := pages[k].glyphs[cell.glyph].text)
+    }
     for line in lines:
-        if line.cells and not reasons.wired(line.ports):
+        strips = {bar for place in line.ends for bar in heads.get(place[:2], ())}
+        if line.cells and not reasons.wired(line.ports, strips):
             k, at = min(line.cells)
             text = f"a line of no wire, of {len(line.cells)} cells"
             on = tuple(dict.fromkeys(end for p in line.ports for end in _first(p)))
@@ -981,6 +1004,13 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     found += _continued(pages, whole)
     found += _misjoined(pages)
     found += _misplaced(pages, sheet)
+    found += [
+        Fault("undrawn", f"the line from the name {g.text}", (g.track, g.column), page.label)
+        for page in pages
+        for g in page.glyphs
+        if g.across and g.kind in ("rail", "point") and not built.errors
+        if {cell.sides for at in cells_of(g) if (cell := page.cells.get(at))} == {""}
+    ]
     return found
 
 
@@ -2064,7 +2094,6 @@ def _unfed(
         start, end = wire.drawn or (wire.start, wire.end)
         if screws.one(start) != screws.one(end):
             into.setdefault(screws.one(end), set()).add(start)
-    bars = set(screws.bar_of.values())
     # A line can come to the bar from a terminal of no bar, so the walk goes through those too.
     cells = {
         (k, at): (cell.w.pin, cell.w.point)
@@ -2090,10 +2119,13 @@ def _unfed(
                 start in port.names if port.names else isinstance(start, RailId | SupplyId)
                 for start in into.get(bar, ())
             )
-        if place[:2] in fed:
+        # Two symbols of a terminal of no bar are one screw. So one with no line on its left is fed
+        # when the other is.
+        starts = "W" not in pages[place[0]].cells[place[1]].sides
+        if place[:2] in fed or starts and port.pin not in screws.bar_of and port.pin in screwed:
             return True
-        # A terminal of no bar only carries the feed on, so its own feed has to be there.
-        return port.pin in into.get(bar, ()) and (bar in bars or place[:2] not in cells)
+        # A terminal only carries the feed on, so its own feed has to be there.
+        return port.pin in into.get(bar, ()) and place[:2] not in cells
 
     # A block can start at a terminal, and another place shows what feeds the bar.
     fed = {
@@ -2102,6 +2134,7 @@ def _unfed(
         if (glyph := pages[k].cells[at].glyph) is not None
         and pages[k].glyphs[glyph].kind == "source"
     }
+    screwed = {cells[at][0] for at in fed}
     more = True
     while more:
         more = False
@@ -2110,6 +2143,7 @@ def _unfed(
                 pin, point = cells[at]
                 if any(feeds(screws.one(pin), point, *end) for end in line.ends.items()):
                     fed.add(at)
+                    screwed.add(pin)
                     more = True
     return [
         Fault("undrawn", f"what feeds {pin}", at, pages[k].label, ends=(pin,))
@@ -2287,12 +2321,13 @@ def _terminals(
     and *by_name* the terminals that an `as` name stands for. *used* is what
     `users` returns for *sheet*. The module docstring states the rules.
     """
-    # A row of the sheet names a terminal, or a block starts at it. A bank stands for a terminal
-    # only where a wire ends at it, because the bank was full (`Screws.text`).
+    # A row of the sheet names a terminal or takes a wire from it, or a block starts at it. The
+    # build can place that wire on another sheet only. A bank stands for a terminal only where a
+    # wire ends at it, because the bank was full (`Screws.text`).
     landed = {end for wire in built.wires for end in wire.drawn or (wire.start, wire.end)}
     placed: set[NodeId] = {
         pin
-        for pin in named
+        for pin in (*named, *used.blocks)
         if isinstance(pin, (TerminalId, CoreId)) or (isinstance(pin, BankId) and pin in landed)
     }
     # The wires of each terminal that the sheet asks a symbol or a name for.
@@ -2421,7 +2456,8 @@ class Users(NamedTuple):
     two blocks can take one wire, as two outputs of a PLC at V1 do, and the
     first row draws it. `left` holds each block whose rail a row leaves, with
     the bar of the bank. A row whose first item only goes on from a terminal
-    that a row above draws leaves no rail.
+    that a row above draws leaves no rail. A row leaves no rail either when
+    another row draws its wire from the bank.
     """
 
     blocks: dict[NodeId, set[int]]
@@ -2440,7 +2476,17 @@ def users(sheet: BuiltSheet, screws: Screws) -> Users:
     """Return the blocks from a bank whose rows use each terminal of *sheet*."""
     homes = screws.homes(sheet.blocks)
     found = Users({}, {}, set())
+    # The wires that the items above have drawn. A header draws its wire before any load, sense or
+    # feed that brings the same one.
     drawn: set[WireId | None] = set()
+    headed = {
+        line[0].wire
+        for row in rows_in(sheet.blocks)
+        for head in row.items
+        for ref in _parts(head)
+        for line in ref.pins
+        if line
+    }
 
     def walk(item: BuiltPower | BuiltRow | BuiltEnd) -> None:
         heads: tuple[BuiltItem, ...] = ()
@@ -2456,9 +2502,10 @@ def users(sheet: BuiltSheet, screws: Screws) -> Users:
             if line
         ):
             far = screws.far(into.wire, into.pin)
+            fresh = into.wire not in (drawn | headed if isinstance(item, BuiltEnd) else drawn)
             if not k:
                 first.add(screws.one(into.pin))
-                first.add(screws.one(far) if far and into.wire not in drawn else None)
+                first.add(screws.one(far) if far and fresh else None)
             drawn.add(into.wire)
             # No line leaves the terminal at the end of a row.
             for pin in (far, None if isinstance(item, BuiltEnd) else into.pin):
@@ -2467,7 +2514,7 @@ def users(sheet: BuiltSheet, screws: Screws) -> Users:
                     found.blocks.setdefault(pin, set()).add(home)
                     if pin == far and into.wire is not None and home:
                         found.takers.setdefault((pin, into.wire), home)
-                        if screws.one(pin) in first:
+                        if fresh and screws.one(pin) in first:
                             found.left.add((home, screws.one(pin)))
         for each in () if isinstance(item, BuiltEnd) else item.body:
             walk(each)
@@ -2508,17 +2555,12 @@ class _Reasons:
                 self.cabled |= {PinId(d.tag, d.seated.get(name, name)) for name in d.points}
         self.through: dict[NodeId, set[NodeId]] = {}
         self.unwired = {p.id for p in built.points if not p.wired}
-        # The point of each wire, and the other ends of the wires at each end (`Screws.one`).
         self.points = {wire.point for wire in built.wires if wire.point is not None}
-        self.ends: dict[NodeId, set[NodeId]] = {}
-        for wire in built.wires:
-            start, end = map(screws.one, wire.drawn or (wire.start, wire.end))
-            self.ends.setdefault(start, set()).add(end)
-            self.ends.setdefault(end, set()).add(start)
 
-    def wired(self, ports: list[Port]) -> bool:
+    def wired(self, ports: list[Port], strips: Set[NodeId] = frozenset()) -> bool:
         """Say whether the build has a reason for a line between two of *ports*.
 
+        *strips* holds the bars that a name on the line stands for when it gives only a strip.
         The reason is a wire or a link between two of their pins, a tie of
         mounting between them, such as a ZIPLink cable's pin in the card,
         or a point that the build gave no wire, such as an
@@ -2540,14 +2582,14 @@ class _Reasons:
             for bar in here.intersection(self.screws.bar_of.values()):
                 # A mounting is tied to one terminal of the bar, and not to the others.
                 on = [p.pin for p in ports if p.pin is not None and self.screws.one(p.pin) == bar]
-                joined = {bar}.union(self.ends.get(bar, ()), *map(self.tied, on))
-                if not any(not o or o & joined for o in others):
+                joined = {bar}.union(self.screws.wired[bar], *map(self.tied, on))
+                if not strips & joined and not any(not o or o & joined for o in others):
                     return False
         # A name stands for both ends of each wire of its point.
         if {p.point for p in ports if p.pin is None} & self.points:
             return True
         drawn = set().union(*given)
-        if any(self.ends.get(start, set()) & drawn for start in drawn):
+        if any(self.screws.wired[start] & drawn for start in drawn):
             return True
         for link in self.links:
             if all(PinId(link.device, pin) in drawn for pin in link.pins):

@@ -37,8 +37,8 @@ The build lists no sheet for a wire when only a `.pin()` asks for it and no
 row names a device pin at its ends. `off_sheets()` names these wires in one
 info for the package.
 
-Some kinds of fault are left out (`_told`). Only the tests read them until
-issue #304 is done.
+Some faults mark a page that is right. They are left out, and only the tests
+read them (`_told`).
 
 A build with an error gets none of them. Its wire list is not final until the
 error is fixed, so a finding could not say that it is right.
@@ -234,17 +234,16 @@ def _told(fault: Fault) -> bool:
 
     A "repeated" fault is mostly a wire that two rows name, such as two rows
     that end at one coil. The page draws the rows as written (issue #568).
-    An "unlisted" fault marks a symbol that stands for another terminal of
-    its bank (issue #424), or a wire between two terminals that two rows name
-    in opposite directions (issue #304).
+    The same fault marks a wire between two terminals that two rows name in
+    opposite directions.
 
-    A "strayed" fault is a line at the wrong terminal of the right jumper bar.
-    ferrule draws some pages with one until the last step of issue #304.
+    An "unlisted" fault is mostly a row that goes from the end of such a wire
+    to its start. The page draws the line of the wire between the two.
 
     A "twice" fault with no wire is a row that draws a terminal again where it
     can share the symbol of another row. Its page still draws each wire right.
     """
-    if fault.kind in ("repeated", "unlisted", "strayed"):
+    if fault.kind in ("repeated", "unlisted"):
         return False
     return fault.kind != "twice" or fault.wire is not None
 
@@ -409,6 +408,8 @@ class _Words:
                 return f"the line{at} is drawn for the wrong wire, or for none"
             case "unplaced":
                 return f"{ends[0]} is drawn as a terminal, but no wire of this sheet ends at it"
+            case "strayed" if fault.wire is not None:
+                return f"{_wire(self.wires[fault.wire])} is drawn at another terminal of the same jumper bar"
             case "twice" if fault.wire is not None:
                 return f"{ends[0]} is drawn more than once for {_wire(self.wires[fault.wire])}"
             case "misjoined":

@@ -30,6 +30,11 @@ BANK_FAULTS: dict[str, tuple[str, list[Known]]] = {
         "#424",
         [("strayed", "TB:2>LS2:14"), ("undrawn", "TB:2, the end of TB:2>LS2:14")],
     ),
+    # That wire starts at TB:1, and the page draws only TB:2.
+    "bank, a last branch that ends at a terminal of a bank": (
+        "#424",
+        [("strayed", "TB:1>LS1:14"), ("undrawn", "TB:1, the end of TB:1>LS1:14")],
+    ),
     # The build joins the two branches by a wire between TB:6 and TB:1, and the page draws neither.
     "bank, a comb whose banks end the two branches of an Or": (
         "#424",
@@ -43,13 +48,6 @@ BANK_FAULTS: dict[str, tuple[str, list[Known]]] = {
         "#304 step 7",
         [("repeated", "TB:1>TB:5 into TB:5")],
     ),
-    # The row of sheet B that names TB:5 stands for the wire that sheet A brings to TB:2.
-    "bank, a comb with rows and a branch that enter both banks": (
-        "#424",
-        [("unlisted", "TB:12>TB:2 into TB:5")],
-    ),
-    # The row of LS1 on sheet B lands on the terminal of the wire that joins the two banks.
-    "bank, a bank that a wire joins to the next": ("#424", [("unplaced", "TB:1")]),
 }
 
 # The faults of `random_sheets()`, by the first seed of a batch of 50. Each value counts the faults of
@@ -59,15 +57,15 @@ BANK_FAULTS: dict[str, tuple[str, list[Known]]] = {
 # fault is a symbol that draws the end of no wire. It can also be the terminal of an item that brings
 # no wire to it, beside the symbol of another row. The item could share that symbol.
 SHEET_COUNTS: dict[int, tuple[dict[str, int], str]] = {
-    0: ({"repeated": 23, "unlisted": 3}, "7f761048"),
-    50: ({"repeated": 22, "unlisted": 6}, "236c8b13"),
+    0: ({"repeated": 21, "unlisted": 2}, "2994def2"),
+    50: ({"repeated": 21, "unlisted": 6}, "55f099ce"),
     100: ({"repeated": 15, "twice": 1, "unlisted": 1}, "8d23d132"),
     150: ({"repeated": 16, "unlisted": 4}, "52588de4"),
     200: ({"repeated": 11, "twice": 1, "unlisted": 2}, "edec0f14"),
     250: ({"repeated": 13, "unlisted": 6}, "fdc9029b"),
     300: ({"repeated": 25, "unlisted": 4}, "13d3142d"),
     350: ({"repeated": 23, "unlisted": 4}, "eff6f248"),
-    400: ({"repeated": 6, "unlisted": 2}, "6c8e3509"),
+    400: ({"repeated": 6, "unlisted": 1}, "96e01b64"),
     450: ({"repeated": 20, "twice": 1, "unlisted": 7}, "f1558980"),
     500: ({"repeated": 21, "unlisted": 6}, "11e12d12"),
     550: ({"repeated": 12, "unlisted": 2}, "65d00b65"),
@@ -77,8 +75,8 @@ SHEET_COUNTS: dict[int, tuple[dict[str, int], str]] = {
     750: ({"repeated": 21, "unlisted": 6}, "9824b3f5"),
     800: ({"repeated": 9, "unlisted": 3}, "d9f88e8d"),
     850: ({"repeated": 8, "unlisted": 3}, "67a72646"),
-    900: ({"repeated": 16, "unlisted": 5}, "f07a8f5d"),
-    950: ({"repeated": 18, "twice": 2, "unlisted": 3}, "66df62a6"),
+    900: ({"repeated": 15, "unlisted": 3}, "fc9c122a"),
+    950: ({"repeated": 18, "twice": 1, "unlisted": 3}, "39199bae"),
 }
 
 

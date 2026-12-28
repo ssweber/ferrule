@@ -147,10 +147,10 @@ def test_a_sheet_gets_one_warning_that_lists_four_faults_and_counts_the_others(
     (found,) = _mismatches(built)
     assert found.level == "warning"
     assert found.message.endswith(
-        ": the wire from P to LS1:13 is not drawn from end to end;"
+        ": the line from the name P is not drawn;"
+        " the wire from P to LS1:13 is not drawn from end to end;"
         " the wire from P to R2:A1 is not drawn from end to end;"
-        " the wire from P to R3:A1 is not drawn from end to end;"
-        " the wire from N to R1:A2 is not drawn from end to end; 8 more"
+        " the wire from P to R3:A1 is not drawn from end to end; 9 more"
     )
 
 

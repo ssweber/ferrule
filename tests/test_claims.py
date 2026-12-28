@@ -370,12 +370,29 @@ def _symbols(page: Grid) -> Counter[StripEnd]:
     )
 
 
+def _titles(page: Grid) -> Counter[StripEnd]:
+    """Count the names of each terminal on *page* that a row starts at, such as "TB-1 / P"."""
+    return Counter(
+        name
+        for cell in page.cells.values()
+        if cell.token == "name" and cell.sides == "E" and cell.w is not None
+        for name in cell.w.names
+        if isinstance(name, StripEnd)
+    )
+
+
 def _different(built: BuiltProject, one_return: bool) -> list[str]:
-    """Return each terminal that a page of *built* draws more or fewer times than the table says."""
+    """Return each terminal that a page of *built* draws more or fewer times than the table says.
+
+    A name that a row starts at can stand for one of the symbols.
+    """
     found = []
     for sheet, table in _tables(built):
-        drawn = _symbols(grid(built, sheet, one_return=one_return))
+        page = grid(built, sheet, one_return=one_return)
+        drawn, titles = _symbols(page), _titles(page)
         asked = Counter(claim.pin for claim in table.spots.values() if claim.draws)
+        # A name only fills a gap. It never hides a symbol that is drawn too often.
+        drawn += titles & (asked - drawn)
         found += [
             f"{sheet.number} {pin}: {drawn[pin]}, not {asked[pin]}"
             for pin in sorted(drawn.keys() | asked.keys(), key=str)

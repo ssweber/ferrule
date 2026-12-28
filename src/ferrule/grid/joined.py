@@ -138,7 +138,7 @@ def rows_joined(built: BuiltProject, number: int, apart: bool = False) -> BuiltP
     (sheet,) = (each for each in built.sheets if each.number == number)
     wires = {wire.id: wire for wire in built.wires}
     blocks = _folded(None, sheet.blocks, wires)
-    rows = [row for row in _rows(blocks) if any(_joints(_line(row)))]
+    rows = [row for row in rows_in(blocks) if any(_joints(_line(row)))]
     if not rows:
         return built
     if apart:
@@ -177,7 +177,7 @@ def meeting_wires(built: BuiltProject, sheet: BuiltSheet) -> dict[WireId, tuple[
     """
     wires = {wire.id: wire for wire in built.wires}
     found: dict[WireId, tuple[WireId, ...]] = {}
-    for row in _rows(sheet.blocks):
+    for row in rows_in(sheet.blocks):
         for meeting, after in _joints(_line(row)):
             for line, others in zip(_lines(after), meeting.joins, strict=True):
                 pin, first = line[0].pin, line[0].wire
@@ -196,13 +196,13 @@ def _own(wire: BuiltWire) -> tuple[NodeId, NodeId]:
     return (wire.start, wire.end)
 
 
-def _rows(body: Sequence[_Body]) -> Iterator[BuiltRow]:
+def rows_in(body: Sequence[_Body]) -> Iterator[BuiltRow]:
     """Yield each row in *body*, at any depth."""
     for item in body:
         if isinstance(item, BuiltRow):
             yield item
         if not isinstance(item, BuiltEnd):
-            yield from _rows(item.body)
+            yield from rows_in(item.body)
 
 
 def _line(row: BuiltRow) -> tuple[BuiltItem, ...]:

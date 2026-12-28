@@ -356,9 +356,11 @@ def test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it(
         lead = stub.lead
         bottom = sym.box.y + sym.box.h
         # The stub of an IEC transformer starts higher, where its two rings cross.
-        start = lead.y1 if (symbol_set, name) == ("iec", "transformer") else bottom
+        crossed = (symbol_set, name) == ("iec", "transformer")
+        start = lead.y1 if crossed else bottom
         assert same((lead.x1, lead.y1, lead.x2, lead.y2), (pin.x, start, pin.x, pin.y))
-        assert -1e-9 <= pin.y - bottom < style.grid
+        # Its earth pin stands one full grid unit below the rings (#586).
+        assert -1e-9 <= pin.y - bottom < style.grid + (1e-9 if crossed else 0)
         # The description moves out of the way of the stub. Beside the ink, when an
         # earth mark ends the stub and no pin is there. Under the mark, or under the
         # return's name, in any other case.

@@ -51,9 +51,10 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
     part_refs,
+    row_refs,
 )
 from ferrule.grid import compose
-from ferrule.grid.cells import Grid, Port
+from ferrule.grid.cells import SIDES, Grid, Port
 from ferrule.grid.mismatch import mismatches
 from ferrule.grid.nets import check_pages, stretches
 from ferrule.grid.page import package
@@ -71,6 +72,23 @@ PAST = {
             "P > N / with wire(TB.A, LS1): load(R1) / with wire(Or(And(TB.A, LS2), LS3)): load(R2)"
         ),
     ),
+    # The row draws the wire between the banks, so the page leaves out the block of the feed.
+    "a row through two banks, below the block that joins them": _drawing(
+        "A=Bank(4), B=Bank(4)",
+        _sheets(
+            "P > N / feed(TB.A) / TB.A > N / feed(TB.B)"
+            " / P > N / with wire(TB.A, TB.B, LS1): load(R1)"
+        ),
+    ),
+    # TC feeds one terminal of TB, and P has no wire to TB.
+    "a block from a bank of another strip inside a block from the rail": _drawing(
+        "A=Bank(8)",
+        _sheets(
+            "P > N / feed(TC.A) / TC.A > N / feed(TB.A)",
+            "P > N / with power(TB[1], ret=N): /     with wire(TB[2], LS1): load(R1)"
+            " /     load(R2) / load(R3)",
+        ),
+    ).replace("    TB = ", '    TC = Strip("TC", A=Bank(8))\n    TB = '),
     "two rows behind one switch": _drawing(
         "A=Bank(8)",
         _sheets(
@@ -179,7 +197,11 @@ def test_a_line_into_a_bank_from_a_place_that_does_not_feed_it_is_false(
     assert cell.w is not None
     names = tuple(wrong if name == bank else name for name in cell.w.names)
     cells = {**page.cells, at: replace(cell, w=replace(cell.w, names=names))}
-    (told,) = mismatches(built, sheet, [replace(page, cells=cells)])
+    # The check reads the text too, so the name has to say the wrong place there as well.
+    text = f"{wrong.tag} / P" if isinstance(wrong, BankId) else "P"
+    glyphs = tuple(replace(g, text=text) if g.text == "TC / P" else g for g in page.glyphs)
+    assert glyphs != page.glyphs
+    (told,) = mismatches(built, sheet, [replace(page, cells=cells, glyphs=glyphs)])
     assert "TB:1 runs to no other pin" in told.message
 
 
@@ -1336,6 +1358,129 @@ def test_a_device_drawn_at_another_terminal_of_the_bar_is_strayed_and_not_false(
         ("strayed", "TB:2>LS3:13"),
         ("unplaced", "TB:4"),
     ]
+    (told,) = mismatches(built, sheet, [moved])
+    text = "the wire from TB:2 to LS3:13 is drawn at another terminal of the same jumper bar"
+    assert text in told.message
+
+
+@pytest.mark.parametrize("style", ["us", "iec"])
+@pytest.mark.parametrize(
+    "strip", ["T=Terminals([5, 6], wires=6)", "A=Bank(4, wires=6), T=Terminals([5], wires=6)"]
+)
+def test_a_block_at_a_terminal_that_no_wire_joins_to_the_rail_starts_at_a_name(
+    strip: str, style: str
+) -> None:
+    """Only the feed of sheet B joins the terminal to P, so no line of sheet A runs there from P."""
+    pin = TerminalId("TB", "6" if "6]" in strip else "1")
+    inner = f"with power(TB[{pin.marking}], ret=N): load(R1)"
+    built = _built(
+        _drawing(
+            strip,
+            _sheets(
+                f"P > N / {inner} / load(R2)",
+                f"P > N / with wire(TB[5]): feed(TB[{pin.marking}])",
+            ),
+        )
+    )
+    (page, _) = (page for _, page in _pages(built, style))
+    assert [c for c in page.cells.values() if c.w and pin in c.w.names]
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+@pytest.mark.parametrize(
+    ("name", "given"),
+    [
+        ("above the feed of that bank", ["TB-4 / P"]),
+        ("below the feed of that bank", ["TB-3 / P"]),
+        ("before the sheet that feeds that bank", ["TB-4 / P"]),
+        ("after the sheet that feeds that bank", ["TB-4 / P"]),
+        ("with one wire at each terminal", ["TB-5 / P"]),
+    ],
+)
+def test_a_row_starts_at_a_name_when_nothing_on_the_page_feeds_its_terminal(
+    name: str, given: list[str], style: str
+) -> None:
+    """P has a wire to bank A alone, so no line of P runs to bank B."""
+    built = _built(BANKS[f"bank, an Or that spills to a second bank, {name}"])
+    named = [
+        (g.text, page.cells[g.track, g.column].sides)
+        for _, page in _pages(built, style)
+        for g in page.glyphs
+        if " / P" in g.text and not g.across
+    ]
+    assert sorted(text for text, _ in named) == given
+    assert {sides for _, sides in named} == {"E"}
+
+
+@pytest.mark.parametrize("name", sorted(DRAWINGS))
+def test_no_symbol_follows_the_name_of_its_terminal(name: str) -> None:
+    """A name such as "TB-1 / P" stands for the terminal."""
+    for sheet, page in _pages(_built(DRAWINGS[name])):
+        for line in stretches([page]):
+            named = {
+                pin
+                for _, at, _ in line.ends
+                if (cell := page.cells[at]).token == "name" and cell.sides == "E" and cell.w
+                for pin in cell.w.names
+            }
+            symbols = {
+                cell.w.pin
+                for _, at, _ in line.ends
+                if (cell := page.cells[at]).token == "screw" and cell.w
+            }
+            assert not named & symbols, sheet.title
+
+
+@pytest.mark.parametrize("name", sorted(DRAWINGS))
+def test_each_line_into_a_terminal_starts_at_a_symbol_a_line_or_a_name(name: str) -> None:
+    built = _built(DRAWINGS[name])
+    bars = Screws(built).bank_of
+    for sheet, page in _pages(built):
+        bare = [
+            cell.w.pin
+            for cell in page.cells.values()
+            if cell.token == "screw" and cell.w and cell.w.pin in bars and cell.sides == "E"
+        ]
+        assert bare == [], sheet.title
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+def test_a_block_inside_a_block_from_the_rail_leaves_the_name_of_its_strip(style: str) -> None:
+    """TB:2 has no wire from P, so its line starts at a name of its own and not from nothing."""
+    built = _built(BANKS["bank, a block from a terminal inside a block from the rail"])
+    page = next(page for _, page in _pages(built, style))
+    (name,) = [i for i, g in enumerate(page.glyphs) if g.text == "TB / P"]
+    (cell,) = [c for c in page.cells.values() if c.glyph == name]
+    assert cell.sides
+
+
+@pytest.mark.parametrize("name", sorted(DRAWINGS))
+def test_the_check_reports_a_name_at_the_head_of_a_block_that_no_line_leaves(name: str) -> None:
+    built = _built(DRAWINGS[name])
+    # On a build with an error, a page can keep a name that no line leaves.
+    for sheet, page in () if built.errors else _pages(built):
+        for index, glyph in enumerate(page.glyphs):
+            if not glyph.across or glyph.kind not in ("rail", "point"):
+                continue
+            on = [(at, c.sides) for at, c in page.cells.items() if c.glyph == index]
+            ends = [(0, at, side) for at, sides in on for side in SIDES if side in sides]
+            found = check_pages(erased([page], ends), built, sheet)
+            text = f"the line from the name {glyph.text}"
+            assert ("undrawn", text) in {(f.kind, f.text) for f in found}, (sheet.title, glyph.text)
+
+
+def test_a_row_brings_no_wire_to_a_terminal_that_the_wire_does_not_end_at() -> None:
+    """The branch of LS4 names TB:5. The wire TB:12>TB:2 lands on another terminal of the same comb."""
+    built = _built(BANKS["bank, a comb with rows and a branch that enter both banks"])
+    ends = {wire.id: wire.drawn or (wire.start, wire.end) for wire in built.wires}
+    first = [
+        ref.pins[0][0]
+        for sheet in built.sheets
+        for ref, _ in row_refs(sheet, {})
+        if ref.pins and ref.pins[0] and isinstance(ref.pins[0][0].pin, TerminalId)
+    ]
+    assert TerminalId("TB", "5") in {at.pin for at in first}
+    assert all(at.pin in ends[at.wire] for at in first if at.wire is not None)
 
 
 def test_a_line_to_a_terminal_of_another_bank_is_false() -> None:
@@ -1384,7 +1529,8 @@ def test_a_symbol_of_a_bank_that_no_wire_ends_at_is_unplaced() -> None:
     ]
     (warning,) = mismatches(built, sheet, [wrong])
     assert warning.message.endswith(
-        "TB:2 is not drawn; TB:A is drawn as a terminal, but no wire of this sheet ends at it"
+        "TB:2 is not drawn; TB:A is drawn as a terminal, but no wire of this sheet ends at it;"
+        " the wire from TB:2 to LS3:13 is drawn at another terminal of the same jumper bar"
     )
 
 

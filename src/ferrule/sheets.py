@@ -461,7 +461,13 @@ class Drawing:
         """
         index = self.lands.get((id(el), node))
         if index is not None:
-            return self.wire_ids[index]
+            # A row can name one terminal of a jumper bar and share a wire that lands on another.
+            # The bar then feeds the terminal of the row, and the row brings no wire to it.
+            wire, model = self.model.wires[index], self.model
+            c = wire.drawn or wire.connection
+            ends = (model.end_id(wire, c.a), model.end_id(wire, c.b))
+            landed = node not in model.collected.bars or model.id(node) in ends
+            return self.wire_ids[index] if landed else None
         if label is not None:
             index = self.named.get((node, SupplyId(label)))
             if index is not None:

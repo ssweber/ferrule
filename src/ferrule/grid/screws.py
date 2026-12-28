@@ -9,6 +9,7 @@ where a line starts and where a Return pin lands.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING, TypeAlias, TypeGuard, assert_never
 
@@ -126,17 +127,30 @@ class Screws:
         # one wire of the home run's lead at its own pin (`BuiltDevice.lands`).
         for d in built.devices:
             self.bar_of |= {PinId(d.tag, name): lead for name, lead in d.lands.items()}
-        # The two ends of each wire that joins two terminals of one bar.
+        # The places of each bar.
+        self.on_bar: dict[NodeId, set[NodeId]] = defaultdict(set)
+        for pin, bar in self.bar_of.items():
+            self.on_bar[bar] |= {pin, bar}
+        # The other ends of the wires at each bar or pin (`one`), and the two ends of each wire that
+        # joins two terminals of one bar.
+        self.wired: dict[NodeId, set[NodeId]] = defaultdict(set)
         self.tied: set[frozenset[NodeId]] = set()
         for w in built.wires:
             ends = w.drawn or (w.start, w.end)
-            if w.kind != "bar" and set(ends) <= self.bank_of.keys():
-                if self.one(ends[0]) == self.one(ends[1]):
-                    self.tied.add(frozenset(ends))
+            start, end = map(self.one, ends)
+            self.wired[start].add(end)
+            self.wired[end].add(start)
+            if w.kind != "bar" and set(ends) <= self.bank_of.keys() and start == end:
+                self.tied.add(frozenset(ends))
 
     def one(self, pin: NodeId) -> NodeId:
         """Return the id that stands for every place of the jumper bar that *pin* is on, or *pin*."""
         return self.bar_of.get(pin, pin)
+
+    def near(self, pin: NodeId) -> set[NodeId]:
+        """Return each place on the jumper bar of *pin*, and on each bar that a wire joins to it."""
+        bar = self.one(pin)
+        return {bar}.union(*(self.on_bar.get(each, {each}) for each in {bar} | self.wired[bar]))
 
     def exact(self, pin: NodeId) -> NodeId:
         """Return *pin* when it is a terminal or a bank, and the place of any other pin (`one`).
