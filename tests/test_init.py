@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import io
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -98,6 +101,21 @@ def test_the_command_at_the_end_runs_as_it_is_printed(
     assert init(monkeypatch, *6 * [""]) == 0
     run = "uv run ferrule" if uv else "ferrule"
     assert capsys.readouterr().out.endswith(f"\n    {run} build bottling_line_2.py\n")
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
+def test_uv_run_sets_the_variable_that_init_reads(tmp_path: Path) -> None:
+    name = "UV_RUN_RECURSION_DEPTH"
+    code = f"import os; print({name!r} in os.environ)"
+    ran = subprocess.run(
+        ["uv", "run", "--no-project", "--python", sys.executable, "python", "-c", code],
+        cwd=tmp_path,
+        env={key: value for key, value in os.environ.items() if key != name},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert ran.stdout.strip() == "True"
 
 
 @pytest.mark.parametrize(

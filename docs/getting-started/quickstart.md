@@ -4,15 +4,17 @@ Draw a pump panel: a motor starter with stop and start buttons.
 
 ## Install
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/). It installs Python for you. Then make a folder for the drawing and add ferrule to it:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/). Then make a folder for the drawing and add ferrule to it:
 
 ```bash
-uv init --bare pump
+uv init --bare --python 3.11 pump
 cd pump
 uv add ferrule
 ```
 
-uv writes the version of ferrule in `uv.lock`. Keep that file and `pyproject.toml` with the drawing, and a newer ferrule never changes the pages of an old job until you ask for it with `uv lock --upgrade`.
+ferrule runs on Python 3.11 or later. If you have none, uv installs one.
+
+uv writes the version of ferrule in `uv.lock`. Keep that file and `pyproject.toml` with the drawing. The job then stays on that version until you run `uv lock --upgrade`, so a newer ferrule doesn't change its pages.
 
 To use pip instead, you need Python 3.11 or later. Run `pip install ferrule`, make an empty folder, and leave `uv run` out of the commands below.
 

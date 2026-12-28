@@ -38,16 +38,16 @@ The examples show how ferrule reads. They are not designs to build from.
 
 ## Install
 
-With [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs Python too:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/). Then run:
 
 ```bash
-uv init --bare pump
+uv init --bare --python 3.11 pump
 cd pump
 uv add ferrule
 uv run ferrule init
 ```
 
-`ferrule init` writes a first drawing and prints the command that draws its pages. The [quickstart](docs/getting-started/quickstart.md) goes on from there. With pip and Python 3.11 or later, run `pip install ferrule` and then `ferrule init`.
+`ferrule init` writes a first drawing and prints the command that draws its pages. The [quickstart](docs/getting-started/quickstart.md) goes on from there. To use pip, you need Python 3.11 or later. Run `pip install ferrule`, then run `ferrule init` in an empty folder.
 
 ## Layout
 

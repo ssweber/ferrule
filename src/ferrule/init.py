@@ -109,7 +109,8 @@ def start() -> int:
             print(f"Could not write {name}: {err.strerror}.")
             return 1
         print(f"Wrote {name}.")
-    # In a uv project the command `ferrule` is not on the path. `uv run` sets this variable.
+    # In a uv project the command `ferrule` is not on the path. `uv run` sets this variable. uv
+    # doesn't document it, so a test starts a real `uv run`.
     run = "uv run " if "UV_RUN_RECURSION_DEPTH" in os.environ else ""
     print(f"\nNext, draw the pages:\n\n    {run}ferrule build {drawing}")
     return 0
