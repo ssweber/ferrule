@@ -17,6 +17,7 @@ from test_build import caret_text, found
 from test_ret import LS1, R2, panel
 from test_strips import LS2, R1N, R2N, build_any
 from test_terminals import picks
+from texts import without_apart
 
 import ferrule
 from ferrule.wirelist import wire_list
@@ -229,7 +230,7 @@ def test_a_mark_on_a_terminal_wired_on_both_sides_is_an_error(
     tmp_path: Path, text: str, terminal: str, lines: list[int]
 ) -> None:
     path, built = build_any(tmp_path, text)
-    assert [f.code for f in built.findings] == ["spare-connected"]
+    assert [f.code for f in without_apart(built.findings)] == ["spare-connected"]
     error = found(built.findings, "spare-connected", path, 6)
     assert (
         error.problem == f"The rows wire {terminal} on both sides, so its .spare() mark is wrong."
@@ -246,7 +247,7 @@ def test_without_the_mark_both_sides_are_fine(
 ) -> None:
     mark = terminal.removeprefix("TB[").removesuffix("]")
     _, built = build_any(tmp_path, text.replace(f".spare({mark})", "", 1))
-    assert built.findings == []
+    assert without_apart(built.findings) == []
 
 
 @pytest.mark.parametrize("pin_first", [True, False])

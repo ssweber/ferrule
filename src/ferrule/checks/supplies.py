@@ -1,20 +1,23 @@
-"""The checks for a load with one supply on both sides, or one line on two of its three pins."""
+"""The checks for a load or an input whose two sides are on one supply, or on two that no wire joins."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence, Set
+from collections import Counter
+from collections.abc import Callable, Hashable, Mapping, Sequence, Set
 from dataclasses import dataclass
 
 from ferrule.bonds import is_bond
-from ferrule.checks._common import connection_at, joined, shorted, target_at
+from ferrule.checks._common import connection_at, joined, shorted, source_text, target_at
+from ferrule.connect import groups
 from ferrule.currents import net_in
-from ferrule.findings import Finding, Level, finding, site
+from ferrule.feeders import supply_of
+from ferrule.findings import Finding, Level, Where, finding, site
 from ferrule.hints import Code, Hint, Words, spread
 from ferrule.opened import paths_in
-from ferrule.parts import Load, Part, Through, own_power
-from ferrule.project import DeviceRec, py_name
+from ferrule.parts import Load, Part, Source, Through, own_power
+from ferrule.project import DeviceRec, name_order, py_name
 from ferrule.resolve import Model
-from ferrule.view import resistors
+from ferrule.view import resistors, through_poles
 from ferrule.volts import spread as spread_over
 
 Nodes = tuple[int, ...]
@@ -387,7 +390,7 @@ def _supplies(
 
 @dataclass(frozen=True)
 class _Load:
-    """A load part that has one supply on `pins`.
+    """A load that a finding names. For `supplies_apart()` it can also be an input.
 
     `pins` are the nodes of the pins that it needs, with the Return pins
     last. For a load on three lines, they can be the two pins that share a
@@ -413,10 +416,10 @@ class _Load:
     @property
     def _alone(self) -> bool:
         """Whether the device alone names the part."""
-        loads = [part for part in self.rec.parts.values() if isinstance(part, Load)]
+        loads = [name for name, part in self.rec.parts.items() if isinstance(part, Load)]
         # A device that borrows its tag shares it with its lender, so the tag alone names the
         # lender.
-        return len(loads) == 1 and self.rec.lender is None
+        return loads == [self.name] and self.rec.lender is None
 
 
 def _found(model: Model, loads: Sequence[_Load], supply: str) -> Finding:
@@ -428,15 +431,7 @@ def _found(model: Model, loads: Sequence[_Load], supply: str) -> Finding:
     """
     # Sorted by name, so that the order of the declarations changes no message.
     loads = sorted(loads, key=lambda load: load.text)
-    tied = ("mount", "jumper", "join")
-    ends = {load.pins[-1] for load in loads}
-    to_last = [c for c in model.connections if ends & {c.a, c.b}]
-    last = min(to_last, key=lambda c: (c.kind in tied, c.order), default=None)
-    where, change = loads[0].rec.where, "power()"
-    if last is not None:
-        where = target_at(last.decl) if last.decl is not None else connection_at(last)
-        ways = {"ret": "power() or ret=", "pin": "power() or the .pin()"}
-        change = ways.get(last.kind, change)
+    where, change = _wired_at(model, loads[0].rec, {load.pins[-1] for load in loads})
     text = joined(list(dict.fromkeys(load.text for load in loads)))
     codes = spread(list({load.text: load.code for load in loads}.values()), last=" and ")
     many = len(loads) > 1
@@ -455,3 +450,123 @@ def _found(model: Model, loads: Sequence[_Load], supply: str) -> Finding:
     if level == "warning":
         hint = Hint(hint, _LEADS_OFF)
     return finding("same-supply", site(where, label), hint=hint, level=level)
+
+
+def _wired_at(model: Model, rec: DeviceRec, ends: Set[int]) -> tuple[Where, str]:
+    """Return where the first wire to one of the pins *ends* of *rec* is written, and what to change there."""
+    tied = ("mount", "jumper", "join")
+    wires = [c for c in model.connections if ends & {c.a, c.b}]
+    first = min(wires, key=lambda c: (c.kind in tied, c.order), default=None)
+    if first is None:
+        return rec.where, "power()"
+    where = target_at(first.decl) if first.decl is not None else connection_at(first)
+    ways = {"ret": "power() or ret=", "pin": "power() or the .pin()"}
+    return where, ways.get(first.kind, "power()")
+
+
+def supplies_apart(model: Model) -> list[Finding]:
+    """Warn about each load or input whose two sides are on supplies that no wire joins.
+
+    A neutral can be grounded outside the drawing, so the build can't know whether the ground
+    joins the two. The finding says what happens in either case.
+
+    The sides of a load are the pins that it needs, and those of an input are its pin and its
+    common. A side is on each source that it reaches through contacts, open or closed. The
+    check skips loads in series, and a part with a side that reaches no source, the earth
+    rail, a mistake that another finding covers, or a source with no other side in the
+    drawing. An output of a PLC is checked as the contact that feeds its load. Parts between
+    the same sources share a finding, because one wire can be the cause of them all.
+    """
+    col, unsure = model.collected, _unsure(model)
+    joint = _joint_supplies(model)
+    sources = {model.joined.get(n.index, n.index) for n in col.nodes if n.source} - col.earth
+    count = Counter(joint(n) for n in sources)
+    poles: dict[int, list[Nodes]] = {}
+    for pole, _ in through_poles(model):
+        for pin in pole:
+            poles.setdefault(pin, []).append(tuple(pole))
+
+    def reached(pin: int) -> set[int]:
+        """Return the sources that *pin* reaches, or nothing when in doubt."""
+        points = _supplies(model, pin, set(), poles, unsure, set())
+        found = {n for at in points for n in model.points[at].sources}
+        return set() if any(n in col.earth or count[joint(n)] < 2 for n in found) else found
+
+    apart: dict[tuple[str, str], list[tuple[_Load, Where]]] = {}
+    for rec in model.project.devices:
+        commons = {name: g.common for g in rec.groups.values() for name in g.parts}
+        for name, part in rec.parts.items():
+            at = ""
+            if isinstance(part, Load):
+                pins = _needed(model, rec, part)
+            elif part.role == "Input" and len(part.pins) == 1 and name in commons:
+                pins = [col.pin(rec, pin) for pin in (*part.pin_names, *commons[name])]
+                at = f" at {joined([rec.pin_text(pin) for pin in commons[name]])}"
+            else:
+                continue
+            sides = [reached(pin) for pin in pins]
+            # Two commons of one input may be on two supplies, so only its own pin counts.
+            for i, side in enumerate(sides[:1] if at else sides):
+                rest = set[int]().union(*sides[:i], *sides[i + 1 :])
+                if rest and all(sides) and {*map(joint, side)}.isdisjoint(map(joint, rest)):
+                    one, two = (
+                        joined(sorted({source_text(model, n) for n in x})) for x in (side, rest)
+                    )
+                    where, _ = _wired_at(model, rec, {pins[0 if at else -1]})
+                    load = _Load(rec, name, pins, False)
+                    apart.setdefault((one, two + at), []).append((load, where))
+                    break
+    return [_apart_found(parts, *key) for key, parts in apart.items()]
+
+
+def _apart_found(parts: Sequence[tuple[_Load, Where]], one: str, two: str) -> Finding:
+    """Return the finding for *parts*, with one side on *one* and the other on *two*."""
+    loads = sorted((load for load, _ in parts), key=lambda load: name_order(load.text))
+    by_text = {load.text: load.code for load in loads}
+    has, it_gets, its = "has", "it gets", "its"
+    if len(by_text) > 1:
+        has, it_gets, its = "have", "they get", "their"
+    label = (
+        f"{joined([*by_text])} {has} {one} on one side and {two} on the other, and no wire joins "
+        f"the two supplies, so {it_gets} no current, or {its} current returns through the ground"
+    )
+    hint = Hint(
+        "wire ",
+        spread([*by_text.values()], last=" and "),
+        " between the two sides of one supply. If the two are meant to be one supply, tie the "
+        "minus outputs of the two power supplies with a wire, or declare the rails in one "
+        "Rail.supply()",
+    )
+    places = sorted({where for _, where in parts}, key=lambda x: (x.file, x.line, x.col))
+    frames = [site(where, "" if i else label) for i, where in enumerate(places)]
+    return finding("supplies-apart", *frames, hint=hint, level="warning")
+
+
+def _joint_supplies(model: Model) -> Callable[[int], int]:
+    """Return a function that maps a source to its group of joined supplies.
+
+    A wire and a contact, open or closed, join two supplies, and a bond to earth does not. A
+    device with a Source part, such as a drive, joins the pins of its Load and Source parts, its
+    Return pins, the commons of its inputs, and each pin that is in no part and is no other
+    common, except Earth and Shield. So the common of its relays joins nothing. A type with
+    `groundable = True`, such as a power supply, isolates its output.
+    """
+    col = model.collected
+    links = [(point.nodes[0], n) for point in model.points for n in point.nodes]
+    links += model.joined.items()
+    links += [(min(pole), max(pole)) for pole, _ in through_poles(model)]
+    first: dict[Hashable, int] = {}
+    sources = [n for n in col.nodes if n.source and n.index not in col.earth]
+    links += [(first.setdefault(supply_of(n), n.index), n.index) for n in sources]
+    for rec in model.project.devices:
+        if not rec.groundable and any(isinstance(part, Source) for part in rec.parts.values()):
+            inside = {p for p, pin in rec.pins.items() if pin.function == "Return"}
+            apart = {p for p, pin in rec.pins.items() if pin.function in ("Earth", "Shield")}
+            for part in rec.parts.values():
+                (inside if isinstance(part, Load | Source) else apart).update(part.pin_names)
+            for group in rec.groups.values():
+                fed = any(rec.parts[name].role == "Input" for name in group.parts)
+                (inside if fed else apart).update(group.common)
+            pins = [col.pin(rec, p) for p in rec.pins if p in inside or p not in apart]
+            links += [(pins[0], pin) for pin in pins]
+    return groups(links)

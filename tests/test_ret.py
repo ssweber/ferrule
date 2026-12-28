@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from test_build import build_text, caret_text, codes, found, tumbler
-from texts import without_ratings
+from texts import without_apart, without_ratings
 
 import ferrule
 from ferrule.built import BuiltBranches, BuiltPartRef, BuiltProject, BuiltRailRef
@@ -97,7 +97,7 @@ def test_nested_power_names_its_own_ret(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, NESTED, "panel.py")
     # The three rows all start from the one screw of LS1, so the build chains
     # them and the screw is not full.
-    assert [f.message for f in built.findings] == ["LS1:14 is chained to R1:A1, R2:A1, R3:A1."]
+    assert messages(built) == [("chained", "LS1:14 is chained to R1:A1, R2:A1, R3:A1.")]
     assert [point_of(built, f"R{n}:A2") for n in (1, 2, 3)] == ["N1", "N2", "N1"]
 
 
@@ -198,7 +198,7 @@ def test_ret_on_a_jumpered_pin_is_linked_apart(tmp_path: Path) -> None:
     assert [caret_text(finding, i) for i in (0, 1)] == ['"1..4"', "N1"]
     assert finding.hint == "leave 2 out of the jumpered pins, or change ret= to N2"
     # The run stays whole, so the jumper still reaches K:2, K:3 and K:4.
-    assert built.findings == [finding]
+    assert without_apart(built.findings) == [finding]
     assert [point_of(built, f"K:{n}") for n in (1, 2, 3, 4)] == ["N2"] * 4
 
 
@@ -437,8 +437,8 @@ def lands(built: BuiltProject, pin: str) -> list[str]:
 
 
 def messages(built: BuiltProject) -> list[tuple[str, str]]:
-    """Return the code and message of each finding, sorted."""
-    return sorted((f.code, f.message) for f in without_ratings(built.findings))
+    """Return the code and message of each finding of `without_apart()`, sorted."""
+    return sorted((f.code, f.message) for f in without_apart(without_ratings(built.findings)))
 
 
 def apart(pin: str, one: str, two: str) -> tuple[str, str]:
@@ -908,7 +908,7 @@ def test_ret_elsewhere_than_a_return_that_is_a_source(tmp_path: Path, text: str)
     assert messages(built) == [
         ("ret-two-points", "ret= puts K:0V on N1, and K:0V is a source itself.")
     ]
-    assert built.findings[0].hint == (
+    assert without_apart(built.findings)[0].hint == (
         "move the row to a power() without ret=, and connect K:0V in another row"
     )
     assert point_of(built, "K:0V") != "N1"

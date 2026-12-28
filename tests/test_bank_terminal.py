@@ -16,7 +16,7 @@ from test_cables import drawing, pairs
 from test_ret import LS1, R1, R2, panel
 from test_strips import M1, R1N, START, build_any, wires
 from test_terminals import again, lock_of, picks
-from texts import printed
+from texts import printed, without_apart
 
 import ferrule
 from ferrule.wirelist import wire_list
@@ -104,7 +104,7 @@ def ends(built: ferrule.BuiltProject) -> set[tuple[str, str]]:
 @pytest.mark.parametrize("text", GOOD.values(), ids=GOOD)
 def test_a_good_drawing_has_no_finding(tmp_path: Path, text: str) -> None:
     _, built = build_any(tmp_path, text)
-    assert built.findings == []
+    assert without_apart(built.findings) == []
 
 
 @pytest.mark.parametrize("text", GOOD.values(), ids=GOOD)
@@ -115,7 +115,7 @@ def test_a_second_build_changes_nothing(tmp_path: Path, text: str) -> None:
     assert wire_list(second) == wire_list(built)
     assert picks(second) == picks(built)
     assert not ferrule.write_lock(second)
-    assert second.findings == []
+    assert without_apart(second.findings) == []
 
 
 # ── how a row names the terminal ────────────────────────────────────────

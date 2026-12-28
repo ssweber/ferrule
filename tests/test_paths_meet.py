@@ -261,11 +261,11 @@ MEET |= {
     ),
     # These connections bring no current to TB1[4].
     "a ret= on the place": (
-        two(load=R1.replace(".pin(Return, N1)", ""), more="with power(N2, ret=TB1[4]): load(R1)"),
+        two(load=R1.replace(".pin(Return, N1)", ""), more="with power(N1, ret=TB1[4]): load(R1)"),
         [TO_R1],
     ),
     "a Return pin on the place": (
-        two(load=R1.replace("N1", "TB1[4]"), more="with power(N2): load(R1)"),
+        two(load=R1.replace("N1", "TB1[4]"), more="with power(N1): load(R1)"),
         [TO_R1],
     ),
     "a coil pinned to the place": (

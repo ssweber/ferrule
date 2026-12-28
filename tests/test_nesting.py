@@ -9,7 +9,7 @@ import pytest
 from test_build import caret_text
 from test_ret import LS1, R1, R2, R3, panel
 from test_strips import build_any
-from texts import without_ratings
+from texts import without_apart, without_ratings
 
 from ferrule.built import BuiltProject
 from ferrule.findings import Finding
@@ -360,9 +360,9 @@ def test_an_error_on_any_sheet_keeps_the_advice_back(tmp_path: Path, device: str
     rows = "with power(P, ret=N1):\n    load(R1)\n    with power(N2): load(R2)"
     after = 'with Sheet("T"):\n    with power(P, ret=N1): load(R3)\n'
     _, built = build_any(tmp_path, sheet(rows, f'{after}{device}.pin("A9", P)\n'))
-    assert [f.code for f in built.findings] == ["unknown-pin"]
+    assert [f.code for f in without_apart(built.findings)] == ["unknown-pin"]
     _, built = build_any(tmp_path, sheet(rows, after))
-    assert [f.code for f in built.findings] == ["not-tapped"]
+    assert [f.code for f in without_apart(built.findings)] == ["not-tapped"]
 
 
 @pytest.mark.parametrize("ret", ["TB.P", "TC[6]", "PWS1.neg", 'R1["A2"]'])
@@ -388,7 +388,7 @@ def test_a_block_carries_a_ret_that_no_load_uses(tmp_path: Path, ret: str) -> No
 def test_a_warning_does_not_keep_the_advice_back(tmp_path: Path) -> None:
     rows = "with power(P, ret=N1):\n    load(R2)\n    feed(TC[5])\n    with power(N2): load(R1)"
     _, built = build_any(tmp_path, sheet(rows))
-    assert [(f.code, f.level) for f in built.findings] == [
+    assert [(f.code, f.level) for f in without_apart(built.findings)] == [
         ("not-started", "warning"),
         ("not-tapped", "warning"),
     ]

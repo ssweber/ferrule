@@ -85,7 +85,7 @@ from ferrule.checks.strips import (
     terminal_not_fed,
     terminal_not_started,
 )
-from ferrule.checks.supplies import same_supply
+from ferrule.checks.supplies import same_supply, supplies_apart
 from ferrule.checks.unrated import rating_missing
 from ferrule.checks.volts import lines_not_ac, tolerance_unlisted, volts_mismatch, volts_missing
 from ferrule.checks.windows import sensor_current, unconnected_windows, window_jumper
@@ -148,6 +148,7 @@ CHECKS: tuple[Check, ...] = (
     short_when_closed,
     fed_by_itself,
     same_supply,
+    supplies_apart,
     reference_supply,
     tolerance_unlisted,
     lines_not_ac,
