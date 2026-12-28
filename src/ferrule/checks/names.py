@@ -5,9 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from ferrule.checks._common import delete_entry, shorted
+from ferrule.checks.lock import lock_miss
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.model import Model, ModelPoint
-from ferrule.resolve import lock_miss
 
 
 def two_names(model: Model) -> list[Finding]:

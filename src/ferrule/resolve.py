@@ -156,60 +156,6 @@ def printed_pins(col: Collected) -> dict[PinId, int]:
     return pins
 
 
-def lock_miss(project: RecordedProject, key: PinId) -> tuple[str, str]:
-    """Return why the drawing has no pin *key* of a lock entry, and how to fix the entry.
-
-    The reason reads "LS9 has no pin 2", for example, and the fix is to key
-    the entry by another pin of the same wire, which keeps the number. For
-    the key "B1:14" of a block that shows its pins under PB1's tag, the fix
-    is to rename the key to "PB1:14". That key can always be read back,
-    because the pin of a key has no colon. For a key on a pin whose name has
-    a colon, see `colon_miss`.
-    """
-    colon = colon_miss(project, key)
-    if colon is not None:
-        return colon
-    tag, name = key.tag, key.pin
-    rec = next((d for d in project.devices if d.tag == tag), None)
-    other = (
-        f"to keep the number, write another pin of its wire in place of {key} (and delete the "
-        "entry that a later build saved for the wire)"
-    )
-    if rec is None:
-        return f"no device {tag} is declared", other
-    if name in rec.pins:
-        printed = rec.pin_text(name)
-        return f"the wire list writes {tag}'s pin {name} as {printed}", (
-            f'rename the key to "{printed}"'
-        )
-    return f"{tag} has no pin {name}", other
-
-
-def colon_miss(project: RecordedProject, key: PinId) -> tuple[str, str] | None:
-    """Return why the lock key *key* misses a pin whose name has a colon, and how to fix it.
-
-    The wire list prints the pin A:1 of R1 as R1:A:1, and the lock reads
-    that text as the pin 1 of R1:A. The fix is to name the pin without a
-    colon, and to key the entry by the new name. A key may name a block's
-    pin under the block's own tag, such as B1:1:4 for the pin 1:4 of B1 on
-    PB1, but the fix keys it by the host's tag, as the wire list prints it.
-    Return None when no pin with a colon prints as the key.
-    """
-    text = str(key)
-    for rec in project.devices:
-        for pin in rec.pins:
-            if ":" in pin and text in (rec.pin_text(pin), f"{rec.tag}:{pin}"):
-                fixed = pin.replace(":", "")
-                right = PinId(rec.pin_id(pin).tag, fixed)
-                return (
-                    f"the lock reads this key as the pin {key.pin} of {key.tag}, because "
-                    f"{rec.tag}'s pin {pin} has a colon",
-                    f'name the pin {pin} of {rec.type} without a colon, such as "{fixed}", and '
-                    f'key the entry by "{right}"',
-                )
-    return None
-
-
 def resolve(project: RecordedProject, collected: Collected, lock: Lock) -> Model:
     """Return the resolved model of *collected*, naming points from *lock*."""
     return _Resolver(project, without_screws(collected), lock).run()
