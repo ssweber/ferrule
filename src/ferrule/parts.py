@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 __all__ = [
     "Attach",
     "Bus",
+    "Capacitance",
     "Connector",
     "Contact",
     "Decl",
@@ -594,7 +595,7 @@ class Through(Part):
     `signal-mismatch` check compares it with the input that a row
     connects to that pin.
 
-    For a resistor or a capacitor, write `Resistance` in its place.
+    For a resistor, write `Resistance` in its place, and for a capacitor `Capacitance`.
     """
 
     role = "Through"
@@ -643,6 +644,15 @@ class Resistance(Through):
     """A path that drops an unknown voltage, such as a resistor. It never shorts anything."""
 
     resists = True
+
+
+class Capacitance(Resistance):
+    """A resistance that passes no steady current, such as a capacitor.
+
+    The `signal-mismatch` check takes a resistor from a voltage input to its
+    common as a shunt, which turns a current into a voltage. A capacitor
+    there is no shunt.
+    """
 
 
 class Contact(Through):

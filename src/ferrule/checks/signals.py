@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from functools import partial
 from typing import assert_never
 
 from ferrule.feeders import Side
 from ferrule.findings import Finding, Where, finding, site
-from ferrule.parts import Input, Part, Source, Through
+from ferrule.parts import Capacitance, Input, Load, Part, Resistance, Source, Through
 from ferrule.project import DeviceRec, part_name, py_name
 from ferrule.quantities import Signal, UnreadSignal, Unusable, Value
 from ferrule.resolve import Model
-from ferrule.view import Circuit
+from ferrule.view import Circuit, through_poles
 
 
 def signal_mismatch(model: Model) -> list[Finding]:
@@ -30,6 +30,9 @@ def signal_mismatch(model: Model) -> list[Finding]:
     - A resistor, or any other part that stays closed, doesn't change a
       current. So the check looks past it only from an output in mA to an
       input in mA. A resistor can turn a current into a voltage.
+    - An output in mA is right at an input in VDC when a resistor joins the
+      input to its common (`_shunted`). The build reads no ohms, so it
+      doesn't compare the ranges.
     - An output behind a contact is not checked.
 
     An output that the check finds gets one of these findings:
@@ -73,7 +76,8 @@ def signal_mismatch(model: Model) -> list[Finding]:
             point = model.point_of.get(col.pin(rec, part.pins[0].name))
             if point is None:
                 continue
-            near = on(past_fuses(point))
+            wired = past_fuses(point)
+            near = on(wired)
             far = on(past_all(point)) if reads.unit == "mA" else {}
             for key, (out_rec, out_name) in (near | far).items():
                 match signal_of(out_rec, out_name):
@@ -83,9 +87,46 @@ def signal_mismatch(model: Model) -> list[Finding]:
                         continue
                     case other:
                         assert_never(other)
+                if puts.unit == "mA" != reads.unit and _shunted(model, rec, name, wired):
+                    continue
                 if not reads.holds(puts) and (key in near or puts.unit == "mA"):
                     found.append(_mismatch(rec, name, reads, out_rec, out_name, puts))
     return found
+
+
+def _shunted(model: Model, rec: DeviceRec, name: str, points: Collection[int]) -> bool:
+    """Say whether a resistor joins one of *points* to the common of input *name* of *rec*."""
+    pins = (model.collected.pin(rec, pin) for pin in _commons(rec, name))
+    commons = {model.point_of.get(pin) for pin in pins}
+    for _, (a, b, (index, part, _), _) in through_poles(model):
+        shunt = model.project.devices[index].parts[part]
+        if isinstance(shunt, Resistance) and not isinstance(shunt, Capacitance):
+            if a in points and b in commons or b in points and a in commons:
+                return True
+    return False
+
+
+def _commons(rec: DeviceRec, name: str) -> list[str]:
+    """Return the pins of *rec* that can be the common of input *name*.
+
+    An input of two pins measures against its second pin, and an input in a
+    `Group` against the common of the group. For any other input the type
+    states no common. Each pin of the device then counts, except an earth pin,
+    another input that reads a signal, and a pin that is on the + side: that
+    of a load without the Return function, of a source that is no minus, or
+    of a `Through` part.
+    """
+    stated = [pin.name for pin in rec.parts[name].pins[1:]]
+    stated = stated or [x for g in rec.groups.values() if name in g.parts for x in g.common]
+    if stated:
+        return stated
+    others = {pin for pin, each in rec.pins.items() if each.function == "Earth"}
+    for other, part in rec.parts.items():
+        signal = isinstance(part, Input) and signal_of(rec, other) is not None
+        source = isinstance(part, Source) and not part.minus
+        if signal or source or isinstance(part, Load | Through):
+            others |= {pin.name for pin in part.pins if pin.function != "Return"}
+    return [pin for pin in rec.pins if pin not in others]
 
 
 _Walk = Callable[[int], list[int]]

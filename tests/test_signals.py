@@ -407,6 +407,132 @@ def test_a_resistor_may_change_the_signal_of_a_voltage_input(tmp_path: Path, nam
     assert (built.errors, mismatches(built)) == ([], [])
 
 
+# A card that states no common, as its COM is an input of no signal. Its second channel and its
+# own power are no common. The channel of the other card is in a group, whose common is COM1.
+SHUNTED = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import *
+from ferrule.parts import Group, Input, Load, Pin, Return
+
+
+class Card(Device):
+    v = Input("V1", signal="0..10vdc")
+    w = Input("V2", signal="0..10vdc")
+    com = Input("COM")
+    field = Load("24V", Return("0V"))
+
+
+class Grouped(Device):
+    v = Input("V1", signal="0..10vdc")
+    com1, com2 = Pin("COM1"), Pin("COM2")
+    inputs = Group("v", common="COM1")
+
+
+P, M = Rail.supply("P", "M", volts="24vdc")
+with Location("Main"):
+    TB = Strip("TB", S=Terminals(2, wires=4))
+    PT1 = LoopTransmitter("PT1", signal="{signal}")
+    {card}
+    {part}
+with Sheet("S"):
+    {rows}
+"""
+CARD = 'AI = Card("AI").pin({"COM": M, "24V": P, "0V": M}).spare("V2")'
+GROUPED = 'AI = Grouped("AI").pin({"COM1": M, "COM2": TB[1]})'
+SENSE = "with power(P), wire(PT1): sense(AI.v)"
+
+
+def shunted(tmp_path: Path, card: str, part: str, row: str, signal: str) -> list[str]:
+    """Return the level of each `signal-mismatch`, after a check that the rows change none in reverse."""
+    rows = [row, *(["with power(M): feed(TB[1])"] if "TB[1]" in card + part else [])]
+    found = []
+    for order in (rows, rows[::-1]):
+        text = SHUNTED.replace("{card}", card).replace("{part}", part)
+        text = text.replace("{rows}", "\n    ".join(order)).replace("{signal}", signal)
+        built = build(tmp_path, text)
+        assert {f.code for f in built.findings if f.level != "info"} <= {"signal-mismatch"}
+        found.append([level for level, _, _ in mismatches(built)])
+    assert found[0] == found[1]
+    return found[0]
+
+
+@pytest.mark.parametrize(
+    ("card", "part", "row"),
+    [
+        (CARD, 'R1 = Resistor("R1").pin({"1": AI["V1"], "2": M})', SENSE),
+        (CARD, 'R1 = Resistor("R1").pin({"2": AI["V1"], "1": AI["COM"]})', SENSE),
+        (CARD, 'R1 = Resistor("R1").pin({"1": AI["V1"], "2": TB[1]})', SENSE),
+        (
+            CARD,
+            'F1 = Fuse("F1")\n    R1 = Resistor("R1").pin({"1": F1["1"], "2": M})',
+            "with power(P), wire(PT1, F1): sense(AI.v)",
+        ),
+        (GROUPED, 'R1 = Resistor("R1").pin({"1": AI["V1"], "2": AI["COM1"]})', SENSE),
+    ],
+    ids=["to the rail", "to the pin", "to a terminal", "ahead of a fuse", "to the group's common"],
+)
+def test_a_current_over_a_shunt_is_right_at_a_voltage_input(
+    tmp_path: Path, card: str, part: str, row: str
+) -> None:
+    assert shunted(tmp_path, card, part, row, "4..20ma") == []
+    # The shunt says nothing about an output in the input's own unit.
+    assert shunted(tmp_path, card, part, row, "0..24vdc") == ["warning"]
+
+
+@pytest.mark.parametrize(
+    ("card", "part"),
+    [
+        (CARD, ""),
+        (CARD, 'C1 = Capacitor("C1").pin({"1": AI["V1"], "2": M})'),
+        (CARD, 'R1 = Resistor("R1").pin({"1": AI["V1"], "2": P})'),
+        (CARD, 'R1 = Resistor("R1").pin({"1": P, "2": M})'),
+        (
+            CARD.replace('.spare("V2")', '.pin("V2", P)'),
+            'R1 = Resistor("R1").pin({"1": AI["V1"], "2": AI["V2"]})',
+        ),
+        (
+            GROUPED.replace("TB[1]", "P"),
+            'R1 = Resistor("R1").pin({"1": AI["V1"], "2": AI["COM2"]})',
+        ),
+    ],
+    ids=["none", "a capacitor", "to the plus", "elsewhere", "to a channel", "to another common"],
+)
+def test_a_current_into_a_voltage_input_stays_an_error_without_a_shunt(
+    tmp_path: Path, card: str, part: str
+) -> None:
+    assert shunted(tmp_path, card, part, SENSE, "4..20ma") == ["error"]
+
+
+@pytest.mark.parametrize(("end", "levels"), [("V1-", []), ("COM", ["error"])])
+def test_the_common_of_an_input_with_two_pins_is_its_second_pin(
+    tmp_path: Path, end: str, levels: list[str]
+) -> None:
+    text = f"""\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import *
+from ferrule.parts import Input
+
+
+class Card(Device):
+    v = Input("V1+", "V1-", signal="0..10vdc")
+    com = Input("COM")
+
+
+P, M = Rail.supply("P", "M", volts="24vdc")
+with Location("Main"):
+    PT1 = Transmitter("PT1", signal="4..20ma").pin({{"+": P, "0V": M}})
+    AI = Card("AI").pin("COM", P)
+    R1 = Resistor("R1").pin({{"1": AI["V1+"], "2": AI["{end}"]}})
+with Sheet("S"):
+    with power(PT1.out, M): sense(AI.v)
+"""
+    built = build(tmp_path, text)
+    assert {f.code for f in built.findings if f.level != "info"} <= {"signal-mismatch"}
+    assert [level for level, _, _ in mismatches(built)] == levels
+
+
 def test_an_indicator_joins_no_loop_to_another_through_the_supply(tmp_path: Path) -> None:
     """Both indicators are on P, and each loop has its own transmitter and input."""
     devices = (

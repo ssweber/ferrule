@@ -105,6 +105,7 @@ from ferrule.device import (
 from ferrule.findings import Finding, finding, site
 from ferrule.parts import (
     Attach,
+    Capacitance,
     Connector,
     Contact,
     Decl,
@@ -349,10 +350,11 @@ class Resistor(Device):
 class Capacitor(Device):
     """A capacitor, on 1 and 2 (C1). A row passes through it: `with wire(C1): load(M1.start)`.
 
-    The build treats it as a `Resistor`, on DC too. The labels are unconfirmed.
+    The build treats it as a `Resistor`, on DC too. Only at an analog input it is
+    no shunt (`Capacitance`). The labels are unconfirmed.
     """
 
-    plates = Resistance("1", "2", symbol="capacitor", confirmed=False)
+    plates = Capacitance("1", "2", symbol="capacitor", confirmed=False)
 
 
 @dataclass(kw_only=True)

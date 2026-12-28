@@ -49,7 +49,7 @@ class Circuit:
     def of(cls, model: Model, opened: Set[frozenset[int]] = frozenset()) -> Circuit:
         """Return the circuit of *model*, without the poles in *opened*, each written as its two pins."""
         opened = opened | resistors(model).beside
-        edges = tuple(edge for pins, edge in _poles(model) if pins not in opened)
+        edges = tuple(edge for pins, edge in through_poles(model) if pins not in opened)
         return cls(edges, frozenset(p.index for p in model.points if p.sources))
 
     def powered(self, ends: Set[int], opened: Set[Side] = frozenset()) -> bool:
@@ -69,7 +69,7 @@ class Circuit:
         return ends <= reached
 
 
-def _poles(model: Model) -> Iterator[tuple[frozenset[int], Edge]]:
+def through_poles(model: Model) -> Iterator[tuple[frozenset[int], Edge]]:
     """Yield the two pins and the edge of each pole that lies between two points."""
     for index, rec in enumerate(model.project.devices):
         for name, part in rec.parts.items():
@@ -102,7 +102,7 @@ def resistors(model: Model) -> Resistors:
     if model.resistors is None:
         at, devices = model.point_of, model.project.devices
         links, poles = list[tuple[int, int]](), list[tuple[list[int], int, int]]()
-        for pins, (a, b, (index, name, _), _) in _poles(model):
+        for pins, (a, b, (index, name, _), _) in through_poles(model):
             if devices[index].parts[name].resists:
                 poles.append((sorted(pins), a, b))
             else:
