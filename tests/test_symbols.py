@@ -31,8 +31,10 @@ from ferrule import symbols
 from ferrule.drawing import FONTS, Drawing, finish
 from ferrule.flow import FLOWS, LEVEL, UPRIGHT, WAY, Flow
 from ferrule.fonts import text_box, text_width
+from ferrule.grid.cells import Glyph, GlyphKind
 from ferrule.grid.page import draw, package
 from ferrule.grid.symbol import spreads
+from ferrule.grid.symbol import symbol as of_glyph
 from ferrule.labels import LABELS
 from ferrule.scene import Arc, Box, Circle, Group, Line, Polygon, Polyline, Rect, Scene, Shape, Text
 from ferrule.style import (
@@ -139,6 +141,16 @@ def per_line(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
 # Each core drawn alone is a core of its own too. Nothing moves in the last four.
 UNLINKED = {"fuse", "terminal", "core", "resistor", "reactor", "capacitor", "heating_element"}
 
+# The link of these shows only between the poles, from the ink of one to the ink of the next.
+BETWEEN = {
+    ("ansi", "contact"),
+    ("ansi", "power_contact"),
+    ("ansi", "overload_contact"),
+    ("ansi", "overload"),
+    ("ansi", "prox"),
+    ("iec", "overload"),
+}
+
 # A terminal prints its strip and its screw, and no pin name. A cable's capsule prints the
 # color of each core by its slash instead.
 UNNAMED = {"marking", "cable"}
@@ -156,6 +168,16 @@ def bottom_pins(sym: Symbol) -> list[Pin]:
 
 def stub_of(sym: Symbol, pin: Pin) -> Stub | None:
     return sym.earth if pin.name == "earth" else sym.ret
+
+
+def line_pins(name: str, lines: int, width: float, gap: float) -> list[Pin]:
+    """Return the pins that symbol *name* has on its lines, *gap* apart."""
+    found: list[Pin] = []
+    if name != "thermocouple":
+        found += [symbols.Pin("in", i, 0, i * gap, WAY["left"]) for i in range(lines)]
+    if name != "motor":
+        found += [symbols.Pin("out", i, width, i * gap, WAY["right"]) for i in range(lines)]
+    return found
 
 
 def off_middle(symbol_set: SymbolSet, name: str, lines: int) -> bool:
@@ -285,11 +307,7 @@ def test_pin_in_and_pin_out_stand_where_each_line_meets_the_symbol(
 ) -> None:
     sym = symbols.symbol(name, lines, nc, styled(symbol_set))
     side = [p for p in sym.pins if p.step != WAY["bottom"]]
-    expected = [symbols.Pin("in", i, 0, i * STYLE.line_gap, WAY["left"]) for i in range(lines)]
-    if name != "motor":
-        expected += [
-            symbols.Pin("out", i, sym.width, i * STYLE.line_gap, WAY["right"]) for i in range(lines)
-        ]
+    expected = line_pins(name, lines, sym.width, STYLE.line_gap)
     assert same(sorted(side, key=astuple), sorted(expected, key=astuple))
 
 
@@ -356,11 +374,11 @@ def test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it(
         lead = stub.lead
         bottom = sym.box.y + sym.box.h
         # The stub of an IEC transformer starts higher, where its two rings cross.
-        crossed = (symbol_set, name) == ("iec", "transformer")
-        start = lead.y1 if crossed else bottom
+        start = lead.y1 if (symbol_set, name) == ("iec", "transformer") else bottom
         assert same((lead.x1, lead.y1, lead.x2, lead.y2), (pin.x, start, pin.x, pin.y))
-        # Its earth pin stands one full grid unit below the rings (#586).
-        assert -1e-9 <= pin.y - bottom < style.grid + (1e-9 if crossed else 0)
+        # The earth pin of a transformer stands one full grid unit below its last line (#586).
+        below = pin.y - bottom
+        assert -1e-9 <= below < style.grid + (1e-9 if name == "transformer" else 0)
         # The description moves out of the way of the stub. Beside the ink, when an
         # earth mark ends the stub and no pin is there. Under the mark, or under the
         # return's name, in any other case.
@@ -419,7 +437,7 @@ def test_the_scaled_style_scales_every_size_that_a_symbol_reads() -> None:
     # The symbols' sizes are in grid units, so a style with another unit scales the bodies.
     assert big.symbols == STYLE.symbols
     assert big.sizes.width == 2 * STYLE.sizes.width
-    assert big.sizes.zigzag_turns == STYLE.sizes.zigzag_turns
+    assert big.sizes.winding_loops == STYLE.sizes.winding_loops
     assert big.types["pin"].size == 2 * STYLE.types["pin"].size
     assert isinstance(big.pitch, Pitch) and isinstance(big.symbols, SymbolSizes)
 
@@ -548,9 +566,13 @@ def test_a_symbol_of_poles_repeats_its_pole_on_each_line_with_its_links(
             for y in (stroke.y1, stroke.y2):
                 assert any(touches(s, stroke.x1, y) for s in copies)
         return
+    c, reach = sym.width / 2, STYLE.sizes.link_reach
+    if (symbol_set, name) in BETWEEN:
+        box, gap = symbols.ink(pole.shapes, STYLE), STYLE.line_gap
+        ends = [(i * gap + box.y + box.h, (i + 1) * gap + box.y) for i in range(lines - 1)]
+        assert same(rest, [Line(c, top, c, foot, "link") for top, foot in ends])
+        return
     (link,) = rest
-    width = symbols.symbol(name, lines, nc, styled(symbol_set)).width
-    c, reach = width / 2, STYLE.sizes.link_reach
     expected = Line(c, -reach, c, (lines - 1) * STYLE.line_gap + reach, "link")
     assert same(link, expected)
 
@@ -840,17 +862,6 @@ def test_a_symbol_has_a_slot_for_its_tag_each_pin_name_and_its_description() -> 
     assert all(s.x < 0 or s.x > transformer.width for s in transformer.slots if s.name == "pin")
 
 
-def test_the_mark_of_a_temperature_switch_hangs_under_the_contact() -> None:
-    k = STYLE.sizes
-    contact = symbols.symbol("contact")
-    # The temperature mark hangs below the contact's plates, and it is about as tall. With
-    # the look it is half as tall, but for a rounding error.
-    temp = symbols.symbol("temp_switch")
-    mark = temp.box.y + temp.box.h - (contact.box.y + contact.box.h) - k.hang
-    half = contact.box.h / 2
-    assert mark == pytest.approx(half) or half < mark <= contact.box.h
-
-
 @pytest.mark.parametrize("nc", [False, True], ids=["held closed", "held open"])
 def test_a_held_us_limit_switch_is_closed_when_no_and_open_when_nc(nc: bool) -> None:
     """The blade of a closed switch touches the post, and that of an open one ends clear of it."""
@@ -871,14 +882,15 @@ def test_a_held_iec_limit_switch_is_drawn_as_an_ordinary_one(nc: bool) -> None:
 
 
 @pytest.mark.parametrize("nc", [False, True])
-def test_the_link_of_an_iec_foot_switch_is_one_stroke_wherever_it_stands(nc: bool) -> None:
+@pytest.mark.parametrize("name", ["foot_switch", "pushbutton", "selector", "temp_switch", "prox"])
+def test_the_link_of_an_iec_head_has_two_dashes_wherever_it_stands(name: str, nc: bool) -> None:
     style = PRESETS["iec"]
-    shapes = symbols.symbol("foot_switch", 1, nc, style).shapes
+    shapes = symbols.symbol(name, 1, nc, style).shapes
     (link,) = [s for s in shapes if isinstance(s, Line) and s.role == "link"]
     dash = style.pens.link.dash
     assert dash is not None
-    # A link of two dashes is at the limit where the page draws a gap in it.
-    assert math.dist((link.x1, link.y1), (link.x2, link.y2)) < 1.9 * dash
+    # A link of two dash lengths is at the limit where the page draws one dash or two.
+    assert 2.1 * dash < math.dist((link.x1, link.y1), (link.x2, link.y2)) < 3.9 * dash
 
 
 @pytest.mark.parametrize("symbol_set", SETS)
@@ -1795,7 +1807,6 @@ IEC = styled("iec")
 
 REUSED = {name for name in symbols.ANSI if boxed(name, STYLE)} | {
     "motor",
-    "valve",
     "horn",
     "thermocouple",
     "core",
@@ -1958,29 +1969,6 @@ def test_an_iec_contact_takes_the_room_of_an_ansi_one(name: str, nc: bool) -> No
         assert [p for p in iec.pins if p.step != WAY["bottom"]] == [
             p for p in ansi.pins if p.step != WAY["bottom"]
         ]
-    # The pin "return" of a prox stands where the ANSI one stands.
-    assert symbols.symbol("prox", 1, nc, IEC).pin("return", 0) == symbols.symbol("prox", 1, nc).pin(
-        "return", 0
-    )
-
-
-@pytest.mark.parametrize("nc", [False, True])
-def test_an_iec_temperature_switch_has_its_mark_over_its_fixed_lead(nc: bool) -> None:
-    sym = symbols.symbol("temp_switch", 1, nc, IEC)
-    (mark,) = [s for s in sym.shapes if isinstance(s, Text)]
-    box = text_box(mark.x, mark.y, mark.text, mark.role, mark.anchor)
-    fixed = sym.width / 2 - STYLE.sizes.post
-    # Between pin "in" and the end of the fixed lead, on the side of the blade.
-    assert 0 < box.x and box.x + box.w < fixed
-    gap = STYLE.text_gap
-    assert same(box.y, gap) if nc else same(box.y + box.h, -gap)
-    for slot in sym.slots:
-        if slot.name == "pin":
-            name = text_box(slot.x, slot.y, "88", "pin", slot.anchor)
-            assert name.x + name.w < box.x or name.x > box.x + box.w, slot
-    # The mark makes the switch wider than an ANSI one, by whole grid units.
-    assert sym.width > symbols.symbol("temp_switch", 1, nc).width
-    assert whole_units(sym.width)
 
 
 def test_the_ink_of_a_text_is_its_box_in_the_font() -> None:
@@ -2028,6 +2016,54 @@ def test_the_earth_stub_of_a_us_transformer_leaves_the_middle_of_its_core(lines:
     assert len(core) == 2
     assert same(lead.x1, (core[0].x1 + core[1].x1) / 2)
     assert same([line.y2 for line in core], [lead.y1, lead.y1])
+
+
+@pytest.mark.parametrize("kind", ["source", "end"])
+def test_a_thermocouple_has_pin_in_only_where_a_line_comes_to_it(kind: GlyphKind) -> None:
+    sym = of_glyph(
+        Glyph(kind, "thermocouple", 1, 1, 2, "TC1", pins=(("+", None), ("-", None))), STYLE
+    )
+    assert (sym.pin("in", 1) is None) == (kind == "source")
+
+
+@pytest.mark.parametrize("style", [Style(), PRESETS["us"]], ids=["no look", "look"])
+@pytest.mark.parametrize("lines", [2, 3, 4])
+def test_the_leads_of_a_us_transformer_meet_the_ends_of_its_windings(
+    lines: int, style: Style
+) -> None:
+    sym = symbols.symbol("transformer", lines, style=style)
+    loops = [s for s in sym.shapes if isinstance(s, Arc)]
+    for winding in (min(s.cx for s in loops), max(s.cx for s in loops)):
+        mine = [s for s in loops if s.cx == winding]
+        ends = (min(s.cy - s.r for s in mine), max(s.cy + s.r for s in mine))
+        leads = [
+            s.y1
+            for s in sym.shapes
+            if isinstance(s, Line) and s.y1 == s.y2 and winding in (s.x1, s.x2)
+        ]
+        assert same(ends, (min(leads), max(leads)))
+
+
+@pytest.mark.parametrize("last", [1, 2])
+def test_a_winding_with_fewer_leads_than_lines_ends_at_its_own_last_lead(last: int) -> None:
+    # The primary has two leads, and the secondary has three.
+    pins = frozenset({("in", 0), ("in", last), ("out", 0), ("out", 1), ("out", 2)})
+    sym = symbols.symbol("transformer", 3, style=PRESETS["us"], terminals=pins)
+    middle = sym.width / 2
+    for side, line in (("in", last), ("out", 2)):
+        loops = [s for s in sym.shapes if isinstance(s, Arc) and (s.cx < middle) == (side == "in")]
+        foot = sym.pin(side, line)
+        assert foot is not None
+        assert max(s.cy + s.r for s in loops) == pytest.approx(foot.y)
+
+
+@pytest.mark.parametrize("nc", [False, True])
+def test_the_return_of_an_iec_prox_crosses_no_blade(nc: bool) -> None:
+    sym = symbols.symbol("prox", 1, nc, IEC)
+    (diamond,) = [s for s in sym.shapes if isinstance(s, Polygon)]
+    assert sym.ret is not None
+    assert sym.ret.lead.y1 == pytest.approx(max(y for _, y in diamond.points))
+    assert min(y for _, y in diamond.points) > 0
 
 
 def ends(shape: Shape) -> list[tuple[float, float]]:
@@ -2102,11 +2138,7 @@ def test_with_the_look_every_pin_is_on_the_grid_where_its_line_meets_the_symbol(
         off = pin.name == "earth" and off_middle(symbol_set, name, lines)
         assert (off or whole_units(pin.x)) and whole_units(pin.y), pin
     side = [p for p in sym.pins if p.step != WAY["bottom"]]
-    expected = [symbols.Pin("in", i, 0, i * style.line_gap, WAY["left"]) for i in range(lines)]
-    if name != "motor":
-        expected += [
-            symbols.Pin("out", i, sym.width, i * style.line_gap, WAY["right"]) for i in range(lines)
-        ]
+    expected = line_pins(name, lines, sym.width, style.line_gap)
     assert same(sorted(side, key=astuple), sorted(expected, key=astuple))
 
 
@@ -2165,22 +2197,6 @@ def test_a_us_prox_on_several_lines_is_smaller_only_where_its_poles_would_touch(
     # Where a page spreads the lines, the diamonds have the size that they have on one line.
     wide = replace(style, pitch=replace(style.pitch, pole=2 * style.pitch.pole))
     assert pole_height("prox", lines, nc, wide) == pytest.approx(one.box.h)
-
-
-@pytest.mark.parametrize("nc", [False, True])
-@pytest.mark.parametrize("lines", LINES)
-@pytest.mark.parametrize("look", [False, True], ids=["no look", "look"])
-def test_a_us_temperature_switch_is_a_contact_on_each_line_with_one_zigzag_under_the_last(
-    look: bool, lines: int, nc: bool
-) -> None:
-    style = looked("ansi") if look else Style()
-    contacts = symbols.symbol("contact", lines, nc, style)
-    sym = symbols.symbol("temp_switch", lines, nc, style)
-    count = len(contacts.shapes)
-    assert sym.shapes[:count] == contacts.shapes
-    foot = contacts.box.y + contacts.box.h
-    assert [type(s) for s in sym.shapes[count:]] == [Line, Polyline]
-    assert all(y + 1e-9 >= foot for s in sym.shapes[count:] for _, y in ink_points(s))
 
 
 @pytest.mark.parametrize("symbol_set", SETS)

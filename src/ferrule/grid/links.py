@@ -6,9 +6,10 @@ them moves for a link. The placement keeps a description that stands between
 the two symbols narrow, to leave the line room (`_Placer._free`). Sam ruled on
 the look (`docs/decisions.md`).
 
-The line goes on from the dashed link between the poles of the one symbol to
-the link of the other, in the same pen. Each text that stands on it
-interrupts it, with the clear paper that the text needs. A piece that is
+The line runs from the one symbol to the other, in the pen of the dashed link
+between their poles. It starts at that link where the link passes the outer
+poles, and at the pole elsewhere, as on a US contactor. Each text that stands
+on it interrupts it, with the clear paper that the text needs. A piece that is
 shorter than one dash is left out, because it would look like a dot.
 
 No other device stands under the upper symbol before the lower one
@@ -108,9 +109,13 @@ def _path(placed: Placed, entry: Entry, texts: list[_Span]) -> list[_Spot]:
         assert isinstance(at, AtCell)
         index = placed.grid.cells[at.track, at.column].glyph
         assert index is not None
-        shapes = placed.glyphs[index].shapes
-        links = [shape for shape in shapes if isinstance(shape, Line) and shape.role == "link"]
-        poles.append(placed.flow.spans(symbols.ink(links or shapes, placed.style)))
+        sym = placed.glyphs[index]
+        links = [shape for shape in sym.shapes if isinstance(shape, Line) and shape.role == "link"]
+        link = placed.flow.spans(symbols.ink(links or sym.shapes, placed.style))
+        lines = [placed.flow.across(pin.x, pin.y) for pin in sym.pins]
+        # A link that shows only between the poles ends before the outer poles do.
+        through = link[2] < min(lines) and max(lines) < link[3]
+        poles.append(link if through else placed.flow.spans(sym.box))
     (a0, a1, _, top), (b0, b1, bottom, _) = poles
     # The link of the first symbol ends on a dash, so the line starts one gap later.
     gap = placed.style.pens.link.dash or 0.0

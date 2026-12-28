@@ -441,10 +441,11 @@ text.xref{font-size:7px}
  </g>
  <g class="part" data-device="SV1" data-part="SV1.coil">
   <g class="cell part" data-cell="3,3" data-device="SV1">
-   <line class="symbol" x1="568.8" y1="194.4" x2="576" y2="194.4" />
-   <line class="symbol" x1="590.4" y1="194.4" x2="597.6" y2="194.4" />
-   <rect class="symbol" x="576" y="189" width="14.4" height="10.8" />
-   <line class="symbol" x1="576" y1="199.8" x2="590.4" y2="189" />
+   <line class="symbol" x1="568.8" y1="194.4" x2="574.2" y2="194.4" />
+   <line class="symbol" x1="592.2" y1="194.4" x2="597.6" y2="194.4" />
+   <circle class="symbol" cx="576" cy="194.4" r="1.8" />
+   <circle class="symbol" cx="590.4" cy="194.4" r="1.8" />
+   <polyline class="symbol" points="577.8,194.4 580.5,194.4 583.2,189 583.2,199.8 585.9,194.4 588.6,194.4" />
   </g>
   <g class="layer labels" data-glyph="5" data-device="SV1">
    <text class="tag" x="583.2" y="186" text-anchor="middle">SV1</text>

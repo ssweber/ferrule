@@ -479,7 +479,9 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
         if middle and last in (None, first):
             found.append(Entry("pins", AtSlot(index, "pin", None, line), first))
             continue
-        found.append(Entry("pins", AtSlot(index, "pin", "in", line), first))
+        # A thermocouple that starts a row has only pin "out" on each line.
+        end: symbols.PinName = "out" if sym.pin("in", line) is None else "in"
+        found.append(Entry("pins", AtSlot(index, "pin", end, line), first))
         # A card has a terminal at each end that has a pin, and each terminal has its name.
         if last is not None and (last != first or sym.names == "card"):
             found.append(Entry("pins", AtSlot(index, "pin", "out", line), last))

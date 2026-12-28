@@ -949,8 +949,8 @@ def named_rails() -> dict[str, str]:
 PROBES = probe_set()
 
 
-def test_a_transformer_on_two_lines_is_about_as_tall_as_a_coil() -> None:
-    assert symbols.symbol("transformer", 2).box.h >= 2 * STYLE.sizes.coil_radius
+def test_a_transformer_is_as_tall_as_its_lines_are_apart() -> None:
+    assert symbols.symbol("transformer", 2).box.h == STYLE.line_gap
 
 
 def test_tumbler_burner_loop_draws_its_parts_and_terminals(tumbler: BuiltProject) -> None:

@@ -107,7 +107,7 @@ def test_a_us_limit_switch_has_the_blade_of_a_float_switch_on_each_page(
     assert side(*wedge.points[1]) == side(ball.cx, ball.cy)
 
 
-@pytest.mark.parametrize("name", ["float_switch", "pressure_switch", "flow_switch"])
+@pytest.mark.parametrize("name", ["float_switch", "pressure_switch", "flow_switch", "temp_switch"])
 @pytest.mark.parametrize("nc", [False, True])
 def test_one_iec_actuator_with_a_visible_dashed_link(name: str, nc: bool) -> None:
     style = PRESETS["iec"]
