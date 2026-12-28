@@ -853,7 +853,7 @@ def _spared_under(found: Grid, cable: _Cable, spares: tuple[str, ...]) -> Grid |
     for track, column, index in held:
         last = track + found.glyphs[index].lines - 1
         free = _spare_room(found, last, column, len(spares))
-        if free == len(spares) or _room(found, last + free, column):
+        if free == len(spares) or _lane_room(found, last + free, column, column):
             found = _beside(found, last, column, spares[:free], index)
             if free == len(spares):
                 return found
@@ -895,7 +895,7 @@ def _spared(
     after = next(
         t
         for t in range(first, len(found.tracks))
-        if _room(found, t, column) and _ends_rows(found, t)
+        if _lane_room(found, t, column, column) and _ends_rows(found, t)
     )
     like = replace(
         found.glyphs[index],
@@ -958,18 +958,6 @@ def _beside(found: Grid, last: int, column: int, spares: tuple[str, ...], index:
         spares=capsule.spares + spares,
     )
     return replace(found, cells=cells, glyphs=tuple(glyphs))
-
-
-def _room(found: Grid, track: int, column: int) -> bool:
-    """Say whether tracks can be added under *track*, with nothing in *column* on them.
-
-    No glyph may have lines on *track* and on the track below, and no line
-    may go down from the cell of *track* in *column*.
-    """
-    if any(not g.across and g.track <= track < g.track + g.lines - 1 for g in found.glyphs):
-        return False
-    cell = found.cells.get((track, column))
-    return cell is None or cell.south is None
 
 
 def _lane_room(found: Grid, track: int, left: int, right: int) -> bool:
