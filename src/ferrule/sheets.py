@@ -714,8 +714,8 @@ def wire_ids(model: Model) -> list[WireId]:
         places[index].append((c.where.file, c.where.line))
     ids = []
     for index, wire in enumerate(model.wires):
-        drawn = wire.drawn
-        a, b = model.end_ids(wire) if drawn is None else (model.id(drawn.a), model.id(drawn.b))
+        drawn = wire.drawn or wire.connection
+        a, b = model.end_id(wire, drawn.a), model.end_id(wire, drawn.b)
         if False in directions[index]:
             # Two connections ask for the wire in opposite directions.
             a, b = sorted((a, b))

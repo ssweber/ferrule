@@ -337,8 +337,10 @@ a sheet:
 A port or a name stands for an end of a wire when it has that pin, or
 gives the pin or the rail. A wire can come from a pin that this sheet does
 not name and no cell draws. That pin is on another page, so a name, an
-arrow or a stub of the wire's point stands for it. Nothing but a port
-stands that way for a pin that the sheet names, or for a terminal or a
+arrow or a stub of the wire's point stands for it. A block of this sheet can
+start at a pin that a row of another sheet draws (`Uses.elsewhere`). A name of
+the point stands for that pin too. Nothing but a port
+stands that way for another pin that the sheet names, or for a terminal or a
 core that a wire of the sheet ends on.
 
 A wire of another sheet counts for "false" too, because the line from a
@@ -889,6 +891,8 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     here = asked.named | asked.started | asked.rails | cells | given
     here |= {p.pin for stub in stubs for p in stub.pins if p.pin is not None}
     here |= asked.screws
+    # A name stands for a pin of another sheet, also when a block of this sheet starts at the pin.
+    here -= asked.elsewhere
     by_id = {wire.id: wire for wire in built.wires}
     # The cells right of the loads that draw the pin after the last contact of an odd return,
     # by the pin: those whose net has a name of the pin's point, and the others.

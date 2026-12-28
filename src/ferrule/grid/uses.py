@@ -62,13 +62,15 @@ class Uses:
 
     `texts` holds, for each such pin, the sheets that print a text for it.
     `drawn` holds each pin that a row draws, with the first row that does so on
-    each sheet. `symbols` holds, for each device with outputs, the sheet and the
+    each sheet. `begun` holds each pin that a block starts at, with the sheet.
+    `symbols` holds, for each device with outputs, the sheet and the
     part of the first primary that a row draws.
     """
 
     def __init__(self, built: BuiltProject) -> None:
         odd: Mapping[NodeId, OddReturn] = {**odd_returns(built)}
         self.drawn: dict[NodeId, dict[int, _Place]] = {}
+        self.begun: set[tuple[NodeId, int]] = set()
         self.symbols: dict[str, tuple[int, str | None]] = {}
         primaries = {
             (d.tag, part.name)
@@ -107,6 +109,8 @@ class Uses:
                 users.setdefault(name, set()).add(number)
             refs = [ref for head in heads for ref in part_refs(head)]
             named |= {(at.pin, number) for ref in refs for line in ref.pins for at in line}
+            if starts:
+                self.begun |= {(at.pin, number) for ref in refs for line in ref.pins for at in line}
             for ref in refs if not starts else ():
                 parts.setdefault(ref.device, set()).add(number)
             for ref in [*refs] if isinstance(item, BuiltEnd) and item.kind == "load" else ():
@@ -174,6 +178,18 @@ class Uses:
     def on(self, sheet: int) -> set[NodeId]:
         """Return each pin of another sheet that the texts of sheet number *sheet* cite."""
         return set(self.cites(sheet, *self.texts, *self.users))
+
+    def elsewhere(self, sheet: int) -> set[NodeId]:
+        """Return each pin of `on()` that a block of sheet number *sheet* starts at and no row of it draws.
+
+        The symbol at the start of the block stands for the pin on the other
+        sheet, and so does a name of the pin's point.
+        """
+        return {
+            pin
+            for pin in self.on(sheet)
+            if (pin, sheet) in self.begun and sheet not in self.drawn.get(pin, ())
+        }
 
 
 @dataclass(frozen=True)

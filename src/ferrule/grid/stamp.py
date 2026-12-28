@@ -14,7 +14,9 @@ each drawn end names it (`Port.wires`). An end is a place of the sheet:
 - a name or an arrow that lists the end (`Port.names`), for a way that
   runs along a line into it;
 - every name and arrow of the point, when no cell of the sheet draws the
-  end, such as a pin on another sheet.
+  end, such as a pin on another sheet. The symbol that a block starts at,
+  such as `power(LS1["14"])`, can stand for a pin that a row of another
+  sheet draws. The names of the point are places of that end too.
 
 When a port draws the end of the wire at its pin (`Port.wire`), only
 such ports are places of that end. Another cell of the pin can stand on
@@ -47,7 +49,7 @@ them, is on no link.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Set
 from heapq import heappop, heappush
 from itertools import count
 from typing import TYPE_CHECKING, Literal, NamedTuple
@@ -103,12 +105,15 @@ def stamp(
     cells: Mapping[tuple[int, int], Cell],
     texts: Callable[[int], str],
     number: int | None,
+    elsewhere: Set[NodeId] = frozenset(),
 ) -> tuple[dict[tuple[int, int], Cell], dict[WireId, int]]:
     """Return *cells* with the wires of each link, and the number of links of each wire.
 
     *texts* gives the text of the glyph of each index that a cell names.
     *number* is the number of the sheet: only the wires that it draws
-    (`BuiltWire.sheets`) run on its links. None runs every wire. The port
+    (`BuiltWire.sheets`) run on its links. None runs every wire.
+    *elsewhere* holds the pins that a block of the sheet starts at and only
+    rows of other sheets draw (`Uses.elsewhere`). The port
     of each net that a wire's way starts or ends at lists the wire
     (`Port.wires`), a wire of another sheet too, so the check asks for its
     line there.
@@ -128,7 +133,7 @@ def stamp(
             if mine:
                 runs[wire.id] = 0
             continue
-        found = _Ways(sheet, wire).shortest()
+        found = _Ways(sheet, wire, elsewhere).shortest()
         if found is None:
             continue
         way, at = found
@@ -303,7 +308,9 @@ class _Sheet:
 class _Ways:
     """The places that one wire can run through on a sheet, and the steps between them."""
 
-    def __init__(self, sheet: _Sheet, wire: BuiltWire) -> None:
+    def __init__(
+        self, sheet: _Sheet, wire: BuiltWire, elsewhere: Set[NodeId] = frozenset()
+    ) -> None:
         self.sheet = sheet
         self.cells = sheet.cells
         self.wire = wire
@@ -317,6 +324,9 @@ class _Ways:
         }
         self.names = sheet.names.get(wire.point, {}) if wire.point is not None else {}
         self.away = {end for end in self.ends if end not in sheet.drawn}
+        # When rows of other sheets draw both ends, the lines between their symbols here count.
+        if not self.away and len(starts := elsewhere & {*self.ends}) == 1:
+            self.away = starts
         self.step = sheet.step
 
     def shortest(self) -> tuple[frozenset[_Key], tuple[_Node, ...]] | None:

@@ -32,7 +32,7 @@ from ferrule.grid.cells import Port
 from ferrule.grid.nets import _Reasons
 from ferrule.grid.page import draw, package
 from ferrule.grid.screws import Screws
-from ferrule.ids import NodeId, PinId, RailId, WireId
+from ferrule.ids import NodeId, PinId, RailId, TerminalId, WireId
 from ferrule.scene import Group, Text
 from ferrule.style import PRESETS, Style
 
@@ -242,6 +242,12 @@ with Sheet("S"):
     with power(P, ret=N):
         with wire(PX1): load(R1)
 """
+BANKED_BOX = FIELD_BOX.replace(
+    "    R1 = ", '    TB9 = Strip("TB9", A=Bank(4), B=Bank(4))\n    R1 = '
+).replace(
+    "with power(P, ret=N):",
+    "with power(P): feed(TB9.A)\n    with power(N): feed(TB9.B)\n    with power(TB9.A, ret=TB9.B):",
+)
 MODULE = PLUGS.replace(
     "\nMAIN, MACH",
     """
@@ -262,6 +268,8 @@ TAGGED_MODULE = MODULE.replace("ZL_C0_CBL20()", 'ZL_C0_CBL20("CB9")')
 IN_DEVICES = {
     "an extension in a field box": FIELD_BOX,
     "an extension with a tag in a field box": tagged(FIELD_BOX),
+    "an extension in a field box between banks": BANKED_BOX,
+    "an extension with a tag in a field box between banks": tagged(BANKED_BOX),
     "a ZIPLink cable in a device": MODULE,
     "a ZIPLink cable with a tag in a device": TAGGED_MODULE,
 }
@@ -270,6 +278,8 @@ IN_DEVICES = {
 CORES = {
     "an extension in a field box": set(),
     "an extension with a tag in a field box": set(),
+    "an extension in a field box between banks": set(),
+    "an extension with a tag in a field box between banks": set(),
     "a ZIPLink cable in a device": {("ZL1", "ZL_C0_CBL20", f"T{n}") for n in (12, 13, 14)},
     "a ZIPLink cable with a tag in a device": {
         ("CB9", "ZL_C0_CBL20", f"P1-{n}") for n in (2, 3, 4)
@@ -304,6 +314,24 @@ def test_a_cable_that_plugs_into_a_device_draws_its_cores(tmp_path: Path, name: 
 @pytest.mark.parametrize("name", IN_DEVICES)
 def test_a_cable_that_plugs_into_a_device_checks_clean(tmp_path: Path, name: str) -> None:
     check_clean(build_any(tmp_path, IN_DEVICES[name])[1])
+
+
+@pytest.mark.parametrize("text", [BANKED_BOX, tagged(BANKED_BOX)], ids=["no tag", "a tag"])
+def test_a_field_box_between_banks_names_the_terminal_of_each_wire(
+    tmp_path: Path, text: str
+) -> None:
+    """TB9-1 stands before the box's 24V, and the stub of the sensor's BU names TB9-6 after BX 0V."""
+    built = build_any(tmp_path, text)[1]
+    pages = package(built, PRESETS["us"])
+    assert [f.code for f in pages.findings if f.level != "info"] == []
+    (page,) = pages.pages
+    grid = page.placed.grid
+    before = [g.text for g in grid.glyphs if g.kind == "derived" and g.column <= 3]
+    assert before == ["TB9-1", "BX"]
+    (stub,) = grid.stubs
+    assert stub.to.names == (PinId("BX", "0V"), TerminalId("TB9", "6"))
+    printed = {text for page in texts(built, PRESETS["us"]) for text, _, _ in page}
+    assert "BX 0V, TB9-6 / N" in printed
 
 
 @pytest.mark.parametrize("text", [FIELD_BOX, tagged(FIELD_BOX)], ids=["no tag", "a tag"])

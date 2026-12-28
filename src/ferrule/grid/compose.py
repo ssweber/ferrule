@@ -1009,7 +1009,11 @@ class _Composer:
         self.wrong = self._misled() | self.pen.astray(done)
         self.unused = self._needless()
         cells, runs = stamp(
-            self.built, done.cells, lambda index: self.glyphs[index].text, self.sheet.number
+            self.built,
+            done.cells,
+            lambda index: self.glyphs[index].text,
+            self.sheet.number,
+            self.uses.elsewhere(self.sheet.number),
         )
         self._leave(done, cells, runs)
         cells = self._commented(cells)
@@ -1845,15 +1849,16 @@ class _Composer:
     def _fars(self, found: Sequence[BuiltPinAt], point: NodeId | None) -> set[NodeId]:
         """Return the other end of the wire that a row draws to each pin of *found* on *point*.
 
-        The wire of a pin on a pre-made cable can end at a terminal of the
-        cable, such as ZL1:X1 for PLC1:X1.
+        The wire of a pin on a pre-made cable can end where the cable
+        lands: at a terminal, such as ZL1:X1 for PLC1:X1, or at the pin of
+        a field box, such as BX:24V for PX1:BN.
         """
         ends: set[NodeId] = set()
         for pin in found:
             if not _same(pin.point, point):
                 continue
             far = self.screws.far(pin.wire, pin.pin)
-            cords = self.cords.get(pin.pin)
+            cords = self.chains.get(pin.pin)
             if far is None and cords is not None:
                 far = self.screws.far(pin.wire, cords.lands)
             if far is not None:
@@ -3449,15 +3454,13 @@ class _Composer:
             returns = self._ports(device, device.returns, drawn)
             for point in sorted({p.point for p in returns if p.point is not None}):
                 ports = tuple(p for p in returns if p.point == point)
-                screws = self.screws.lands(
-                    [p.pin for p in ports if p.pin is not None], None, self.named_returns | unsaid
-                )
                 # The stub runs through the box's pin, so the name at its end gives the pin
-                # before the rail, such as "BX 0V / N", as it gives a terminal.
-                boxed = sorted(
-                    {at for p in ports if (at := lands.get(p.pin)) is not None} - set(screws),
-                    key=str,
-                )
+                # before the rail, such as "BX 0V / N", as it gives a terminal. The wire from the
+                # box's pin can end at a terminal, and the name then gives both.
+                boxed = sorted({at for p in ports if (at := lands.get(p.pin)) is not None}, key=str)
+                ends_at = [*(p.pin for p in ports if p.pin is not None), *boxed]
+                screws = self.screws.lands(ends_at, None, self.named_returns | unsaid)
+                boxed = [pin for pin in boxed if pin not in screws]
                 to = Port(None, point, (*boxed, *screws))
                 found.append(stub(returned, "return", ports, to))
         return tuple(found)

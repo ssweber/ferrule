@@ -189,6 +189,14 @@ SHEETS = {
         B + "    with power(X, ret=N), wire(LS2): load(R2)\n",
         C + '    with power(LS1["14"], ret=N), wire(LS3): load(R3)\n',
     ),
+    "an as name and its own screw on one sheet": (
+        A + "    with power(L, ret=N):\n        with wire(LS1) as X: load(R1)\n",
+        B + "    with power(X, ret=N): load(R2)\n" + '    with power(LS1["14"], ret=N): load(R3)\n',
+    ),
+    "returns to an as name and to its own screw on one sheet": (
+        A + "    with power(N), wire(LS1) as X: load(R1)\nR1.pin(Return, L)\n",
+        B + "    with power(L, ret=X): load(R2)\n" + '    with power(L, ret=LS1["14"]): load(R3)\n',
+    ),
     "an as name in an or of another sheet": (
         A + "    with power(L, ret=N):\n        with wire(LS1) as X: load(R1)\n",
         B + "    with power(L, ret=N), wire(Or(X, LS3)): load(R2)\n",
