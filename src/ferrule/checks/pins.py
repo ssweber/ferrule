@@ -503,7 +503,7 @@ def not_started(model: Model) -> list[Finding]:
         text = side_text(el)
         other = (device, part, not nc)
         if other in started and other not in fed:
-            right = text[1:] if nc else f"~{text}"
+            right = text.removesuffix(".nc") if nc else f"{text}.nc"
             problem = f"power() starts only from {right}, and this feed() names {text}."
             hint = Hint("write ", Code("feed(", side_code(el.device, part or "", not nc), ")"))
         else:

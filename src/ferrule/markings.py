@@ -93,7 +93,13 @@ class TerminalRef(Ref):
         return self
 
     def __invert__(self) -> Ref:
-        misused_point(self.text, self.kind, None, self.code)
+        misused_point(self.text, self.kind, "~", self.code)
+        return self
+
+    @property
+    def nc(self) -> Ref:
+        """Report `.nc`, because a terminal, a bank or a core is no contact."""
+        misused_point(self.text, self.kind, ".nc", self.code)
         return self
 
     @stands_in
@@ -371,7 +377,7 @@ class Places:
     def __invert__(self) -> Self:
         if spoiled(self):
             return self
-        misused_point(py_name(self.tag), self._ref.kind, None, self._write_one())
+        misused_point(py_name(self.tag), self._ref.kind, "~", self._write_one())
         return self
 
     def _write_one(self) -> Hint:

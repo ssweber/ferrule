@@ -574,7 +574,7 @@ class Through(Part):
 
     `Through("1L1", "2T1")` is one pole. `Through(("1L1", "2T1"), ("3L2", "4T2"))`
     is two. Fuses, breaker poles, overload heaters, PLC outputs and sensor
-    outputs are Through parts. `~` on one is a mistake, because it is not a
+    outputs are Through parts. `.nc` on one is a mistake, because it is not a
     contact. Use `Contact` for a part that has a normally open or a normally
     closed side.
 
@@ -661,7 +661,7 @@ class Capacitance(Resistance):
 class Contact(Through):
     """A contact with a normally open side, a normally closed side, or both.
 
-    The plain name in a row means the NO side, and `~` means the NC side. Give
+    The plain name in a row means the NO side, and `.nc` means the NC side. Give
     each side as one (in, out) pair or as several pairs. A changeover contact
     lists the common pin on both sides: `Contact(no=("C", "NO"), nc=("C", "NC"))`.
 

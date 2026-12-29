@@ -175,8 +175,8 @@ def keys_twice(file: str, text: str, tree: ast.Module) -> list[Finding]:
     Two limits:
 
     - A key counts when it is made of constants, names, tuples, f-strings and
-      operators. An attribute, an index, a call, a `~` or a lambda can give
-      another object each time, so a key that has one never counts.
+      operators. An attribute such as `.nc`, an index, a call or a lambda can
+      give another object each time, so a key that has one never counts.
     - Keys are compared as the file writes them. A key written in two ways,
       such as `K` and `"14"`, is not found.
     """

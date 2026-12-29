@@ -58,6 +58,8 @@ class _Source:
     calls: dict[_Span, ast.Call] = field(default_factory=dict)
     calls_end: dict[tuple[Any, Any], ast.Call] = field(default_factory=dict)
     calls_at: defaultdict[int, list[ast.Call]] = field(default_factory=_by_line)
+    marked: dict[_Span, ast.Call | ast.Subscript] = field(default_factory=dict)
+    """The call or the index on each expression that has one, by the span of the expression."""
 
 
 @dataclass(frozen=True)
@@ -222,7 +224,7 @@ def unpacking(frame: FrameType) -> tuple[int, bool] | None:
 
 
 def receiver_text(project: RecordedProject, frame: FrameType) -> str | None:
-    """Return what the file writes the `~`, the call or the index on that *frame* is running.
+    """Return what the file writes the `~`, dot, call or index on that *frame* is running.
 
     Return None when the source can't be read or the expression has several lines.
     """
@@ -242,10 +244,91 @@ def receiver_text(project: RecordedProject, frame: FrameType) -> str | None:
     except SyntaxError:
         return None
     match node:
-        case ast.UnaryOp(operand=on) | ast.Subscript(value=on):
+        case ast.UnaryOp(operand=on) | ast.Subscript(value=on) | ast.Attribute(value=on):
             return ast.get_source_segment(text, on)
         case _:
             return None
+
+
+def marked_text(project: RecordedProject, frame: FrameType) -> str | None:
+    """Return the expression that *frame* is running, with each call and index that follows it.
+
+    It is `C1.nc.aux[2]("5")` while the `.aux` runs. Return None when the source can't be read.
+    """
+    found = _position(project, frame)
+    if found is None:
+        return None
+    source, positions, index = found
+    node = source.marked.get(positions[index])
+    while node is not None and (after := source.marked.get(_span(node))) is not None:
+        node = after
+    if node is not None:
+        return ast.get_source_segment(source.text, node)
+    place = span(project, frame)
+    if place is None:
+        return None
+    line, col, length = place
+    return source.lines[line - 1][col - 1 : col - 1 + length]
+
+
+def with_nc(text: str) -> str | None:
+    """Return *text*, which names a contact, with `.nc` in its place: `C1.aux[2].nc("5")`.
+
+    The place is after the last part or index, and before the wire number.
+    *text* can have `~` or `not` before the name, or `.nc` in another place.
+    Return None when *text* is no name of a contact, or is on several lines.
+    """
+    try:
+        node = ast.parse(text, mode="eval").body
+    except SyntaxError:
+        return None
+
+    def code(part: ast.AST) -> str:
+        return ast.get_source_segment(text, part) or ast.unparse(part)
+
+    after: list[str] = []
+    calls: list[str] = []
+    while not isinstance(node, ast.Name):
+        match node:
+            case ast.UnaryOp(op=ast.Invert() | ast.Not(), operand=on):
+                pass
+            case ast.Attribute(value=on, attr="nc"):
+                pass
+            case ast.Attribute(value=on, attr=name):
+                after.append(f".{name}")
+            case ast.Subscript(value=on, slice=index):
+                after.append(f"[{code(index)}]")
+            case ast.Call(func=ast.Name(id="And" | "Or")):
+                return None
+            case ast.Call(func=on, args=args, keywords=keywords):
+                call = f"({', '.join(map(code, [*args, *keywords]))})"
+                # A call before the last part is no wire number, as in `relay("R1").contact`.
+                numbered = not after or (isinstance(on, ast.Attribute) and on.attr == "nc")
+                (calls if numbered else after).append(call)
+            case _:
+                return None
+        node = on
+    spelled = "".join([node.id, *reversed(after), ".nc", *reversed(calls)])
+    return None if "\n" in spelled else spelled
+
+
+def without_nc(text: str) -> str | None:
+    """Return *text*, which names an NC contact, without its `.nc` or `~`: `C1.aux("5")`.
+
+    Return None when *text* has neither. A variable can stand for the
+    contact and its `.nc`, as in `stop = PB1.contact.nc`.
+    """
+    try:
+        node = ast.parse(text, mode="eval").body
+    except SyntaxError:
+        return None
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Invert):
+        return ast.get_source_segment(text, node.operand)
+    named = node.func if isinstance(node, ast.Call) else node
+    if not isinstance(named, ast.Attribute) or named.attr != "nc":
+        return None
+    contact, whole = (ast.get_source_segment(text, one) or "" for one in (named.value, named))
+    return contact + text.removeprefix(whole)
 
 
 def span(project: RecordedProject, frame: FrameType) -> tuple[int, int, int] | None:
@@ -393,6 +476,9 @@ def _source(project: RecordedProject, filename: str, frame: FrameType) -> _Sourc
                 source.calls[_span(node)] = node
                 source.calls_end[(node.end_lineno, node.end_col_offset)] = node
                 source.calls_at[node.lineno].append(node)
+                source.marked[_span(node.func)] = node
+            elif isinstance(node, ast.Subscript):
+                source.marked[_span(node.value)] = node
     project._with_items[filename] = source
     return source
 

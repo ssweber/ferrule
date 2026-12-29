@@ -158,7 +158,7 @@ def _names(namespace: Mapping[str, object], tree: ast.Module) -> Names:
 def _things(value: object) -> list[object]:
     """Return the thing of the drawing that *value* is, as `Names.bound` has it, or nothing.
 
-    A part with a `~`, or a family of contacts that a row picks one of, is
+    A part with a `.nc`, or a family of contacts that a row picks one of, is
     not the part itself, so it is none. A part with a wire number and details,
     such as a color, is there without the details too, because they belong to
     the number.

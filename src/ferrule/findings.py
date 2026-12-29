@@ -257,7 +257,7 @@ class StandIn:
     """What the drawing gets in place of a name that a finding reports, such as `R1.coyl`.
 
     A dot, an index, a call or a `~` on it returns it again, so a row such as
-    `~R1.coyl("5")` adds no second finding. A row, `power()`, `ret=`,
+    `R1.coyl.nc("5")` adds no second finding. A row, `power()`, `ret=`,
     `.pin()`, `.spare()` or `.mount()` that holds one records nothing,
     because the recorder can't tell which pin the drawing means.
 

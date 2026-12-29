@@ -407,7 +407,13 @@ class Rail:
         return f"<Rail {self.name!r}>"
 
     def __invert__(self) -> Rail:
-        misused_point(self.name, "rail", None, self.code)
+        misused_point(self.name, "rail", "~", self.code)
+        return self
+
+    @property
+    def nc(self) -> Rail:
+        """Report `.nc`, because a rail is no contact."""
+        misused_point(self.name, "rail", ".nc", self.code)
         return self
 
     def __call__(

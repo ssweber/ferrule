@@ -157,8 +157,7 @@ def _unguarded(model: Model, guard: _Guard) -> Finding:
     points at the row of each coil too.
     """
     rec, left = guard.rec, guard.left
-    nc = "~" if guard.part.nc else ""
-    contact = Code(nc, rec.part_code(guard.name))
+    contact = Code(rec.part_code(guard.name), ".nc" if guard.part.nc else "")
     problem = f"{contact} is not in series with {spread([_end(x) for x in left], last=' or ')}"
     where = _use(model, rec, guard.name, bool(guard.part.nc))
     put, to = ("move ", " to") if where else ("put ", " in")

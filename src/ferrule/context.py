@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from ferrule.findings import Where
 from ferrule.hints import Code
-from ferrule.names import receiver_text, span
+from ferrule.names import marked_text, receiver_text, span, with_nc
 
 if TYPE_CHECKING:
     from ferrule.project import RecordedProject
@@ -73,13 +73,39 @@ def where(skip: Collection[CodeType] = ()) -> Where:
 
 
 def receiver(code: Code) -> Code:
-    """Return what the file writes the running `~`, call or index on, or *code* when it can't be read.
+    """Return what the file writes the running `~`, dot, call or index on, or *code* if it can't be read.
 
     It is `relays[0]` for `~relays[0]` and for `relays[0]("7")`.
     """
     frame = user_frame()
     text = None if frame is None else receiver_text(current(), frame)
     return Code(text) if text else code
+
+
+def nc_code(code: Code, *, plain: bool) -> Code:
+    """Return how the file writes the NC side of the contact that the running `~` or `.nc` is on.
+
+    It is `relays[0].nc("7")` for `~relays[0]("7")`. *code* names the side
+    from its device, for when the source can't be read. *plain* is False
+    when the contact has a wire number or a `.nc` already. If the file then
+    writes a variable, only *code* shows what the variable has.
+    """
+    frame = user_frame()
+    text = None if frame is None else receiver_text(current(), frame)
+    if text is None or (text.isidentifier() and not plain):
+        return code
+    return Code(with_nc(text) or code)
+
+
+def moved_nc(code: Code) -> Code:
+    """Return the running expression with its `.nc` in the right place.
+
+    It is `C1.aux[2].nc` while the `.aux` of `C1.nc.aux[2]` runs. Return
+    *code* when the source can't be read.
+    """
+    frame = user_frame()
+    text = None if frame is None else marked_text(current(), frame)
+    return Code((text and with_nc(text)) or code)
 
 
 def _skipped(frame: FrameType) -> bool:

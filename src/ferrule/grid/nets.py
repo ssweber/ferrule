@@ -179,7 +179,7 @@ sheet asks its pages for each of these:
 - A net that joins the Return pin of each load with a name of the pin's
   point.
 - For a Return pin with an odd return, such as
-  `.pin("X2", And(~K1, DC_0V))`:
+  `.pin("X2", And(K1.nc, DC_0V))`:
   - A glyph and a cell for each contact, as for a part of a header. A
     load that has the Return pin on two lines draws the contacts once.
   - A net that holds both ends of the wire into each contact.

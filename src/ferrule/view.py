@@ -154,8 +154,8 @@ class PointView:
 class UseView:
     """A row that uses a part of the device.
 
-    `part` is the part's name, and `nc` is True when the row wrote `~`.
-    `written` is the text that the row wrote, such as `~OL1.trip("17")`.
+    `part` is the part's name, and `nc` is True when the row wrote `.nc`.
+    `written` is the text that the row wrote, such as `OL1.trip.nc("17")`.
     """
 
     part: str
@@ -187,7 +187,7 @@ class PartView:
     the part's pins. `default` is True for the part that a row means when
     it names the bare device, such as a contactor's coil. For a Through
     part, `poles` lists the (in, out) pins of each pole that a row without
-    `~` uses, and `nc` those of its NC side. `symbol` is the name of the
+    `.nc` uses, and `nc` those of its NC side. `symbol` is the name of the
     symbol that the part states.
     """
 

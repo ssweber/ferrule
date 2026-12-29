@@ -59,7 +59,7 @@ with Location("Panel"):
 
 with Sheet("Control"):
     with power(L, ret=N):
-        with wire(~stop, Or(start, run.contact[1])):  load(run)
+        with wire(stop.nc, Or(start, run.contact[1])):  load(run)
         with wire(run.contact[2]):                    load(light)
 """
 

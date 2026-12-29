@@ -183,17 +183,20 @@ def labeled_code(
     plain: Code,
     labels: tuple[str, ...],
     details: Details = NONE_STATED,
+    nc: bool = False,
 ) -> Code:
     """Return *plain*, the code of *part* on *rec*, with the call that writes *labels* and *details*.
 
-    A name that the file binds to the part with the same labels and details,
-    as in `DC_24V = PWS1.pos("24vdc")`, stands for the whole.
+    With *nc*, `.nc` stands before the call. A name that the file binds to
+    the part with the same labels and details, as in
+    `DC_24V = PWS1.pos("24vdc")`, stands for the whole. No name stands for
+    an NC side (`record._things`).
     """
     call = labels_code(labels, details)
-    if not call:
-        return plain
-    code = Code(plain, call)
-    return code if part is None else Code(Named((*rec.named_part(part), call), code))
+    code = Code(plain, ".nc" if nc else "", call)
+    if not call or nc or part is None:
+        return code
+    return Code(Named((*rec.named_part(part), call), code))
 
 
 def declare_inside(project: RecordedProject, declared: object, tag: str, call: str | None) -> Hint:
@@ -313,26 +316,26 @@ class ContactSide:
 
     @property
     def code(self) -> Code:
-        """The side in the code of a hint, with its `~`: `~C1.aux[2]`.
+        """The side in the code of a hint: `C1.aux[2]`, or `C1.aux[2].nc`.
 
         A later `.mount()` call can change it, so a hint reads it once the file has run.
         """
         if ".." in self.owner.named_part(self.part)[1]:
             return self.by_number
-        return Code("~" if self.nc else "", self.owner.part_code(self.part))
+        return Code(self.owner.part_code(self.part), ".nc" if self.nc else "")
 
     @property
     def by_number(self) -> Code:
-        """The side by its printed numbers in the code of a hint: `~C1.aux["21..22"]`.
+        """The side by its printed numbers in the code of a hint: `C1.aux["21..22"].nc`.
 
-        The contact of a relay that the file binds to a name is `~K2.ch["31..32"]`.
+        The contact of a relay that the file binds to a name is `K2.ch["31..32"].nc`.
         """
         rec, name = self.owner.named_part(self.part)
         spot = f'.{name.split("[")[0]}["{self.spans}"]'
         code = Code(rec.code, spot)
         if (relay := rec.relay_at(name)) is not None:
             code = Code(Named(relay, code, spot))
-        return Code("~" if self.nc else "", code)
+        return Code(code, ".nc" if self.nc else "")
 
     @property
     def delay(self) -> Delay | None:
@@ -360,7 +363,7 @@ class Doubt:
     `index` is what the row writes in brackets, such as "5" when two
     contacts have position 5. It is None when the row names the whole
     family. `named` is the side whose printed numbers the row writes, when
-    the row's `~` does not agree with them.
+    the row's `.nc` does not agree with them.
     """
 
     family: str | None
@@ -1143,7 +1146,7 @@ class Element:
 
     `part` is the part the row means. For a bare device name it is the part
     the type marks as the default for the verb, or None when there is none
-    (a finding says so). `nc` is True when the row wrote `~`. `labels` are the
+    (a finding says so). `nc` is True when the row wrote `.nc`. `labels` are the
     wire numbers or supply names written on it, in line order. `where` is the
     line where the row names it. `written` is the text the row wrote, such as
     `DC_24V` for `PWS1.pos("24vdc")`, or None when the source can't be read.
@@ -1198,7 +1201,7 @@ class Element:
 
     @property
     def text(self) -> str:
-        """The element as the row wrote it, without labels: `~OL1.trip`."""
+        """The element as the row wrote it, without labels: `OL1.trip.nc`."""
         name = py_name(self.device.tag)
         if self._in_relay:
             name = self.device.part_text(self.part or "")
@@ -1206,18 +1209,23 @@ class Element:
             name = self.via
         elif not self.bare:
             name = part_name(self.device.tag, self.part or "None")
-        return ("~" if self.nc else "") + name
+        return f"{name}.nc" if self.nc else name
 
     @property
     def code(self) -> Code:
-        """The element in the code of a hint: `~starter_overload.trip("17")`."""
-        code = labeled_code(self.device, self.part, self.plain_code, self.labels, self.details)
-        return Code("~" if self.nc else "", code)
+        """The element in the code of a hint: `starter_overload.trip.nc("17")`."""
+        plain = self.plain_code
+        return labeled_code(self.device, self.part, plain, self.labels, self.details, self.nc)
 
     @property
     def words(self) -> Code:
-        """What the row writes, for a hint that replaces it. It is `code` when that can't be read."""
-        return Code(self.written) if self.written else self.code
+        """What the row writes, for a hint that replaces it. It is `code` when that can't be read.
+
+        It is `code` too when the row writes `~` in place of `.nc`.
+        """
+        if not self.written or self.written.startswith("~"):
+            return self.code
+        return Code(self.written)
 
     @property
     def _in_relay(self) -> bool:
@@ -1231,7 +1239,7 @@ class Element:
 
     @property
     def plain_code(self) -> Code:
-        """`code` without the `~` and the wire numbers."""
+        """`code` without the `.nc` and the wire numbers."""
         if self.relay is not None:
             return self.relay.code
         if self._in_relay:
@@ -1336,7 +1344,13 @@ class Point:
         return f"Point({self.name})"
 
     def __invert__(self) -> Point:
-        misused_point(self.name or "this point", "named point", None, self.code)
+        misused_point(self.name or "this point", "named point", "~", self.code)
+        return self
+
+    @property
+    def nc(self) -> Point:
+        """Report `.nc`, because a point is no contact."""
+        misused_point(self.name or "this point", "named point", ".nc", self.code)
         return self
 
     def __call__(
@@ -1350,15 +1364,16 @@ class Point:
 def misused_point(
     name: str,
     what: str,
-    used: tuple[object, ...] | None,
+    used: tuple[object, ...] | Literal["~", ".nc"],
     write: Code | Hint,
     *,
     color: object = None,
     gauge: object = None,
     kind: object = None,
 ) -> None:
-    """Report `~` (*used* is None), or a wire number *used* or a detail, on a rail or a named point.
+    """Report what the row *used* on a rail or a named point: `~`, `.nc`, a wire number or a detail.
 
+    *used* is a tuple for a call, with the wire numbers in it.
     *what* says what the thing with the name *name* is. *write* is what the
     hint says to write in its place: its code, when the file has no words
     that can be read, or a hint of its own.
@@ -1367,11 +1382,11 @@ def misused_point(
 
     if isinstance(write, Code):
         write = Hint("write ", receiver(write))
-    if used is None:
+    if isinstance(used, str):
         current().report(
             "nc-point",
             site(where(), f"{name} is a {what}, not a contact"),
-            hint=Hint("remove the ~ and ", write),
+            hint=Hint(f"remove {'the ~' if used == '~' else used} and ", write),
         )
     elif not used and (color, gauge, kind) != (None, None, None):
         current().misplaced(f"a {what}", where(), color=color, gauge=gauge, kind=kind)
@@ -1481,7 +1496,7 @@ class SheetBlock:
 
 @dataclass(eq=False)
 class Switched:
-    """An odd return: contacts that a pin reaches its point through, as in `.pin("X2", And(~K1, DC_0V))`.
+    """An odd return: contacts between a pin and its point, as in `.pin("X2", And(K1.nc, DC_0V))`.
 
     `items` are the contacts in series from the pin, as a `wire()` header
     holds them. `end` is the point after the last contact.

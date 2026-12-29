@@ -69,13 +69,13 @@ def _token(grid: Grid, cell: Cell) -> str:
     assert cell.glyph is not None
     glyph = grid.glyphs[cell.glyph]
     text = glyph.text
+    if glyph.nc:
+        text += ".nc"
     if glyph.pins and cell.line is not None and cell.line < len(glyph.pins):
         w, e = glyph.pins[cell.line]
         text = f"{text}[{w or ''}{'|' + e if e else ''}]"
     if cell.token in ("name", "arrow"):
         text = f"<{text}>" if cell.token == "name" else f">{text}>"
-    if glyph.nc:
-        text = "~" + text
     left = "-" if "W" in cell.sides else ""
     right = "-" if "E" in cell.sides else ""
     down = "|" if "S" in cell.sides else ""

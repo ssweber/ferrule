@@ -93,8 +93,8 @@ class LeftOut:
 
     @property
     def name(self) -> str:
-        """The load or the pole, such as "SV1.coil" or "~R1.k[1]"."""
-        return f"{'~' if self.nc else ''}{self.rec.listed_part(self.part)}"
+        """The load or the pole, such as "SV1.coil" or "R1.k[1].nc"."""
+        return f"{self.rec.listed_part(self.part)}{'.nc' if self.nc else ''}"
 
     @property
     def text(self) -> str:

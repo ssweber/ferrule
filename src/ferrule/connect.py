@@ -775,7 +775,7 @@ class _Collector:
             self._report(
                 "unknown-part",
                 site(el.where, f"{used.tag} adds its parts to {on.tag}"),
-                hint=Hint("write ", Code("~" if el.nc else "", rec.part_code(el.part))),
+                hint=Hint("write ", Code(rec.part_code(el.part), ".nc" if el.nc else "")),
             )
         return rec.parts.get(el.part)
 
@@ -1983,7 +1983,7 @@ class _Collector:
                 decl.what_at,
                 f"{rec.tag}:{names[0]} is not a Return pin, and contacts in .pin() switch a return",
                 "write the contacts in a row to switch any other pin, "
-                "such as with wire(~K1): load(LT1)",
+                "such as with wire(K1.nc): load(LT1)",
             )
         if problem is not None:
             code, at, message, hint = problem
@@ -2129,13 +2129,13 @@ def side_name(rec: DeviceRec, part: str, nc: bool) -> str:
         name = py_name(rec.tag)
     else:
         name = rec.part_text(part)
-    return ("~" if nc else "") + name
+    return f"{name}.nc" if nc else name
 
 
 def side_code(rec: DeviceRec, part: str, nc: bool) -> Code:
     """Return one side of the Through part *part* of *rec*, as `side_name` writes it, in code."""
     whole = len(rec.parts) == 1 and rec.named_on is None and len(rec.names) < 2
-    return Code("~" if nc else "", rec.code if whole else rec.part_code(part))
+    return Code(rec.code if whole else rec.part_code(part), ".nc" if nc else "")
 
 
 # What a load with one pin and one `Return` pin takes (`Load.lands`).

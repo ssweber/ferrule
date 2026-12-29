@@ -4,7 +4,7 @@
       coil    A1-A2                          load(C1)
       poles   1L1-2T1, 3L2-4T2, 5L3-6T3      wire(C1)
       aux[1]  13-14                      NO  C1.aux[1]
-      aux[2]  21-22                      NC  ~C1.aux[2]
+      aux[2]  21-22                      NC  C1.aux[2].nc
 
 The first line has the tag and the type. Each other line has the name of a
 part, the pins that the device prints, what the part is, and the code that
@@ -202,10 +202,10 @@ def _code(
     relay = rec.relay_at(name)
     if relay is not None and (known := _relay_name(names, relay)) is not None:
         bare = verb is not None and relay_part(relay, verb, nc) == name
-        whole = Code("~" if nc else "", relay.code) if bare else code
+        whole = Code(relay.code, ".nc" if nc else "") if bare else code
         return whole.text(Names({relay: known}))
     bare = verb is not None and default_part(rec, verb, nc) == name
-    return _named(names, rec, Code("~" if nc else "", rec.row_code) if bare else code)
+    return _named(names, rec, Code(rec.row_code, ".nc" if nc else "") if bare else code)
 
 
 def _relay_name(names: Mapping[str, object], relay: Relay) -> str | None:

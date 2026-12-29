@@ -4,12 +4,12 @@
     R5, R6, R7, R8 = module.relays
 
     with wire(PLC1.y[1]): load(R5)
-    with wire(R5, ~OL1.trip): load(C1)
+    with wire(R5, OL1.trip.nc): load(C1)
 
 A module holds several relays and has one tag. `relays=` gives each relay a
 name of its own, in the order of the module. A row then writes a relay as it
 writes one with a tag of its own: `load(R5)` is the coil, `wire(R5)` the NO
-contact and `~R5` the NC one. The page prints the name at both.
+contact and `R5.nc` the NC one. The page prints the name at both.
 
 The module stays one part, and its screws keep its tag: the wire list prints
 `R5-8:5`. Its pins are declared on it, `module.pin("1..4", DC_0V)`. The names
@@ -38,7 +38,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import replace
 from typing import Any, ClassVar, SupportsIndex, overload
 
-from ferrule.context import current, where
+from ferrule.context import current, moved_nc, where
 from ferrule.details import NONE_STATED, Details
 from ferrule.device import (
     ContactRef,
@@ -48,7 +48,8 @@ from ferrule.device import (
     _and,
     _marks,
     leave_out,
-    side_hint,
+    no_hint,
+    relay_part,
     spoiled,
     stands_in,
 )
@@ -57,7 +58,7 @@ from ferrule.hints import Code, Hint, Named, Words, is_name, py_name, spread
 from ferrule.markings import Places
 from ferrule.mount import Mounting, pair
 from ferrule.names import unpacking
-from ferrule.project import DeviceRec, RecordedProject, Relay, RelaysRead
+from ferrule.project import DeviceRec, RecordedProject, Relay, RelaysRead, family_of
 from ferrule.quantities import Wrong, shown
 
 # What a file that writes its own type of relay module imports from this module.
@@ -117,7 +118,7 @@ class RelayRef(Ref):
 
     A row reads it as it reads a relay with a tag of its own. It means the
     coil in `load()`. In `wire()` and `power()` it means the only NO
-    contact, or with `~` the only NC one. In `feed()` it means no part, so
+    contact, or with `.nc` the only NC one. In `feed()` it means no part, so
     the row writes `R5.ch`. `R5.coil` and `R5.ch` name the parts of the
     relay, and `R5.ch[2]` the second contact of a relay that has several.
 
@@ -152,9 +153,8 @@ class RelayRef(Ref):
         numbers, stated = _marks(self, labels, color, gauge, kind)
         return RelayRef(self.device, self.relay, numbers, self._nc, stated)
 
-    def __invert__(self) -> RelayRef:
-        """Use the normally closed side of the relay's contact."""
-        return RelayRef(self.device, self.relay, self.labels, not self._nc, self.details)
+    def _closed(self) -> RelayRef:
+        return RelayRef(self.device, self.relay, self.labels, True, self.details)
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_") or name in (*Ref.__slots__, "relay"):
@@ -170,15 +170,18 @@ class RelayRef(Ref):
         leave_out(current(), [*args, *points, *keywords.values()])
         return found
 
-    @property
-    def plain(self) -> bool:
-        """Whether this is the relay itself, with no `~`, no wire number and no detail."""
-        return not (self._nc or self.labels or self.details)
-
     @stands_in
     def _part(self, name: str) -> Ref:
         """Return the part that `R5.ch` names, or raise UnknownName."""
         relay, rec, parts = self.relay, self.device._rec, self.relay.parts
+        if self._nc and name in map(family_of, parts):
+            raise UnknownName(
+                "unknown-part",
+                where(),
+                f"{self.text} has no part {name!r}",
+                Hint("write ", moved_nc(Code(relay.code, f".{name}.nc"))),
+                token=name,
+            )
         same = [ref for ref in relay.refs if (ref.part or "").split("[")[0] == name]
         one = same[0] if len(same) == 1 else None
         if relay.contacts(name):
@@ -194,12 +197,12 @@ class RelayRef(Ref):
             # With this note, `report_relays()` is sure to have a finding for it.
             rec.reads.append(RelaysRead(where(), len(rec.coils), explained=rec.mount_lost))
             return STAND_IN  # ty: ignore[invalid-explicit-return]
-        if name in ("no", "nc"):
+        if name == "no" and self.plain:
             raise UnknownName(
                 "unknown-part",
                 where(),
                 f"{relay.name} has no part {name!r}",
-                side_hint(relay.contacts(None), name, relay.name),
+                no_hint(relay.contacts(None), relay.name, relay_part(relay, "wire", False)),
                 token=name,
             )
         if name in ("pin", "spare", "mount"):
@@ -238,8 +241,8 @@ class RelayRef(Ref):
         )
 
     @property
-    def text(self) -> str:
-        return ("~" if self._nc else "") + self.relay.text
+    def plain_text(self) -> str:
+        return self.relay.text
 
     @property
     def plain_code(self) -> Code:
