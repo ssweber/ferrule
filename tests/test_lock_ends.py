@@ -811,15 +811,22 @@ def _wrong_markers(
 
     *before* is `[numbers]` of the lock that the build read. This is the rule
     itself: two ends of an entry that are on one point are a wire that stayed.
+    Pins that only a mount or a device joins count as one end, such as a
+    terminal of a ZIPLink module and the pin of the card behind it.
     *by_hand* has the pin of each number that a person wrote with one pin.
     They know that the marker of the wire at that pin changes.
     """
     found = set()
+    one: dict[str, set[str]] = {}
+    for a, b in built.ties:
+        both = one.get(str(a), {str(a)}) | one.get(str(b), {str(b)})
+        one |= dict.fromkeys(both, both)
     for number, listed in before.items():
         for point in built.points:
             pins = {*map(str, point.pins)}
             ends = [end for end in listed if end in pins]
-            if point.name is None or point.name == number or len(ends) < 2:
+            apart = {min(one.get(end, {end})) for end in ends}
+            if point.name is None or point.name == number or len(apart) < 2:
                 continue
             if by_hand.get(point.name) not in ends:
                 found.add(_sentence(ends, number, point.name))
