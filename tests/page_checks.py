@@ -373,15 +373,19 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
         for word in end.words if not due else ():
             own = f"({page.label}-"
             here = xref.cite(end.at, style)
+            # A name that no rule asks a reference for can still have a true one: the arrow has the
+            # same name and refers back.
             to = [
-                arrow
+                (other, arrow)
                 for other, arrow, _ in arrows.get(word, ())
-                if other is page and all(each.startswith(own) for each in arrow.words)
+                if (other is page and all(each.startswith(own) for each in arrow.words))
+                or (arrow.text == name and here in arrow.words)
             ]
-            # Two arrows can stand in one zone here too.
-            for arrow in [each for each in to if here in each.words] or to:
+            # Two arrows can stand in one zone here too. The one with the name of the text is right.
+            to = [each for each in to if each[1].text == name] or to
+            for other, arrow in [each for each in to if here in each[1].words] or to:
                 right.add(word)
-                citing.setdefault((page.label, arrow.glyph), set()).add(here)
+                citing.setdefault((other.label, arrow.glyph), set()).add(here)
         # A symbol can also cite its figure, or the part that moves it, as any other part does.
         if not symbol and (extra := [word for word in end.words if word not in right]):
             found.append(f"extra: {what} reads {' '.join(extra)}, which it does not stand for")
@@ -612,6 +616,9 @@ def _missing_references(built: BuiltProject, pages: Package) -> list[str]:
             count = 1 + any(name in places for name in named_by if glyph.kind == "arrow")
             # An arrow on the page itself is in plain view, so a name there doesn't cite it.
             spots = [at for name in _joins(own) for at in arrows.get(f"{other} {name}", ())]
+            # So a name whose own arrow is on this page needs no reference to another one.
+            if own.side == "from" and any(at.sheet == page.label for at in spots):
+                continue
             if len(entries) != count and any(at.sheet != page.label for at in spots):
                 found.append(
                     f"the arrow of {glyph.text} on page {page.label} prints "
@@ -1041,17 +1048,24 @@ def silent_faults(pages: Package) -> list[str]:
     return found
 
 
-def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
+def package_faults(
+    built: BuiltProject, pages: Package, style: Style = STYLE, *, references: bool = True
+) -> list[str]:
     """Return what every check of this module finds wrong with *pages*.
 
     *built* is the build as `ferrule.build` returns it. The checks read it
     with the figure of each device that no row draws, as `package()` does.
+    *references* says whether to check which references the pages print, and where.
     """
     built = boxed(built)[0]
+    said = (
+        [*unnamed_references(built, pages, style), *line_end_faults(built, pages, style)]
+        if references
+        else []
+    )
     return [
-        *unnamed_references(built, pages, style),
+        *said,
         *figure_faults(built, pages, style),
-        *line_end_faults(built, pages, style),
         *cut_faults(pages, style),
         *(fault for page in pages.pages for fault in idle_rails(built, page.placed.grid)),
         *earth_faults(built, pages),

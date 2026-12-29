@@ -1500,7 +1500,8 @@ def check_grid(text: str, style: Style = STYLE) -> None:
         assert scene.items, page.label
         if clean:
             assert oracle.outside_frame(scene) == [], page.label
-    assert page_checks.package_faults(built, found, style) == []
+    # An error can put a name on the wrong point. Which references its page then needs has no rule.
+    assert page_checks.package_faults(built, found, style, references=not rejected) == []
 
 
 def test_a_fixed_set_of_blocks_from_a_bank_draws_as_a_package_that_checks_clean() -> None:

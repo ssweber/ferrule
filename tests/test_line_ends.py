@@ -599,3 +599,97 @@ def test_a_cut_through_a_row_keeps_the_names_at_its_end(after: str, refer: str, 
     for page in pages:
         assert any(glyph.kind in CUT_KINDS for glyph in page.placed.grid.glyphs)
         assert [end.text for end in page_checks.line_ends(page) if end.words] == [*refer]
+
+
+# Hypothesis found these three. Each has a wiring error that joins an `as` name to a rail.
+NAMES_ON_RAILS = (
+    """with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB7) as T2: ...
+    with power(T1):
+        with wire(CB2, CB3, TB[1, 2, 3]) as Z1_LATCHED:
+            with wire(Or(T1, TB[4, 5, 6], Or(CB4, And(CB5, CB6))), TB[7, 8, 9]):
+                load(MTR1)
+                with wire(LS1) as Z2:
+                    load(MTR2)
+                    load(MTR3)
+        with wire(Or(T2, And(Or(And(T1, CB8), CB9), TB[10, 11, 12]), And(T1, TB[13, 14, 15]))) as Z3: ...
+    with power(T1):
+        with wire(Or(T2, CB10)):
+            load(MTR7)
+    with power(Z2): load(MTR4)
+    with power(Z1_LATCHED): load(MTR5)
+    with power(Z3): load(MTR6)
+""",
+    """with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB3) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB4) as T2: ...
+    with power(L1, L2, L3):
+        with wire(CB9) as T3: ...
+    with power(L1, L2, L3):
+        with wire(Or(Or(CB1, CB2), T1, T1), TB[1, 2, 3], Or(And(Or(And(T2, CB5), CB6), Or(CB7, CB8)), T3, T3)) as Z1: ...
+        with wire(Or(Or(CB10, CB11, And(CB12, CB13)), T3, And(TB[4, 5, 6], TB[7, 8, 9])), Or(And(T3, Or(T1, T1)), CB14)):
+            load(MTR2)
+        with wire(CB15) as Z2: ...
+    with power(Z1): load(MTR1)
+    with power(Z2): load(MTR3)
+""",
+    """with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB8) as T2: ...
+    with power(L1, L2, L3):
+        with wire(CB13) as T3: ...
+    with power(L1, L2, L3):
+        with wire(CB15) as T4: ...
+    with power(T1):
+        with wire(CB2, CB3):
+            load(MTR1)
+            with wire(Or(And(T1, CB4), And(CB5, Or(CB6, CB7)), And(T1, T2))) as Z1:
+                load(MTR2)
+                with wire(CB9):
+                    load(MTR3)
+                    load(MTR4)
+                    with power(L1, L2, L3): load(MTR5)
+                with wire(CB10):
+                    load(MTR6)
+                    load(MTR7)
+        with wire(CB11) as Z2:
+            load(MTR9)
+            with wire(CB12, Or(T3, Z2, CB14), Or(T1, T4)) as Z3:
+                load(MTR10)
+                load(MTR11)
+    with power(Z1): load(MTR8)
+    with power(Z3): load(MTR12)
+""",
+)
+
+
+@pytest.mark.parametrize("style", ["us", "iec"])
+@pytest.mark.parametrize("rows", NAMES_ON_RAILS, ids=["both-ends", "two-pages", "in-plain-view"])
+def test_a_name_that_an_error_puts_on_a_rail_may_refer_to_its_arrow(rows: str, style: str) -> None:
+    """The name needs no reference, but one that is true and that the arrow answers is no fault."""
+    tags = dict.fromkeys(re.findall(r"\b(?:CB|MTR|LS)\d+\b", rows))
+    made = {
+        "CB": 'Breaker("{}", poles=3)',
+        "MTR": 'Motor("{}").pin(Earth, PE)',
+        "LS": 'LimitSwitch("{}")',
+    }
+    lines = [
+        "from ferrule import *",
+        "from ferrule.hardware.generic import *",
+        'L1, L2, L3 = Rail.supply("L1", "L2", "L3")',
+        'PE = Rail.earth("PE")',
+        'with Location("Main"):',
+        *(f"    {tag} = {made[tag.rstrip('0123456789')].format(tag)}" for tag in tags),
+        '    TB = Strip("TB", T=Terminals(15, wires=4))',
+    ]
+    built = ferrule.build(shapes._record("\n".join(lines) + "\n" + rows))
+    assert any(f.level == "error" for f in built.findings)
+    found = package(built, WAYS[style])
+    assert page_checks.package_faults(built, found, WAYS[style]) == []
