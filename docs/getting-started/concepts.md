@@ -230,7 +230,7 @@ A relay is a coil and a contact, drawn apart. The bare name is the part that fit
 
 `.nc` picks the normally closed contact. The plain name of a contact is the normally open one. The stop button in the quickstart is `stop.nc` because the button has a normally closed contact.
 
-Contacts in series are separated by commas. Contacts in parallel go in `Or(...)`. When two contacts switch one coil or input, write one row with an `Or`, not two rows.
+Contacts in series are separated by commas. Contacts in parallel go in `Or(...)`. When two contacts switch one coil or input, write one row with an `Or`, not two rows. Python's `and`, `or` and `not` don't work on a device, and neither does `if contact:`. In a helper, write `if contact is not None:`.
 
 ## Several contacts
 

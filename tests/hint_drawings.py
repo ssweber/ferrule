@@ -940,7 +940,7 @@ with Sheet("S"):
 """,
     ),
     (
-        "bad-item",
+        "no-truth",
         "not before a contact",
         """\
 with MAIN:

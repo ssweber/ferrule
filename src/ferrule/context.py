@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from ferrule.findings import Where
 from ferrule.hints import Code
-from ferrule.names import marked_text, receiver_text, span, with_nc
+from ferrule.names import marked_text, receiver_text, span, with_nc, without_nc
 
 if TYPE_CHECKING:
     from ferrule.project import RecordedProject
@@ -106,6 +106,17 @@ def moved_nc(code: Code) -> Code:
     frame = user_frame()
     text = None if frame is None else marked_text(current(), frame)
     return Code((text and with_nc(text)) or code)
+
+
+def without_no(code: Code) -> Code:
+    """Return the running expression without its `.no`, and with its wire number.
+
+    It is `LS("77")` while the `.no` of `LS.no("77")` runs. Return *code*
+    when the source can't be read.
+    """
+    frame = user_frame()
+    text = None if frame is None else marked_text(current(), frame)
+    return Code((text and without_nc(text)) or code)
 
 
 def _skipped(frame: FrameType) -> bool:

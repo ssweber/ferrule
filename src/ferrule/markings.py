@@ -42,6 +42,7 @@ from ferrule.project import (
     part_name,
 )
 from ferrule.quantities import shown
+from ferrule.truth import NoTruth
 
 if TYPE_CHECKING:
     from ferrule.declare import Cable
@@ -162,7 +163,7 @@ NOTE_HINT = "remove note=. It says what to do with a spare conductor: a core of 
 """The hint for a `note=` on something that is no conductor (`spare-note`)."""
 
 
-class Places:
+class Places(NoTruth):
     """The names of terminals or cores, which a strip and a cable read in the same way.
 
     `_keys` holds the part of each number, marking and bank. A row writes a

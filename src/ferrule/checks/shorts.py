@@ -201,7 +201,9 @@ def _finding(
     """
     each = [_nodes(model, net, end) for end in ends]
     # The 0 V or the neutral comes last, as in "P to N".
-    each.sort(key=lambda nodes: any(x.minus or x.rail and x.rail.neutral for x in nodes))
+    each.sort(
+        key=lambda nodes: any(x.minus or (x.rail is not None and x.rail.neutral) for x in nodes)
+    )
     one, two = (min((source_text(model, x.index) for x in on), key=name_order) for on in each)
     codes: dict[str, Code] = {}
     sites: dict[Where, str] = {}

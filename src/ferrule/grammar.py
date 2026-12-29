@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import replace
 from typing import Any, Literal, Self, assert_never
 
-from ferrule.context import _active, current, user_frame, where
+from ferrule.context import _active, current, nc_code, receiver, user_frame, where
 from ferrule.declare import Cable, Rail
 from ferrule.device import (
     ROLES,
@@ -31,12 +31,14 @@ from ferrule.device import (
     Ref,
     RefList,
     ScrewRef,
+    _element_of,
     contact_names,
     contact_sides,
     contacts_hint,
     default_part,
     family_hint,
     family_members,
+    has_closed,
     is_point,
     leave_out,
     leave_out_lost,
@@ -91,7 +93,6 @@ from ferrule.project import (
     WireBlock,
     _Comment,
     earth_rails,
-    family_of,
     lines_code,
     lines_text,
     misplaced_detail,
@@ -162,7 +163,7 @@ class And(_Group):
     def __init__(self, *items: Any) -> None:
         self.where = where()
         project = current()
-        args = _args(project, "And", len(items))
+        items, args = _taken(project, "And", items)
         self.items: list[_Item | Windows | Or | And] = []
         self.unread: list[object] = []
         self.end: object = None
@@ -204,7 +205,7 @@ class Or(_Group):
     def __init__(self, *branches: Any) -> None:
         self.where = where()
         project = current()
-        args = _args(project, "Or", len(branches))
+        branches, args = _taken(project, "Or", branches)
         self.branches: list[_Item | Or | And] = []
         self.unread: list[object] = []
         last: list[Windows] = []
@@ -445,14 +446,14 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
 
     def __init__(self, *sources: Any, ret: Any = None) -> None:
         super().__init__()
-        self._sources = sources
-        self._ret = ret
         project = current()
-        self._args = _args(project, "power", len(sources))
+        self._sources, self._args = _taken(project, "power", sources)
+        self._ret = ret
         self._ret_arg = Written()
         frame = user_frame()
         if ret is not None and frame is not None:
             self._ret_arg = call_keyword(project, frame, "power", "ret") or Written()
+            self._ret = _kept(project, ret, self._ret_arg)
 
     def __enter__(self) -> Any:
         self._entered = True
@@ -554,8 +555,7 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
 
     def __init__(self, *items: Any) -> None:
         super().__init__()
-        self._items = items
-        self._args = _args(current(), "wire", len(items))
+        self._items, self._args = _taken(current(), "wire", items)
 
     def __enter__(self) -> Any:
         self._entered = True
@@ -866,6 +866,27 @@ def _args(project: RecordedProject, name: str, count: int) -> list[Written]:
     return found
 
 
+def _taken(
+    project: RecordedProject, name: str, items: tuple[Any, ...]
+) -> tuple[tuple[Any, ...], list[Written]]:
+    """Return *items*, which the running call was given, and the text and position of each."""
+    args = _args(project, name, len(items))
+    return tuple(_kept(project, *each) for each in zip(items, args, strict=True)), args
+
+
+def _kept(project: RecordedProject, item: Any, arg: Written) -> Any:
+    """Return *item*, or a stand-in when it is what an `and`, an `or` or a `not` left of a device.
+
+    The device has a finding (`ferrule.truth`), so the row reports nothing
+    more. A name can stand for the False that a `not` made on another line.
+    """
+    if not project._asked:
+        return item
+    named = item is False and not (arg.text or "").startswith("not")
+    made = named and any(ast.Not in asked.ops for asked in project._asked.values())
+    return STAND_IN if made or project.lost_in(arg.at) else item
+
+
 _PLACES = "a core, a terminal or a bank"
 
 _BARE = {
@@ -1087,7 +1108,7 @@ def _source_lines(
 def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) -> None:
     project = current()
     at = where()
-    args = _args(project, verb, len(items))
+    items, args = _taken(project, verb, items)
     parent = project._stack[-1] if project._stack else None
     if isinstance(parent, PowerBlock | WireBlock):
         # Whatever goes wrong below, the row tried to feed this block.
@@ -1623,9 +1644,6 @@ def _bad_item(
     if isinstance(item, Cable):
         hint = item._bare(verb, hint)
     label = "not a device or one of its parts"
-    if item is False and text is not None and text.startswith(("not ", "not(")):
-        label = "Python turns `not` into False, and a row needs a device or one of its parts"
-        hint = hint if verb in ("load", "sense") else _closed_after_not(project, text)
     if isinstance(item, Rail) and item.is_earth:
         label = f"an earth rail, and only feed() ends on one, not {verb}()"
         hint = Hint("end the row on it with ", Code("feed(", item.code, ")"))
@@ -1653,22 +1671,6 @@ def _bad_item(
         else:
             hint = Hint("write ", places)
     project.report("bad-item", site(at, label), hint=hint)
-
-
-def _closed_after_not(project: RecordedProject, text: str) -> Words:
-    """Return the hint for an item that the row writes as *text*, such as `not estop`.
-
-    Python gives the row False, so only the source shows the name after the
-    `not`. The finding covers what the name means in the file, so no other
-    finding says that nothing uses it.
-    """
-    closed = with_nc(text)
-    if closed is None:
-        return _EACH_NC
-    if (frame := user_frame()) is not None:
-        name = family_of(closed.split(".")[0])
-        leave_out(project, [frame.f_locals.get(name, frame.f_globals.get(name))])
-    return Hint("write ", Code(closed))
 
 
 def _earth_code(project: RecordedProject) -> Code:
@@ -1896,11 +1898,7 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
             project.report_named(
                 "no-nc",
                 site(element.where, "no normally closed side"),
-                hint=lambda: Hint(
-                    "write ",
-                    _plain(element),
-                    " for its normally open side, or use a contact with an NC side",
-                ),
+                hint=lambda: _open_only(element),
             )
         elif not element.nc and not part.poles:
             project.report_named(
@@ -1975,6 +1973,40 @@ def _no_side_fix(element: Element) -> Hint:
     hint = Hint(_removed(element), _plain(element))
     contacts = contact_names(element.device, nc=True)
     return hint if contacts is None else Hint(hint, ", or name an NC contact: ", contacts)
+
+
+def _open_only(element: Element) -> Hint:
+    """Return the hint for `.nc` on *element*, a contact with an NO side alone."""
+    end = " for its normally open side, or use a contact with an NC side"
+    return Hint("write ", _plain(element), end)
+
+
+def closed_hint(item: object) -> Callable[[], Words]:
+    """Return the hint for the running `not` on *item*: its `.nc`, or what a `.nc` on it says."""
+    fix: Words = "remove the `not`"
+    if isinstance(item, _Group):
+        fix = _EACH_NC
+    elif isinstance(item, Rail | Point | TerminalRef | ScrewRef):
+        fix = Hint("remove the `not` and write ", receiver(item.code))
+    elif isinstance(item, Ref | Device):
+        ref = item if isinstance(item, Ref) else Ref(item, None)
+        side = ref._closed()
+        if has_closed(side) and _element_of(side, "wire", None, None).doubt is None:
+            fix = Hint("write ", nc_code(side.code, plain=ref.plain))
+        else:
+            element = _element_of(side, "wire", None, f"not {receiver(ref.code)}")
+            return lambda: _no_closed(element)
+    return lambda: fix
+
+
+def _no_closed(element: Element) -> Words:
+    """Return the hint for `.nc` on *element*, which names no one NC contact."""
+    part = element.device.parts.get(element.part or "")
+    if element.doubt is not None:
+        return contacts_hint(meant_sides(element))
+    if isinstance(part, Through) and part.contact:
+        return _open_only(element)
+    return "remove the `not`" if part is None else _no_side_fix(element)
 
 
 def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> None:
@@ -2133,13 +2165,14 @@ def _closed(element: Element) -> Code:
 
 
 def _mark(element: Element) -> str:
-    """Return what the row writes on *element* for its NC side: `.nc`, or `~` by mistake."""
-    return "~" if (element.written or "").startswith("~") else ".nc"
+    """Return what the file writes on *element* for its NC side: `.nc`, or `~` or `not` by mistake."""
+    return next((mark for mark in ("~", "not") if (element.written or "").startswith(mark)), ".nc")
 
 
 def _removed(element: Element) -> str:
     """Return the start of the hint that takes `_mark()` off *element*."""
-    return f"remove {'the ~' if _mark(element) == '~' else '.nc'} and write "
+    mark = _mark(element)
+    return f"remove {({'~': 'the ~', 'not': 'the `not`'}).get(mark, mark)} and write "
 
 
 def _no_default(rec: DeviceRec, verb: Verb, relay: Relay | None) -> Hint:
@@ -2387,7 +2420,11 @@ def written_code(item: Any, arg: Written) -> Code:
     When the file writes no words of its own for it, as in a tuple that has a
     name, it is `code_of()` the item.
     """
-    return Code(arg.text) if arg.text else code_of(item)
+    if not arg.text:
+        return code_of(item)
+    # Without the `.nc` or the `~` that a finding reports on what is no contact.
+    plain = isinstance(item, Rail | Point | TerminalRef | ScrewRef) and without_nc(arg.text)
+    return Code(plain or arg.text)
 
 
 def _text(item: Any) -> str:

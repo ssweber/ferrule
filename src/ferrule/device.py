@@ -80,6 +80,7 @@ from ferrule.context import (
     recording,
     user_frame,
     where,
+    without_no,
 )
 from ferrule.details import NONE_STATED, Details, Gauge, class_gauge
 from ferrule.findings import (
@@ -170,6 +171,7 @@ from ferrule.quantities import (
 from ferrule.quantities import delay as read_time
 from ferrule.quantities import tolerance as read_tolerance
 from ferrule.stacks import moved_parts, name_mounted, name_parts, placeholder_tag
+from ferrule.truth import NoTruth
 
 if TYPE_CHECKING:
     from ferrule.markings import Places
@@ -458,7 +460,7 @@ def _joined(args: tuple[object, ...]) -> str:
 _R = TypeVar("_R", bound="Ref")
 
 
-class NoParts:
+class NoParts(NoTruth):
     """What a row can name and that has no parts of its own, so a dot after it is `unknown-part`.
 
     A subclass can have a `_dot_hint()` of its own.
@@ -592,23 +594,14 @@ class Ref(NoParts):
             what = "after the wire number" if self.labels else "after the details of the wire"
             label = f".nc {'twice' if self._nc else what}"
             fix = Hint("write ", nc_code(side.code, plain=False))
-            current().report("nc-spelling", site(where(), label), hint=fix)
+            _report_spelling(label, fix, side)
         return side
 
     def __invert__(self) -> Ref:
         """Report `~`, and use the normally closed side of this contact."""
-        project, at, side = current(), where(), self._closed()
+        side = self._closed()
         fix = Hint("write ", nc_code(side.code, plain=self.plain))
-        project.report_named(
-            "nc-spelling",
-            site(at, "~ does not pick the normally closed contact"),
-            hint=lambda: fix,
-            # `~` on a part with no NC side has a finding of its own, which says what to write.
-            explained=lambda: any(
-                found.where == at and found.code != "nc-spelling" and found.level == "error"
-                for found in project.findings
-            ),
-        )
+        _report_spelling("~ does not pick the normally closed contact", fix, side)
         return side
 
     def _closed(self) -> Ref:
@@ -674,6 +667,31 @@ class Ref(NoParts):
 
     def __repr__(self) -> str:
         return f"<{self.text}{labels_code(self.labels, self.details)}>"
+
+
+def _report_spelling(label: str, fix: Hint, side: Ref) -> None:
+    """Report another way to write `.nc`, which picks *side*, unless another finding covers it."""
+    project, at = current(), where()
+
+    def explained() -> bool:
+        others = [f for f in project.findings if f.code != "nc-spelling" and f.level == "error"]
+        # The row that takes a contact with no NC side says what to write.
+        unfit = any(f.code == "no-nc" for f in others) and not has_closed(side)
+        return unfit or project.lost_in(at) or any(f.where == at for f in others)
+
+    project.report_named("nc-spelling", site(at, label), hint=lambda: fix, explained=explained)
+
+
+def has_closed(side: Ref) -> bool:
+    """Say whether *side*, a contact with `.nc` on it, has a normally closed side."""
+    try:
+        element = _element_of(side, "wire", None, None)
+    except RecordError:
+        return False
+    if element.doubt is not None:
+        return any(one.nc for one in element.doubt.sides)
+    part = element.device.parts.get(element.part or "")
+    return isinstance(part, Through) and bool(part.nc)
 
 
 class ContactRef(Ref):
@@ -1034,7 +1052,7 @@ def no_hint(sides: Sequence[ContactSide], text: str, bare: str | Doubt | None) -
     if not meant:
         return Hint(f"{text} has no normally open side; use a contact with an NO side")
     if len(meant) == 1 and meant[0].name == bare:
-        return Hint("write ", receiver(meant[0].code), " for the normally open contact")
+        return Hint("write ", without_no(meant[0].code), " for the normally open contact")
     return contacts_hint(meant)
 
 
@@ -1138,7 +1156,7 @@ def one_contact(sides: Sequence[ContactSide], family: str | None, nc: bool) -> s
     return names.pop() if len(names) == 1 else Doubt(family, fitting)
 
 
-class GroupRef:
+class GroupRef(NoTruth):
     """A `Group` of a device's type, as a sheet's `show=` names it: `PLC1.outputs`.
 
     A row cannot name a group. It names the group's parts, such as
@@ -1273,7 +1291,7 @@ class ContactOption(PartOption[ContactsText | None]):
 
 
 @dataclass(eq=False, repr=False)
-class Device:
+class Device(NoTruth):
     """Base for device types. Declaring an instance records it in the current project.
 
     `tag` is the name on the drawing. A device declared with no tag, such
@@ -1584,6 +1602,9 @@ class Device:
                 _check_part_name(cls, name)
             if isinstance(value, Part | Pin | Attach | Jumper | Joins | Group | Bus):
                 defs[name] = value
+        for name in ("nc", "no"):
+            if name in vars(cls) or name in inspect.get_annotations(cls):
+                _report_contact_word(cls, name)
         cls._class_defs = defs
         part_options = [v for v in vars(cls).values() if isinstance(v, PartOption)]
         _check_calls(cls, [*_class_calls(cls), *part_options])
@@ -3057,7 +3078,7 @@ def _pin_target(project: RecordedProject, target: Any, at: Where, arg: Written) 
     label = "not a point"
     if isinstance(target, Cable):
         hint = target._bare("pin", hint)
-    elif isinstance(target, tuple | list) and target:
+    elif isinstance(target, tuple | list) and len(target):
         label = "parentheses or brackets, and .pin() accepts one point"
         if points := point_codes(target, arg):
             hint = Hint("write ", spread(points, " or "))
@@ -3317,7 +3338,7 @@ def _check_part_name(cls: type[Device], name: str) -> None:
         return
     why = "Device already uses that name"
     if base in ("no", "nc"):
-        why = "a row writes .nc for a normally closed contact, and nothing for a normally open one"
+        why = _CONTACT_WORDS
     label = f"a part can't be called {base!r}, because {why}"
     project = recording()
     if project is None:
@@ -3338,6 +3359,29 @@ def _check_part_name(cls: type[Device], name: str) -> None:
         site(at, label, base),
         hint=f"rename the part, such as {base}_pin",
     )
+
+
+def _report_contact_word(cls: type[Device], name: str) -> None:
+    """Report a field, an attribute or a method of *cls* called `nc` or `no`, as a `part-name`.
+
+    It hides the `.nc` that a row writes on a device of the type.
+    """
+    label = f"a device type can't call an attribute {name!r}, because {_CONTACT_WORDS}"
+    project = recording()
+    if project is None:
+        raise TypeError(f"{cls.__name__}.{name}: {label}. Rename it.")
+    if not any((owner, name) in project._part_names for owner in cls.__mro__):
+        project._part_names.add((cls, name))
+        made = vars(cls).get(name)
+        code = getattr(getattr(made, "fget", made), "__code__", None)
+        at = Where(code.co_filename, code.co_firstlineno) if code else line_of(cls, name)
+        at = at or cls._class_at or _class_statement()
+        project.report("part-name", site(Where(at.file, at.line), label, name), hint="rename it")
+
+
+_CONTACT_WORDS = (
+    "a row writes .nc for a normally closed contact, and nothing for a normally open one"
+)
 
 
 def _reserved() -> set[str]:

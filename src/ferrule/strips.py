@@ -1366,6 +1366,11 @@ class Strip(Places):
         hint = "give the group a short Python name, such as P=Bank(6) or V24=Terminals(1)"
         if name in _VERBS:
             hint = f"give the group another name, because .{name}() is a verb of the language"
+        elif name in ("nc", "no"):
+            hint = (
+                "give the group another name, because a row writes .nc for a normally closed "
+                "contact, and nothing for a normally open one"
+            )
         elif _bank_name(name):
             if not hasattr(type(self), name) and name not in vars(self):
                 return

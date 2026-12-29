@@ -54,12 +54,14 @@ from ferrule.hints import (
 from ferrule.ids import PinId
 from ferrule.parts import Attach, Contact, Group, Jumper, Part, Pin, Terminal
 from ferrule.quantities import shown
+from ferrule.truth import NoTruth
 
 if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail
     from ferrule.device import Ref
     from ferrule.grammar import And, Or
     from ferrule.mount import Pair, Request
+    from ferrule.names import Asked
     from ferrule.quantities import Delay, Kind, Unusable, Value
     from ferrule.strips import Strip
 
@@ -1221,9 +1223,13 @@ class Element:
     def words(self) -> Code:
         """What the row writes, for a hint that replaces it. It is `code` when that can't be read.
 
-        It is `code` too when the row writes `~` in place of `.nc`.
+        It is `code` too when the row writes `~`, or `.nc` on what is no contact.
         """
-        if not self.written or self.written.startswith("~"):
+        # The names module imports this one.
+        from ferrule.names import without_nc
+
+        misused = not self.nc and without_nc(self.written or "")
+        if not self.written or self.written.startswith("~") or misused:
             return self.code
         return Code(self.written)
 
@@ -1322,7 +1328,7 @@ class Windows:
 
 
 @dataclass(eq=False)
-class Point:
+class Point(NoTruth):
     """The end of a wire, named by `with wire(...) as NAME`.
 
     `line` is the position of this name in the `as` target: 0 for `as NAME`,
@@ -1353,6 +1359,12 @@ class Point:
         misused_point(self.name or "this point", "named point", ".nc", self.code)
         return self
 
+    @property
+    def no(self) -> Point:
+        """Report `.no`, because a point is no contact."""
+        misused_point(self.name or "this point", "named point", ".no", self.code)
+        return self
+
     def __call__(
         self, *labels: object, color: object = None, gauge: object = None, kind: object = None
     ) -> Point:
@@ -1364,14 +1376,14 @@ class Point:
 def misused_point(
     name: str,
     what: str,
-    used: tuple[object, ...] | Literal["~", ".nc"],
+    used: tuple[object, ...] | Literal["~", ".nc", ".no"],
     write: Code | Hint,
     *,
     color: object = None,
     gauge: object = None,
     kind: object = None,
 ) -> None:
-    """Report what the row *used* on a rail or a named point: `~`, `.nc`, a wire number or a detail.
+    """Report what the row *used* on a rail or a named point: `~`, `.nc`, `.no`, a wire number or a detail.
 
     *used* is a tuple for a call, with the wire numbers in it.
     *what* says what the thing with the name *name* is. *write* is what the
@@ -1675,6 +1687,8 @@ class RecordedProject:
         # The blocks that record nothing, because a finding reports a mistake in their
         # header, or in the header of a block around them (`grammar._Block`).
         self._spoiled: set[PowerBlock | WireBlock] = set()
+        # Each place where the file asks whether something that a row takes is true.
+        self._asked: dict[Where, Asked] = {}
 
     def names(self, file: str) -> Names:
         """Return the names that *file* binds, for the code in a hint.
@@ -1686,6 +1700,12 @@ class RecordedProject:
         if found is None and self.file is not None:
             found = self._names.get(file_key(self.file))
         return found or Names()
+
+    def lost_in(self, at: Where | None) -> bool:
+        """Say whether a finding covers an `and`, an `or` or a `not` at a place inside *at*."""
+        return at is not None and any(
+            one.ops and not one.test and at.holds(one.at) for one in self._asked.values()
+        )
 
     def refuse(self, err: RecordError) -> None:
         """Report *err*, the mistake that stops the recorder from recording a statement.

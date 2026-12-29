@@ -234,7 +234,8 @@ def test_nc_on_something_with_no_closed_side(
     ("item", "hint"),
     [
         ("start.no", "write start for the normally open contact"),
-        ('start.no("5")', "write start for the normally open contact"),
+        ('start.no("5")', 'write start("5") for the normally open contact'),
+        ('C1.aux.no("5")', 'write C1.aux("5") for the normally open contact'),
         ("C1.aux.no", "write C1.aux for the normally open contact"),
         ("C1.aux[1].no", "write C1.aux[1] for the normally open contact"),
         ("relays[0].no", "write relays[0] for the normally open contact"),
@@ -248,7 +249,7 @@ def test_no_is_a_finding_that_says_to_write_the_plain_name(
     assert (code, said) == ("unknown-part", hint)
 
 
-NOT = "Python turns `not` into False, and a row needs a device or one of its parts"
+NOT = " is neither true nor false, so Python can't choose by it"
 
 
 @pytest.mark.parametrize(
@@ -261,16 +262,44 @@ NOT = "Python turns `not` into False, and a row needs a device or one of its par
 )
 def test_not_is_a_finding_that_gives_the_spelling(tmp_path: Path, row: str, right: str) -> None:
     code, message, hint, caret = one(tmp_path, row)
-    assert (code, message, hint) == ("bad-item", NOT, f"write {right}")
+    assert (code, message.endswith(NOT), hint) == ("no-truth", True, f"write {right}")
     assert caret.startswith("not estop")
 
 
-def test_not_on_the_end_of_a_row_says_what_the_verb_takes(tmp_path: Path) -> None:
-    (found,) = [f for f in findings(tmp_path, "load(not lamp)") if f.code == "bad-item"]
-    assert (found.message, str(found.hint)) == (
-        NOT,
-        "name one device or part, such as load(C1.coil)",
-    )
+def test_not_on_the_end_of_a_row_says_to_remove_it(tmp_path: Path) -> None:
+    code, message, hint, caret = one(tmp_path, "load(not lamp)")
+    assert (code, message, caret) == ("no-truth", f"LT1{NOT}", "not lamp")
+    assert hint == "remove the `not` and write lamp"
+
+
+@pytest.mark.parametrize(
+    ("rows", "right"),
+    [
+        (['with wire(start("7").nc): load(C1)'], 'start("7")'),
+        (["with wire(start.nc.nc): load(C1)"], "start"),
+        (["with wire(~~start): load(C1)"], "start"),
+        (["s = ~start", "with wire(s): load(C1)"], "start"),
+        (['with wire(~start.nc("7")): load(C1)'], 'start("7")'),
+    ],
+)
+def test_a_wrong_spelling_on_a_contact_with_no_closed_side_is_one_finding(
+    tmp_path: Path, rows: list[str], right: str
+) -> None:
+    code, _, hint, _ = one(tmp_path, *rows)
+    end = "for its normally open side, or use a contact with an NC side"
+    assert (code, hint) == ("no-nc", f"write {right} {end}")
+
+
+@pytest.mark.parametrize(
+    ("item", "start"),
+    [("P.nc", "power(P)"), ("~P", "power(P)"), ('C1["21"].nc', 'power(C1["21"])')],
+)
+def test_a_second_hint_does_not_repeat_the_wrong_spelling(
+    tmp_path: Path, item: str, start: str
+) -> None:
+    found = findings(tmp_path, f"with wire({item}, start): load(C1)")
+    (hint,) = [str(f.hint) for f in found if f.code != "nc-point"]
+    assert start in hint and ".nc)" not in hint
 
 
 # ── the names of parts ──────────────────────────────────────────────────
@@ -332,6 +361,8 @@ def test_with_nc(text: str, spelled: str | None) -> None:
     [
         ("estop.nc", "estop"),
         ('C1.aux[2].nc("5")', 'C1.aux[2]("5")'),
+        ('~estop.nc.nc("5")', 'estop("5")'),
+        ('estop.no("5")', 'estop("5")'),
         ("~estop", "estop"),
         ("estop", None),
         ("nc", None),

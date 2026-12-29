@@ -61,6 +61,11 @@ class Where:
     col: int = 0
     length: int = 0
 
+    def holds(self, other: Where) -> bool:
+        """Say whether *other* starts inside this place, on the same line."""
+        same = (self.file, self.line) == (other.file, other.line)
+        return same and self.col <= other.col < self.col + self.length
+
     def __str__(self) -> str:
         return location(self, _name)
 

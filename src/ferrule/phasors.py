@@ -176,7 +176,8 @@ def potentials(model: Model) -> dict[int, Places]:
     """Return the places of each rail and each supply output that the build can place, by its node."""
     col = model.collected
     found: dict[int, Places] = {}
-    rails = {n: x.rail for n, x in enumerate(col.nodes) if x.rail and x.rail.supply_names}
+    named = {n: x.rail for n, x in enumerate(col.nodes) if x.rail is not None}
+    rails = {n: rail for n, rail in named.items() if rail.supply_names}
     neutrals = {rail.supply_names for rail in rails.values() if rail.neutral}
     for node, rail in rails.items():
         at = _rail(rail, rail.supply_names in neutrals)

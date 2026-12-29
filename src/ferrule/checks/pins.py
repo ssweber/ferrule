@@ -676,7 +676,7 @@ def _arrivals(model: Model, meet: Meet) -> list[_Arrival]:
     arrivals = [
         _Arrival(
             circuit,
-            id(c.element or c.joins or c.decl or c),
+            id(next(x for x in (c.element, c.joins, c.decl, c) if x is not None)),
             c.where,
             c.element if c.line and c.b not in col.terminals else None,
             _bridged(model, c),

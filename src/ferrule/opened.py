@@ -408,7 +408,7 @@ def _sources(model: Model) -> dict[int, frozenset[Source]]:
         kind: Literal["line", "minus"] | None = None
         if all(col.nodes[node].minus for node in nodes):
             kind = "minus"
-        elif all(r and not r.neutral and r.voltage and not r.voltage.dc for r in rails):
+        elif all(r is not None and not r.neutral and r.voltage and not r.voltage.dc for r in rails):
             kind = "line"
         source = Source(min(points), known if None not in supplies else None, kind)
         found |= dict.fromkeys(points, frozenset({source}))

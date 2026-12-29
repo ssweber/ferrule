@@ -67,6 +67,7 @@ from ferrule.project import (
     part_name,
 )
 from ferrule.quantities import Voltage, accepted, shown, supply_voltage
+from ferrule.truth import NoTruth
 
 # The example in the hint of a `text-value` finding on each title-block keyword of `Project`.
 _TITLE_EXAMPLES = {
@@ -190,7 +191,7 @@ class Location:
         return f"Location({self.name!r})"
 
 
-class Rail:
+class Rail(NoTruth):
     """A named point: an incoming line, a neutral or protective earth.
 
     A drawing declares a rail in one of two ways. `Rail.supply()` declares
@@ -414,6 +415,12 @@ class Rail:
     def nc(self) -> Rail:
         """Report `.nc`, because a rail is no contact."""
         misused_point(self.name, "rail", ".nc", self.code)
+        return self
+
+    @property
+    def no(self) -> Rail:
+        """Report `.no`, because a rail is no contact."""
+        misused_point(self.name, "rail", ".no", self.code)
         return self
 
     def __call__(
