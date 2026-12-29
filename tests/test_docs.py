@@ -289,6 +289,19 @@ def test_each_link_to_a_file_works(page: Path) -> None:
         assert link.startswith("https://") or (page.parent / link).exists(), link
 
 
+def test_the_readme_links_to_files_by_their_address_on_github() -> None:
+    """PyPI shows the README of the release, and a relative link goes nowhere there."""
+    root = DOCS.parent
+    links = re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", (root / "README.md").read_text("utf-8"))
+    assert [link for link in links if not link.startswith("https://")] == []
+    ours = re.compile(
+        r"https://(?:github\.com/ssweber/ferrule/blob|raw\.githubusercontent\.com/ssweber/ferrule)/main/(.+)"
+    )
+    files = [found[1] for link in links if (found := ours.fullmatch(link))]
+    assert files
+    assert [file for file in files if not (root / file).is_file()] == []
+
+
 if __name__ == "__main__":
     for drawn, (shown_on, _, _) in PICTURES.items():
         with tempfile.TemporaryDirectory() as folder:

@@ -12,9 +12,9 @@ cd pump
 uv add ferrule
 ```
 
-ferrule runs on Python 3.11 or later. If you have none, uv installs one.
+uv installs Python if you have no 3.11 or later.
 
-uv writes the version of ferrule in `uv.lock`. Keep that file and `pyproject.toml` with the drawing. The job then stays on that version until you run `uv lock --upgrade`, so a newer ferrule doesn't change its pages.
+uv writes the version of ferrule in `uv.lock`. Keep that file and `pyproject.toml` with the drawing. The drawing then stays on that version, and a newer ferrule can't change its pages. To move to a newer version, run `uv lock --upgrade`.
 
 To use pip instead, you need Python 3.11 or later. Run `pip install ferrule`, make an empty folder, and leave `uv run` out of the commands below.
 

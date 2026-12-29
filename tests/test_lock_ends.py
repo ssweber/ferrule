@@ -811,8 +811,8 @@ def _wrong_markers(
 
     *before* is `[numbers]` of the lock that the build read. This is the rule
     itself: two ends of an entry that are on one point are a wire that stayed.
-    Pins that only a mount or a device joins count as one end, such as a
-    terminal of a ZIPLink module and the pin of the card behind it.
+    Pins that only a mount joins count as one end, such as a terminal of a
+    ZIPLink module and the pin of the card behind it.
     *by_hand* has the pin of each number that a person wrote with one pin.
     They know that the marker of the wire at that pin changes.
     """
