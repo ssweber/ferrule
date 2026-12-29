@@ -370,10 +370,11 @@ def test_a_draw_is_compared_at_the_voltage_of_the_nameplate(tmp_path: Path) -> N
         "class X230(GasValve):\n"
         '    part, volts, va = "X-230", "230vac", 23\n'
         'L1, L2 = Rail.supply("L1", "L2", volts="240vac")\n'
-        'SV1 = X230("SV1", ma={})'
+        'H1, SV1 = Horn("H1"), X230("SV1", ma={})'
     )
     for ma, count in ((100, 0), (95.8, 1)):
-        built = build(tmp_path, devices.format(ma), "with power(L1, L2): load(SV1)")
+        rows = "with power(P, ret=N): load(H1)\nwith power(L1, L2): load(SV1)"
+        built = build(tmp_path, devices.format(ma), rows)
         assert built.errors == []
         assert len(coded(built, "rating-differs")) == count
 

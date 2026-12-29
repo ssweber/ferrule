@@ -20,7 +20,7 @@ import itertools
 import random
 import re
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence, Set
 from dataclasses import replace
 from pathlib import Path
 from typing import assert_never, get_args
@@ -1389,7 +1389,7 @@ def test_the_stamps_do_not_depend_on_the_order_in_which_compose_sets_the_links(
     their stamps must be the same.
     """
     pens: list[tuple[Pen, int]] = []
-    noted_texts: list[Callable[[int], str]] = []
+    noted_texts: list[tuple[Callable[[int], str], Set[NodeId]]] = []
     finish, stamped = Pen.finish, compose.stamp
 
     def noted(self: Pen, columns: int) -> Finished:
@@ -1401,9 +1401,10 @@ def test_the_stamps_do_not_depend_on_the_order_in_which_compose_sets_the_links(
         cells: Mapping[tuple[int, int], Cell],
         text: Callable[[int], str],
         number: int | None,
+        elsewhere: Set[NodeId],
     ) -> tuple[dict[tuple[int, int], Cell], dict[WireId, int]]:
-        noted_texts.append(text)
-        return stamped(built, cells, text, number)
+        noted_texts.append((text, elsewhere))
+        return stamped(built, cells, text, number, elsewhere)
 
     monkeypatch.setattr(Pen, "finish", noted)
     monkeypatch.setattr(compose, "stamp", texts)
@@ -1415,7 +1416,8 @@ def test_the_stamps_do_not_depend_on_the_order_in_which_compose_sets_the_links(
         noted_texts.clear()
         grid(built, sheet)
         pen, columns = pens[-1]
-        first = stamped(built, finish(pen, columns).cells, noted_texts[-1], sheet.number)
+        text, elsewhere = noted_texts[-1]
+        first = stamped(built, finish(pen, columns).cells, text, sheet.number, elsewhere)
         rng = random.Random(number)
         for _ in range(5):
             lines = list(pen.lines)
@@ -1430,9 +1432,8 @@ def test_the_stamps_do_not_depend_on_the_order_in_which_compose_sets_the_links(
                     again.along(t, c, c2, line.point)
                 else:
                     again.across(c, t, t2, line.point)
-            assert (
-                stamped(built, finish(again, columns).cells, noted_texts[-1], sheet.number) == first
-            )
+            cells = finish(again, columns).cells
+            assert stamped(built, cells, text, sheet.number, elsewhere) == first
 
 
 def test_a_block_above_the_row_that_draws_its_pin_runs_from_the_cell_of_that_pin(
