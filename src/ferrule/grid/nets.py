@@ -871,8 +871,9 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
                 wrong -= asked.led.keys()
             else:
                 # The name of a terminal cites no arrow. A block that starts from an `as` name
-                # lists no pin, so `stands` is empty there.
-                due = {p for p in stands if isinstance(p, PinId) and (p, False) in asked.cites}
+                # lists no pin, so `stands` is empty there. A text for a pin that only an `as` name
+                # cites has the pin on its own page, so it cites no arrow.
+                due = {p for p in stands if isinstance(p, PinId) and p in asked.texts}
                 due = due if refers(glyph) else set()
                 wrong |= (due - {*glyph.cites}) | ({*glyph.cites} - stands if stands else set())
             found += [

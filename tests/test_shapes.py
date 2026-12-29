@@ -1249,8 +1249,27 @@ def test_the_shape_draws_as_a_package_that_checks_clean(text: str) -> None:
     check_grid(text)
 
 
-def test_two_arrows_in_one_zone_draw_in_the_iec_preset_too() -> None:
-    check_grid(drawing(ARROWS_IN_ONE_ZONE), PRESETS["iec"])
+# The build rejects this drawing, because the row of the long name has no part. So the name ends at
+# PWS1:+ itself, and the cut asks for an arrow there. The name PWS1 / 24vdc stands for the pin too,
+# on the page of PWS1, and cites no arrow.
+NAME_ON_AN_OUTPUT = (
+    "    with power(L1, L2, L3): load(PWS1)\n"
+    "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
+    "    with power(P, ret=N1):\n        with wire(LS2) as X2: load(R3)\n"
+    "    with power(DC, ret=DC0):\n        with wire(Or(X1, X1)) as Z1: ...\n"
+    "    with power(DC, ret=DC0):\n        with wire(X2) as Z2_CALL_FOR_HEAT: ...\n"
+    "    with power(Z1, ret=N1): load(R2)\n"
+    "    with power(Z2_CALL_FOR_HEAT, ret=N1): load(R4)\n"
+)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [ARROWS_IN_ONE_ZONE, NAME_ON_AN_OUTPUT],
+    ids=["two arrows in one zone", "an as name on a supply output"],
+)
+def test_the_arrows_of_a_cut_draw_in_the_iec_preset(rows: str) -> None:
+    check_grid(drawing(rows), PRESETS["iec"])
 
 
 def test_a_stub_to_the_bank_of_ret_draws_in_the_iec_preset_too() -> None:

@@ -153,6 +153,8 @@ class Asked:
     draws and a wire lands on, by its pin. `cites` holds each pin where this sheet
     and another one share a line (`Glyph.cites`). The flag is True when
     this sheet has the arrow, and False when it has a text that stands for the pin.
+    `texts` holds the pins that each text for the pin itself cites. It leaves
+    out a pin that only an `as` name cites (`Uses.cites`).
     `elsewhere` holds the pins that a block of this sheet starts at and only rows of
     other sheets draw (`Uses.elsewhere`).
     `full` holds what each symbol of a full bank stands for: a wire that an
@@ -182,6 +184,7 @@ class Asked:
     switched: dict[NodeId, int] = field(default_factory=dict)
     led: dict[NodeId, Outlet] = field(default_factory=dict)
     cites: set[tuple[NodeId, bool]] = field(default_factory=set)
+    texts: set[NodeId] = field(default_factory=set)
     elsewhere: set[NodeId] = field(default_factory=set)
     full: dict[BankId, set[WireId | int]] = field(default_factory=dict)
     screws: set[NodeId] = field(default_factory=set)
@@ -215,6 +218,7 @@ def asks(built: BuiltProject, sheet: BuiltSheet, used: Users) -> Asked:
     cites = Uses(built)
     outlets = Outlets(built, cites)
     found.cites |= {(pin, False) for pin in cites.on(sheet.number)}
+    found.texts = {*cites.cites(sheet.number, *cites.texts)}
     found.elsewhere = cites.elsewhere(sheet.number)
     # The Return pins on a cable that a load above ends at. What stands after such a pin is drawn once.
     cabled: set[NodeId] = set()
