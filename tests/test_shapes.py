@@ -55,6 +55,7 @@ from test_banks import loads
 from windows import WINDOWS
 
 import ferrule
+from ferrule.grid.boxed import boxed
 from ferrule.grid.mismatch import undrawn_ends
 from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import draw, package
@@ -1466,7 +1467,9 @@ def check_grid(text: str, style: Style = STYLE, *, always: bool = True) -> None:
             grids = [page.placed.grid for page in pages]
             # An arrow that a cut asks for takes room, so the wires of the sheet run farther.
             whole = composed(built, sheet, style, apart=grids[0].apart, crossed=grids[0].crossed)
-            assert unexpected(grids, built, sheet) == []
+            # `boxed()` adds an arrow at each pin that another sheet names, and `package()` draws that
+            # build.
+            assert unexpected(grids, boxed(built)[0], sheet) == []
             assert count_faults(grids, whole) == [], labels
             assert undrawn(grids, built, sheet) == [], labels
             assert shared_faults(grids, built, sheet) == [], labels

@@ -219,6 +219,12 @@ def test_a_block_that_starts_nothing_draws_nothing_of_its_source(
     shapes.check_grid(text, way)
 
 
+def test_a_block_that_starts_nothing_stands_beside_a_row_from_a_pin_of_another_sheet() -> None:
+    """Issue 628. The usual run of the test above doesn't draw this case."""
+    source, body = SOURCES["a pin of a part"], BODIES["nothing"]
+    shapes.check_grid(second_sheet(source, body, BESIDE["a row from the source"]))
+
+
 @pytest.mark.parametrize("source", SOURCES.values(), ids=SOURCES)
 def test_the_check_reports_a_lost_start_beside_a_block_that_starts_nothing(
     source: tuple[str, str],
