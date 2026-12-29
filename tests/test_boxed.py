@@ -635,7 +635,7 @@ def test_a_card_that_no_row_names_has_its_figure(tmp_path: Path, listed: bool) -
 
 def test_a_device_in_a_row_outside_a_sheet_is_not_unused_too(tmp_path: Path) -> None:
     text = f"{TWO % ''}".split("with Sheet(")[0]
-    last = "with power(P, ret=N):\n    with wire(LS2): load(R2)\n"
+    last = "with power(P, ret=N):\n    with wire(LS2.no): load(R2)\n"
     _, built = build_all(tmp_path, HEAD + text + ROWS + last)
     codes = [f.code for f in built.findings if f.level == "error"]
     assert "row-outside-sheet" in codes
@@ -661,13 +661,13 @@ with Location("Main"):
     R3 = ControlRelay("R3").spare("contact")
 with Sheet("In"%s):
     with power(P):
-        with wire(LS1): sense(PLC1.x[1])
-        with wire(LS2): sense(PLC1.x[2])
-        with wire(LS4, LS5, LS6): sense(PLC1.x[3])
+        with wire(LS1.no): sense(PLC1.x[1])
+        with wire(LS2.no): sense(PLC1.x[2])
+        with wire(LS4.no, LS5.no, LS6.no): sense(PLC1.x[3])
     with power(P, ret=N):
         with wire(PLC1.y[1]): load(R1)
         with wire(PLC1.y[2]): load(R2)
-        with wire(PLC1.y[3], LS3): load(R3)
+        with wire(PLC1.y[3], LS3.no): load(R3)
 """
 
 
