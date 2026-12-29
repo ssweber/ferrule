@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from any_lock import write_any_lock
 from grid_shapes import ORDERS
 from test_build import TUMBLER, caret_text, found
 from test_fitting import (
@@ -121,14 +122,14 @@ def choices(built: BuiltProject) -> dict[str, object]:
 def test_a_build_that_reads_its_lock_makes_the_same_choices(tmp_path: Path, name: str) -> None:
     path = tmp_path / "panel.py"
     first = build(path, DRAWINGS[name])
-    ferrule.write_lock(first)
+    write_any_lock(first)
     second = build(path, DRAWINGS[name])
     assert choices(second) == choices(first)
     # The lock holds every choice, so the second build derives none and adds nothing.
     assert [p.locked for p in second.points if p.origin == "derived"] == []
     assert [t.key for t in second.terminals if t.origin == "derived"] == []
     assert [c.screw for c in second.chains if c.origin == "derived"] == []
-    assert not ferrule.write_lock(second)
+    assert second.lock_after == second.lock_text
 
 
 TWO_ROWS = """from ferrule import *

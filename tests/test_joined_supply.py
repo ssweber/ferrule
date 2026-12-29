@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from any_lock import write_any_lock
 from test_build import build_text, caret_text, codes, found
 from test_ret import R1, R2, panel
 from test_screws import points
@@ -247,7 +248,7 @@ def test_a_short_through_the_join_is_still_found(tmp_path: Path, name: str) -> N
 @pytest.mark.parametrize("name", [*GOOD, *MISTAKES])
 def test_the_lock_changes_nothing(tmp_path: Path, name: str) -> None:
     path, first = build_any(tmp_path, {**GOOD, **MISTAKE_TEXTS}[name])
-    ferrule.write_lock(first)
+    write_any_lock(first)
     again = ferrule.build(ferrule.record(path))
     assert wires(again) == wires(first)
     assert codes(again) == codes(first)

@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+from any_lock import write_any_lock
 from crossed import HYPOTHESIS
 from grid_shapes import FOUND, OVERLAPS, RINGS, SHORTS
 from test_lock import DRAWINGS
@@ -619,15 +620,13 @@ def _wires(built: BuiltProject) -> dict[frozenset[str], str | None]:
 def test_no_edit_changes_the_number_of_a_wire_that_is_left(
     tmp_path: Path, history: list[str]
 ) -> None:
-    path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
+    path = tmp_path / "panel.py"
 
     def build(text: str) -> BuiltProject:
         path.write_text(text, encoding="utf-8")
         built = ferrule.build(ferrule.record(path))
-        # An edit can leave a device unused, which is an error, and `write_lock()` then writes
-        # nothing. The rules for the numbers are the same, so write the lock of every build.
-        assert built.lock_after is not None
-        lock.write_text(built.lock_after, encoding="utf-8")
+        # An edit can leave a device unused, which is an error.
+        write_any_lock(built)
         return built
 
     def numbered(built: BuiltProject) -> dict[frozenset[str], str | None]:

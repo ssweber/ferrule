@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
+from any_lock import write_any_lock
 from crossed import cross
 from test_bank_start import GOOD as BANK_START_GOOD
 from test_bank_terminal import GOOD as BANK_TERMINAL_GOOD
@@ -797,7 +798,7 @@ def test_declaring_in_another_order_changes_nothing(
     assert built(text, unlocked) == built(moved, unlocked)
     lock = tmp_path / "ferrule.lock"
     path.write_text(text, encoding="utf-8")
-    ferrule.write_lock(ferrule.build(ferrule.record(path), lock=unlocked), lock)
+    write_any_lock(ferrule.build(ferrule.record(path), lock=unlocked), lock)
     assert built(text, lock) == built(moved, lock)
 
 

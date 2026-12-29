@@ -60,9 +60,9 @@ because the standard library has no TOML writer. An entry is one line, however
 many ends it lists, so an edit of one wire changes one line. Every line that
 the build has no reason to change stays as it was, and so does the comment of
 an entry that it rewrites. When an entry moves to another table, the comment
-lines right above it move with it. If a person wrote an entry over several lines, the
-build puts it on one line when it rewrites it. The build adds new entries at
-the end of their table. It parses the result before writing it. If the result
+lines right above it move with it. If a person wrote an entry over several
+lines, the build puts it on one line when it rewrites it. The build adds new
+entries at the end of their table. It parses the result before writing it. If the result
 would not read back as the entries that the build wants, it writes nothing.
 When the file is not the one that the build read, it raises `LockChanged`.
 """
@@ -471,8 +471,9 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     that the build read, if it read another one. A missing lock is created.
     The file is left alone when the build found an error, because the error can
     leave a wire on the wrong point or out of the drawing. It is also left
-    alone when it can't be read, when the build has nothing to change, when it has an entry for a key that several wires share, and
-    when the entries can't be written without changing the rest of the file.
+    alone when it can't be read, when the build has nothing to change, when it
+    has an entry for a key that several wires share, and when the entries
+    can't be written without changing the rest of the file.
 
     Raise `LockChanged` when a person or another build changed the file after
     *built* read it. The build chose its new numbers and terminals from the

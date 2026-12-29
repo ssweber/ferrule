@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from any_lock import write_any_lock
 from crossed import cross
 from test_build import caret_text
 from test_resolve import resolved, reverse
@@ -30,7 +31,7 @@ from ferrule.grid.nets import check
 from ferrule.grid.page import Page, package
 from ferrule.ids import TerminalId, WireId
 from ferrule.iolist import io_list_csv
-from ferrule.lock import read_lock, write_lock
+from ferrule.lock import read_lock
 from ferrule.style import Style
 from ferrule.terminallist import terminal_list_csv
 from ferrule.wirelist import wire_list_csv
@@ -140,8 +141,8 @@ def test_a_group_lists_each_sensor_with_its_line_and_the_wire_of_that_line(tmp_p
 
 def test_a_window_adds_nothing_to_the_lock(tmp_path: Path) -> None:
     built = build(tmp_path, WINDOWS["terminals and a cable"])
-    write_lock(built, tmp_path / "with.lock")
-    write_lock(build(tmp_path, bare(PASSED["terminals and a cable"])), tmp_path / "bare.lock")
+    write_any_lock(built, tmp_path / "with.lock")
+    write_any_lock(build(tmp_path, bare(PASSED["terminals and a cable"])), tmp_path / "bare.lock")
     text = (tmp_path / "with.lock").read_text(encoding="utf-8")
     assert text == (tmp_path / "bare.lock").read_text(encoding="utf-8")
     assert "CT2.line" not in text

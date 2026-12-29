@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from any_lock import write_any_lock
 
 import ferrule
 from ferrule.built import BuiltProject, windows_of
@@ -752,9 +753,9 @@ def test_a_print_after_every_statement_changes_nothing(
         built = ferrule.build(project)
         pages = package(built)
         lock = tmp_path / "ferrule.lock"
-        ferrule.write_lock(built)
-        written = lock.read_text(encoding="utf-8") if lock.exists() else ""
-        lock.unlink(missing_ok=True)
+        write_any_lock(built)
+        written = lock.read_text(encoding="utf-8")
+        lock.unlink()
         drawn = [svg(draw(built, page)) for page in pages.pages]
         printouts.append(out)
         return [str(f) for f in built.findings], built.wires, written, drawn, pages.findings
