@@ -9,7 +9,7 @@ from ferrule.checks._common import connection_at, delete_entry, shorted
 from ferrule.checks.lock import lock_miss
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.model import Model, ModelPoint
-from ferrule.numbering import Renumbered
+from ferrule.numbering import Claim
 
 
 def two_names(model: Model) -> list[Finding]:
@@ -104,7 +104,7 @@ def lock_renumbered(model: Model) -> list[Finding]:
     ]
 
 
-def _renumbered(model: Model, x: Renumbered) -> Finding:
+def _renumbered(model: Model, x: Claim) -> Finding:
     """Return the finding for the wire of *x*, with what gave it another number."""
     point, number, name = x.point, x.number, x.point.name
     assert name is not None and point.first_wire is not None, point.id
@@ -115,26 +115,31 @@ def _renumbered(model: Model, x: Renumbered) -> Finding:
         f'write "{number}" = ["{x.ends[0]}"] under [numbers], in place of any other entry of '
         f"{number} there"
     )
+    kept = next((p for p in model.points if p.name == number and p.locked), None)
     where = connection_at(model.wires[point.first_wire].connection)
     if point.origin == "inline":
         where = point.numbers[0].where
         problem = (
             f"The row numbers the point {name}, and the lock numbers it {number}. "
-            f"{number} stays {'unused' if x.kept is None else f'at {x.kept.locked[0]}'}."
+            f"{number} stays {'unused' if kept is None else f'at {kept.locked[0]}'}."
         )
         # The entry stays when a person wrote it with one end.
         by_hand = number in model.unmatched
         rest = delete_entry(model, "numbers", number) if by_hand else markers
         hint = f"to keep {number}, remove {name} from the row; to keep {name}, {rest}"
-    elif x.kept is not None:
+    elif kept is not None:
         problem = (
-            f"The lock has {number} on one wire, and the drawing has two there. {number} stays at "
-            f"{x.kept.locked[0]}, and the wire at {listed} is {name}."
+            f"The drawing splits the wire {number}. The part at {kept.locked[0]} keeps {number}, "
+            f"and the part at {listed} is {name}."
         )
         hint = f"{markers}. Or, to have {number} at these ends, {keep}"
     elif point.origin == "rail":
         problem = f"The lock has {number} on the wire at {listed}, and that wire is on {name}."
         hint = markers
+    elif x.rank == 1 or {*x.ends} & {*model.lock.numbers[name]}:
+        # The build lists an end once, so a person wrote one of the entries.
+        problem = f"The lock has two numbers for one wire, {number} and {name}. The wire is {name}."
+        hint = f"to have {number} on the wire, {keep}"
     else:
         problem = (
             f"The lock has the wires {number} and {name}, and the drawing joins them. The number "

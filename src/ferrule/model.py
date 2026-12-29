@@ -19,7 +19,7 @@ from ferrule.feeders import Joint, Past, Side
 from ferrule.findings import Where
 from ferrule.ids import NodeId, PinId
 from ferrule.lock import Lock
-from ferrule.numbering import Renumbered
+from ferrule.numbering import Claim
 from ferrule.places import Ends
 from ferrule.project import DeviceRec, PinDecl, Point, RecordedProject, SpareDecl
 from ferrule.screws import UnfedScrew
@@ -352,8 +352,8 @@ class Model:
     `ways` holds the ways through loads that `checks.series` finds, in the same way.
     `highest_used` is the highest wire number so far, which the lock records.
     `numbers` and `removed` are what those tables of the lock hold after the
-    build. `renumbered` lists the ends whose number in the lock is not the
-    number of their wire. `unmatched` lists the numbers of the entries with one
+    build. `renumbered` lists the claims of the wires that have another number
+    than the lock has for them. `unmatched` lists the numbers of the entries with one
     end that gave no point its number. `ferrule.numbering` fills all four.
     """
 
@@ -403,7 +403,7 @@ class Model:
     highest_used: int = 0
     numbers: dict[str, tuple[PinId, ...]] = field(default_factory=dict)
     removed: dict[str, tuple[PinId, ...]] = field(default_factory=dict)
-    renumbered: list[Renumbered] = field(default_factory=list)
+    renumbered: list[Claim] = field(default_factory=list)
     unmatched: list[str] = field(default_factory=list)
 
     def one_source(self, a: int, b: int) -> bool:

@@ -231,8 +231,9 @@ def test_a_wrong_entry_for_one_wire_does_not_stop_the_other_picks(tmp_path: Path
     text = MIXED_KEYS.replace('Rail.supply("R1:A1"', 'Rail.supply("P"')
     _, built = build_any(tmp_path, text)
     assert [f.code for f in built.errors] == ["lock-terminal"]
-    assert ferrule.write_lock(built)
-    assert '"TB:P R1:A1"' in lock.read_text(encoding="utf-8")
+    # The build writes no lock after an error, but the pick is in the lock that fits it.
+    assert '"TB:P R1:A1"' in str(built.lock_after)
+    assert not ferrule.write_lock(built)
 
 
 def test_two_wires_on_each_terminal_of_a_bank(tmp_path: Path) -> None:

@@ -527,6 +527,13 @@ def rows(*which: int) -> str:
 
 
 def build_and_write(path: Path, text: str) -> BuiltProject:
+    """Build *text*, a drawing of `rows()`, and write its lock. The devices in no row are spare."""
+    for n in ROW:
+        # An unused device is an error, and `write_lock()` writes nothing after one.
+        if f"load(R{n})" not in text:
+            pins = '.pin(Return, DC_0V).spare("13", "14")'
+            text = text.replace(f'ControlRelay("R{n}"){pins}', f'ControlRelay("R{n}").spare()')
+            text = text.replace(f'LimitSwitch("LS{n}")', f'LimitSwitch("LS{n}").spare()')
     path.write_text(text, encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
     ferrule.write_lock(built)
@@ -1031,12 +1038,10 @@ def test_two_numbers_that_a_person_set_for_one_wire(tmp_path: Path) -> None:
     assert numbers(built) == {"LS1:14": "1", "LS2:14": "6"}
     (two,) = [f for f in built.findings if f.code.startswith("lock-")]
     assert (two.code, two.level) == ("lock-renumbered", "warning")
-    assert two.message == (
-        "The lock has the wires 5 and 1, and the drawing joins them. The number of the wire is 1."
-    )
+    assert two.message == ("The lock has two numbers for one wire, 5 and 1. The wire is 1.")
     assert two.hint == (
-        "change the markers at R1:A1 from 5 to 1. Or, to have 5 on the whole wire, write "
-        '"5" = ["R1:A1"] under [numbers], in place of any other entry of 5 there'
+        'to have 5 on the wire, write "5" = ["R1:A1"] under [numbers], in place of any other '
+        "entry of 5 there"
     )
     again = build_and_write(path, rows(1, 2))
     assert numbers(again) == numbers(built)

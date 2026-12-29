@@ -217,33 +217,29 @@ def lock_miss(model: Model, end: PinId) -> tuple[str, str]:
     The reason reads "LS9 has no pin 2", for example, and the fix is to write
     an end of the wire that should have the number. For the end "B1:14" of a
     block that shows its pins under PB1's tag, the fix is to write "PB1:14".
-    That name can always be read back, because the pin of an end has no
-    colon. For an end on a pin whose name has a colon, see `colon_miss`.
     """
     project = model.project
     tag, name = end.tag, end.pin
     other = f"write an end of the wire in place of {end}"
     if end in model.lock_nodes:
         return f"{end} has no wire", other
-    colon = colon_miss(project, end)
-    if colon is not None:
-        return colon
-    rec = next((d for d in project.devices if d.tag == tag), None)
-    if rec is None:
+    for rec in project.devices:
+        # The name of a pin can have a colon, so compare the whole text.
+        pin = next((pin for pin in rec.pins if f"{rec.tag}:{pin}" == str(end)), None)
+        if pin is not None:
+            printed = rec.pin_text(pin)
+            what = f"the wire list writes {rec.tag}'s pin {pin} as {printed}"
+            return what, f'write "{printed}" in place of {end}'
+    if all(rec.tag != tag for rec in project.devices):
         tags = {*(s.tag for s in project.strips), *(c.tag for c in project.cables)}
         if tag in tags:
             return f"{tag} has no {name}", other
         return f"no device {tag} is declared", other
-    if name in rec.pins:
-        printed = rec.pin_text(name)
-        return f"the wire list writes {tag}'s pin {name} as {printed}", (
-            f'write "{printed}" in place of {end}'
-        )
     return f"{tag} has no pin {name}", other
 
 
 def colon_miss(project: RecordedProject, key: PinId) -> tuple[str, str] | None:
-    """Return why the name *key* in the lock misses a pin whose name has a colon, and how to fix it.
+    """Return why the key *key* of a chain misses a pin whose name has a colon, and how to fix it.
 
     The wire list prints the pin A:1 of R1 as R1:A:1, and the lock reads
     that text as the pin 1 of R1:A. The fix is to name the pin without a

@@ -505,7 +505,9 @@ Keep the lock with the drawing file, and give each drawing a folder of its own. 
 "121" = ["CB2:2", "X1:1", "W1:BN", "MTR1:T1"]
 ```
 
-A wire keeps its number while any of these are left, so you can replace a device or delete a row. When an edit splits a wire or joins two, a warning says which markers to change. To set a number yourself, write it with one pin of the wire, such as `"200" = ["SV1:1"]`. The next build adds the others.
+A wire keeps its number while any of these are left, so you can replace a device or delete a row. When an edit splits a wire or joins two, a warning says which markers to change. The warning comes once, because `ferrule build` then writes the numbers of the edited drawing to the lock. So commit the lock when the markers in the panel match it, and compare with that commit later.
+
+To set a number yourself, write it with one pin of the wire, such as `"200" = ["SV1:1"]`. The next build adds the others. Write only one pin, because ferrule reports a wrong pin that stands alone. It drops a wrong pin from a longer list without a word.
 
 To let the build choose again, free the entry:
 

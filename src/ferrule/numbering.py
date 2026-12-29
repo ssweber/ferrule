@@ -8,20 +8,20 @@ The lock lists the ends of each numbered wire: the pins, terminals, banks and
 cores on its point. An edit can move some of these ends to other points. So
 the build compares each entry with the points of the drawing. Two ends of one
 entry that are still on one point are a wire that stayed, and its marker is
-still in the panel. One end that is on another point has a new wire. These
-rules give each number to one point:
+still in the panel. One end that is on another point has a new wire. The
+entries give their numbers to the points in this order (`Claim.rank`):
 
-1. An entry with one end comes first. The build lists every end, so a person
-   wrote this entry to set the number of the wire.
-2. Then comes each point that has two ends or more of an entry, because a wire
-   stayed there. When a wire is split and both parts have two ends or more, the
-   part with the first listed end keeps the number. When two numbered wires are
+1. An entry with one end. A person wrote it to set the number of the wire,
+   because the build lists every end.
+2. An entry of `[numbers]` with two ends or more on the point: a wire that
+   stayed. When a wire is split and both parts have two ends or more, the part
+   with the first listed end keeps the number. When two numbered wires are
    joined, the wire has the number that comes first in the file.
-3. Then comes the first listed end that is left, on whatever point it is.
-4. Last come the entries of `[removed]`: the wires that an earlier build no
-   longer found. Such a wire has its number again when two of its ends are on
-   one point that has no other number. One end that comes back on another wire
-   brings no number there.
+3. An entry of `[removed]` with two ends or more on the point: a wire that is
+   back. When several entries have such a wire, it has the number that was
+   removed last, because that one is on its marker. One end that comes back on
+   another wire brings no number there.
+4. An entry of `[numbers]` with one of its ends left on the point.
 
 A point takes no number from the lock when a rail or a row names it. When a
 wire that stayed gets another number, `Model.renumbered` says so, and a check
@@ -37,7 +37,7 @@ because it can be a typing mistake.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -48,36 +48,18 @@ if TYPE_CHECKING:
     from ferrule.collected import Collected
     from ferrule.model import Model, ModelPoint
 
-Entries = Mapping[str, tuple[PinId, ...]]
-"""Wire numbers, each with the ends of its wire."""
-
 
 @dataclass(frozen=True, eq=False)
-class Renumbered:
-    """Ends that the lock lists under *number*, and that are on *point*, which has another name.
+class Claim:
+    """The ends that the entry of *number* has on *point*.
 
-    `kept` is the point that has the number, or None when no point has it.
+    `rank` is the place of the claim in the order of the module's docstring.
     """
 
     number: str
     ends: tuple[PinId, ...]
     point: ModelPoint
-    kept: ModelPoint | None
-
-
-@dataclass(frozen=True, eq=False)
-class _Claim:
-    """The ends of one entry that are on one point. `alone` says that the entry has one end."""
-
-    number: str
-    ends: tuple[PinId, ...]
-    point: ModelPoint
-    alone: bool
-
-    @property
-    def rank(self) -> int:
-        """The place of the claim among the rules of the module's docstring."""
-        return 1 if self.alone else 2 if len(self.ends) > 1 else 3
+    rank: int
 
 
 def lock_nodes(col: Collected) -> dict[PinId, int]:
@@ -85,18 +67,16 @@ def lock_nodes(col: Collected) -> dict[PinId, int]:
 
     The lock writes the text of the end's id, such as "LS3:C" or "TB4:9", and
     reads it back as a `PinId` (`ids.pin_key`), also for a terminal, a bank or
-    a core. The text of a pin A:1 of R1 reads back as the pin 1 of R1:A, so
-    such an end has no entry here. If a block shows its pins under its host's
-    tag, the name has that tag, such as "M1:53". When two ends print one
-    name, it means the first one.
+    a core. The pin A:1 of R1 is "R1:A:1" there, which reads back as the pin 1
+    of R1:A. So the names here are the ones that are read back. If a block
+    shows its pins under its host's tag, the name has that tag, such as
+    "M1:53". When two ends print one name, it means the first one, and no entry
+    lists the other one.
     """
     found: dict[PinId, int] = {}
     for node in col.nodes:
-        if node.kind not in ("pin", "terminal"):
-            continue
-        key = pin_key(node.text)
-        # An id has its tag and then its name, whatever its class is.
-        if key is not None and (key.tag, key.pin) == node.id._values():
+        key = pin_key(str(node.id)) if node.kind in ("pin", "terminal") else None
+        if key is not None:
             found.setdefault(key, node.index)
     return found
 
@@ -125,8 +105,7 @@ def name_points(model: Model) -> None:
     # stand on the markers of two wires in the history of one panel. The lock has the highest
     # number of the earlier builds, because a row or the lock may not have it any more.
     highest = max(map(counted, [*written, *lock.numbers, *lock.removed]), default=0)
-    highest = max(lock.highest_used, highest)
-    model.highest_used = highest
+    model.highest_used = highest = max(lock.highest_used, highest)
     ends = _ends(model)
     for point in model.points:
         if point.wired and point.name is None:
@@ -134,26 +113,24 @@ def name_points(model: Model) -> None:
             while str(highest) in names:
                 highest += 1
             point.name, point.origin, point.where = str(highest), "derived", None
-            if ends.get(point.index):
+            if ends[point.index]:
                 # The lock can't hold a number with no end, so each build derives it again.
                 # If the lock counted it, the number would rise at each build.
                 model.highest_used = highest
                 given[point.name] = point
-    known = {**lock.numbers, **{n: e for n, e in lock.removed.items() if n not in lock.numbers}}
+    known = {**lock.removed, **lock.numbers}
     for number, point in given.items():
-        on_point = ends.get(point.index, ())
         listed = [e for e in known.get(number, ()) if _point(model, e) is point]
-        point.locked = (*listed, *(e for e in on_point if e not in listed))
-    # When a person set two numbers for one wire, the second one is out of use. If its entry
-    # stayed, it would come before the other one in the next build, which has all its ends by then.
-    beaten = {x.number for x in model.renumbered if x.point.origin == "lock"}
-    model.unmatched = [
-        n for n, e in lock.numbers.items() if len(e) == 1 and n not in given.keys() | beaten
-    ]
-    kept = given.keys() | {*model.unmatched}
-    model.numbers = {n: given[n].locked if n in given else known[n] for n in known if n in kept}
-    model.numbers |= {n: point.locked for n, point in given.items() if n not in known}
-    model.removed = {n: e for n, e in known.items() if n not in kept}
+        point.locked = tuple(dict.fromkeys([*listed, *ends[point.index]]))
+        model.numbers[number] = point.locked
+    for number, listed in lock.numbers.items():
+        point = _point(model, listed[0])
+        # When a person set two numbers for one wire, the second one is out of use.
+        beaten = point is not None and point.origin == "lock"
+        if len(listed) == 1 and number not in given and not beaten:
+            model.unmatched.append(number)
+            model.numbers[number] = listed
+    model.removed = {n: e for n, e in known.items() if n not in model.numbers}
 
 
 def _from_lock(model: Model, taken: set[str]) -> dict[str, ModelPoint]:
@@ -163,44 +140,52 @@ def _from_lock(model: Model, taken: set[str]) -> dict[str, ModelPoint]:
     No entry of `[removed]` brings one of them back.
     """
     lock = model.lock
-    # The sort is stable, so claims of one rank keep the order of the file and of the ends.
-    claims = sorted(_claims(model, lock.numbers), key=lambda claim: claim.rank)
+    # The sort is stable, so claims of one rank keep the order of `_claims()`.
+    claims = sorted(_claims(model, taken), key=lambda claim: claim.rank)
     # A number that a row writes on a point of its own entry stays on that point.
-    given = {
-        c.number: c.point for c in claims if c.point.origin == "inline" and c.point.name == c.number
-    }
-    by_hand = {id(c.point) for c in claims if c.alone}
-    old = {n: e for n, e in lock.removed.items() if n not in taken and n not in lock.numbers}
-    back = [c for c in _claims(model, old) if c.rank == 2]
-    for claim in (*claims, *back):
+    given = {c.number: c.point for c in claims if c.point.name == c.number}
+    for claim in claims:
         point = claim.point
         if claim.number not in given and point.name is None:
             given[claim.number] = point
             point.name, point.origin = claim.number, "lock"
-            table = "removed" if claim.number in old else "numbers"
-            point.where = lock.where(table, claim.number)
+            point.where = lock.where("removed" if claim.rank == 3 else "numbers", claim.number)
     for claim in claims:
-        kept = given.get(claim.number)
-        if kept is None or kept is claim.point:
-            claim.point.hits += (claim.number,)
-        if kept is claim.point or claim.rank == 3:
-            continue
+        point = claim.point
+        if claim.rank != 3 and given.get(claim.number, point) is point:
+            point.hits += (claim.number,)
         # A person who sets the number of a wire knows that its marker changes.
-        if claim.alone or id(claim.point) not in by_hand or claim.point.origin != "lock":
-            model.renumbered.append(Renumbered(claim.number, claim.ends, claim.point, kept))
+        by_hand = len(lock.numbers.get(point.name or "", ())) == 1
+        stayed = claim.rank == 1 or claim.rank == 2 and not by_hand
+        if stayed and point.name != claim.number:
+            model.renumbered.append(claim)
     return given
 
 
-def _claims(model: Model, entries: Entries) -> Iterator[_Claim]:
-    """Yield the ends of each entry of *entries* that are on one point with a wire, in order."""
-    for number, listed in entries.items():
+def _claims(model: Model, taken: set[str]) -> Iterator[Claim]:
+    """Yield a claim for each point with a wire that has an end of an entry of the lock.
+
+    The entries of `[numbers]` come in the order of the file, and those of
+    `[removed]` from the last one back. The points of one entry come in the
+    order of its ends. An entry of `[removed]` with one end on a point claims
+    nothing there, and neither does one whose number is in *taken* or in `[numbers]`.
+    """
+    lock = model.lock
+    back = {n: e for n, e in lock.removed.items() if n not in taken and n not in lock.numbers}
+    for number, listed in [*lock.numbers.items(), *reversed(back.items())]:
         on: dict[int, list[PinId]] = {}
         for end in listed:
             point = _point(model, end)
             if point is not None and point.wired:
                 on.setdefault(point.index, []).append(end)
         for index, ends in on.items():
-            yield _Claim(number, tuple(ends), model.points[index], len(listed) == 1)
+            if number not in back:
+                rank = 1 if len(listed) == 1 else 2 if len(ends) > 1 else 4
+            elif len(ends) > 1:
+                rank = 3
+            else:
+                continue
+            yield Claim(number, tuple(ends), model.points[index], rank)
 
 
 def _point(model: Model, end: PinId) -> ModelPoint | None:
@@ -210,7 +195,7 @@ def _point(model: Model, end: PinId) -> ModelPoint | None:
     return None if index is None else model.points[index]
 
 
-def _ends(model: Model) -> dict[int, tuple[PinId, ...]]:
+def _ends(model: Model) -> dict[int, list[PinId]]:
     """Return the ends that the lock lists for each point with a wire, by the point's index.
 
     The ends of the point's wires come first, in the order of the wires. The
@@ -228,7 +213,4 @@ def _ends(model: Model) -> dict[int, tuple[PinId, ...]]:
                 found[index][bar] = None
     for index, nodes in found.items():
         nodes |= dict.fromkeys(model.points[index].nodes)
-    return {
-        index: tuple(names[node] for node in nodes if node in names)
-        for index, nodes in found.items()
-    }
+    return {index: [names[n] for n in nodes if n in names] for index, nodes in found.items()}

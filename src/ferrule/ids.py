@@ -246,10 +246,11 @@ def pin_key(text: str) -> PinId | None:
 
 
 def keyable(pin: PinId) -> bool:
-    """Say whether the lock can name *pin*.
+    """Say whether the lock can hold a chain through *pin*.
 
     The lock writes the pin as its text, and `pin_key` reads the text back.
     A pin name with a colon, such as A:1 on R1, is written as R1:A:1. That
-    text reads back as the pin 1 of R1:A, so no entry can name it.
+    text reads back as the pin 1 of R1:A, so no chain can name it. An entry of
+    a wire number can (`numbering.lock_nodes`).
     """
     return pin_key(str(pin)) == pin

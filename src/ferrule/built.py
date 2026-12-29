@@ -1513,8 +1513,8 @@ class BuiltProject:
 
     `lock_text` is the text of the lock that the build read, or "" when
     there was no lock. `write_lock()` compares the file with it. `lock_after`
-    is the text that `write_lock()` writes, or None when the build can't
-    change the lock. Neither is a result of the build, so `as_dict()` leaves
+    is the text of the lock that fits the build, or None when the build can't
+    change the lock. `write_lock()` writes it when the build has no error. Neither is a result of the build, so `as_dict()` leaves
     them out.
     """
 

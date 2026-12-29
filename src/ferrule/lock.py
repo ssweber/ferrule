@@ -48,7 +48,8 @@ The next new number is higher. So a number stays unused after its row drops
 it, after a person edits it in the lock, and after a person deletes its entry.
 After a mistake such as 5000 for 50, a person corrects the row, deletes the
 entries above 5000, and changes the line to the highest number that was
-right. A build with an error writes no lock, so it records no number.
+right. `write_lock()` writes nothing for a build with an error, so such a
+build records no number.
 
 The lock holds no setting of the project and no place on a page. So when you
 delete the lock, the build derives the numbers and the terminals again, and
@@ -58,7 +59,8 @@ The build reads the file with `tomllib`. `write_lock()` writes it by hand,
 because the standard library has no TOML writer. An entry is one line, however
 many ends it lists, so an edit of one wire changes one line. Every line that
 the build has no reason to change stays as it was, and so does the comment of
-an entry that it rewrites. If a person wrote an entry over several lines, the
+an entry that it rewrites. When an entry moves to another table, the comment
+lines right above it move with it. If a person wrote an entry over several lines, the
 build puts it on one line when it rewrites it. The build adds new entries at
 the end of their table. It parses the result before writing it. If the result
 would not read back as the entries that the build wants, it writes nothing.
@@ -84,14 +86,13 @@ if TYPE_CHECKING:
 LOCK_NAME = "ferrule.lock"
 
 _HEADER = """\
-# ferrule.lock: the wire numbers that the build derived, each with the ends of
-# its wire, the terminals that it picked, the chains that it made, and any you
-# set by hand. The build keeps the ends of each wire up to date. To set a
-# number, write it with one end of its wire, such as "50" = ["R5:A1"]. To
-# change a terminal or a chain, edit its entry. To let the build choose again,
-# run `ferrule unlock`. The next new number is above highest_used, so that no
-# wire gets a number that is on an old marker. [removed] has the numbers of the
-# wires that are not in the drawing any more.
+# [numbers] has each wire number, with the pins, terminals and cores of its
+# wire. The build keeps them up to date. To set a number, write it with one pin
+# of the wire, such as "50" = ["R5:A1"]. [removed] has the numbers of the wires
+# that are not in the drawing any more. [terminals] and [chains] have what the
+# build chose. To change a choice, edit its entry. To let the build choose
+# again, run `ferrule unlock`. The next new number is above highest_used, so
+# that no wire gets a number that is on an old marker.
 """
 _HIGHEST = "highest_used"
 _DIGITS = "0123456789"
@@ -309,8 +310,8 @@ def _read_tables(lock: Lock, data: dict[str, Any]) -> None:
             key,
             f"this entry has the pin before the number{more}",
             f'turn each such entry round and keep its number: "{number}" = ["{key}"]. The next '
-            "build adds the other ends of each wire. Or delete the lock, and every wire gets a "
-            "new number",
+            "build adds the other ends of each wire. Or delete the lock. The numbers then start "
+            "again from 1, and can match old markers on other wires",
         )
     for key, value in _table(lock, data, "terminals", _TERMINALS_FIX).items():
         if " " not in key:
@@ -468,8 +469,9 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
 
     *path* defaults to `ferrule.lock` next to the drawing file. Pass the lock
     that the build read, if it read another one. A missing lock is created.
-    The file is left alone when it can't be read, when the build has nothing
-    to change, when it has an entry for a key that several wires share, and
+    The file is left alone when the build found an error, because the error can
+    leave a wire on the wrong point or out of the drawing. It is also left
+    alone when it can't be read, when the build has nothing to change, when it has an entry for a key that several wires share, and
     when the entries can't be written without changing the rest of the file.
 
     Raise `LockChanged` when a person or another build changed the file after
@@ -477,7 +479,7 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     older text, so the changed file may already use them. A second call with
     the same *built* finds its own entries in the file, and returns False.
     """
-    if path is None and built.file is None:
+    if built.errors or path is None and built.file is None:
         return False
     target = Path(path) if path is not None else lock_path(built.file or "")
     lock = reread(built, target)
@@ -523,7 +525,7 @@ def updated(text: str, tables: Mapping[str, Mapping[str, Entry]], highest: int =
     layout = _layout(lines)
     edits: list[tuple[int, int, list[str]]] = []
     added: dict[str, dict[str, Entry]] = {}
-    comments: dict[str, str] = {}
+    comments: dict[str, tuple[list[str], str]] = {}
     for name, entries in tables.items():
         had = old.get(name, {})
         if not isinstance(had, dict):
@@ -546,9 +548,12 @@ def updated(text: str, tables: Mapping[str, Mapping[str, Entry]], highest: int =
                 line = f"{lines[start][: found.end()]} {_value(entries[key])}{comment}"
                 edits.append((start, end, [line]))
             else:
-                edits.append((start, end, []))
-                # The number of a removed wire takes its comment to the other table.
-                comments[key] = comment
+                # A number that moves to the other table takes its comments there.
+                above = start
+                while lines[above - 1].lstrip().startswith("#"):
+                    above -= 1
+                edits.append((above, end, []))
+                comments[key] = lines[above:start], comment
     raised = highest > counted(str(old.get(_HIGHEST, "")))
     if raised:
         expected[_HIGHEST] = str(highest)
@@ -614,16 +619,21 @@ def _loads(text: str) -> dict[str, Any]:
 
 
 def _insert(
-    lines: list[str], added: Mapping[str, Mapping[str, Entry]], comments: Mapping[str, str]
+    lines: list[str],
+    added: Mapping[str, Mapping[str, Entry]],
+    comments: Mapping[str, tuple[list[str], str]],
 ) -> str:
     """Return the text of *lines* with the entries of each table in *added* at the end of that table.
 
-    *comments* holds the comment behind an entry, by its key.
+    *comments* holds the comment lines above an entry and the comment behind it, by its key.
     """
     for name, entries in added.items():
         if not entries:
             continue
-        new = [lock_entry(key, value) + comments.get(key, "") for key, value in entries.items()]
+        new: list[str] = []
+        for key, value in entries.items():
+            above, behind = comments.get(key, ([], ""))
+            new += [*above, lock_entry(key, value) + behind]
         start = _layout(lines).tables.get(name)
         if start is None:
             while lines and not lines[-1].strip():
