@@ -991,14 +991,6 @@ with Sheet("S"):
 """,
     ),
     (
-        "block-sheet",
-        "module",
-        """\
-PE = Rail.earth("PE")
-with MAIN: PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).spare()
-""",
-    ),
-    (
         "wire-outside-power",
         "limit switch",
         """\

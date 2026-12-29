@@ -17,7 +17,7 @@ from typing import Any
 import page_drawings as pages
 import pytest
 import test_shapes as shapes
-from page_checks import cites, drawn_keys, line_ends, part_keys, references_of
+from page_checks import cites, line_ends, ports, references_of
 from test_build import build_text
 from test_cut import DRAWINGS, sweep
 from test_grid import PUMP, SHAPES, TUMBLER, ladders
@@ -36,6 +36,7 @@ from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, draw, package
 from ferrule.grid.place import _Placer, place, reworded
 from ferrule.grid.placed import Placed
+from ferrule.grid.refs import room
 from ferrule.grid.sheet import composed, placed
 from ferrule.ids import NodeId
 from ferrule.ladder import ladder_sheet
@@ -91,20 +92,18 @@ def test_the_text_after_an_arrow_names_an_arrow_of_the_other_side(
 def test_each_box_of_a_block_device_names_its_figure(
     tumbler: BuiltProject, tumbler_pages: Package
 ) -> None:
-    """Each screw cell of a block device has a figure on its page.
+    """Each screw cell of a block device has a terminal on its figure.
 
-    A box whose reference names its figure lists each page whose rows draw
-    one of its parts, once each and in the order of the pages.
+    A box whose reference names its figure names the page that has it.
     """
     blocks = {device.tag for device in tumbler.devices if device.drawn_as == "block"}
     devices = figures.blocks(tumbler)
-    order = [page.label for page in tumbler_pages.pages]
-    home: dict[tuple[str, str], set[str]] = {}
+    home: dict[tuple[str, str], str] = {}
     for page in tumbler_pages.pages:
         for figure in page.figures:
             for terminal in figure.terminals:
-                home.setdefault((figure.device, terminal.pin), set()).add(page.label)
-    by_rows = drawn_keys(tumbler_pages, devices)
+                home[figure.device, terminal.pin] = page.label
+    assert {home[tag, pin] for tag, pin in home if tag in ("PWS1", "AI2", "HMI1")} == {"11"}
     count = 0
     for page in tumbler_pages.pages:
         grid = page.placed.grid
@@ -119,17 +118,13 @@ def test_each_box_of_a_block_device_names_its_figure(
             if glyph.device not in blocks or glyph.kind in NAME_KINDS:
                 continue
             count += len(parts_of(glyph))
-            parts = part_keys(grid, glyph, devices)
-            for keys in parts:
-                homes = [home.get(key, set()) for key in keys]
-                assert all(page.label in pages for pages in homes), glyph.text
-            assert parts, f"{glyph.text} of page {page.label} has no figure there"
+            keys = [figures.block_pin(devices, pin) for pin in ports(grid, glyph)]
+            pages = {home[key] for key in keys if key is not None}
+            assert len(pages) == 1, f"{glyph.text} of page {page.label}"
             entry = refs.get(index)
             if entry is not None:
-                cited = [word.strip("()").split("-")[0] for word in cites(entry.text)]
-                assert cited == [
-                    label for label in order if any(keys <= by_rows[label] for keys in parts)
-                ], entry.text
+                (cited,) = cites(entry.text)
+                assert {cited.strip("()").split("-")[0]} == pages, entry.text
     assert count > 20
 
 
@@ -214,26 +209,18 @@ def groups(items: Iterable[Item], name: str) -> list[Group]:
     return found
 
 
-# The figures of each page of Tumbler that draws one. Sheets 4 and 5 each draw a figure of
-# PLC1, and sheet 7 draws the contacts of R5-8, so it draws a figure of R5-8 too.
-TUMBLER_FIGURES = {
-    "2": ["PWS1"],
-    "4": ["PLC1"],
-    "5": ["PLC1", "R5-8"],
-    "6": ["AI2"],
-    "7": ["R5-8"],
-    "8": ["HMI1"],
-}
+# The figures of each page of Tumbler that draws one.
+TUMBLER_FIGURES = {"4": ["PLC1"], "5": ["R5-8"], "11": ["AI2", "HMI1", "PWS1"]}
 
 
 # Sheet 3 has a row that feeds TB2, and its tables of TB1, TB2 and TB3 go on the page after it.
-TUMBLER_PAGES = ["2", "3", "3.1", "4", "5", "6", "7", "8", "9", "10"]
+# Sheet 11 is "Devices".
+TUMBLER_PAGES = ["2", "3", "3.1", "4", "5", "6", "7", "8", "9", "10", "11"]
 
 
 def test_every_sheet_of_tumbler_is_a_page_with_its_figures(
     tumbler: BuiltProject, tumbler_pages: Package
 ) -> None:
-    assert {page.number for page in tumbler_pages.pages} == {s.number for s in tumbler.sheets}
     assert [page.label for page in tumbler_pages.pages] == TUMBLER_PAGES
     for page in tumbler_pages.pages:
         assert [f.device for f in page.figures] == TUMBLER_FIGURES.get(page.label, [])
@@ -247,9 +234,10 @@ def test_every_page_of_tumbler_and_the_pump_draws_whole(
 ) -> None:
     for built in (tumbler, pump):
         found = package(built, directed(STYLE, flow))
-        assert [page.number for page in found.pages if not page.continued] == [
-            sheet.number for sheet in built.sheets
-        ]
+        first = [page for page in found.pages if not page.continued]
+        numbers = [sheet.number for sheet in built.sheets]
+        assert [page.number for page in first] == [*numbers, numbers[-1] + 1]
+        assert first[-1].title == "Devices"
         for page in found.pages:
             scene = draw(built, page)
             assert (scene.width, scene.height) == (STYLE.page_width, STYLE.page_height)
@@ -294,9 +282,9 @@ def test_every_page_draws_with_each_preset_and_each_text_setting(
     turned = 0
     for built in (tumbler, pump):
         found = package(built, style)
-        assert [page.number for page in found.pages if not page.continued] == [
-            sheet.number for sheet in built.sheets
-        ]
+        numbers = [sheet.number for sheet in built.sheets]
+        first = [page.number for page in found.pages if not page.continued]
+        assert first == [*numbers, numbers[-1] + 1]
         for page in found.pages:
             put = page.placed
             assert overlaps(put) == []
@@ -669,7 +657,7 @@ def test_an_earth_pin_that_no_symbol_draws_is_a_warning(tmp_path: Path) -> None:
 def test_an_earth_warning_does_not_hide_the_wire_of_another_device_of_the_line(
     tmp_path: Path,
 ) -> None:
-    """One line grounds both devices. The warning names HTR1 only, and no `show=` lists VFD1."""
+    """One line grounds both devices. The warning names HTR1 only, and the box of VFD1 has the wire."""
     text = EARTH.replace(
         'HTR1 = Heater("HTR1").pin(Earth, PE).pin(Return, N)',
         'HTR1, VFD1 = Heater("HTR1").pin(Earth, PE).pin(Return, N), Drive("VFD1").pin(Earth, PE)\n'
@@ -677,11 +665,13 @@ def test_an_earth_warning_does_not_hide_the_wire_of_another_device_of_the_line(
     )
     built = build_text(tmp_path, text, "panel.py")[1]
     assert built.errors == []
-    found = package(built).findings
-    (warning,) = [f for f in found if f.code == "earth-not-drawn"]
-    assert "HTR1" in warning.problem
-    (info,) = [f for f in found if f.code == "wire-not-drawn"]
-    assert "from PE to VFD1:PE" in info.problem and "HTR1" not in info.problem
+    found = package(built)
+    (warning,) = [f for f in found.findings if f.code == "earth-not-drawn"]
+    assert "HTR1" in warning.problem and "VFD1" not in warning.problem
+    assert [f for f in found.findings if f.code == "wire-not-drawn"] == []
+    (figure,) = found.pages[-1].figures
+    (earth,) = [terminal for terminal in figure.terminals if terminal.earth]
+    assert (figure.device, earth.pin) == ("VFD1", "PE")
 
 
 @pytest.mark.parametrize("symbol_set", sorted(symbols.SYMBOLS))
@@ -768,9 +758,9 @@ def test_tumbler_has_these_pages_in_each_preset(
     assert found.findings == ()
 
 
-# The first sheet is one page, so one pass settles it. The rows of the second sheet need two
-# pages, and the number of the second page is wider than the first pass counted.
-SETTLES_SECOND = """from ferrule import *
+# The first sheet is one page. The rows of the second sheet need two pages, and the number of the
+# second page is wider than the first pass counts.
+LONGER_NUMBER = """from ferrule import *
 from ferrule.hardware.generic import *
 from ferrule.hardware.automationdirect import *
 
@@ -788,21 +778,20 @@ with Sheet("PLC"):
 """ + "".join(f"        load(L[{n}])\n" for n in range(1, 31))
 
 
-def test_pages_that_do_not_settle_draw_with_an_error_at_the_first_sheet_that_still_changed(
+def test_the_references_have_room_for_the_longest_page_number(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    built = build_text(tmp_path, SETTLES_SECOND, "panel.py")[1]
-    settled = package(built)
-    assert "pages-not-settled" not in {f.code for f in settled.findings}
-    monkeypatch.setattr(ferrule.grid.page, "_PASSES", 1)
+    built = build_text(tmp_path, LONGER_NUMBER, "panel.py")[1]
+    counted: list[set[str]] = []
+
+    def counting(*args: Any) -> Any:
+        counted.append(set(args[2]))
+        return room(*args)
+
+    monkeypatch.setattr(ferrule.grid.page, "room", counting)
     found = package(built)
-    assert [page.label for page in found.pages] == [page.label for page in settled.pages]
-    (error,) = [f for f in found.findings if f.level == "error"]
-    assert error.code == "pages-not-settled"
-    first, second = built.sheets
-    where = error.frames[0].where
-    assert (where.file, where.line) == (second.file, second.line)
-    assert where.line != first.line
+    assert [page.label for page in found.pages] == ["2", "3", "3.1", "4"]
+    assert counted == [{"2", "3", "4"}, {"2", "3", "3.1", "4"}]
 
 
 def _mistakes() -> dict[str, str]:

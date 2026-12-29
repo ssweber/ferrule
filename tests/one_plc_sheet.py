@@ -13,6 +13,8 @@ def tumbler_with_one_plc_sheet() -> str:
 
     Its later sheets have the numbers of the PDF. The tests use it for a
     page with two groups of a card, whose wires end at the pins of the card.
+    Each sheet lists the devices drawn as blocks that its rows use, so
+    there is no sheet "Devices".
     """
     text = (Path(__file__).parent.parent / "examples/tumbler/tumbler.py").read_text(
         encoding="utf-8"
@@ -23,8 +25,12 @@ def tumbler_with_one_plc_sheet() -> str:
             "   # the terminal module in the box. The PDF leaves it out\n",
             "",
         ),
-        ('with Sheet("PLC Inputs"):', 'with Sheet("PLC"):'),
-        ('with Sheet("PLC Outputs"):\n    with power(TB2.P):\n', ""),
+        ('with Sheet("PLC Inputs", show=[PLC1]):', 'with Sheet("PLC", show=[PLC1, R5_8]):'),
+        ('with Sheet("PLC Outputs", show=[R5_8]):\n    with power(TB2.P):\n', ""),
+        ('with Sheet("AC Power"):', 'with Sheet("AC Power", show=[PWS1]):'),
+        ('with Sheet("PLC - Therm Card"):', 'with Sheet("PLC - Therm Card", show=[AI2]):'),
+        ('with Sheet("Control"):', 'with Sheet("Control", show=[R5_8]):'),
+        ('with Sheet("HMI"):', 'with Sheet("HMI", show=[HMI1]):'),
     ):
         assert text.count(row) == 1, row
         text = text.replace(row, bare)

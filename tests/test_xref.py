@@ -148,12 +148,12 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Package]) 
         (9, "R4.coil"): [("no", "(4-C-2)")],
         (9, "MTR2.speed"): [(None, "(2-D-7)")],
         # A box of a device drawn as a block names the first of its terminals on the device's
-        # figure.
-        (2, "PWS1.input"): [(None, "(2-A-13)")],
-        (6, "AI2.tc[1]"): [(None, "(6-A-13)")],
-        (8, "HMI1.power"): [(None, "(8-A-14)")],
+        # figure, on the sheet "Devices".
+        (2, "PWS1.input"): [(None, "(11-F-2)")],
+        (6, "AI2.tc[1]"): [(None, "(11-B-2)")],
+        (8, "HMI1.power"): [(None, "(11-E-2)")],
         # The end of the ground row names HMI1's ground terminal, which is in no part.
-        (8, "HMI1.None"): [(None, "(8-B-14)")],
+        (8, "HMI1.None"): [(None, "(11-E-2)")],
     }
     # CALL_HEAT goes from sheet 7 to sheet 9, and HORN from sheet 7 to sheet 8. The secondary of
     # T1 feeds TB3 on sheet 2, and the rails of sheets 7 and 9 start at TB3.

@@ -52,6 +52,7 @@ TEXTS = {
 DRAWINGS = {name: name for name in (*EXAMPLES, *TEXTS)}
 # The ways whose circuits run down the page.
 UPRIGHT = ("iec", "us-upright")
+ELSEWHERE = "list the device in the `show=` of another sheet"
 WIDER = "choose a wider sheet with `sheet_size` or `sheet_layout` in ferrule.toml"
 TALLER = WIDER.replace("wider", "taller")
 FEWER = f"move some of the rows, or of the devices in `show=`, to another sheet, or {WIDER}"
@@ -60,11 +61,12 @@ FEWER = f"move some of the rows, or of the devices in `show=`, to another sheet,
 def no_room(name: str, way: str, size: str, layout: Layout) -> list[str]:
     """Return the pages of the drawing *name* with a row that has no room between the left edge and the figures.
 
-    Each of them gets an error. Letter paper is 17 points wider than A4.
+    Each of them gets an error. The whole box of PLC1 stands beside the rows of
+    sheet 4. Letter paper is 17 points wider than A4, and an upright row fits there.
     """
-    if name != "tumbler" or layout != "portrait" or way not in UPRIGHT:
+    if name != "tumbler" or layout != "portrait" or (way in UPRIGHT and size != "A4"):
         return []
-    return {"A4": ["4.3", "5.2", "7"], "letter": ["4.3"]}.get(size, [])
+    return ["4"] if size in ("A4", "letter") else []
 
 
 def long_title(name: str, size: str, layout: Layout) -> list[str]:
@@ -142,7 +144,11 @@ def test_a_drawing_draws_on_each_paper(name: str, way: str, size: str, layout: L
     assert pages == long_title(name, size, layout)
     errors = [f for f in found.findings if f.level == "error"]
     for error in errors:
-        assert (error.code, error.hint) == ("row-not-drawn", WIDER)
+        if way in UPRIGHT:
+            assert (error.code, error.hint) == ("row-not-drawn", f"{ELSEWHERE}, or {WIDER}")
+        else:
+            hint = f"make the texts of the row shorter, or {ELSEWHERE}, or {WIDER}"
+            assert (error.code, error.hint) == ("row-too-wide", hint)
     pages = [re.findall(r"fits on sheet ([\d.]+)\. ", f.problem)[0] for f in errors]
     assert pages == no_room(name, way, size, layout), errors
     failed = {int(page.split(".")[0]) for page in pages}
@@ -181,10 +187,8 @@ def test_a_figure_that_is_too_tall_for_the_paper_is_a_warning() -> None:
     built, a4 = ferrule.build(_record(drawings.card(14))), on(PRESETS["us"], "A4", "landscape")
     found = package(built, sized(a4, height=330))
     told = [f for f in found.findings if f.code == "page-crowded"]
-    # The figure of the 14 outputs is on each page of sheet 2. That of the other four is on sheet 3.
-    assert [f.problem.split(", ")[0] for f in told] == [
-        f"on page {page.label}" for page in found.pages if page.number == 2
-    ]
+    # Sheets 2 and 3 both list K1.
+    assert [f.problem.split(", ")[0] for f in told] == ["on page 2", "on page 3"]
     for each in told:
         assert each.level == "warning"
         assert "the figure of K1 is too tall for the sheet" in each.problem
@@ -195,7 +199,7 @@ def test_a_figure_that_is_too_tall_for_the_paper_is_a_warning() -> None:
 
 
 def test_a_figure_that_is_too_wide_for_the_paper_is_a_warning() -> None:
-    """The figure stands on the column of the line numbers."""
+    """The figure reaches past the right edge of the sheet."""
     text = drawings.cards(range(1, 2), description="long word " * 14)
     (told,) = drawn(text, on(PRESETS["us"], "A4", "portrait")).findings
     assert told.code == "page-crowded"
@@ -207,12 +211,17 @@ def test_a_figure_that_is_too_wide_for_the_paper_is_a_warning() -> None:
 def test_too_many_figures_on_a_sheet_are_one_warning() -> None:
     """Each remedy of the hint clears the warning: another sheet, and a wider one."""
     style, every = on(PRESETS["us"], "A4", "portrait"), drawings.cards(range(1, 25))
-    (told,) = drawn(every, style).findings
-    assert told.code == "page-crowded"
-    assert "there are too many figures, so there is no room for K17, K18" in told.problem
+    # With a row beside them, the figures of the sheet have one page.
+    row = "    with power(P, ret=N): load(PL1)\n"
+    beside = every.replace("with Sheet(", '    PL1 = PilotLight("PL1")\nwith Sheet(')
+    beside = beside.replace("]): ...\n", "]):\n" + row)
+    (told,) = (f for f in drawn(beside, style).findings if "too many figures" in f.problem)
+    assert (told.code, told.level) == ("page-crowded", "warning")
+    assert "so there is no room for K17, K18" in told.problem
     assert told.hint == f"{FEWER}. The page draws either way"
-    assert drawn(drawings.cards(range(1, 13), range(13, 25)), style).findings == ()
-    assert drawn(every, STYLE).findings == ()
+    # Without the row, they go on in more columns and on more pages.
+    assert drawn(every, style).findings == ()
+    assert len(drawn(every, style).pages) > 1
 
 
 @pytest.mark.parametrize("way", UPRIGHT)
@@ -220,16 +229,24 @@ def test_the_hint_for_a_row_that_does_not_fit_beside_the_figures_works(way: str)
     """The row is one contact and one coil, so no hint says to split it."""
     built = built_of("tumbler")
     found = package(built, on(WAYS[way], "A4", "portrait")).findings
-    assert {f.hint for f in found if f.level == "error"} == {WIDER}
+    assert {f.hint for f in found if f.level == "error"} == {f"{ELSEWHERE}, or {WIDER}"}
     wider = package(built, on(WAYS[way], "A4", "landscape")).findings
     assert not [f for f in wider if f.level == "error"]
+    text = EXAMPLES["tumbler"].read_text("utf-8")
+    assert text.count(", show=[PLC1]") == 1
+    moved = text.replace(", show=[PLC1]", "") + 'with Sheet("PLC", show=[PLC1]): ...\n'
+    apart = package(
+        ferrule.build(ferrule.record(EXAMPLES["tumbler"], source=moved)),
+        on(WAYS[way], "A4", "portrait"),
+    )
+    assert not [f for f in apart.findings if f.level == "error"]
 
 
 @pytest.mark.parametrize("layout", LAYOUTS.values())
 @pytest.mark.parametrize("size", SIZES)
 @pytest.mark.parametrize("way", ["us", "iec"])
 def test_a_block_with_many_outputs_draws_on_each_paper(way: str, size: str, layout: Layout) -> None:
-    """Each page draws the figure of the block, and each box names only the one on its page (#543)."""
+    """The figure of the block is on the first page, and each box names it (#543)."""
     found = drawn(drawings.outputs(20), on(WAYS[way], size, layout))
     assert not [f for f in found.findings if f.level == "error" or f.code == "page-crowded"]
     # Each page but the last holds two rows or more.
@@ -237,7 +254,7 @@ def test_a_block_with_many_outputs_draws_on_each_paper(way: str, size: str, layo
     for page in found.pages:
         texts = [entry.text for entry in page.placed.entries if entry.mark == "figure"]
         assert texts and all(cites(text) == [text] for text in texts)
-        assert {text[1:].split("-")[0] for text in texts} == {page.label}
+        assert {text[1:].split("-")[0] for text in texts} == {"2"}
 
 
 @pytest.mark.parametrize(
@@ -267,7 +284,9 @@ def test_the_hint_for_a_row_beside_a_wide_figure_works() -> None:
     found = drawn(text, on(WAYS["iec-level"], "letter", "landscape")).findings
     wide = [f for f in found if f.code == "row-too-wide"]
     assert {f.level for f in wide} == {"error", "info"}
-    assert {f.hint for f in wide} == {f"make the texts of the row shorter, or {WIDER}"}
+    # A sheet breaks its columns at one place on every page, so the infos are about the other rows.
+    errors = {f.hint for f in wide if f.level == "error"}
+    assert errors == {f"make the texts of the row shorter, or {ELSEWHERE}, or {WIDER}"}
     assert drawn(text, WAYS["iec-level"]).findings == ()
 
 

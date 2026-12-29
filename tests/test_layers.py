@@ -69,7 +69,8 @@ RECORDER = {
 # knows no page. The figures module places the figure of each device drawn as a block. It
 # reads the built project. It measures text with the fonts module, it takes the types of a box
 # and of a text role from the scene, its sizes from the style, the place of a wire's mark from
-# the labels and the form of a reference from the xref module. It puts the stubs and the jumpers
+# the labels and the form of a reference from the xref module. It lays the figures out in the
+# room of the frame, in the columns of the shown module. It puts the stubs and the jumpers
 # of a page's figures on a board. The under module reads the rating and the positions of a
 # selector switch that a part prints with its symbol. It imports quantities for the rating, and
 # positions for the type of the positions. The ladder sheet returns a page that the grid draws. The scene
@@ -137,7 +138,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "board": set(),
     "frame": {"fonts", "scene", "style", "xref"},
     "rows": {"scene", "style"},
-    "shown": {"fonts", "rows", "scene", "style"},
+    "shown": {"fonts", "frame", "rows", "scene", "style"},
     "cableends": {"ends"},
     "cablesheet": {
         "built",
@@ -167,7 +168,18 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "tomlkeys": set(),
     "settings": {"colors", "data", "style", "tomlkeys"},
     "config": {"carets", "colors", "data", "findings", "settings", "style", "tomlkeys"},
-    "figures": {"board", "built", "fonts", "labels", "scene", "style", "symbols", "xref"},
+    "figures": {
+        "board",
+        "built",
+        "fonts",
+        "frame",
+        "labels",
+        "scene",
+        "shown",
+        "style",
+        "symbols",
+        "xref",
+    },
     "under": {"built", "positions", "quantities", "style", "symbols"},
     "xref": {"built", "fonts", "scene", "style"},
     "ladder": {"built", "grid", "scene", "style"},
@@ -176,7 +188,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.pen": {"grid"},
     "grid.screws": {"boxes", "built"},
     "grid.branches": {"boxes", "built", "grid"},
-    "grid.boxed": {"built", "grid"},
+    "grid.boxed": {"built", "grid", "project"},
     "grid.stamp": {"built", "grid"},
     "grid.claims": {"boxes", "built", "grid"},
     "grid.grounds": {"built"},
@@ -375,6 +387,7 @@ GRID = {
         "ferrule.grid.started",
         "ferrule.grid.uses",
         "ferrule.ids",
+        "ferrule.project",
     },
     "grid.compose": {
         "ferrule.boxes",

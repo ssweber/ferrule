@@ -167,7 +167,7 @@ with Sheet("AC Power"):
 with Sheet("DC & TB Blocks", show=[TB1, TB2, TB3]):
     with power(DC_24V, DC_0V):              feed((TB2.P, TB2.N))
 
-with Sheet("PLC Inputs"):
+with Sheet("PLC Inputs", show=[PLC1]):
     with power(TB2.P):
         with wire(cbl1[1], FU1("20")):                   # one fuse, two field switches
             with wire(LS1("1"), cbl1[3]):   sense(PLC1.x[1])
@@ -177,7 +177,7 @@ with Sheet("PLC Inputs"):
         with wire(C1.aux("5")):             sense(PLC1.x[5])    # RotateFB
         with wire(C2.aux("6")):             sense(PLC1.x[6])    # BlowerFB
 
-with Sheet("PLC Outputs"):
+with Sheet("PLC Outputs", show=[R5_8]):
     with power(TB2.P):
         with wire(PLC1.y[1]("9")):          load(R5)
         with wire(PLC1.y[2]("10")):         load(R6)

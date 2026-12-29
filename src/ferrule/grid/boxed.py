@@ -7,6 +7,11 @@ A device that its type draws as a block, such as a power supply with a row at
 its output, keeps all its pins. Any other device has only the pins where a
 wire ends, on one face of a small box.
 
+The figure of a block stands on each sheet whose `show=` lists the device. The
+returned build has one more sheet, "Devices", after the others. Its `show`
+lists each block that no `show=` lists, in the order of the tags. When there is
+no such block, the build has no such sheet.
+
 Sensors on one field box can share a lead of its cable, such as the 24 V lead.
 The build then has one wire for the lead, and it names the pin of only one
 sensor. The box of each sensor has its own pin for that wire
@@ -33,12 +38,6 @@ cut shows which texts those are, so `ferrule.grid.page` calls it after a cut.
 arrow has to draw it. It puts the wire on the sheet of its arrow, or on no
 sheet when it has none. The check of a sheet (`ferrule.grid.nets`) then asks
 only for the wires of its arrows, and `undrawn_ends()` asks for each arrow.
-
-The figure stands on the sheet whose `show=` lists the device, or else on the
-first page with an arrow to it or with the number of its output
-(`ferrule.figures`). A supply whose outputs only have names of rails goes on
-the first sheet with a row at one of them. Any other device goes on the last
-sheet that has rows.
 """
 
 from __future__ import annotations
@@ -56,6 +55,7 @@ from ferrule.built import (
     BuiltPower,
     BuiltProject,
     BuiltRow,
+    BuiltSheet,
     BuiltWire,
     odd_returns,
     row_refs,
@@ -66,6 +66,7 @@ from ferrule.grid.screws import dashed, pins
 from ferrule.grid.started import started
 from ferrule.grid.uses import Crossed, CrossedSheet, PinArrow, RowArrow, Uses
 from ferrule.ids import NodeId, PinId, WireId, tag_of
+from ferrule.project import name_order
 
 _Body = BuiltPower | BuiltRow | BuiltEnd
 _Row = tuple[BuiltPower | BuiltRow, set[NodeId | None], set[NodeId]]
@@ -73,7 +74,7 @@ _Row = tuple[BuiltPower | BuiltRow, set[NodeId | None], set[NodeId]]
 
 
 def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[WireId, bool]]:
-    """Return *built* with a figure for each wired device that no row draws, and what draws its wires.
+    """Return *built* with a figure for each wired device that no row draws and the sheet "Devices", and what draws its wires.
 
     The second value holds the text at the stub of each pin of a figure that a
     `.pin()` joins to a pin or a terminal, such as "LS1-14 / 1". The number is
@@ -106,7 +107,7 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
         if isinstance(pin, PinId) and pin.tag in free and wire.point is not None
     ]
     alone = {pin.tag for pin, _, wire, _ in ends if wire.sheet is None}
-    figured = alone | {d.tag for d in built.devices if d.drawn_as and d.sheet is not None}
+    figured = alone | {d.tag for d in built.devices if d.drawn_as}
     # A `.pin()` that grounds an output of a device in a row. Its wire is on the point of the
     # earth, and not on the output's, so the name of the output's point doesn't show it.
     grounded = [
@@ -120,8 +121,6 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
     # What each pin goes to: the point of each wire, with the far pin, or None for a rail.
     goes: dict[NodeId, list[tuple[NodeId, NodeId | None]]] = {}
     printed: dict[WireId, bool] = {}
-    if not (alone or grounded) or not built.sheets:
-        return built, {}, printed
     names = {point.id: point.name or str(point.id) for point in built.points}
     rails = {point.id for point in built.points if point.rails}
     earths = {rail.name for rail in built.rails if rail.earth}
@@ -130,19 +129,15 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
     rank = {pin: i for i, pin in enumerate(owns)}
     ends = [*(end for end in ends if end[0].tag in alone), *grounded]
     ends.sort(key=lambda end: (rank.get(end[0], len(rank)), end[0]))
-    wires = {wire.id: wire for wire in built.wires}
+    moved: dict[WireId, BuiltWire] = {}
     # The blocks of the arrows, by the `id()` of the row or the block, and True for those in it.
     arrows: dict[tuple[int, bool], list[BuiltPower]] = {}
-    placed = {tag for sheet in built.sheets for tag in sheet.show}
-    # The first sheet with a row that starts at a pin of each device.
-    homes: dict[str, int] = {}
     boxes: dict[str, dict[str, NodeId | None]] = {}
     for pin, far, wire, point in ends:
         # The wire that grounds an output is on the point of the earth, and not on the output's.
         own = owns.get(pin) or point
         boxes.setdefault(pin.tag, {})[pin.pin] = own
         if wire.sheet is not None:
-            homes.setdefault(pin.tag, wire.sheet)
             continue
         # The row on the point that names the far end, also in a row inside it, comes first.
         on = (row for row in rows if point in row[2])
@@ -153,7 +148,7 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
         printed[wire.id] = by_figure
         sheet = None if near is None or by_figure else near[0]
         places = (tuple(replace(place, sheet=sheet) for place in end) for end in wire.places)
-        wires[wire.id] = replace(wire, places=tuple(places))
+        moved[wire.id] = replace(wire, places=tuple(places))
         if tag is None and own == point:
             continue
         # The figure of a drive in a row names the pin too, because no row has the point. It
@@ -164,34 +159,28 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
             goes.setdefault(far, []).append((point, pin))
         if tag is None or near is None or by_figure:
             continue
-        placed.add(pin.tag)
         name = PinArrow(dashed(pin), (point,), -len(printed), pin=pin)
         block = _arrow(name, (BuiltPinAt(far, point),), wire)
         arrows.setdefault(_beside(near[1], far), []).append(block)
 
-    last = [sheet for sheet in built.sheets if sheet.blocks or sheet is built.sheets[0]][-1]
-    left = [device.tag for device in built.devices if device.tag in alone - placed]
     new = replace(
         built,
-        wires=list(wires.values()),
+        # Two bars of a strip with a marking twice have one id, so each wire stays in the list.
+        wires=[moved.get(wire.id, wire) for wire in built.wires],
         devices=[
             replace(device, drawn_as="block", sides={}, points=boxes[device.tag])
             if device.tag in alone and device.drawn_as is None
             else device
             for device in built.devices
         ],
-        sheets=[
-            replace(
-                sheet,
-                blocks=_added(sheet.blocks, arrows),
-                show=(
-                    *sheet.show,
-                    *(tag for tag in left if homes.get(tag, last.number) == sheet.number),
-                ),
-            )
-            for sheet in built.sheets
-        ],
+        sheets=[replace(each, blocks=_added(each.blocks, arrows)) for each in built.sheets],
     )
+    shown = {tag for sheet in built.sheets for tag in sheet.show}
+    left = {device.tag for device in new.devices if device.drawn_as} - shown
+    if left:
+        number = max((sheet.number for sheet in built.sheets), default=1) + 1
+        show = tuple(sorted(left, key=name_order))
+        new.sheets.append(BuiltSheet(number, "derived", "Devices", show, (), built.file or "", 0))
     return new, {end: _goes_to(wires, names) for end, wires in goes.items()}, printed
 
 
@@ -288,10 +277,9 @@ def _undrawn(built: BuiltProject) -> set[str]:
     names the pin and doesn't draw the device. A row through the window of a
     current transformer draws it. A pre-made cable is no such
     device. Nor is what the cables of a drawn device plug into, because the
-    line of the device draws both. A block with no sheet has a `block-sheet`
-    warning, which asks the user to pick one.
+    line of the device draws both.
     """
-    drawn = {d.tag for d in built.devices if d.premade or (d.drawn_as and d.sheet is None)}
+    drawn = {d.tag for d in built.devices if d.premade}
     switched = odd_returns(built)
     for sheet in built.sheets:
         drawn |= {window.device for _, window in windows_of(sheet)}

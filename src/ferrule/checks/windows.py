@@ -29,8 +29,7 @@ def unconnected_windows(model: Model) -> list[Finding]:
     project, windows = model.project, model.collected.windows
     named = {(id(el.device), el.part) for el in windows}
     spare = {id(d.device) for d in project.spare_decls if not d.what}
-    left_out = project.left_out
-    reported = {id(rec) for rec in [*project.named, *left_out.devices, *left_out.entries]}
+    reported = {id(rec) for rec in [*project.named, *project.left_out.devices]}
     found = [
         finding(
             "unconnected-window",

@@ -824,7 +824,7 @@ def test_a_page_ends_when_two_outputs_of_a_plc_can_not_stand_in_one_column(
         return walk(self)
 
     monkeypatch.setattr(compose._Composer, "compose", counted)
-    (page,) = package(built, WAYS[way]).pages
+    page = package(built, WAYS[way]).pages[0]
     drawn = {glyph.part: glyph.column for glyph in page.placed.grid.glyphs if glyph.part}
     assert drawn["y[1]"] < drawn["y[5]"]
 

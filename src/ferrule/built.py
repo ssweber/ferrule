@@ -1093,13 +1093,8 @@ class BuiltDevice:
     `description` is None when the declaration gives none, or gives one
     that is not text. A finding reports the second case.
 
-    `drawn_as` is "block" when the type draws the device as one block with
-    every terminal, and None otherwise. `sheet` is the number of the sheet
-    that draws a block: the first sheet whose `show=` lists it, else the
-    first sheet, in source order, whose rows name one of the device's parts
-    or pins, else the first sheet whose `show=` lists one of its groups.
-    It is None for a
-    device that is not a block, and for a block that none of them places.
+    `drawn_as` is "block" when the type draws the device as one box with
+    every terminal, and None otherwise.
 
     `sides` maps "north", "south", "east" and "west" to the names of the
     terminals on that face of the block's figure, in their order along the
@@ -1154,6 +1149,8 @@ class BuiltDevice:
     BU of a 3-wire sensor. A row through one of its parts lands them on the
     row's `ret=`, and the sheet draws them as a stub.
 
+    `declared_at` is the line of its declaration.
+
     `fitted` lists the devices declared with no tag that take this
     device's tag, such as the four relays in an RS4N-DE.
     Each has this device's tag, and `BuiltProject.devices` leaves them
@@ -1193,7 +1190,6 @@ class BuiltDevice:
     points: dict[str, NodeId | None]
     values: tuple[Value, ...] = ()
     drawn_as: Literal["block"] | None = None
-    sheet: int | None = None
     leads: dict[str, str | None] = field(default_factory=dict)
     pinned: tuple[BuiltPin, ...] = ()
     numbers: dict[str, str] = field(default_factory=dict)
@@ -1204,6 +1200,7 @@ class BuiltDevice:
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
     returns: tuple[str, ...] = ()
+    declared_at: Where | None = None
     fitted: tuple[BuiltDevice, ...] = ()
     included_with: str | None = None
     settings: dict[str, str] = field(default_factory=dict)

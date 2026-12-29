@@ -349,20 +349,19 @@ def codes_of(tmp_path: Path, module: str, pins: str = "", rows: str = "") -> lis
 
 
 UNKNOWN = ("unknown-part", "RS4N_DE has no part 'coyl'")
-NOWHERE = ("block-sheet", "no row names K1-4 and no show= lists it")
 
 
 @pytest.mark.parametrize(
     ("pins", "rows", "codes"),
     [
-        ('H1.pin("X1", P).pin("X2", N)\nm.pin("1", m.coyl)\n', "", [NOWHERE, UNKNOWN]),
-        ('H1.pin("X1", m.coyl).pin("X2", N)\nm.pin("1", N)\n', "", [NOWHERE, UNKNOWN]),
+        ('H1.pin("X1", P).pin("X2", N)\nm.pin("1", m.coyl)\n', "", [UNKNOWN]),
+        ('H1.pin("X1", m.coyl).pin("X2", N)\nm.pin("1", N)\n', "", [UNKNOWN]),
         ('H1.pin("X1", P).pin("X2", N)\nm.pin("1", N)\n', "        load(m.coyl)\n", [UNKNOWN]),
-        ('H1.pin("X1", P).pin("X2", N)\nm.pin("1", N)\n', "", [NOWHERE]),
+        ('H1.pin("X1", P).pin("X2", N)\nm.pin("1", N)\n', "", []),
     ],
     ids=["its own .pin()", "the .pin() of another device", "a row", "no typo"],
 )
-def test_a_typo_in_a_pin_does_not_put_the_block_on_a_sheet(
+def test_a_typo_in_a_pin_is_the_only_finding_about_the_block(
     tmp_path: Path, pins: str, rows: str, codes: list[tuple[str, str]]
 ) -> None:
     module = 'pin("2..4", N).spare("5..8", "ch[1..4]")'

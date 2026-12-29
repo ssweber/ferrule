@@ -1472,27 +1472,11 @@ class SheetBlock:
 
     title: str | None
     number: int | None
-    show: list[Strip | Cable | DeviceRec | ShownGroup]
+    show: list[Strip | Cable | DeviceRec]
     where: Where
     seq: int
     marks: dict[str, Frame]
     body: list[PowerBlock] = field(default_factory=list)
-
-
-@dataclass(frozen=True, eq=False)
-class ShownGroup:
-    """A terminal group of a block in a sheet's `show=`, such as `PLC1.outputs`.
-
-    `rec` is the device, and `group` is the name of the `Group` in its type.
-    """
-
-    rec: DeviceRec
-    group: str
-
-    @property
-    def tag(self) -> str:
-        """The group as `show=` writes it, with the device's tag: "PLC1.outputs"."""
-        return f"{self.rec.tag}.{self.group}"
 
 
 @dataclass(eq=False)
@@ -1583,13 +1567,8 @@ class LeftOut:
       findings about them as about `pins`. But such a pin does not show that
       its device is wired. So the other contacts of a device that nothing
       wires keep their `unconnected-pin`;
-    - `devices`: each counts as used, as mounted and as placed on a sheet, so
-      no `device-unused`, `contacts-unused`, `untagged` or `block-sheet`
-      names it;
-    - `entries`: the devices that a left-out `.pin()` or `.spare()` names, as
-      the device of the call or as a target. Each hides what one of
-      `devices` does, but not `block-sheet`, because such an entry never puts
-      a block on a sheet;
+    - `devices`: each counts as used and as mounted, so no `device-unused`,
+      `contacts-unused` or `untagged` names it;
     - `points`: each counts as used, and the build counts its wire's end as
       connected, so no `unused-point` or `unconnected-pin` names it.
     """
@@ -1598,7 +1577,6 @@ class LeftOut:
     named: list[tuple[DeviceRec, str]] = field(default_factory=list)
     apart: list[tuple[DeviceRec, str]] = field(default_factory=list)
     devices: list[DeviceRec] = field(default_factory=list)
-    entries: list[DeviceRec] = field(default_factory=list)
     points: list[Point] = field(default_factory=list)
 
 
@@ -1708,7 +1686,6 @@ class RecordedProject:
         pins: Sequence[tuple[DeviceRec, str]] = (),
         devices: Sequence[DeviceRec] = (),
         points: Sequence[Point] = (),
-        entries: Sequence[DeviceRec] = (),
         named: Sequence[tuple[DeviceRec, str]] = (),
     ) -> None:
         """Add what a statement that a finding left out names to `left_out`.
@@ -1720,7 +1697,6 @@ class RecordedProject:
         self.left_out.named += named
         self.left_out.devices += devices
         self.left_out.points += points
-        self.left_out.entries += entries
 
     def use(self, rec: DeviceRec, at: Where, how: str) -> None:
         """Record a use of *rec* at *at*, by a row of the verb *how*, `.pin()` or `.spare()`.

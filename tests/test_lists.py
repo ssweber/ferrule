@@ -808,24 +808,25 @@ def test_tumbler_wires_keep_their_sheet_and_a_declared_wire_gets_the_page_that_d
     changed = {(a.start, a.end): b.page for a, b in zip(plain, paged, strict=True) if a != b}
     assert all(a.page == "" for a in plain if (a.start, a.end) in changed)
     assert changed == {
-        ("PE", "PWS1:PE"): "2",
+        # PWS1 is on the sheet "Devices".
+        ("PE", "PWS1:PE"): "11",
         ("PE", "MTR1:E"): "2",
         ("PE", "MTR2:E"): "2",
         # C1 and C2 stand by the inputs, and C0 and V2 by the outputs.
         ("TB2:9", "ZL1:C1"): "4",
         ("TB2:10", "ZL1:C2"): "4",
         ("TB2:8", "ZL1:C0"): "5",
-        ("0vdc", "PLC1:0V"): "5",
+        ("0vdc", "PLC1:0V"): "4",
         ("TB2:4", "ZL1:V2"): "5",
-        ("24vdc", "PLC1:24vdc"): "5",
-        ("PE", "PLC1:GRD"): "5",
+        ("24vdc", "PLC1:24vdc"): "4",
+        ("PE", "PLC1:GRD"): "4",
         ("TB2:9", "R5-8:1"): "5",
         ("TB2:8", "LS4:BU"): "4",
         ("cbl1:2", "R3:A2"): "9",
     }
 
 
-# Sheet 2 has the names of both rails, and only sheet 3 has the figure of PLC1.
+# Sheet 2 has the names of both rails, and the sheet "Devices", 5, has the figure of PLC1.
 SUPPLY_ELSEWHERE = """\
 from ferrule import *
 from ferrule.hardware.automationdirect import C0_10DD2E_D
@@ -850,7 +851,8 @@ def test_a_pinned_wire_lists_the_page_that_draws_its_pin(tmp_path: Path) -> None
     built = build_text(tmp_path, SUPPLY_ELSEWHERE, "panel.py")[1]
     pages = {row.end: row.page for row in wire_list(built, package(built))}
     pins = ("C1", "C2", "C0", "0V", "V1", "V2", "24vdc", "GRD")
-    assert {pin: pages[f"PLC1:{pin}"] for pin in pins} == dict.fromkeys(pins, "3")
+    # A row of sheet 3 draws V1, the common of the output Y1.
+    assert {pin: pages[f"PLC1:{pin}"] for pin in pins} == dict.fromkeys(pins, "5") | {"V1": "3"}
     # No figure draws R1, so the page of its wire is the one whose row draws the pin.
     assert pages["R1:A2"] == "4"
 

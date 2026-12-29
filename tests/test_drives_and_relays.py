@@ -96,7 +96,8 @@ def test_drive_starter_and_relays_on_power_and_control_sheets(tmp_path: Path) ->
     for preset in ("us", "iec"):
         pages = package(built, PRESETS[preset])
         assert not pages.findings
-        assert {page.number for page in pages.pages} == {2, 3}
+        # No show= lists the drive and the relays, so their figures are on the sheet "Devices".
+        assert {page.number for page in pages.pages} == {2, 3, 4}
 
 
 # Each contact here feeds a horn of its own.
@@ -144,4 +145,5 @@ def test_the_other_contacts_on_rows(tmp_path: Path) -> None:
     for preset in ("us", "iec"):
         pages = package(built, PRESETS[preset])
         assert not pages.findings
-        assert {page.number for page in pages.pages} == {2, 3}
+        # No show= lists the three relays, so their figures are on the sheet "Devices".
+        assert {page.number for page in pages.pages} == {2, 3, 4}

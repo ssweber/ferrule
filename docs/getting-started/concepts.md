@@ -458,9 +458,23 @@ with Sheet("Cables", show=[W1]): ...
 
 ![The Cables sheet, with the four cores of W1. Each runs through the oval from the terminal in the panel to the motor](../images/concepts-cable.svg)
 
-`show=` draws a cable with a line for each core, in the order of the cable. The first location of `ends=` is on the left. A core with no wire says "spare", with the note of `W1.spare("GY", note="cut")` if there is one. An end of a core that has no wire says "no wire". Where the drawing doesn't settle which end of the cable a wire is at, its name says "(side not known)". This can happen when its far end is a rail that you declare outside every `with` block of a location, or a part in a third location. A row settles it when it wires the other end of the core to a part with a known side. One `show=` can list strips and cables together.
+`show=` draws a cable with a line for each core, in the order of the cable. The first location of `ends=` is on the left. A core with no wire says "spare", with the note of `W1.spare("GY", note="cut")` if there is one. An end of a core that has no wire says "no wire". Where the drawing doesn't settle which end of the cable a wire is at, its name says "(side not known)". This can happen when its far end is a rail that you declare outside every `with` block of a location, or a part in a third location. A row settles it when it wires the other end of the core to a part with a known side. One `show=` can list devices, strips and cables together. The boxes of the devices come first.
 
 When the cores have numbers and colors, list the colors in the same order: `Cable("W2", cores=4, colors=["BK", "WH", "RD", "GN"], ends=(panel, machine))`. The pages print a core as "1 BK", and the wire list has its color.
+
+## The box of a device
+
+```python
+with Sheet("Controller", show=[plc]): ...
+```
+
+![The Controller sheet, with the box of the PLC. Each terminal has its wire number and the place of its row](../images/concepts-device.svg)
+
+`show=` draws a PLC, a drive or any other device with many terminals as a box. The box has every terminal of the device, in the order of the module. Beside a terminal stand the number of its wire and the place of the row that uses it, or "spare" when `.spare()` leaves it open.
+
+On a sheet that has rows too, the box stands right of the rows and takes some of their width. Several sheets can list one device, and each of them draws the whole box.
+
+ferrule draws each box that no `show=` lists on a sheet named "Devices", which it adds after your last sheet. A device that only `.pin()` wires, and that no row draws, has a small box with its wired pins. You can list it in `show=` too.
 
 ## The names of a device
 

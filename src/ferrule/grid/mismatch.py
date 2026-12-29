@@ -161,7 +161,7 @@ def _numbered(built: BuiltProject) -> set[WireId]:
     number of the point at their minus, so no line has to join the two. The
     other end may be a terminal, because the terminal list has the wire.
     """
-    figured = {d.tag for d in built.devices if d.drawn_as == "block" and d.sheet is not None}
+    figured = {d.tag for d in built.devices if d.drawn_as == "block"}
     outputs = {pin for pin in source_pins(built) if pin.tag in figured}
     return {
         wire.id

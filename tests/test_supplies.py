@@ -760,9 +760,9 @@ def test_a_load_with_the_lines_that_it_needs_has_no_finding(
     tmp_path: Path, name: str, between: str
 ) -> None:
     _, built = build_text(tmp_path, on_lines(between, *RIGHT[name]), "panel.py")
-    # Two contactors on one motor have a warning, and a device that no row names has one too.
+    # Two contactors on one motor have a warning.
     # The star point of a motor whose type pairs no leads has an error.
-    others = {"contactors-both-on", "not-fed", "block-sheet"}
+    others = {"contactors-both-on", "not-fed"}
     assert {code for code, *_ in wrong(built)} <= others
 
 

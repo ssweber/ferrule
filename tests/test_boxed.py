@@ -2,17 +2,19 @@
 
 `ferrule.grid.boxed` gives each such device a figure with its wired pins.
 The line of the row that a pin is wired to ends at an arrow such as "R3-A1".
+The figure of each device that no `show=` lists is on the sheet "Devices".
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from itertools import permutations
 from pathlib import Path
 
 import page_checks
 import pytest
 from crossed import cross
-from test_build import build_text
+from test_build import build_all, build_text
 from test_shapes import PLC1_PINS, spare
 from texts import without_ratings
 from ways import WAYS
@@ -20,7 +22,7 @@ from ways import WAYS
 from ferrule.grid.page import Package, package
 from ferrule.grid.screws import dashed
 from ferrule.ids import PinId, tag_of
-from ferrule.style import Style
+from ferrule.style import PAPERS, Style
 
 HEAD = """from ferrule import *
 from ferrule.hardware.generic import *
@@ -94,41 +96,41 @@ with Sheet("S"):
         with wire(LS1): load(R1)
 """
 
-# Each case is a drawing, the arrows of each page, and the texts of each figure of each page. The
+# Each case is a drawing, the arrows of each sheet that it writes, and the texts of each figure. The
 # texts are each pin with what it goes to, then the tag, then the description.
-CASES: dict[str, tuple[str, list[list[str]], list[list[str]]]] = {
+CASES: dict[str, tuple[str, list[list[str]], list[str]]] = {
     "issue 196": (
         f"{HEAD}    {R3}\n{ROWS}" + 'R3.pin("A1", X).pin("A2", N)\n',
         [["R3-A1"]],
-        [["A1 LS1-14 / 1 A2 N R3 Run signal"]],
+        ["A1 LS1-14 / 1 A2 N R3 Run signal"],
     ),
     "a lamp on two rails": (
         f"{HEAD}    {LT1}\n{TWO % ''}" + 'LT1.pin("X1", P).pin("X2", N)\n',
         [[], []],
-        [[], ["X1 P X2 N LT1 Power on"]],
+        ["X1 P X2 N LT1 Power on"],
     ),
     "two devices on one sheet": (
         f"{HEAD}    {R3}\n    {LT1}\n{ROWS}"
         'R3.pin("A1", X).pin("A2", N)\nLT1.pin("X1", X).pin("X2", N)\n',
         [["LT1-X1", "R3-A1"]],
-        [["A1 LS1-14 / 1 A2 N R3 Run signal", "X1 LS1-14 / 1 X2 N LT1 Power on"]],
+        ["A1 LS1-14 / 1 A2 N R3 Run signal", "X1 LS1-14 / 1 X2 N LT1 Power on"],
     ),
     "a device wired to rows of two sheets": (
         f"{HEAD}    {R3}\n{TWO % ''}" + 'R3.pin("A1", X).pin("A2", Y)\n',
         [["R3-A1"], ["R3-A2"]],
-        [["A1 LS1-14 / 1 A2 LS2-14 / 2 R3 Run signal"], []],
+        ["A1 LS1-14 / 1 A2 LS2-14 / 2 R3 Run signal"],
     ),
     "a device that show= moves": (
         f"{HEAD}    {R3}\n    {LT1}\n{TWO % ', show=[R3]'}"
         'R3.pin("A1", X).pin("A2", N)\nLT1.pin("X1", X).pin("X2", N)\n',
         [["LT1-X1", "R3-A1"], []],
-        [["X1 LS1-14 / 1 X2 N LT1 Power on"], ["A1 LS1-14 / 1 A2 N R3 Run signal"]],
+        ["A1 LS1-14 / 1 A2 N R3 Run signal", "X1 LS1-14 / 1 X2 N LT1 Power on"],
     ),
     "a device wired to another one that no row draws": (
         f"{HEAD}    {R3}\n    {LT1}\n{TWO % ''}"
         'R3.pin("A1", X).pin("A2", N)\nLT1.pin("X1", R3["A1"]).pin("X2", N)\n',
         [["R3-A1"], []],
-        [["A1 LS1-14, LT1-X1 / 1 A2 N R3 Run signal"], ["X1 R3-A1 / 1 X2 N LT1 Power on"]],
+        ["A1 LS1-14, LT1-X1 / 1 A2 N R3 Run signal", "X1 R3-A1 / 1 X2 N LT1 Power on"],
     ),
     "a pin inside a row": (
         f"{HEAD}    {LT1}\n"
@@ -136,7 +138,7 @@ CASES: dict[str, tuple[str, list[list[str]], list[list[str]]]] = {
         'with Sheet("S"):\n    with power(P, ret=N):\n'
         '        with wire(LS1, TB[2], LS2): load(R1)\nLT1.pin("X1", TB[2]).pin("X2", N)\n',
         [["LT1-X1"]],
-        [["X1 TB-2 / 1 X2 N LT1 Power on"]],
+        ["X1 TB-2 / 1 X2 N LT1 Power on"],
     ),
     # LT1 is on the terminal at the end of the line, and R3 on the contact before the terminal.
     "a pin in an Or before a terminal": (
@@ -146,12 +148,12 @@ CASES: dict[str, tuple[str, list[list[str]], list[list[str]]]] = {
         "        with wire(Or(LS1, LS2), TB[1]) as X: load(R1)\n"
         'LT1.pin("X1", X).pin("X2", N)\nR3.pin("A1", LS1["14"]).pin("A2", N)\n',
         [["LT1-X1", "R3-A1"]],
-        [["A1 LS1-14 / 1 A2 N R3 Run signal", "X1 TB-1 / 1 X2 N LT1 Power on"]],
+        ["A1 LS1-14 / 1 A2 N R3 Run signal", "X1 TB-1 / 1 X2 N LT1 Power on"],
     ),
     "a lamp on the pins of a coil": (
         f"{HEAD}    {LT1}\n{ROWS}" + 'LT1.pin("X1", R1["A1"]).pin("X2", R1["A2"])\n',
         [["LT1-X1"]],
-        [["X1 R1-A1 / 1 X2 R1-A2 / N LT1 Power on"]],
+        ["X1 R1-A1 / 1 X2 R1-A2 / N LT1 Power on"],
     ),
     # A block of the other sheet starts from X, so the row has an arrow for X too.
     "a lamp on a terminal behind an arrow": (
@@ -162,23 +164,23 @@ CASES: dict[str, tuple[str, list[list[str]], list[list[str]]]] = {
         'with Sheet("T"):\n    with power(X, ret=N): load(R2)\n'
         'LT1.pin("X1", TB[2]).pin("X2", N)\n',
         [["LT1-X1", "X"], ["X"]],
-        [["X1 TB-2 / 1 X2 N LT1 Power on"], []],
+        ["X1 TB-2 / 1 X2 N LT1 Power on"],
     ),
     # The row uses TB:1, and the wire to LT1 leaves TB:2.
     "a lamp on the name of a row that ends at a bank": (
         BANK % "TB.C" + 'LT1.pin("X1", X).pin("X2", N)\n',
         [["LT1-X1"]],
-        [["X1 TB-2 / 1 X2 N LT1 Power on"]],
+        ["X1 TB-2 / 1 X2 N LT1 Power on"],
     ),
     "a lamp on a bank": (
         BANK % "TB.C" + 'LT1.pin("X1", TB.C).pin("X2", N)\n',
         [["LT1-X1"]],
-        [["X1 TB-2 / 1 X2 N LT1 Power on"]],
+        ["X1 TB-2 / 1 X2 N LT1 Power on"],
     ),
     "a lamp on a bank behind a comb": (
         BANK % "TB.C" + 'LT1.pin("X1", TB.D).pin("X2", N)\n',
         [["LT1-X1"]],
-        [["X1 TB-3 / 1 X2 N LT1 Power on"]],
+        ["X1 TB-3 / 1 X2 N LT1 Power on"],
     ),
     # The arrow stands after the row in the row, because that row names R1.
     "a lamp on a coil behind a terminal": (
@@ -188,7 +190,7 @@ CASES: dict[str, tuple[str, list[list[str]], list[list[str]]]] = {
         "        with wire(LS1):\n            with wire(TB[1]): load(R1)\n"
         'LT1.pin("X1", R1["A1"]).pin("X2", N)\n',
         [["LT1-X1"]],
-        [["X1 R1-A1 / 1 X2 N LT1 Power on"]],
+        ["X1 R1-A1 / 1 X2 N LT1 Power on"],
     ),
     # A row feeds the terminal, and a block with a branch starts at it.
     "a lamp on a terminal between two blocks": (
@@ -199,7 +201,7 @@ CASES: dict[str, tuple[str, list[list[str]], list[list[str]]]] = {
         "    with power(TB[1], ret=N):\n        with wire(Or(LS2, LS3)): load(R1)\n"
         'LT1.pin("X1", TB[1]).pin("X2", N)\n',
         [["LT1-X1"]],
-        [["X1 TB-1 / 1 X2 N LT1 Power on"]],
+        ["X1 TB-1 / 1 X2 N LT1 Power on"],
     ),
     "a lamp on a current transformer": (
         HEAD.replace("P, N", METER, 1) + f"    {LT1}\n"
@@ -208,7 +210,7 @@ CASES: dict[str, tuple[str, list[list[str]], list[list[str]]]] = {
         "    with power(CT1): sense(PM1.current)\n"
         'LT1.pin("X1", CT1["X2"]).pin("X2", N)\n',
         [["LT1-X1"]],
-        [["X1 CT1-X2 / 3 X2 N LT1 Power on"]],
+        ["X1 CT1-X2 / 3 X2 N LT1 Power on"],
     ),
     # The rows start at the outputs of T1, VFD1 and PS1, and no row draws the devices themselves.
     "a lamp on a transformer that only pins feed": (
@@ -218,7 +220,7 @@ CASES: dict[str, tuple[str, list[list[str]], list[list[str]]]] = {
         '    with power(T1["X1"], ret=T1["X2"]): load(R3)\n'
         'LT1.pin("X1", T1["X1"]).pin("X2", T1["X2"])\n',
         [[]],
-        [["H1 L1 H2 L2 X1 LT1-X1 / 2 X2 LT1-X2 / 3 T1", "X1 T1-X1 / 2 X2 T1-X2 / 3 LT1 Power on"]],
+        ["H1 L1 H2 L2 X1 LT1-X1 / 2 X2 LT1-X2 / 3 T1", "X1 T1-X1 / 2 X2 T1-X2 / 3 LT1 Power on"],
     ),
     "a lamp on a drive that only pins feed": (
         f'{THREE}    {LT1}\n    {FED}\nwith Location("Field"): M1 = Motor("M1").pin(Earth, PE)\n'
@@ -226,10 +228,8 @@ CASES: dict[str, tuple[str, list[list[str]], list[list[str]]]] = {
         'LT1.pin("X1", VFD1["U/T1"]).pin("X2", VFD1["V/T2"])\n',
         [[]],
         [
-            [
-                "R/L1 L1 S/L2 L2 T/L3 L3 PE U/T1 LT1-X1 / 2 V/T2 LT1-X2 / 3 W/T3 4 VFD1",
-                "X1 VFD1-U/T1 / 2 X2 VFD1-V/T2 / 3 LT1 Power on",
-            ]
+            "R/L1 L1 S/L2 L2 T/L3 L3 PE U/T1 LT1-X1 / 2 V/T2 LT1-X2 / 3 W/T3 4 VFD1",
+            "X1 VFD1-U/T1 / 2 X2 VFD1-V/T2 / 3 LT1 Power on",
         ],
     ),
     "a lamp on a supply that only pins feed": (
@@ -239,12 +239,7 @@ CASES: dict[str, tuple[str, list[list[str]], list[list[str]]]] = {
         '    with power(PS1["+"], ret=PS1["-"]): load(R3)\n'
         'LT1.pin("X1", PS1["+"]).pin("X2", PS1["-"])\n',
         [[]],
-        [
-            [
-                "L L1 N L2 + LT1-X1 / 2 - LT1-X2 / 3 PE PS1",
-                "X1 PS1-+ / 2 X2 PS1-- / 3 LT1 Power on",
-            ]
-        ],
+        ["L L1 N L2 + LT1-X1 / 2 - LT1-X2 / 3 PE PS1", "X1 PS1-+ / 2 X2 PS1-- / 3 LT1 Power on"],
     ),
     # A row draws VFD1, and no row names its outputs.
     "a motor on the pins of a drive in a row": (
@@ -253,23 +248,21 @@ CASES: dict[str, tuple[str, list[list[str]], list[list[str]]]] = {
         'M1.pin("T1", VFD1["U/T1"]).pin("T2", VFD1["V/T2"]).pin("T3", VFD1["W/T3"])\n',
         [[]],
         [
-            [
-                "R/L1 L1 S/L2 L2 T/L3 L3 PE U/T1 M1-T1 / 2 V/T2 M1-T2 / 3 W/T3 M1-T3 / 4 VFD1",
-                "T1 VFD1-U/T1 / 2 T2 VFD1-V/T2 / 3 T3 VFD1-W/T3 / 4 PE M1",
-            ]
+            "R/L1 L1 S/L2 L2 T/L3 L3 PE U/T1 M1-T1 / 2 V/T2 M1-T2 / 3 W/T3 M1-T3 / 4 VFD1",
+            "T1 VFD1-U/T1 / 2 T2 VFD1-V/T2 / 3 T3 VFD1-W/T3 / 4 PE M1",
         ],
     ),
     "a contact block on a pushbutton": (
         HEAD.replace("import *\nP", "import *\nfrom ferrule.hardware.automationdirect import *\nP")
         + f'    PB1 = Pushbutton("PB1").mount([ECX1040()])\n{ROWS}PB1.pin("13", P).pin("14", X)\n',
         [["PB1-14"]],
-        [["13 P 14 LS1-14 / 1 PB1"]],
+        ["13 P 14 LS1-14 / 1 PB1"],
     ),
     "a relay in a socket with a spare contact": (
         f'{HEAD}    R3 = ControlRelay("R3").mount(RelaySocket()).spare("contact")\n{ROWS}'
         'R3.pin("A1", X).pin("A2", N)\n',
         [["R3-A1"]],
-        [["A1 LS1-14 / 1 A2 N R3"]],
+        ["A1 LS1-14 / 1 A2 N R3"],
     ),
     "a sensor on a cordset": (
         HEAD
@@ -277,7 +270,7 @@ CASES: dict[str, tuple[str, list[list[str]], list[list[str]]]] = {
         + ROWS
         + 'PX1.pin("BN", P).pin("BU", N).pin("BK", X)\n',
         [["PX1-BK"]],
-        [["BN P BU N BK LS1-14 / 1 PX1"]],
+        ["BN P BU N BK LS1-14 / 1 PX1"],
     ),
     "a transformer with a primary on a row": (
         """from ferrule import *
@@ -295,7 +288,7 @@ with Sheet("Control"):
         with wire(LS1): load(R1)
 """,
         [["T1-H1", "T1-H2"], []],
-        [[], ["H1 CB1-2 / 4 H2 CB1-4 / 5 X1 1 X2 3 T1"]],
+        ["H1 CB1-2 / 4 H2 CB1-4 / 5 X1 1 X2 3 T1"],
     ),
     "a supply with a pin on a row": (
         """from ferrule import *
@@ -315,7 +308,7 @@ with Sheet("Control"):
 PS1.pin("L", F1)
 """,
         [["PS1-L"], []],
-        [["L FU1-2 / 2 N N + 24vdc - 0vdc PE PS1"], []],
+        ["L FU1-2 / 2 N N + 24vdc - 0vdc PE PS1"],
     ),
     # The ground of X2 is on the earth rail, and X2 keeps its own name.
     "a grounded transformer on a row": (
@@ -334,7 +327,7 @@ with Sheet("S"):
 T1.pin("H1", A).pin("H2", B)
 """,
         [["T1-H1", "T1-H2"]],
-        [["H1 CB1-2 / 1 H2 CB1-4 / 2 X1 120-H X2 PE T1"]],
+        ["H1 CB1-2 / 1 H2 CB1-4 / 2 X1 120-H X2 PE T1"],
     ),
     "a lamp on a grounded transformer": (
         f'{THREE}    {LT1}\n    R3 = ControlRelay("R3").spare("contact")\n'
@@ -344,10 +337,8 @@ T1.pin("H1", A).pin("H2", B)
         'LT1.pin("X1", T1["X1"]).pin("X2", T1["X2"])\n',
         [[]],
         [
-            [
-                "H1 L1 H2 L2 X1 LT1-X1 / 2 X2 PE, LT1-X2 / 3 T1",
-                "X1 T1-X1 / 2 X2 T1-X2 / 3 LT1 Power on",
-            ]
+            "H1 L1 H2 L2 X1 LT1-X1 / 2 X2 PE, LT1-X2 / 3 T1",
+            "X1 T1-X1 / 2 X2 T1-X2 / 3 LT1 Power on",
         ],
     ),
     "a motor on a drive, with its earth on the drive": (
@@ -356,10 +347,8 @@ T1.pin("H1", A).pin("H2", B)
         'M1.pin("T1", VFD1["U/T1"]).pin("T2", VFD1["V/T2"]).pin("T3", VFD1["W/T3"])\n',
         [[]],
         [
-            [
-                "R/L1 L1 S/L2 L2 T/L3 L3 PE U/T1 M1-T1 / 2 V/T2 M1-T2 / 3 W/T3 M1-T3 / 4 VFD1",
-                "T1 VFD1-U/T1 / 2 T2 VFD1-V/T2 / 3 T3 VFD1-W/T3 / 4 PE VFD1-PE / PE M1",
-            ]
+            "R/L1 L1 S/L2 L2 T/L3 L3 PE U/T1 M1-T1 / 2 V/T2 M1-T2 / 3 W/T3 M1-T3 / 4 VFD1",
+            "T1 VFD1-U/T1 / 2 T2 VFD1-V/T2 / 3 T3 VFD1-W/T3 / 4 PE VFD1-PE / PE M1",
         ],
     ),
     # The rail is on both sides of the terminal, and no page draws R2 as a figure.
@@ -369,13 +358,13 @@ T1.pin("H1", A).pin("H2", B)
         f"{ROWS}        with wire(TB[1]): load(R2)\n"
         'LT1.pin("X1", R2["A1"]).pin("X2", N)\n',
         [[]],
-        [["X1 R2-A1 / P X2 N LT1 Power on"]],
+        ["X1 R2-A1 / P X2 N LT1 Power on"],
     ),
     # Issue 229: the build has one wire for each shared lead, and the box of PX2 left it out.
     "two sensors that share the leads of a field box": (
         BOX,
         [["PX1-BK", "PX1-BN", "PX2-BK", "PX2-BN"]],
-        [["BN FU1-2 / 3 BU N BK LS1-14 / 1 PX1", "BN FU1-2 / 3 BU N BK LS2-14 / 2 PX2"]],
+        ["BN FU1-2 / 3 BU N BK LS1-14 / 1 PX1", "BN FU1-2 / 3 BU N BK LS2-14 / 2 PX2"],
     ),
     # The row draws the wire to the lead BN at PX1, so the box of PX2 gives only its number.
     "a sensor that shares a lead with one in a row": (
@@ -386,10 +375,10 @@ T1.pin("H1", A).pin("H2", B)
         )
         .replace('PX1.pin("BN", F).pin("BU", N).pin("BK", X)\n', ""),
         [["PX2-BK"]],
-        [["BN 3 BU N BK LS2-14 / 1 PX2"]],
+        ["BN 3 BU N BK LS2-14 / 1 PX2"],
     ),
     # Issue 229: a row draws PS1, and neither a page nor a finding had the wire from PE to PS1:-.
-    "a grounded supply in a row": (GROUNDED, [[]], [["L L1 N N + 1 - PE PE PS1"]]),
+    "a grounded supply in a row": (GROUNDED, [[]], ["L L1 N N + 1 - PE PE PS1"]),
     # Issue 229: both marks looked the same.
     "devices on two earth rails": (
         THREE.replace("P, N =", 'IE = Rail.earth("IE")\nP, N =')
@@ -399,10 +388,8 @@ T1.pin("H1", A).pin("H2", B)
         + 'M1.pin("T1", L1).pin("T2", L2).pin("T3", L3)\n',
         [[]],
         [
-            [
-                "R/L1 L1 S/L2 L2 T/L3 L3 PE PE U/T1 spare V/T2 spare W/T3 spare VFD1",
-                "T1 L1 T2 L2 T3 L3 PE IE M1",
-            ]
+            "R/L1 L1 S/L2 L2 T/L3 L3 PE PE U/T1 spare V/T2 spare W/T3 spare VFD1",
+            "T1 L1 T2 L2 T3 L3 PE IE M1",
         ],
     ),
     "a motor whose earth goes to a drive": (
@@ -418,7 +405,7 @@ with Sheet("S"):
     with power(OUT): load(M1)
 """,
         [[]],
-        [["R/L1 L1 S/L2 L2 T/L3 L3 PE M1-PE / PE U/T1 T1 V/T2 T2 W/T3 T3 VFD1"]],
+        ["R/L1 L1 S/L2 L2 T/L3 L3 PE M1-PE / PE U/T1 T1 V/T2 T2 W/T3 T3 VFD1"],
     ),
 }
 
@@ -436,17 +423,23 @@ def _drawn(tmp_path: Path, text: str, style: Style) -> Package:
 @pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
 @pytest.mark.parametrize("case", CASES.values(), ids=CASES)
 def test_a_wired_device_that_no_row_draws_has_a_box(
-    tmp_path: Path, case: tuple[str, list[list[str]], list[list[str]]], style: Style
+    tmp_path: Path, case: tuple[str, list[list[str]], list[str]], style: Style
 ) -> None:
-    """Issue 196: R3 was in the wire list, and no page had it."""
+    """Issue 196: R3 was in the wire list, and no page had it. Issue 647: it is on a page of its own."""
     text, arrows, figures = case
     found = _drawn(tmp_path, text, style)
     glyphs = [page.placed.grid.glyphs for page in found.pages]
-    assert [sorted(g.text for g in each if g.kind == "arrow") for each in glyphs] == arrows
-    assert [
-        sorted(" ".join(each.text for each in figure.texts) for figure in page.figures)
+    assert [sorted(g.text for g in each if g.kind == "arrow") for each in glyphs] == [*arrows, []]
+    assert found.pages[-1].title == "Devices"
+    assert figures == sorted(
+        " ".join(each.text for each in figure.texts)
         for page in found.pages
-    ] == figures
+        for figure in page.figures
+    )
+    shown = {"a device that show= moves": "R3", "devices on two earth rails": "VFD1"}
+    on = {f.device: page.title for page in found.pages for f in page.figures}
+    away = {tag for tag, title in on.items() if title != "Devices"}
+    assert away == {shown[name] for name in shown if CASES[name] is case}
 
 
 @pytest.mark.parametrize("fed", [False, True], ids=["by pins", "by a row"])
@@ -460,23 +453,16 @@ def test_the_earth_stub_of_a_motor_names_the_pin_of_the_drive(
         text = text.replace('.pin("R/L1", L1).pin("S/L2", L2).pin("T/L3", L3)', "").replace(
             'with Sheet("S"):\n', 'with Sheet("S"):\n    with power(L1, L2, L3): load(VFD1)\n'
         )
-    (page,) = _drawn(tmp_path, text, style).pages
+    page = _drawn(tmp_path, text, style).pages[0]
     assert "VFD1-PE" in {each.text for each in page.placed.entries}
 
 
 @pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
-def test_a_box_adds_no_page(tmp_path: Path, style: Style) -> None:
-    """Seven rows leave room beside them for four boxes."""
-    text = (
-        HEAD.replace('with Location("Main"):', 'MAIN = Location("Main")\nwith MAIN:')
-        + '    LS = [LimitSwitch(f"S{i}") for i in range(6)]\n'
-        '    R = [ControlRelay(f"K{i}").spare("contact") for i in range(6)]\n'
-        f"{ROWS}        for i in range(6):\n            with wire(LS[i]): load(R[i])\n"
-        "with MAIN:\n    for i in range(4):\n"
-        '        PilotLight(f"T{i}").pin("X1", X).pin("X2", N)\n'
-    )
-    (page,) = _drawn(tmp_path, text, style).pages
-    assert len(page.figures) == 4
+def test_a_box_on_the_devices_page_moves_no_row(tmp_path: Path, style: Style) -> None:
+    (bare,) = _drawn(tmp_path, HEAD + ROWS, style).pages
+    text = f'{HEAD}    {LT1}\n{ROWS}LT1.pin("X1", P).pin("X2", N)\n'
+    (rows, _) = _drawn(tmp_path, text, style).pages
+    assert [g.box for g in rows.placed.glyphs] == [g.box for g in bare.placed.glyphs]
 
 
 @pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
@@ -486,7 +472,7 @@ def test_an_arrow_hangs_on_the_line_that_feeds_the_loads(tmp_path: Path, style: 
         'R3.pin("A1", X).pin("A2", N)\n'
     )
     text = text.replace(" as X: load(R1)", " as X:\n            load(R1)")
-    (page,) = _drawn(tmp_path, text, style).pages
+    page = _drawn(tmp_path, text, style).pages[0]
     grid = page.placed.grid
     after = min(g.column for g in grid.glyphs if g.device == "LS1")
     loads = min(g.column for g in grid.glyphs if g.device in ("R1", "LT1"))
@@ -512,9 +498,9 @@ with Sheet("S"):
         with wire(PLC1.y[1]) as X: load(R1)
 LT1.pin("X1", X).pin("X2", N)
 """
-    (page,) = _drawn(tmp_path, text, style).pages
+    page, devices = _drawn(tmp_path, text, style).pages
     assert [g.text for g in page.placed.grid.glyphs if g.kind == "arrow"] == ["LT1-X1"]
-    (figure,) = [each for each in page.figures if each.device == "LT1"]
+    figure, _ = devices.figures
     assert "ZL1-Y1 / 1" in {each.text for each in figure.texts}
 
 
@@ -538,7 +524,7 @@ def test_a_wire_with_no_arrow_is_an_info(
 def test_each_wire_of_a_box_is_drawn_or_has_its_info(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    case: tuple[str, list[list[str]], list[list[str]]],
+    case: tuple[str, list[list[str]], list[str]],
     rows: bool,
     style: Style,
 ) -> None:
@@ -594,10 +580,10 @@ def test_the_arrows_stand_in_the_order_of_the_pins(tmp_path: Path) -> None:
     assert [glyph.text for glyph in arrows] == ["VFD1-R/L1", "VFD1-S/L2", "VFD1-T/L3"]
 
 
-def test_the_boxes_stand_in_the_order_of_the_declarations(tmp_path: Path) -> None:
-    lamps = "".join(f'    PilotLight("LT{i}").pin("X1", P).pin("X2", N)\n' for i in (1, 2, 10, 11))
+def test_the_boxes_stand_in_the_order_of_the_tags(tmp_path: Path) -> None:
+    lamps = "".join(f'    PilotLight("LT{i}").pin("X1", P).pin("X2", N)\n' for i in (10, 2, 11, 1))
     built = build_text(tmp_path, HEAD + lamps + ROWS, "panel.py")[1]
-    (page,) = package(built).pages
+    page = package(built).pages[-1]
     assert [figure.device for figure in page.figures] == ["LT1", "LT2", "LT10", "LT11"]
 
 
@@ -628,8 +614,8 @@ with Sheet("S", show=[%s]):
 
 
 @pytest.mark.parametrize("listed", [False, True], ids=["on no sheet", "in show="])
-def test_a_card_that_no_row_names_waits_for_a_show(tmp_path: Path, listed: bool) -> None:
-    """The `block-sheet` warning asks for the sheet, so the page picks none. The row then has an arrow."""
+def test_a_card_that_no_row_names_has_its_figure(tmp_path: Path, listed: bool) -> None:
+    """The row has an arrow to the figure, on the Devices page or on its own sheet."""
     text = (
         HEAD.replace("generic import *", "automationdirect import RS4N_DE", 1).replace(
             "\nP, N", "\nfrom ferrule.hardware.generic import *\nP, N", 1
@@ -640,8 +626,86 @@ def test_a_card_that_no_row_names_waits_for_a_show(tmp_path: Path, listed: bool)
     )
     built = build_text(tmp_path, text, "panel.py")[1]
     assert built.errors == []
-    assert ("block-sheet" in {each.code for each in built.findings}) != listed
-    (page,) = package(built).pages
-    assert [figure.device for figure in page.figures] == ["K1-4"] * listed
-    assert [g.text for g in page.placed.grid.glyphs if g.kind == "arrow"] == ["K1-4-1"] * listed
+    pages = package(built).pages
+    boxes = [(page.title, [figure.device for figure in page.figures]) for page in pages]
+    assert boxes == ([("S", ["K1-4"])] if listed else [("S", []), ("Devices", ["K1-4"])])
+    assert [g.text for g in pages[0].placed.grid.glyphs if g.kind == "arrow"] == ["K1-4-1"]
     assert page_checks.package_faults(built, package(built)) == []
+
+
+def test_a_device_in_a_row_outside_a_sheet_is_not_unused_too(tmp_path: Path) -> None:
+    text = f"{TWO % ''}".split("with Sheet(")[0]
+    last = "with power(P, ret=N):\n    with wire(LS2): load(R2)\n"
+    _, built = build_all(tmp_path, HEAD + text + ROWS + last)
+    codes = [f.code for f in built.findings if f.level == "error"]
+    assert "row-outside-sheet" in codes
+    assert "device-unused" not in codes
+
+
+MODULES = "".join(
+    f'    M{n} = RS4N_DE("RM{n}", relays="R{n}1..R{n}4").pin("1..4", N, jumpered=True).spare("5..16")\n'
+    for n in (1, 2, 3, 4)
+)
+CROWDED = f"""from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.hardware.automationdirect import *
+P, N = Rail.supply("P", "N", volts="24vdc")
+PE = Rail.earth("PE")
+with Location("Main"):
+    PLC1 = C0_10DD2E_D("PLC1").pin({{("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE}})
+    PLC1.spare("X4", "X5", "X6", "X7", "X8", "Y4", "Y5", "Y6", "ETH")
+{MODULES}    LS1, LS2 = LimitSwitch("LS1", "Some door is closed 1"), LimitSwitch("LS2", "Some door is closed 2")
+    LS3, LS4 = LimitSwitch("LS3", "Some door is closed 3"), LimitSwitch("LS4", "Some door is closed 4")
+    LS5, LS6 = LimitSwitch("LS5", "Some door is closed 5"), LimitSwitch("LS6", "Some door is closed 6")
+    R1, R2 = ControlRelay("R1").spare("contact"), ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
+with Sheet("In"%s):
+    with power(P):
+        with wire(LS1): sense(PLC1.x[1])
+        with wire(LS2): sense(PLC1.x[2])
+        with wire(LS4, LS5, LS6): sense(PLC1.x[3])
+    with power(P, ret=N):
+        with wire(PLC1.y[1]): load(R1)
+        with wire(PLC1.y[2]): load(R2)
+        with wire(PLC1.y[3], LS3): load(R3)
+"""
+
+
+@pytest.mark.parametrize(("way", "code"), [("us", "row-too-wide"), ("iec", "row-not-drawn")])
+def test_a_row_with_no_room_beside_a_box_names_the_move_of_the_box(
+    tmp_path: Path, way: str, code: str
+) -> None:
+    style = replace(WAYS[way], sheet_size=PAPERS["letter"], sheet_layout="portrait")
+    shown = ", show=[PLC1, M1, M2, M3, M4]"
+    move = "list the device in the `show=` of another sheet"
+
+    def errors(text: str) -> list[tuple[str, bool]]:
+        found = package(build_text(tmp_path, text)[1], style).findings
+        return [(f.code, move in str(f.hint)) for f in found if f.level == "error"]
+
+    said = errors(CROWDED % shown)
+    assert (code, True) in said
+    assert all(named for _, named in said)
+    # The advice works.
+    assert errors(CROWDED % "" + f'with Sheet("PLC"{shown}): ...\n') == []
+
+
+def test_a_box_too_tall_for_the_devices_sheet_points_at_its_device(tmp_path: Path) -> None:
+    pins = ", ".join(f'"{n}"' for n in range(1, 61))
+    text = HEAD.replace(
+        "P, N",
+        f"""from ferrule.device import Device
+from ferrule.parts import Pin
+class Tall(Device):
+    drawn_as = "block"
+    terminals = ({pins})
+    {"; ".join(f'p{n} = Pin("{n}")' for n in range(1, 61))}
+P, N""",
+        1,
+    )
+    text += '    T1 = Tall("T1").spare("1..60")\n' + ROWS
+    _, built = build_text(tmp_path, text)
+    line = next(i for i, each in enumerate(text.splitlines(), 1) if "T1 = Tall" in each)
+    (said,) = [f for f in package(built).findings if f.code == "page-crowded"]
+    assert said.where.line == line
+    assert "too tall" in said.problem

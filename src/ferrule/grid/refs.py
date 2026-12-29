@@ -19,9 +19,8 @@ a glyph:
   row passes through the window.
 - Under a part of a device drawn as a block that moves no part in use and
   that no part moves, one entry with the mark of a figure. It names the
-  figure of the device on each page whose rows draw this part, at the place
-  of the part's first pin. So a coil whose contacts are all free has one. A
-  span names the pages of each of its parts.
+  place of the part's first pin on one figure of the device: the one on the
+  same page, or else the first. So a coil whose contacts are all free has one.
 - At the name at an arrow to or from another sheet, one entry that names
   each arrow at the other end of the point.
 - At the arrow from an output, such as X1 of a transformer, one entry that
@@ -37,8 +36,8 @@ a glyph:
   at the other end of its line, on the other page.
 - At each text at the end of a line that stands for a pin of a device drawn
   as a block, such as "PWS1 / 24vdc" or "PS1 - / 6", one entry that names the
-  pin's terminal on one figure: the one on the same page, or else the first
-  that draws it. The text can be the name of a rail, the name where a return
+  pin's terminal on one figure: the one on the same page, or else the first.
+  The text can be the name of a rail, the name where a return
   ends, an arrow to a device that no row draws, or the name at the end of a
   short line that a `.pin()` asks for. `line_ends()` finds these texts, and
   each of them gets its reference from there.
@@ -63,13 +62,7 @@ text of a reference.
 which part moves which, where the rows name each part, and the arrows of
 every sheet. `room()` reads it from the grids of the sheets before any
 sheet is cut into pages. A cut moves no glyph from its sheet, so the
-count holds for the pages. On how many pages the rows draw one part of a
-block is known only once the pages are cut. So `Room.drawn_on` holds every
-page that any earlier cut gave the rows of each pin, and
-`ferrule.grid.page` cuts again while a reference names more pages
-than that. A page that no longer has such a row stays in
-the set, so the room is an upper bound, and a list can print in
-fewer lines than it holds.
+count holds for the pages.
 
 A list of several references can take several lines (`refs_at`). The
 placement breaks it where its room ends, and it sizes that room for no
@@ -81,7 +74,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from ferrule import fonts, xref
@@ -110,9 +103,6 @@ class Room:
     sheet or comes from one. `blocks` holds the tag of each device drawn
     as a block, and `figured` each pin of such a device, such as PWS1:+.
     `widest` is the widest reference to any place on a page of the project.
-    `drawn_on` holds each page whose rows drew each pin of a block in any
-    earlier cut, by the pin's id, such as PLC1:X1. It can hold a page whose
-    rows no longer draw that pin.
     `coils` says which contacts each coil moves.
     `contacts` holds how many times the rows draw each contact that a coil
     moves. It leaves out a free contact, and one that they draw nowhere.
@@ -127,38 +117,7 @@ class Room:
     widest: str
     coils: Coils
     contacts: Mapping[Moved, int]
-    drawn_on: Mapping[PinId, frozenset[str]] = field(default_factory=dict)
     drawn: frozenset[str] = frozenset()
-
-    def on_pages(self, parts: Iterable[Sequence[PinId]]) -> int:
-        """Return on how many pages the rows draw one of *parts*, at least 1. Each part is its pins."""
-        return max(1, len(frozenset().union(*(pages_with(self.drawn_on, pins) for pins in parts))))
-
-
-def pages_with(drawn_on: Mapping[PinId, frozenset[str]], pins: Sequence[PinId]) -> frozenset[str]:
-    """Return the pages whose rows draw every pin of *pins*, the pins of one part."""
-    return frozenset.intersection(*(drawn_on.get(pin, frozenset()) for pin in pins))
-
-
-def part_pins(grid: Grid, glyph: Glyph, blocks: Container[str]) -> list[list[PinId]]:
-    """Return the pins of each part that *glyph* draws, for the devices in *blocks*.
-
-    A span draws several parts, such as X1 to X4 of a PLC. A page that draws
-    one of them has a place that the reader of the span looks for. A part
-    without a pin of such a device is left out.
-    """
-    cells = cells_of(glyph)
-    starts = [line for line, _ in parts_of(glyph)]
-    found = [
-        [
-            port.pin
-            for cell in cells[start:stop]
-            for port in grid.cells[cell].ports
-            if isinstance(port.pin, PinId) and port.pin.tag in blocks
-        ]
-        for start, stop in zip(starts, [*starts[1:], len(cells)], strict=True)
-    ]
-    return [pins for pins in found if pins]
 
 
 @dataclass(frozen=True)
@@ -171,19 +130,17 @@ class Cite:
 
     - "part": line `line` of the references under the glyph's part
       (`xref.Moves.refs`).
-    - "figure": the figure of the glyph's device on each page whose rows
-      draw a part of the glyph, at the place of the part's first pin.
     - "arrow": each arrow at the other end of the point of the glyph,
       which is an arrow of a pin or of a page cut.
     - "terminal": the terminal of each of `pins` on the figure of its device
-      on the page of the glyph, or else on the first figure that draws it.
+      on the page of the glyph, or else on the first figure of the device.
     - "contact": each place where a row draws `contact`.
     - "pin": the first symbol of the glyph's device that has an earth pin,
       or else its first symbol.
     """
 
     glyph: int
-    kind: Literal["part", "figure", "arrow", "terminal", "contact", "pin"]
+    kind: Literal["part", "arrow", "terminal", "contact", "pin"]
     line: int = 0
     pins: tuple[PinId, ...] = ()
     contact: Moved | None = None
@@ -215,14 +172,10 @@ def room(
     grids: Sequence[Grid],
     labels: Iterable[str],
     style: Style = STYLE,
-    drawn_on: Mapping[PinId, frozenset[str]] | None = None,
 ) -> Room:
     """Return the room for references that *grids*, the grid of each sheet of *built*, need.
 
     *labels* holds the number of each page as it prints, such as "4.1".
-    *drawn_on* holds each page whose rows drew each pin of a block in an
-    earlier cut, by the pin's id. Without it, each reference to a figure
-    gets room for one figure.
     """
     named: dict[xref.Key, list[bool]] = {}
     ends: list[xref.End] = []
@@ -249,7 +202,6 @@ def room(
         xref.widest_text(labels, style),
         coils,
         contacts,
-        dict(drawn_on or {}),
         frozenset(
             glyph.device
             for grid in grids
@@ -362,16 +314,6 @@ def refs_at(at: AtSlot | AtList, text: str) -> Entry:
     return Entry("references", at, text, wrap=len(fonts.references(text)) > 1)
 
 
-def figure_ref(index: int, glyph: Glyph, text: str, style: Style) -> Entry:
-    """Return the entry of the reference *text* from part *glyph*, at *index*, to the figures of its device.
-
-    The reference has the mark of a figure before it, unless `marks_figure`
-    says that the part has none.
-    """
-    mark = "figure" if marks_figure(glyph, style) else None
-    return replace(refs_at(AtSlot(index, "refs"), text), mark=mark)
-
-
 def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry, Cite]]:
     """Return each entry of the references layer of *grid*, with a stand-in for its text, and what it names."""
     wide = room.widest
@@ -401,9 +343,11 @@ def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry
             for line in range(lines):
                 found.append((Entry("references", at, text, mark=mark), Cite(index, "part", line)))
             if not used and glyph.device in room.blocks:
-                count = room.on_pages(part_pins(grid, glyph, room.blocks))
-                text = xref.stand_in(count, wide, style)
-                found.append((figure_ref(index, glyph, text, style), Cite(index, "figure")))
+                ports = [port.pin for cell in cells_of(glyph) for port in grid.cells[cell].ports]
+                own = [p for p in ports if isinstance(p, PinId) and p.tag == glyph.device]
+                mark = "figure" if marks_figure(glyph, style) else None
+                entry = Entry("references", at, wide, mark=mark)
+                found.append((entry, Cite(index, "terminal", pins=tuple(own[:1]))))
             continue
         if glyph.kind == "pin" and glyph.joins is None and glyph.device in room.drawn:
             found.append((Entry("references", at, wide), Cite(index, "pin")))

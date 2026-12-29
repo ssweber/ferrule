@@ -364,7 +364,7 @@ def test_a_box_whose_reference_names_no_figure_is_reported(
         return patched_entry(page, lambda e: pick(e) and e.mark == "figure", "(4-99)")
 
     patched = patched_page(found, "4", change)
-    assert any("no figure draws a pin" in f for f in page_checks.figure_faults(built, patched))
+    assert any("reads (4-99), not (4-" in f for f in page_checks.figure_faults(built, patched))
 
 
 @pytest.fixture(scope="module")
@@ -385,23 +385,31 @@ def test_a_box_that_names_the_figure_on_another_page_is_reported(
         return patched_entry(page, lambda e: e.mark == "figure", entry.text)
 
     faults = page_checks.figure_faults(built, patched_page(found, "2", change))
-    assert any("and the rows of pages 2 draw its pins" in f for f in faults)
+    assert any(f"reads {entry.text}, not (2-" in f for f in faults)
 
 
-def test_a_rest_note_that_leaves_out_a_figure_is_reported(
+def test_a_box_at_a_wrong_place_or_in_part_is_reported(
     two_sheets: tuple[BuiltProject, Package],
 ) -> None:
     built, found = two_sheets
+    assert page_checks.box_faults(built, found) == []
+    (place,) = found.page("2").figures
 
-    def change(page: Page) -> Page:
-        def short(place: FigurePlace) -> FigurePlace:
-            assert place.note is not None
-            return replace(place, note=replace(place.note, text="rest: W..C"))
+    def faults(*boxes: FigurePlace, of: BuiltProject = built) -> list[str]:
+        changed = patched_page(found, "2", lambda page: replace(page, figures=boxes))
+        return page_checks.box_faults(of, changed)
 
-        return patched_figure(page, "K1", short)
-
-    faults = page_checks.figure_faults(built, patched_page(found, "2", change))
-    assert any("notes 'rest: W..C', not 'rest: W..C (3-" in f for f in faults)
+    assert faults() == ["sheet 2 draws the boxes [], not ['K1']"]
+    part = replace(place, terminals=place.terminals[1:])
+    assert "the box of K1 on page 2 does not have each terminal once" in faults(part)
+    turned = [replace(t, y=-t.y) for t in place.terminals]
+    (order,) = faults(replace(place, terminals=tuple(turned)))
+    assert order == "the west side of the box of K1 on page 2 is not in the order of the module"
+    inside = replace(place, ink=replace(place.ink, x=0.0))
+    assert faults(inside) == ["the box of K1 on page 2 stands in the rows"]
+    # With K1 in no show=, its box must be on a sheet of its own.
+    bare = replace(built, sheets=[replace(sheet, show=()) for sheet in built.sheets])
+    assert faults(place, of=bare)[0] == "the pages are of the sheets [2, 3], not [2, 3, 4]"
 
 
 @pytest.mark.parametrize("text", ["(2-99)", ""], ids=["another", "none"])
@@ -421,7 +429,7 @@ def test_a_rail_of_a_supply_output_that_names_another_place_or_none_is_reported(
 def two_supplies(tmp_path_factory: pytest.TempPathFactory) -> tuple[BuiltProject, Package]:
     """Return Tumbler with a second figure of PWS1 on sheet 6, and its package."""
     text = tumbler_with_one_plc_sheet()
-    shown = text.replace('with Sheet("Control"):', 'with Sheet("Control", show=[PWS1]):')
+    shown = text.replace('Sheet("Control", show=[R5_8])', 'Sheet("Control", show=[R5_8, PWS1])')
     assert shown != text
     built = build_text(tmp_path_factory.mktemp("supplies"), shown, "panel.py")[1]
     return built, package(built)
@@ -515,9 +523,9 @@ def test_a_rail_named_after_a_plain_pin_of_a_supply_names_the_pin() -> None:
     found = package(built)
     assert page_checks.package_faults(built, found) == []
     (rail,) = (end for end in page_checks.line_ends(found.pages[0]) if end.text == "PS1 -2 / 2")
-    (figure,) = found.pages[0].figures
+    (figure,) = found.pages[-1].figures
     (terminal,) = (each for each in figure.terminals if each.pin == "-2")
-    assert rail.words == (xref.cite(spot(found.pages[0].label, terminal)),)
+    assert rail.words == (xref.cite(spot(found.pages[-1].label, terminal)),)
 
 
 def test_a_rail_whose_own_pin_takes_no_wire_prints_the_zone_of_its_output() -> None:
@@ -559,7 +567,7 @@ def test_a_name_of_a_pin_of_another_sheet_without_a_reference_is_reported(
 @pytest.mark.parametrize(
     ("text", "said"),
     [
-        ("(2-05) (3-40)", "reads (3-40), and no text there names it"),
+        ("(3-07) (3-40)", "reads (3-40), and no text there names it"),
         ("", "prints no reference"),
     ],
     ids=["two", "none"],
@@ -588,7 +596,7 @@ def test_a_terminal_without_a_zone_that_a_name_stands_for_is_reported() -> None:
 
         return patched_figure(page, "PS1", bare)
 
-    faults = page_checks.line_end_faults(built, patched_page(found, found.pages[0].label, change))
+    faults = page_checks.line_end_faults(built, patched_page(found, found.pages[-1].label, change))
     assert any("PS1:- prints no zone, and" in fault for fault in faults), faults
 
 

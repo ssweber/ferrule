@@ -274,16 +274,13 @@ class DrawnJumper:
 class DrawnFigure:
     """One figure, read from its group in the scene.
 
-    `box` holds every shape of the group. `note` is the text that names
-    the terminals on the device's other figures, with a space between two
-    of its lines, or None.
+    `box` holds every shape of the group.
     """
 
     device: str
     box: Box4
     pins: tuple[DrawnPin, ...]
     jumpers: tuple[DrawnJumper, ...]
-    note: str | None
 
 
 def drawn_figures(scene: Scene, style: Style = STYLE) -> list[DrawnFigure]:
@@ -297,11 +294,7 @@ def drawn_figures(scene: Scene, style: Style = STYLE) -> list[DrawnFigure]:
         x1, y1 = max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes)
         pins: list[DrawnPin] = []
         jumpers: list[DrawnJumper] = []
-        note: str | None = None
         for child in item.items:
-            if isinstance(child, Text) and (note or child.text.startswith("rest: ")):
-                # The lines of the note are the last texts of the figure.
-                note = f"{note} {child.text}" if note else child.text
             if not isinstance(child, Group):
                 continue
             data = dict(child.data)
@@ -339,7 +332,6 @@ def drawn_figures(scene: Scene, style: Style = STYLE) -> list[DrawnFigure]:
                 (x0, y0, x1 - x0, y1 - y0),
                 tuple(pins),
                 tuple(jumpers),
-                note,
             )
         )
     return found

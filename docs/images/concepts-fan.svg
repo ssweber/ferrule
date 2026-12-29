@@ -331,10 +331,10 @@ text.xref{font-size:7px}
     <text class="rail" x="633.6" y="160.8" text-anchor="middle">PS1 / 0vdc</text>
    </g>
    <g class="layer references" data-glyph="9">
-    <text class="xref" x="633.6" y="69" text-anchor="middle">(2-07)</text>
+    <text class="xref" x="633.6" y="69" text-anchor="middle">(16-09)</text>
    </g>
    <g class="layer references" data-glyph="10">
-    <text class="xref" x="633.6" y="169.8" text-anchor="middle">(2-07)</text>
+    <text class="xref" x="633.6" y="169.8" text-anchor="middle">(16-09)</text>
    </g>
   </g>
  </g>
@@ -387,7 +387,7 @@ text.xref{font-size:7px}
     <text class="rail" x="100.8" y="160.8" text-anchor="middle">PS1 / 24vdc</text>
    </g>
    <g class="layer references" data-glyph="1">
-    <text class="xref" x="100.8" y="169.8" text-anchor="middle">(2-05)</text>
+    <text class="xref" x="100.8" y="169.8" text-anchor="middle">(16-07)</text>
    </g>
   </g>
  </g>

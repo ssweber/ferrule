@@ -25,6 +25,7 @@ from crossed import cross, usual
 from test_cable_drawing import DRAWINGS as CABLES
 from test_cable_drawing import PLUGS
 from test_grid import PUMP, TUMBLER
+from test_paper import on
 from ways import STYLES, WAYS
 
 import ferrule
@@ -408,15 +409,17 @@ def test_the_page_names_a_text_of_a_row_that_stands_on_a_text_of_a_figure(
     """
     style = STYLES["us"]
     assert style.look is not None
-    large = looked(style, replace(style.look, texts=(9, 9, 9)))
-    long = drawn_with_rows()["long texts"]
-    drawn = package(long, large)
+    small = on(looked(style, replace(style.look, texts=(6, 6, 6))), "letter", "landscape")
+    long = ferrule.build(
+        shapes._record(LONG_TEXTS.replace('Sheet("Two"', 'Sheet("Two", show=[K1]'))
+    )
+    drawn = package(long, small)
     said = [f.problem for f in drawn.findings if f.code == "page-crowded"]
-    assert said == ['on page 2.8, in the figure of M1, "(2.5-16)" stands on "(2.8-11)"']
+    assert said == ['on page 3, in the figure of CONTROLLER101, "(3.1-08)" stands on "(3-08)"']
     assert page_checks.room_faults(long, drawn) == []
     monkeypatch.setattr(figures, "crowded", lambda *found: [])
-    assert page_checks.room_faults(long, package(long, large)) == [
-        "'(2.5-16)' stands on '(2.8-11)' on page 2.8, and no finding names them"
+    assert page_checks.room_faults(long, package(long, small)) == [
+        "'(3.1-08)' stands on '(3-08)' on page 3, and no finding names them"
     ]
 
 

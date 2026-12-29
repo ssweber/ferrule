@@ -848,8 +848,8 @@ class Style:
     # The least space between a text and an upright line that runs beside it.
     line_clear: float = 3
 
-    # The figure of a device drawn as a block. The figures of a page stand
-    # in a column at least `figure_edge` left of the inner frame, the first one at least
+    # The figure of a device drawn as a block. The figures of a page stand in columns at least
+    # `figure_edge` from the side of the inner frame, the first one of a column at least
     # `figure_top` below it, each at least `figure_gap` under the one before. A terminal's
     # name starts `figure_label` inside its face. The mark under a row's part that points to
     # the figure is a box `figure_mark` wide and `figure_mark_height` tall. The sizes that

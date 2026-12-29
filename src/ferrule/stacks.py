@@ -304,7 +304,7 @@ def report_untagged(project: RecordedProject) -> None:
     """
     called = {id(request.device) for request in project.mounts}
     # A device that a left-out statement names, such as a `.mount()`, may be mounted there.
-    called |= {id(rec) for rec in [*project.left_out.devices, *project.left_out.entries]}
+    called |= {id(rec) for rec in project.left_out.devices}
     mounting = pair(project.mounts)
     dropped = {id(rec) for rec in mounting.dropped} | mounting.misfits
     for rec in project.devices:

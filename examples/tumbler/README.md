@@ -24,6 +24,8 @@ The sheet numbers in this file and in the comments of `tumbler.py` are the PDF's
 | 8 | Burner Loop | Long series string across locations; motor speed switch; NC high limits; an ignition control drawn as a relay (call-for-heat input, valve output); factory harness colors |
 | 9 | Cables | The drawing of two cables, core by core (`show=`) |
 
+ferrule adds sheet 11, "Devices", which the PDF doesn't have. It holds the boxes of PWS1, AI2 and HMI1. The box of PLC1 stands on "PLC Inputs", and the one of R5-8 on "PLC Outputs".
+
 ## Mistakes in the PDF, corrected in the transcription
 
 ferrule's checks should catch each of these. Since the transcription is corrected, each one becomes a small test that reproduces the mistake.

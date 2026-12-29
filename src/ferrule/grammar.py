@@ -77,7 +77,6 @@ from ferrule.project import (
     RecordedProject,
     Relay,
     SheetBlock,
-    ShownGroup,
     Switched,
     Verb,
     Windows,
@@ -241,8 +240,9 @@ class Sheet(_Block):
 
     A sheet is layout only and never changes a connection. `show=` lists what
     the sheet draws besides its rows: a strip as a table of its terminals, a
-    cable with a line for each of its cores, the figure of a block, and the
-    box of a device that no row draws.
+    cable with a line for each of its cores, and the box of a device. Several
+    sheets can list the same item, and each of them draws the whole of it.
+    ferrule adds a sheet "Devices" with each box that no sheet lists.
     `number=` overrides the number the build gives the sheet.
     """
 
@@ -282,7 +282,7 @@ class Sheet(_Block):
                 site(self.where, "inside another block"),
                 hint="close the enclosing block before you open the Sheet",
             )
-        show: list[Strip | Cable | DeviceRec | ShownGroup] = []
+        show: list[Strip | Cable | DeviceRec] = []
         items = self._show_arg.items
         if self._bare or len(items) != len(self.show):
             # The call writes no list of the items, such as in show=module.relays.
@@ -294,30 +294,39 @@ class Sheet(_Block):
                 # A finding reports the item, and the sheet places nothing for it.
                 leave_out(project, [item])
                 continue
-            if isinstance(item, Strip | Cable):
-                if any(each is item for each in show):
-                    at = arg.at or self.where
-                    _listed_twice(project, item.tag, written_code(item, arg), at, arg)
-                else:
-                    show.append(item)
-            elif isinstance(item, Device):
-                if _show_block(project, show, item._rec, None, self.where, arg):
-                    show.append(item._rec)
-                    label = f"this sheet has no figure of {item._rec.tag}"
-                    marks[item._rec.tag] = site(arg.at or self.where, label, arg.text or "")
-            elif isinstance(item, GroupRef) and item.device._rec.drawn_as == "block":
-                rec = item.device._rec
-                if _show_block(project, show, rec, item.name, self.where, arg):
-                    show.append(ShownGroup(rec, item.name))
-            elif isinstance(item, Ref) and (relay := _relay_of(item)) is not None:
+            relay = _relay_of(item) if isinstance(item, Ref) else None
+            if isinstance(item, Strip | Cable | Device):
+                each = item._rec if isinstance(item, Device) else item
+                if any(other is each for other in show):
+                    # The sheet draws it once.
+                    label = f"{each.tag} is listed twice"
+                    project.report(
+                        "show-item",
+                        site(arg.at or self.where, label, arg.text or each.tag),
+                        hint=Hint("list ", code_of(item), " once"),
+                    )
+                    continue
+                show.append(each)
+                if isinstance(each, DeviceRec):
+                    label = f"this sheet has no figure of {each.tag}"
+                    marks[each.tag] = site(arg.at or self.where, label, arg.text or "")
+            elif isinstance(item, Ref | GroupRef) and (
+                relay is not None or item.device._rec.drawn_as == "block"
+            ):
+                # The box of a device is always whole, so show= takes no part of one.
+                rec = item.device._rec if relay is None else relay.rec
+                what = _text(item) if relay is None else relay.name
+                kind = "group" if isinstance(item, GroupRef) else "part"
                 # One finding is enough for show=module.relays.
-                if relay.rec not in named:
-                    named.append(relay.rec)
-                    label = f"{relay.name} is a relay of {relay.rec.tag}"
+                if rec not in named:
+                    named.append(rec)
+                    label = f"{what} is a {kind if relay is None else 'relay'} of {rec.tag}"
                     project.report(
                         "show-item",
                         site(arg.at or self.where, label, arg.text or _text(item)),
-                        hint=Hint("list the module, ", relay.rec.code),
+                        hint=Hint(
+                            f"list the {'device' if relay is None else 'module'}, ", rec.code
+                        ),
                     )
             else:
                 project.report(
@@ -327,11 +336,8 @@ class Sheet(_Block):
                         "not a strip, a cable or a device",
                         arg.text or _text(item),
                     ),
-                    hint="list only strips, cables, devices and the groups of a block in show=",
+                    hint="list only strips, cables and devices in show=",
                 )
-                if isinstance(item, Ref) and item.device._rec.drawn_as == "block":
-                    # The sheet would show the block if show= listed it whole.
-                    project.cover(devices=[item.device._rec])
         if self._bare and show:
             written = self._show_arg.text or _text(self.show[0])
             shown = Code("show=[", written_code(self.show[0], self._show_arg), "]")
@@ -364,61 +370,6 @@ def _relay_of(item: Ref) -> Relay | None:
     if item.relay is not None or item.part is None:
         return item.relay
     return item.device._rec.relay_at(item.part)
-
-
-def _listed_twice(project: RecordedProject, name: str, code: Code, at: Where, arg: Written) -> None:
-    """Report an item that one `show=` lists again. The sheet draws it once."""
-    project.report(
-        "show-item",
-        site(at, f"{name} is listed twice", arg.text or name),
-        hint=Hint("list ", code, " once"),
-    )
-
-
-def _show_block(
-    project: RecordedProject,
-    show: list[Strip | Cable | DeviceRec | ShownGroup],
-    rec: DeviceRec,
-    group: str | None,
-    sheet: Where,
-    arg: Written,
-) -> bool:
-    """Say whether this sheet's `show=` places *rec*, or its group *group*, reporting it when not.
-
-    A device is drawn on one sheet, the first whose `show=` lists it. A group
-    of a block, such as `PLC1.outputs`, is drawn on the first sheet whose
-    `show=` lists the group. A later listing of the same
-    device or the same group, on this sheet or another, is a finding and
-    places nothing. A block and one of its groups may both be listed. *arg*
-    is how the drawing writes the item, and *sheet* is the line of the sheet.
-    """
-    name = rec.tag if group is None else f"{rec.tag}.{group}"
-    code = rec.code if group is None else Code(rec.code, ".", group)
-    at, token = arg.at or sheet, arg.text or name
-
-    def same(item: object) -> bool:
-        if group is None:
-            return item is rec
-        return isinstance(item, ShownGroup) and item.rec is rec and item.group == group
-
-    if any(same(item) for item in show):
-        _listed_twice(project, name, code, at, arg)
-        return False
-    for other in project.sheets:
-        if any(same(item) for item in other.show):
-            project.report(
-                "show-item",
-                site(at, f"{name} is shown twice", token),
-                site(
-                    other.where,
-                    "this sheet shows it first"
-                    if other.title is None
-                    else f"{other.title!r} shows it first",
-                ),
-                hint=Hint("list ", code, " in the show= of one sheet"),
-            )
-            return False
-    return True
 
 
 def _sheet_number(project: RecordedProject, number: object, at: Where) -> int | None:
@@ -567,7 +518,7 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
         if _close(project, self._block):
             return
         if not project._stack:
-            # The row is on no sheet, so it places no block, and a finding says so.
+            # The row is on no sheet, and a finding says so. Its devices are not unused too.
             project.cover(devices=[el.device for el in elements(self._block)])
         if not self._block.body and self._block not in project._tried:
             project.report(

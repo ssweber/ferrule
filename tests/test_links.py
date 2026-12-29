@@ -103,12 +103,12 @@ def test_each_reference_has_one_link_over_its_text_to_the_page_that_it_names(
 
 
 def test_the_drawings_have_each_kind_of_reference(tmp_path: Path) -> None:
-    """One text has two references, one is the note of a figure, and one names an extra page."""
+    """One text has two references, and one names an extra page."""
     names = ("Tumbler", "a sheet on three pages", "a block on several pages")
     scenes = [each for name in names for each in scenes_of(DRAWINGS[name], tmp_path, WAYS["us"])]
     found = [each for scene in scenes for each in references(scene)]
     assert any(len(REFERENCE.findall(text.text)) > 1 for text, _ in found)
-    assert any(text.text.startswith("rest: ") for text, _ in found)
+
     assert any("." in page for _, page in found)
     assert {text.anchor for text, _ in found} == {"start", "middle", "end"}
     assert all(text.role == "xref" for text, _ in found)

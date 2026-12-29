@@ -16,7 +16,9 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
 - `references_of()` says what each reference names.
   `unnamed_references()` reports a reference that names nothing, and a
   missing reference.
-- `figure_faults()` checks the figures of the devices drawn as blocks.
+- `box_faults()` checks which page draws the box of each device, that the box is
+  whole, and where it stands.
+- `figure_faults()` checks the references in the boxes and to them.
 - `line_end_faults()` checks that each text at the end of a line cites the
   place that it stands for, and that the place refers back.
 - `cut_faults()` checks the reference at each arrow and name of a page cut.
@@ -49,7 +51,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from itertools import chain, combinations, pairwise
 
@@ -58,7 +60,6 @@ from oracle import EPS, DrawnPin, Place, drawn_figures
 from ferrule import figures, fonts, symbols, xref
 from ferrule.built import (
     BuiltCords,
-    BuiltDevice,
     BuiltEnd,
     BuiltPointRef,
     BuiltPower,
@@ -80,6 +81,8 @@ from ferrule.grid.placed import wires
 from ferrule.grid.refs import PART_KINDS, arrow_ends
 from ferrule.grid.sheet import composed
 from ferrule.ids import NodeId, PinId, RailId, TerminalId
+from ferrule.project import name_order
+from ferrule.rows import CLEAR
 from ferrule.scene import (
     Arc,
     Box,
@@ -423,36 +426,6 @@ def ports(grid: Grid, glyph: Glyph) -> list[NodeId]:
     ]
 
 
-def part_keys(
-    grid: Grid, glyph: Glyph, blocks: Mapping[str, BuiltDevice]
-) -> list[set[tuple[str, str]]]:
-    """Return the pins of *blocks* of each part that *glyph* draws. A span draws several parts."""
-    found: dict[object, set[tuple[str, str]]] = {}
-    for line, at in enumerate(cells_of(glyph)):
-        # A line of a span with no part is a pin of its own.
-        part = (glyph.parts[line] or line) if glyph.parts else None
-        for port in grid.cells[at].ports:
-            if port.pin is not None and (key := figures.block_pin(blocks, port.pin)):
-                found.setdefault(part, set()).add(key)
-    return list(found.values())
-
-
-def drawn_keys(
-    pages: Package, blocks: Mapping[str, BuiltDevice]
-) -> dict[str, set[tuple[str, str]]]:
-    """Return the pins of *blocks* that the rows of each page draw, by the number of the page."""
-    return {
-        page.label: {
-            key
-            for glyph in page.placed.grid.glyphs
-            if glyph.kind not in NAME_KINDS
-            for keys in part_keys(page.placed.grid, glyph, blocks)
-            for key in keys
-        }
-        for page in pages.pages
-    }
-
-
 def places_of(pages: Package) -> tuple[Places, Places]:
     """Return where *pages* draw each part and terminal, and where they draw each arrow.
 
@@ -526,8 +499,8 @@ def references_of(
                         ]
                         continue
                     if entry.mark == "figure" or page.placed.glyphs[index].names == "card":
-                        # A reference to a figure lists the figure on each page with this part.
-                        # On an upright page, the one from a PLC card has no mark.
+                        # On an upright page, the reference from a PLC card to its figure has
+                        # no mark.
                         among = [str(pin) for pin in ports(grid, glyph)]
                         words = cites(entry.text)
                         names = tuple(
@@ -719,6 +692,95 @@ def _whole(size: float, unit: float) -> bool:
     return abs(size / unit - round(size / unit)) < 1e-6
 
 
+def box_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
+    """Return each box of a device that *pages* draw at a wrong place, draw in part or leave out.
+
+    *built* is the build as `ferrule.build` returns it.
+
+    - A sheet draws the box of each device in its `show=`, in that order. A
+      sheet with rows draws them on its first page, right of the rows.
+    - A sheet "Devices" after the last sheet draws the box of each other device
+      that has one, in the order of the tags. No such device, no such sheet.
+    - On a sheet with no rows, each box stands under the last one, or at the top
+      of a column right of every box before it, or at the top of the next page.
+      The boxes of a column line up at their left side, to a grid unit.
+    - A box has every terminal of its device once. Each side has its terminals
+      in the order of the module.
+    """
+    blocks = figures.blocks(boxed(built)[0])
+    whole = {d.tag: set(d.points) for d in built.devices if d.drawn_as == "block"}
+    want = {sheet.number: [tag for tag in sheet.show if tag in blocks] for sheet in built.sheets}
+    with_rows = {sheet.number for sheet in built.sheets if sheet.blocks}
+    left = blocks.keys() - {tag for tags in want.values() for tag in tags}
+    added = max(want, default=1) + 1
+    if left:
+        want[added] = sorted(left, key=name_order)
+    # What has a box comes from the code under test. So compare it with the build for each device
+    # whose type gives it a box.
+    found = [
+        f"the box of {tag} does not have the terminals of the build"
+        for tag, pins in whole.items()
+        if tag not in blocks or set(blocks[tag].points) != pins
+    ]
+    drawn: dict[int, list[Page]] = {}
+    for page in pages.pages:
+        drawn.setdefault(page.number, []).append(page)
+    if list(drawn) != list(want):
+        found.append(f"the pages are of the sheets {list(drawn)}, not {list(want)}")
+    if left and any(page.title.partition(" (")[0] != "Devices" for page in drawn.get(added, ())):
+        found.append(f"sheet {added} is not named Devices")
+    for number, tags in want.items():
+        own = drawn.get(number, [])
+        got = [figure.device for page in own for figure in page.figures]
+        if got != tags:
+            found.append(f"sheet {number} draws the boxes {got}, not {tags}")
+        if number not in with_rows:
+            for page in own:
+                found += _column_faults(page, style)
+            continue
+        if any(page.figures for page in own[1:]):
+            found.append(f"sheet {number} has a box after its first page")
+        rows = [glyph.box.x + glyph.box.w for page in own[:1] for glyph in page.placed.glyphs]
+        found += [
+            f"the box of {figure.device} on page {page.label} stands in the rows"
+            for page in own[:1]
+            for figure in page.figures
+            if rows and figure.ink.x < max(rows) - EPS
+        ]
+    for page in pages.pages:
+        for figure in page.figures:
+            device = blocks[figure.device]
+            what = f"the box of {figure.device} on page {page.label}"
+            if sorted(t.pin for t in figure.terminals) != sorted(device.points):
+                found.append(f"{what} does not have each terminal once")
+            for side, listed in (device.sides or {"west": tuple(device.points)}).items():
+                mine = [t for t in figure.terminals if t.side == side]
+                mine.sort(key=lambda t: (t.y, t.x))
+                if [t.pin for t in mine] != [pin for pin in listed if pin in device.points]:
+                    found.append(f"the {side} side of {what} is not in the order of the module")
+    return found
+
+
+def _column_faults(page: Page, style: Style) -> list[str]:
+    """Return each figure of *page*, a page with no rows, that stands in no column."""
+    found: list[str] = []
+    room, unit = Frame(style).inner, style.grid
+    before: list[figures.FigurePlace] = []
+    for figure in page.figures:
+        ink = figure.ink
+        what = f"the box of {figure.device} on page {page.label}"
+        if before:
+            last, top = before[-1].ink, before[0].ink.y
+            under = abs(ink.x - last.x) < unit and ink.y > last.y + last.h
+            beside = abs(ink.y - top) < unit and ink.x > max(f.ink.x + f.ink.w for f in before)
+            if not under and not beside:
+                found.append(f"{what} is neither under the last one nor at the top of a column")
+        elif ink.x > room.x + (CLEAR + 1) * unit or ink.y > room.y + (CLEAR + 1) * unit:
+            found.append(f"{what} is not at the top left of the page")
+        before.append(figure)
+    return found
+
+
 def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
     """Return what is wrong with the figures of *pages* and with the references to them.
 
@@ -730,13 +792,9 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
     - Each jumper has a dot on the stub of each pin that it joins, and
       each such pin is on the jumper's point. A fitted link of the device
       joins each pair of them. The link touches no other stub.
-    - The reference under each part of a block lists the figure on each
-      page whose rows draw every pin of the part, once each and in the order
-      of the pages, and each reference in it names a terminal of one of those
-      pins. One of the figures is on the page of the part.
-    - The note under a figure that does not draw every terminal names each
-      run of the others, with the reference to the run's first terminal on
-      the first figure that draws it.
+    - The reference with the mark of a figure, under a part of a block, names
+      the first pin of the part on the figure on its own page, or else on the
+      first figure of the device.
     - The body, each terminal, each stub and each jumper of a figure stand
       a whole number of grid units right of and below the corner of the
       room of the rows.
@@ -747,20 +805,15 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
     in_rows = _named_by_rows(built, style)
     rows = Frame(style).rows
     unit = style.pitch.unit
-    # Where a figure draws each pin of a block, as references, and the pages whose figures
-    # draw each pin, in the order of the pages.
-    terminal_cites: dict[NodeId, set[str]] = {}
-    order = [page.label for page in pages.pages]
+    # The reference to each pin of a block on each page whose figure draws it.
     on: dict[NodeId, dict[str, str]] = {}
-    # The pins of blocks that the rows of each page draw.
-    by_rows = drawn_keys(pages, blocks)
     for page in pages.pages:
         for figure in page.figures:
             for terminal in figure.terminals:
                 pin = PinId(figure.device, terminal.pin)
-                cited = xref.cite(figures.spot(page.label, terminal), style)
-                terminal_cites.setdefault(pin, set()).add(cited)
-                on.setdefault(pin, {})[page.label] = cited
+                on.setdefault(pin, {})[page.label] = xref.cite(
+                    figures.spot(page.label, terminal), style
+                )
     for page in pages.pages:
         drawn = {each.device: each for each in drawn_figures(draw(built, page), style)}
         for figure in page.figures:
@@ -800,9 +853,6 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                 found.append(f"{what} is not drawn")
                 continue
             found += _jumper_faults(built, what, figure.device, shapes.pins, shapes.jumpers)
-            wanted = _note(list(blocks[figure.device].points), figure, on, order)
-            if shapes.note != wanted:
-                found.append(f"{what} notes {shapes.note!r}, not {wanted!r}")
         put = page.placed
         grid = put.grid
         printed = references(page)
@@ -814,66 +864,13 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                 for entry in entries:
                     if entry.mark != "figure":
                         continue
-                    pins = ports(grid, glyph)
-                    targets = set().union(*(terminal_cites.get(pin, set()) for pin in pins))
-                    words = cites(entry.text)
-                    if any(word not in (targets or {xref.NOT_DRAWN}) for word in words):
+                    spots = next(on[pin] for pin in ports(grid, glyph) if pin in on)
+                    want = spots.get(page.label, next(iter(spots.values())))
+                    if entry.text != want:
                         found.append(
-                            f"{glyph.text} on page {page.label} reads {entry.text}, "
-                            "where no figure draws a pin of it"
-                        )
-                    # One reference lists the figure on each page that draws a part, once each,
-                    # in the order of the pages.
-                    parts = part_keys(grid, glyph, blocks)
-                    pages_of = [
-                        label for label in order if any(keys <= by_rows[label] for keys in parts)
-                    ]
-                    if targets and [_page(word) for word in words] != pages_of:
-                        found.append(
-                            f"{glyph.text} on page {page.label} reads {entry.text}, "
-                            f"and the rows of pages {', '.join(pages_of)} draw its pins"
+                            f"{glyph.text} on page {page.label} reads {entry.text}, not {want}"
                         )
     return found
-
-
-def _note(
-    module: list[str],
-    figure: figures.FigurePlace,
-    on: dict[NodeId, dict[str, str]],
-    order: list[str],
-) -> str | None:
-    """Return the note that *figure* must print, or None for a figure of every terminal.
-
-    The note names each run of the terminals in *module*, the terminals of
-    the device in the order of the module, that the figure does not draw.
-    All terminals of a run have the same first page that draws them. Each
-    run reads its first and its last terminal, then the reference to its
-    first terminal on that page, such as "rest: V1..Y6 (4-A-13), C0 (5-A-2)".
-    *on* holds the reference to each pin on each page whose figure draws
-    it, by the pin's id and the page.
-    """
-    drawn = {terminal.pin for terminal in figure.terminals}
-    runs: list[tuple[str | None, list[str]]] = [(None, [])]
-    for pin in module:
-        if pin in drawn:
-            runs.append((None, []))
-            continue
-        where = on.get(PinId(figure.device, pin), {})
-        page = next((label for label in order if label in where), None)
-        if runs[-1][0] != page:
-            runs.append((page, []))
-        runs[-1][1].append(pin)
-    said: list[str] = []
-    for page, run in ((page, run) for page, run in runs if run):
-        first, last = run[0], run[-1]
-        zone = xref.NOT_DRAWN if page is None else on[PinId(figure.device, first)][page]
-        said.append(f"{first} {zone}" if first == last else f"{first}..{last} {zone}")
-    return "rest: " + ", ".join(said) if said else None
-
-
-def _page(cited: str) -> str:
-    """Return the page that the reference *cited* names, such as "4.1" for "(4.1-B-7)"."""
-    return cited.strip("()").split("-")[0]
 
 
 def _jumper_faults(
@@ -1069,6 +1066,7 @@ def package_faults(
     with the figure of each device that no row draws, as `package()` does.
     *references* says whether to check which references the pages print, and where.
     """
+    faults = box_faults(built, pages, style)
     built = boxed(built)[0]
     said = (
         [*unnamed_references(built, pages, style), *line_end_faults(built, pages, style)]
@@ -1077,6 +1075,7 @@ def package_faults(
     )
     return [
         *said,
+        *faults,
         *figure_faults(built, pages, style),
         *cut_faults(pages, style),
         *(fault for page in pages.pages for fault in idle_rails(built, page.placed.grid)),

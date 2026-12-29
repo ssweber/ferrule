@@ -37,9 +37,9 @@ def test_the_page_shows_what_the_code_of_the_two_versions_draws(tmp_path: Path) 
 
     said = pages.compare(tree, pages.ROOT, "main", out, keys=[PUMP, PLAIN, BROKEN])
 
-    # Only the first of the pump's three pages has a breaker, and the plain drawing has none.
+    # Only the first of the pump's four pages has a breaker, and the plain drawing has none.
     assert said == (
-        "Pages that differ from main: 1. Pages that are the same: 3. Errors while drawing: 1."
+        "Pages that differ from main: 1. Pages that are the same: 4. Errors while drawing: 1."
     )
     page = (out / "compare.html").read_text(encoding="utf-8")
     assert f"{BROKEN[1]}, us, could not be drawn at main: ZeroDivisionError: division" in page

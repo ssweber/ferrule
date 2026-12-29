@@ -132,16 +132,13 @@ text.xref{font-size:7px}
   <text class="zone" x="39" y="66.8" text-anchor="middle">05</text>
   <line class="grid" x1="46" y1="72" x2="44" y2="72" />
   <line class="grid" x1="46" y1="79.2" x2="44" y2="79.2" />
-  <text class="zone" x="39" y="81.2" text-anchor="middle">07</text>
   <line class="grid" x1="46" y1="86.4" x2="44" y2="86.4" />
   <line class="grid" x1="46" y1="93.6" x2="44" y2="93.6" />
   <text class="zone" x="39" y="95.6" text-anchor="middle">09</text>
   <line class="grid" x1="46" y1="100.8" x2="44" y2="100.8" />
   <line class="grid" x1="46" y1="108" x2="44" y2="108" />
-  <text class="zone" x="39" y="110" text-anchor="middle">11</text>
   <line class="grid" x1="46" y1="115.2" x2="44" y2="115.2" />
   <line class="grid" x1="46" y1="122.4" x2="44" y2="122.4" />
-  <text class="zone" x="39" y="124.4" text-anchor="middle">13</text>
   <line class="grid" x1="46" y1="129.6" x2="44" y2="129.6" />
   <line class="grid" x1="46" y1="136.8" x2="44" y2="136.8" />
   <text class="zone" x="39" y="138.8" text-anchor="middle">15</text>
@@ -327,7 +324,7 @@ text.xref{font-size:7px}
     <text class="rail" x="79.2" y="52.8" text-anchor="middle">PS1 / 24vdc</text>
    </g>
    <g class="layer references" data-glyph="0">
-    <text class="xref" x="79.2" y="61.8" text-anchor="middle">(2-05)</text>
+    <text class="xref" x="79.2" y="61.8" text-anchor="middle">(8-07)</text>
    </g>
   </g>
  </g>
@@ -371,7 +368,7 @@ text.xref{font-size:7px}
     <text class="rail" x="633.6" y="52.8" text-anchor="middle">PS1 / 0vdc</text>
    </g>
    <g class="layer references" data-glyph="16">
-    <text class="xref" x="633.6" y="61.8" text-anchor="middle">(2-07)</text>
+    <text class="xref" x="633.6" y="61.8" text-anchor="middle">(8-09)</text>
    </g>
   </g>
  </g>
@@ -643,7 +640,7 @@ text.xref{font-size:7px}
   </g>
   <g class="layer references" data-glyph="10" data-device="SR1">
    <rect class="symbol" x="569.87" y="102.69" width="6" height="4" />
-   <text class="xref" x="577.87" y="107.03">(5-05)</text>
+   <text class="xref" x="577.87" y="107.03">(8-21)</text>
   </g>
  </g>
  <g class="part" data-device="SR1" data-part="SR1.out1">
@@ -667,7 +664,7 @@ text.xref{font-size:7px}
   </g>
   <g class="layer references" data-glyph="1" data-device="SR1">
    <rect class="symbol" x="116.27" y="156.73" width="6" height="4" />
-   <text class="xref" x="124.27" y="161.07">(5-05)</text>
+   <text class="xref" x="124.27" y="161.07">(8-21)</text>
   </g>
  </g>
  <g class="part" data-device="K1" data-part="K1.coil">
@@ -744,7 +741,7 @@ text.xref{font-size:7px}
   </g>
   <g class="layer references" data-glyph="2" data-device="SR1">
    <rect class="symbol" x="116.27" y="214.33" width="6" height="4" />
-   <text class="xref" x="124.27" y="218.67">(5-09)</text>
+   <text class="xref" x="124.27" y="218.67">(8-25)</text>
   </g>
  </g>
  <g class="part" data-device="K2" data-part="K2.coil">
@@ -809,7 +806,7 @@ text.xref{font-size:7px}
   </g>
   <g class="layer references" data-glyph="3" data-device="SR1">
    <rect class="symbol" x="116.27" y="261.09" width="6" height="4" />
-   <text class="xref" x="124.27" y="265.43">(5-07)</text>
+   <text class="xref" x="124.27" y="265.43">(8-23)</text>
   </g>
  </g>
  <g class="part" data-device="SR1" data-part="SR1.s52">
@@ -821,7 +818,7 @@ text.xref{font-size:7px}
   </g>
   <g class="layer references" data-glyph="13" data-device="SR1">
    <rect class="symbol" x="569.87" y="261.09" width="6" height="4" />
-   <text class="xref" x="577.87" y="265.43">(5-09)</text>
+   <text class="xref" x="577.87" y="265.43">(8-25)</text>
   </g>
  </g>
  <g class="part" data-device="ES1" data-part="ES1.contact[1]">
@@ -862,7 +859,7 @@ text.xref{font-size:7px}
   </g>
   <g class="layer references" data-glyph="14" data-device="SR1">
    <rect class="symbol" x="569.87" y="361.89" width="6" height="4" />
-   <text class="xref" x="577.87" y="366.23">(5-11)</text>
+   <text class="xref" x="577.87" y="366.23">(8-27)</text>
   </g>
  </g>
  <g class="part" data-device="PB1" data-part="PB1.contact[1]">
@@ -944,7 +941,7 @@ text.xref{font-size:7px}
   </g>
   <g class="layer references" data-glyph="8" data-device="SR1">
    <rect class="symbol" x="116.27" y="426.69" width="6" height="4" />
-   <text class="xref" x="124.27" y="431.03">(5-13)</text>
+   <text class="xref" x="124.27" y="431.03">(8-29)</text>
   </g>
  </g>
  <g class="part" data-device="ES1" data-part="ES1.contact[2]">
@@ -979,113 +976,7 @@ text.xref{font-size:7px}
   </g>
   <g class="layer references" data-glyph="15" data-device="SR1">
    <rect class="symbol" x="569.87" y="426.69" width="6" height="4" />
-   <text class="xref" x="577.87" y="431.03">(5-15)</text>
-  </g>
- </g>
- <g class="figure" data-figure="SR1">
-  <rect x="967.52" y="47.86" width="210.55" height="124.94" stroke="none" pointer-events="all" />
-  <rect class="symbol" x="1044" y="57.6" width="57.6" height="115.2" />
-  <text class="pin" x="1058" y="66.8">A1</text>
-  <text class="number" x="1026.6" y="67.13" text-anchor="end">24vdc</text>
-  <text class="pin" x="1058" y="81.2">S11</text>
-  <text class="number" x="1026.6" y="81.53" text-anchor="end">21</text>
-  <text class="pin" x="1058" y="95.6">S52</text>
-  <text class="number" x="1026.6" y="95.93" text-anchor="end">21</text>
-  <text class="pin" x="1058" y="110">S12</text>
-  <text class="number" x="1026.6" y="110.33" text-anchor="end">22</text>
-  <text class="pin" x="1058" y="124.4">S21</text>
-  <text class="number" x="1026.6" y="124.73" text-anchor="end">26</text>
-  <text class="pin" x="1058" y="138.8">S22</text>
-  <text class="number" x="1026.6" y="139.13" text-anchor="end">27</text>
-  <text class="pin" x="1058" y="153.2">S34</text>
-  <text class="number" x="1026.6" y="153.53" text-anchor="end">25</text>
-  <text class="pin" x="1058" y="167.6">A2</text>
-  <text class="number" x="1026.6" y="167.93" text-anchor="end">0vdc</text>
-  <text class="pin" x="1087.6" y="66.8" text-anchor="end">13</text>
-  <text class="number" x="1119" y="67.13">24vdc</text>
-  <text class="pin" x="1087.6" y="81.2" text-anchor="end">14</text>
-  <text class="number" x="1119" y="81.53">19</text>
-  <text class="pin" x="1087.6" y="95.6" text-anchor="end">23</text>
-  <text class="number" x="1119" y="95.93">24vdc</text>
-  <text class="pin" x="1087.6" y="110" text-anchor="end">24</text>
-  <text class="number" x="1119" y="110.33">20</text>
-  <text class="pin" x="1087.6" y="124.4" text-anchor="end">33</text>
-  <text class="pin" x="1087.6" y="138.8" text-anchor="end">34</text>
-  <text class="pin" x="1087.6" y="153.2" text-anchor="end">41</text>
-  <text class="pin" x="1087.6" y="167.6" text-anchor="end">42</text>
-  <text class="tag" x="1044" y="53.6">SR1</text>
-  <text class="xref" x="1064.56" y="53.6">Emergency stop</text>
-  <g class="pin" data-pin="SR1:A1" data-point="PS1:+">
-   <circle class="symbol" cx="1051.2" cy="64.8" r="1.8" />
-   <line class="line" x1="1049.4" y1="64.8" x2="1029.96" y2="64.8" />
-   <text class="xref" x="1002.92" y="67.13" text-anchor="end">(5-09)</text>
-  </g>
-  <g class="pin" data-pin="SR1:S11" data-point="SR1:S11">
-   <circle class="symbol" cx="1051.2" cy="79.2" r="1.8" />
-   <line class="line" x1="1049.4" y1="79.2" x2="1029.96" y2="79.2" />
-   <text class="xref" x="1002.92" y="81.53" text-anchor="end">(5-31)</text>
-  </g>
-  <g class="pin" data-pin="SR1:S52" data-point="SR1:S11">
-   <circle class="symbol" cx="1051.2" cy="93.6" r="1.8" />
-   <line class="line" x1="1049.4" y1="93.6" x2="1029.96" y2="93.6" />
-   <text class="xref" x="1002.92" y="95.93" text-anchor="end">(5-31)</text>
-  </g>
-  <g class="pin" data-pin="SR1:S12" data-point="ES1:12">
-   <circle class="symbol" cx="1051.2" cy="108" r="1.8" />
-   <line class="line" x1="1049.4" y1="108" x2="1029.96" y2="108" />
-   <text class="xref" x="1002.92" y="110.33" text-anchor="end">(5-38)</text>
-  </g>
-  <g class="pin" data-pin="SR1:S21" data-point="SR1:S21">
-   <circle class="symbol" cx="1051.2" cy="122.4" r="1.8" />
-   <line class="line" x1="1049.4" y1="122.4" x2="1029.96" y2="122.4" />
-   <text class="xref" x="1002.92" y="124.73" text-anchor="end">(5-54)</text>
-  </g>
-  <g class="pin" data-pin="SR1:S22" data-point="ES1:22">
-   <circle class="symbol" cx="1051.2" cy="136.8" r="1.8" />
-   <line class="line" x1="1049.4" y1="136.8" x2="1029.96" y2="136.8" />
-   <text class="xref" x="1002.92" y="139.13" text-anchor="end">(5-54)</text>
-  </g>
-  <g class="pin" data-pin="SR1:S34" data-point="K2:12">
-   <circle class="symbol" cx="1051.2" cy="151.2" r="1.8" />
-   <line class="line" x1="1049.4" y1="151.2" x2="1029.96" y2="151.2" />
-   <text class="xref" x="1002.92" y="153.53" text-anchor="end">(5-45)</text>
-  </g>
-  <g class="pin" data-pin="SR1:A2" data-point="PS1:-">
-   <circle class="symbol" cx="1051.2" cy="165.6" r="1.8" />
-   <line class="line" x1="1049.4" y1="165.6" x2="1029.96" y2="165.6" />
-   <text class="xref" x="1002.92" y="167.93" text-anchor="end">(5-09)</text>
-  </g>
-  <g class="pin" data-pin="SR1:13" data-point="PS1:+">
-   <circle class="symbol" cx="1094.4" cy="64.8" r="1.8" />
-   <line class="line" x1="1096.2" y1="64.8" x2="1115.64" y2="64.8" />
-   <text class="xref" x="1142.68" y="67.13">(5-15)</text>
-  </g>
-  <g class="pin" data-pin="SR1:14" data-point="K1:A1">
-   <circle class="symbol" cx="1094.4" cy="79.2" r="1.8" />
-   <line class="line" x1="1096.2" y1="79.2" x2="1115.64" y2="79.2" />
-   <text class="xref" x="1142.68" y="81.53">(5-15)</text>
-  </g>
-  <g class="pin" data-pin="SR1:23" data-point="PS1:+">
-   <circle class="symbol" cx="1094.4" cy="93.6" r="1.8" />
-   <line class="line" x1="1096.2" y1="93.6" x2="1115.64" y2="93.6" />
-   <text class="xref" x="1142.68" y="95.93">(5-23)</text>
-  </g>
-  <g class="pin" data-pin="SR1:24" data-point="K2:A1">
-   <circle class="symbol" cx="1094.4" cy="108" r="1.8" />
-   <line class="line" x1="1096.2" y1="108" x2="1115.64" y2="108" />
-   <text class="xref" x="1142.68" y="110.33">(5-23)</text>
-  </g>
-  <g class="pin" data-pin="SR1:33">
-   <circle class="symbol" cx="1094.4" cy="122.4" r="1.8" />
-  </g>
-  <g class="pin" data-pin="SR1:34">
-   <circle class="symbol" cx="1094.4" cy="136.8" r="1.8" />
-  </g>
-  <g class="pin" data-pin="SR1:41">
-   <circle class="symbol" cx="1094.4" cy="151.2" r="1.8" />
-  </g>
-  <g class="pin" data-pin="SR1:42">
-   <circle class="symbol" cx="1094.4" cy="165.6" r="1.8" />
+   <text class="xref" x="577.87" y="431.03">(8-31)</text>
   </g>
  </g>
 </svg>

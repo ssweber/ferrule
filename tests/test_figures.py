@@ -8,17 +8,16 @@ drawn page. `check()` asserts what must hold of every figure.
 from __future__ import annotations
 
 from dataclasses import replace
-from itertools import count
 from pathlib import Path
 
 import oracle
 import page_checks
 import pytest
 from one_plc_sheet import tumbler_with_one_plc_sheet
-from page_drawings import TWO_SHEETS, card
+from page_drawings import card
 from refused import class_mistake
-from test_build import TUMBLER, build_all, build_text
-from ways import WAYS, directed
+from test_build import TUMBLER, build_text
+from ways import WAYS
 
 import ferrule
 import ferrule.grid.page
@@ -28,14 +27,12 @@ from ferrule.board import Short
 from ferrule.built import BuiltProject
 from ferrule.device import Device
 from ferrule.figures import FigurePlace, TerminalPlace, board, spot
-from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, Page, draw, package
-from ferrule.grid.refs import PART_KINDS, references, room
-from ferrule.grid.sheet import composed
-from ferrule.ids import PinId, RailId
+from ferrule.grid.refs import PART_KINDS
+from ferrule.ids import RailId
 from ferrule.scene import Circle, Group, Text
-from ferrule.style import PRESETS, STYLE, Style
+from ferrule.style import STYLE, Style
 from ferrule.xref import cite
 
 PUMP = Path(__file__).parent.parent / "examples/pump/pump.py"
@@ -152,11 +149,11 @@ def test_the_figures_of_an_example_pass_every_check(path: Path) -> None:
     check(built, package(built, ZONES))
 
 
-def test_tumbler_draws_each_block_on_each_page_whose_rows_draw_it(
+def test_each_sheet_draws_the_whole_figure_of_each_device_that_it_lists(
     tumbler: tuple[BuiltProject, Package],
 ) -> None:
     built, found = tumbler
-    # Sheet 4 draws the coils of R5-8 and sheet 6 its contacts, so each draws its figure.
+    # Sheets 4 and 6 both list R5-8.
     assert {page.label: [f.device for f in page.figures] for page in found.pages} == {
         "2": ["PWS1"],
         "3": [],
@@ -173,7 +170,6 @@ def test_tumbler_draws_each_block_on_each_page_whose_rows_draw_it(
         for place in page.figures:
             (device,) = [d for d in built.devices if d.tag == place.device]
             assert sorted(t.pin for t in place.terminals) == sorted(device.points)
-            assert place.rest == () and place.note is None
 
 
 def test_a_figure_stands_at_the_top_of_the_right_edge_with_the_next_one_under_it(
@@ -360,7 +356,7 @@ PE = Rail.earth("PE")
 with Location("Panel"):
 {supplies}
     K1 = ControlRelay("K1").spare("contact")
-with Sheet("Power"):
+with Sheet("Power", show=[PS1, PS2]):
     with power(L1, L2, L3):
         load(PS1)
         load(PS2)
@@ -433,31 +429,6 @@ def test_the_sheet_draws_a_figure_as_one_group_with_a_group_for_each_terminal(
     assert x + w <= ink.x + ink.w + oracle.EPS and y + h <= ink.y + ink.h + oracle.EPS
 
 
-SHOWN = 'with Sheet("Control"{show}):'
-
-
-def shown(tmp_path: Path, show: str) -> tuple[BuiltProject, Package]:
-    """Return Tumbler with *show* on its sheet "Control", built and drawn as a package."""
-    text = tumbler_with_one_plc_sheet()
-    assert SHOWN.format(show="") in text
-    text = text.replace(SHOWN.format(show=""), SHOWN.format(show=show))
-    built = build_text(tmp_path, text, "tumbler.py")[1]
-    return built, package(built, ZONES)
-
-
-def box_references(page: Page, device: str) -> list[tuple[list[str], str]]:
-    """Return the pins and the reference to its figures of each box of *device* on *page*."""
-    grid = page.placed.grid
-    return [
-        ([str(pin) for pin in page_checks.ports(grid, grid.glyphs[entry.at.glyph])], entry.text)
-        for entry in page.placed.entries
-        if entry.layer == "references"
-        and entry.mark == "figure"
-        and isinstance(entry.at, AtSlot)
-        and grid.glyphs[entry.at.glyph].device == device
-    ]
-
-
 def cites_of(found: Package, device: str, pin: str) -> list[str]:
     """Return the reference to the terminal of *pin* on each figure of *device*, in page order."""
     return [
@@ -470,111 +441,7 @@ def cites_of(found: Package, device: str, pin: str) -> list[str]:
     ]
 
 
-def test_show_places_one_group_of_a_block_and_each_figure_names_the_rest(tmp_path: Path) -> None:
-    built, found = shown(tmp_path, ", show=[PLC1.outputs]")
-    assert built.sheets[4].show == ("PLC1.outputs",)
-    check(built, found)
-    first, second = figure(found, "4", "PLC1"), figure(found, "6", "PLC1")
-    outputs = ["V1", "Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6"]
-    assert [t.pin for t in second.terminals] == outputs
-    # The rows of sheet 4 draw the inputs and the outputs, so its figure draws them too.
-    # The terminals in no group go with that first figure.
-    (device,) = [d for d in built.devices if d.tag == "PLC1"]
-    assert sorted(t.pin for t in first.terminals) == sorted(device.points)
-    assert first.rest == () and first.note is None
-    assert [(run.first, run.last) for run in second.rest] == [("C1", "X8"), ("C0", "ETH")]
-    assert second.note is not None
-    c1, c0 = cites_of(found, "PLC1", "C1"), cites_of(found, "PLC1", "C0")
-    assert second.note.text == f"rest: C1..X8 {c1[0]}, C0..ETH {c0[0]}"
-    # The rows of sheet 4 draw the outputs.
-    assert on_sheet(second, "6") == []
-    # The pins of the outputs are on both figures. No row of sheet 6 draws them, so the figure
-    # there says nothing more, and each span on sheet 4 lists only the figure beside it.
-    said = dict((pins[0], text) for pins, text in box_references(found.page("4"), "PLC1"))
-    assert len(cites_of(found, "PLC1", "V1")) == 2
-    assert said["PLC1:V1"] == cites_of(found, "PLC1", "V1")[0]
-    assert said["PLC1:X1"] == cites_of(found, "PLC1", "X1")[0]
-    assert len(cites_of(found, "PLC1", "X1")) == 1
-
-
-def split(groups: int) -> str:
-    """Return a drawing of a block K1 with *groups* groups, each on a sheet of its own.
-
-    Group n has a common Vn and two outputs, An and Bn. The sheets start at sheet 2.
-    """
-    numbers = range(1, groups + 1)
-    text = "from ferrule import *\nfrom ferrule.device import Device\n"
-    text += "from ferrule.hardware.generic import *\nfrom ferrule.parts import Group, Through\n"
-    text += 'class Card(Device):\n    drawn_as = "block"\n'
-    for n in numbers:
-        text += f'    a{n} = Through("V{n}", "A{n}")\n    b{n} = Through("V{n}", "B{n}")\n'
-        text += f'    g{n} = Group("a{n}", "b{n}", common="V{n}")\n'
-    text += 'P, N1 = Rail.supply("P", "N1")\nwith Location("Main"):\n    K1 = Card("K1")\n'
-    for n in numbers:
-        text += f'    RA{n}, RB{n} = PilotLight("RA{n}"), PilotLight("RB{n}")\n'
-    for n in numbers:
-        text += f'with Sheet("Group {n}"):\n    with power(P, ret=N1):\n'
-        text += (
-            f"        with wire(K1.a{n}): load(RA{n})\n        with wire(K1.b{n}): load(RB{n})\n"
-        )
-    return text
-
-
-@pytest.mark.parametrize("groups", [2, 3, 9])
-@pytest.mark.parametrize("preset", ["us", "iec"])
-def test_the_note_names_the_sheet_of_each_run(tmp_path: Path, preset: str, groups: int) -> None:
-    _, built = build_text(tmp_path, split(groups), "panel.py")
-    style = PRESETS[preset]
-    found = package(built, style)
-    assert page_checks.figure_faults(built, found, style) == []
-    assert "page-crowded" not in {f.code for f in found.findings}
-    cited = {}
-    for n in range(1, groups + 1):
-        page = found.page(str(n + 1))
-        (place,) = page.figures
-        assert [t.pin for t in place.terminals] == [f"V{n}", f"A{n}", f"B{n}"]
-        cited[n] = cite(spot(page.label, place.terminals[0]), style)
-    for n in range(1, groups + 1):
-        (place,) = found.page(str(n + 1)).figures
-        others = [k for k in range(1, groups + 1) if k != n]
-        assert place.note is not None
-        assert place.note.text == "rest: " + ", ".join(f"V{k}..B{k} {cited[k]}" for k in others)
-        lines = place.noted(style)
-        assert " ".join(line.text for line in lines) == place.note.text
-        assert all(line.box(style).w <= style.comment_width for line in lines)
-
-
-def test_a_group_that_two_sheets_draw_is_named_on_the_first(tmp_path: Path) -> None:
-    text = split(3) + "    with power(P, ret=N1), wire(K1.a2): load(RA2)\n"
-    _, built = build_all(tmp_path, text)
-    found = package(built, ZONES)
-    first, last = figure(found, "2", "K1"), figure(found, "4", "K1")
-    assert [(run.first, run.last) for run in first.rest] == [("V2", "B2"), ("V3", "B3")]
-    assert [(run.first, run.last) for run in last.rest] == [("V1", "B1")]
-    assert first.note is not None
-    (v2, _), (v3,) = cites_of(found, "K1", "V2"), cites_of(found, "K1", "V3")
-    assert first.note.text == f"rest: V2..B2 {v2}, V3..B3 {v3}"
-
-
-def test_show_places_a_whole_block_on_a_sheet_whose_rows_do_not_draw_it(tmp_path: Path) -> None:
-    built, found = shown(tmp_path, ", show=[PLC1]")
-    check(built, found)
-    # Sheet 4 draws the groups that its rows draw, and sheet 6 the whole block.
-    assert [f.device for f in found.page("4").figures] == ["PLC1", "R5-8"]
-    assert [f.device for f in found.page("6").figures] == ["R5-8", "PLC1"]
-    place = figure(found, "6", "PLC1")
-    assert place.rest == () and on_sheet(place, "6") == []
-    zone = terminal_of(place, "X1").zone
-    assert zone is not None and zone.text == "(4-B-7)"
-    own = figure(found, "4", "PLC1")
-    assert [(run.first, run.last) for run in own.rest] == [("C0", "ETH")]
-    # Each box on sheet 4 names the figure on its own page. The note there names sheet 6.
-    for pins, text in box_references(found.page("4"), "PLC1"):
-        assert text == cites_of(found, "PLC1", pins[0].partition(":")[2])[0]
-        assert text.startswith("(4-")
-
-
-# Two sheets read input X1. One box of the PLC on sheet 1 draws X1 to X3, and sheet 2 draws X1 alone.
+# Two sheets read input X1.
 INPUT_TWICE = """from ferrule import *
 from ferrule.hardware.automationdirect import C0_10DD2E_D
 from ferrule.hardware.generic import *
@@ -586,100 +453,177 @@ with Location("Panel"):
     LS2 = LimitSwitch("LS2", "Belt running")
     LS3 = LimitSwitch("LS3", "Oil level")
     LS4 = LimitSwitch("LS4", "Guard closed, rear")
-with Sheet("Front"):
+with Sheet("Front"{front}):
     with power(P):
         with wire(LS1): sense(PLC1.x[1])
         with wire(LS2): sense(PLC1.x[2])
         with wire(LS3): sense(PLC1.x[3])
-with Sheet("Rear"):
+with Sheet("Rear"{rear}):
     with power(P):
         with wire(LS4): sense(PLC1.x[1])
 """
+SHOW = ", show=[PLC1]"
 
 
-def test_a_box_of_several_inputs_names_each_page_that_draws_one_of_them(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+@pytest.mark.parametrize(
+    ("front", "rear", "pages"),
+    [
+        ("", "", ["4", "4"]),
+        (SHOW, "", ["2", "2"]),
+        ("", SHOW, ["3", "3"]),
+        (SHOW, SHOW, ["2", "3"]),
+    ],
+    ids=["no show", "front", "rear", "both"],
+)
+def test_a_row_names_the_figure_on_its_own_page_or_else_the_first(
+    tmp_path: Path, front: str, rear: str, pages: list[str], style: Style
 ) -> None:
-    built = build_text(tmp_path, INPUT_TWICE, "panel.py")[1]
-    found = package(built, ZONES)
-    assert page_checks.package_faults(built, found, ZONES) == []
-    front, rear = (page.label for page in found.pages)
-    # X1 leads to the other sheet from both boxes. X2 and X3 are on no other sheet.
-    x1 = cites_of(found, "PLC1", "X1")
-    assert len(x1) == 2
-    boxes = {label: box_references(found.page(label), "PLC1") for label in (front, rear)}
-    assert [(len(pins), text) for pins, text in boxes[front]] == [(3, " ".join(x1))]
-    assert [(len(pins), text) for pins, text in boxes[rear]] == [(1, " ".join(x1))]
-    # The room for the second reference takes a second pass.
-    monkeypatch.setattr(ferrule.grid.page, "_PASSES", 1)
-    assert "pages-not-settled" in {f.code for f in package(built, ZONES).findings}
+    """*pages* holds the page of the figure that each sheet names."""
+    built = build_text(tmp_path, INPUT_TWICE.format(front=front, rear=rear), "panel.py")[1]
+    found = package(built, style)
+    assert page_checks.package_faults(built, found, style) == []
+    assert [page.label for page in found.pages if page.figures] == sorted(set(pages))
+    for label, home in zip(("2", "3"), pages, strict=True):
+        place = figure(found, home, "PLC1")
+        want = cite(spot(home, terminal_of(place, "X1")), style)
+        put = found.page(label).placed
+        cards = {i for i, glyph in enumerate(put.grid.glyphs) if glyph.device == "PLC1"}
+        said = {
+            entry.text
+            for entry in put.entries
+            if entry.layer == "references"
+            and isinstance(entry.at, AtSlot)
+            and entry.at.glyph in cards
+        }
+        assert said == {want}
 
 
-def record_shown(tmp_path: Path, show: str) -> ferrule.RecordedProject:
-    text = tumbler_with_one_plc_sheet()
-    path = tmp_path / "tumbler.py"
-    path.write_text(text.replace(SHOWN.format(show=""), SHOWN.format(show=show)), encoding="utf-8")
-    return ferrule.record(path)
+# One row through many switches into an input of a PLC.
+LONG_ROW = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", "N", volts="24vdc")
+PE = Rail.earth("PE")
+with Location("Main"):
+    PLC1 = C0_10DD2E_D("PLC1").pin("C1", N).pin(Earth, PE)
+    PLC1.spare("X2", "X3", "X4", "X5", "X6", "X7", "X8", "C2", "V1", "V2", "C0", "24vdc", "0V")
+    PLC1.spare("Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH")
+    LS = [LimitSwitch(f"LS{n}") for n in range(COUNT)]
+with Sheet("Inputs"%s):
+    with power(P):
+        with wire(*LS): sense(PLC1.x[1])
+"""
 
 
-def test_a_group_listed_twice_in_one_show_is_reported(tmp_path: Path) -> None:
-    project = record_shown(tmp_path, ", show=[PLC1.outputs, PLC1.outputs]")
-    (finding,) = project.findings
-    assert (finding.code, finding.message, finding.hint) == (
-        "show-item",
-        "PLC1.outputs is listed twice",
-        "list PLC1.outputs once",
-    )
-    assert ferrule.build(project).sheets[4].show == ("PLC1.outputs",)
+@pytest.mark.parametrize("way", WAYS)
+def test_a_figure_on_a_sheet_with_rows_is_on_its_first_page_only(tmp_path: Path, way: str) -> None:
+    built = build_text(tmp_path, card(18), "panel.py")[1]
+    found = package(built, WAYS[way])
+    assert page_checks.package_faults(built, found, WAYS[way]) == []
+    boxes = {page.label: [f.device for f in page.figures] for page in found.pages}
+    more = {label: [] for label in boxes if label.startswith("2.")}
+    assert more and boxes == {"2": ["K1"], **more, "3": ["K1"]}
 
 
-def test_a_group_shown_on_two_sheets_is_reported(tmp_path: Path) -> None:
-    text = tumbler_with_one_plc_sheet()
-    text = text.replace(SHOWN.format(show=""), SHOWN.format(show=", show=[PLC1.outputs]"))
-    text = text.replace('with Sheet("PLC"):', 'with Sheet("PLC", show=[PLC1.outputs]):')
-    path = tmp_path / "tumbler.py"
-    path.write_text(text, encoding="utf-8")
-    (finding,) = ferrule.record(path).findings
-    assert (finding.code, finding.frames[0].label, finding.hint) == (
-        "show-item",
-        "PLC1.outputs is shown twice",
-        "list PLC1.outputs in the show= of one sheet",
-    )
+@pytest.mark.parametrize("switches", [12, 25, 40])
+@pytest.mark.parametrize("way", WAYS)
+def test_a_figure_takes_room_from_a_long_row_on_its_own_page_only(
+    tmp_path: Path, way: str, switches: int
+) -> None:
+    """The later pages have the whole width, so the figure costs the row one page at most."""
+    text = LONG_ROW.replace("COUNT", str(switches))
+    counts = []
+    for show in ("", ", show=[PLC1]"):
+        built = build_text(tmp_path, text % show, "panel.py")[1]
+        assert built.errors == []
+        found = package(built, WAYS[way])
+        assert page_checks.package_faults(built, found, WAYS[way]) == []
+        counts.append(sum(page.number == 2 for page in found.pages))
+    assert counts[0] <= counts[1] <= counts[0] + 1
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_a_figure_on_the_devices_page_takes_no_room_from_the_rows(tmp_path: Path, way: str) -> None:
+    text = card(18).replace(", show=[K1]", "")
+    built = build_text(tmp_path, text, "panel.py")[1]
+    found = package(built, WAYS[way])
+    assert page_checks.package_faults(built, found, WAYS[way]) == []
+    assert [(page.title, len(page.figures)) for page in found.pages if page.figures] == [
+        ("Devices", 1)
+    ]
+    # A page has room for at least as many rows as with the figure beside them.
+    listed = package(build_text(tmp_path, card(18), "panel.py")[1], WAYS[way])
+    assert len(found.pages) - 1 <= len(listed.pages)
+
+
+MANY = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", "N", volts="24vdc")
+with Location("Main"):
+    K = [RS4N_DE(f"K{{n}}") for n in range(1, {count})]
+{sheet}"""
+
+
+@pytest.mark.parametrize("sheet", ["", 'with Sheet("Relays", show=K[::-1]): ...\n'])
+@pytest.mark.parametrize("way", WAYS)
+def test_many_figures_fill_columns_and_then_pages(tmp_path: Path, way: str, sheet: str) -> None:
+    built = build_text(tmp_path, MANY.format(count=31, sheet=sheet), "panel.py")[1]
+    found = package(built, WAYS[way])
+    assert page_checks.box_faults(built, found, WAYS[way]) == []
+    assert [page.label for page in found.pages] == ["2", "2.1"]
+    tags = [f.device for page in found.pages for f in page.figures]
+    assert tags == [f"K{n}" for n in (range(30, 0, -1) if sheet else range(1, 31))]
+    assert not [f for f in found.findings if f.code == "page-crowded"]
 
 
 GROUPED = """\
 from ferrule import *
 from ferrule.device import Device
+from ferrule.hardware.automationdirect import RS4N_DE
 from ferrule.hardware.generic import *
 from ferrule.parts import Group, Through
 
-class Card(Device):
+class Plain(Device):
     a = Through("V", "A")
     b = Through("V", "B")
     outs = Group("a", "b", common="V")
 
-P, N1 = Rail.supply("P", "N1")
+class Card(Plain):
+    drawn_as = "block"
+
 with Location("Main"):
-    K1 = Card("K1").pin("V", P)
-    R1 = ControlRelay("R1").spare("contact")
-    R2 = ControlRelay("R2").spare("contact")
-with Sheet("One", show=[K1.outs]):
-    with power(P, ret=N1):
-        with wire(K1.a): load(R1)
-        with wire(K1.b): load(R2)
+    K1, K2 = Plain("K1").spare(), Card("K2").spare()
+    M1 = RS4N_DE("M1", relays="R1..R4").spare()
+    R1 = M1.relays[0]
+with Sheet("One", show=[{item}]): ...
 """
 
 
-def test_show_rejects_a_group_of_a_device_that_is_not_a_block(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("item", "label", "hint"),
+    [
+        ("K2.outs", "K2.outs is a group of K2", "list the device, K2"),
+        ("K2.a", "K2.a is a part of K2", "list the device, K2"),
+        ("M1.relays[0]", "R1 is a relay of M1", "list the module, M1"),
+        (
+            "K1.outs",
+            "not a strip, a cable or a device",
+            "list only strips, cables and devices in show=",
+        ),
+    ],
+    ids=["a group", "a part", "a relay", "a group of no block"],
+)
+def test_a_show_with_a_part_of_a_device_says_to_list_the_device(
+    tmp_path: Path, item: str, label: str, hint: str
+) -> None:
     path = tmp_path / "panel.py"
-    path.write_text(GROUPED, encoding="utf-8")
-    (finding,) = ferrule.record(path).findings
-    assert (finding.code, finding.where.line, finding.frames[0].label) == (
-        "show-item",
-        16,
-        "not a strip, a cable or a device",
-    )
-    assert finding.hint == "list only strips, cables, devices and the groups of a block in show="
+    path.write_text(GROUPED.format(item=item), encoding="utf-8")
+    found = ferrule.record(path).findings
+    assert [(f.code, f.frames[0].label, f.hint) for f in found] == [("show-item", label, hint)]
 
 
 # The names that the drawing binds are not the tags.
@@ -701,22 +645,12 @@ with Sheet("Two", show={two}): ...
 
 
 @pytest.mark.parametrize(
-    ("one", "two", "marked", "label", "hint"),
-    [
-        ("module, module", "[]", (11, "module"), "K1-4 is listed twice", "list module once"),
-        ("", "both", (13, "both"), "K1-4 is listed twice", "list module once"),
-        (
-            "module",
-            "[module]",
-            (13, "module"),
-            "K1-4 is shown twice",
-            "list module in the show= of one sheet",
-        ),
-    ],
-    ids=["twice in one", "twice in a name", "on two sheets"],
+    ("one", "two", "marked"),
+    [("module, module", "[]", (11, "module")), ("", "both", (13, "both"))],
+    ids=["in the list", "in a name"],
 )
-def test_a_show_finding_marks_the_item_as_the_drawing_writes_it(
-    tmp_path: Path, one: str, two: str, marked: tuple[int, str], label: str, hint: str
+def test_a_device_listed_twice_in_one_show_is_marked_as_the_drawing_writes_it(
+    tmp_path: Path, one: str, two: str, marked: tuple[int, str]
 ) -> None:
     path = tmp_path / "panel.py"
     path.write_text(SHOWS.format(one=one, two=two), encoding="utf-8")
@@ -724,10 +658,16 @@ def test_a_show_finding_marks_the_item_as_the_drawing_writes_it(
     line, text = marked
     source = path.read_text(encoding="utf-8").splitlines()[line - 1]
     frame = finding.frames[0]
-    assert (finding.code, frame.label) == ("show-item", label)
+    assert (finding.code, frame.label) == ("show-item", "K1-4 is listed twice")
     # The last place on the line that has the text is the item with the mistake.
     assert (frame.where.line, frame.where.col) == (line, source.rindex(text) + 1)
-    assert finding.hint == hint
+    assert finding.hint == "list module once"
+
+
+def test_a_device_on_two_sheets_has_no_finding(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(SHOWS.format(one="module", two="[module]"), encoding="utf-8")
+    assert ferrule.record(path).findings == []
 
 
 FOUR = """\
@@ -759,7 +699,7 @@ ROWS = "with power(P, ret=N1): load(M1)"
 
 
 def test_a_type_can_put_terminals_on_all_four_faces(tmp_path: Path) -> None:
-    built = build_text(tmp_path, FOUR.format(show="", rows=ROWS), "panel.py")[1]
+    built = build_text(tmp_path, FOUR.format(show=", show=[M1]", rows=ROWS), "panel.py")[1]
     found = package(built, ZONES)
     check(built, found)
     place = figure(found, "2", "M1")
@@ -784,84 +724,17 @@ def test_a_type_can_put_terminals_on_all_four_faces(tmp_path: Path) -> None:
     assert figure_lines(found.page("2"), "M1", "power") == [True]
 
 
-def test_each_page_that_draws_a_group_of_a_block_draws_a_figure_of_it(tmp_path: Path) -> None:
-    built = build_text(tmp_path, TWO_SHEETS, "panel.py")[1]
-    found = package(built, ZONES)
-    check(built, found)
-    one, two = figure(found, "2", "K1"), figure(found, "3", "K1")
-    # Sheet 2 draws a part of the group outs. Sheet 3 draws parts of both groups.
-    assert [t.pin for t in one.terminals] == ["V", "A", "B"]
-    assert [t.pin for t in two.terminals] == ["V", "A", "B", "W", "C"]
-    assert on_sheet(one, "2") == ["V", "A"]
-    assert on_sheet(two, "3") == ["V", "B", "W", "C"]
-    assert one.note is not None and two.note is None
-    assert one.note.text == f"rest: W..C {cites_of(found, 'K1', 'W')[0]}"
-    # Both figures draw V. The box on sheet 2 is A and the one on sheet 3 is B, so each names
-    # only the figure on its own page, which says where the other one is.
-    for label, own in zip(("2", "3"), cites_of(found, "K1", "V"), strict=True):
-        assert [text for _, text in box_references(found.page(label), "K1")] == [own]
-    # No text stands on another.
-    assert found.findings == ()
-    # Rows on both sheets draw V, so the zone at V on each figure names a row on its own page.
-    # Only sheet 2 draws A, so the zone at A on sheet 3 names that row.
-    for place, label in ((one, "2"), (two, "3")):
-        zone = terminal_of(place, "V").zone
-        assert zone is not None and zone.text.startswith(f"({label}-"), zone
-    a_two, a_three = terminal_of(one, "A").zone, terminal_of(two, "A").zone
-    assert a_two is not None and a_three is not None
-    assert a_three.text == a_two.text and a_two.text.startswith("(2-")
-
-
-@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
-def test_a_group_that_runs_over_pages_has_a_figure_on_each(tmp_path: Path, flow: Flow) -> None:
-    built = build_text(tmp_path, card(18), "panel.py")[1]
-    found = package(built, directed(ZONES, flow))
-    check(built, found)
-    # Sheet 2 runs onto page 2.1, and the rows of both pages draw the group outs.
-    assert {page.label: [f.device for f in page.figures] for page in found.pages} == {
-        "2": ["K1"],
-        "2.1": ["K1"],
-        "3": ["K1"],
-    }
-    # No part of K1 is on two pages, so each box names only the figure on its own page.
-    for page in found.pages:
-        texts = [text for _, text in box_references(page, "K1")]
-        assert texts
-        assert {word.strip("()").split("-")[0] for word in " ".join(texts).split()} == {page.label}
-
-
-def test_the_room_for_a_reference_counts_the_figures_of_its_pins(tmp_path: Path) -> None:
-    built = build_text(tmp_path, TWO_SHEETS, "panel.py")[1]
-    grids = [composed(built, sheet, ZONES) for sheet in built.sheets]
-
-    def stand_ins(figured: dict[PinId, frozenset[str]]) -> list[int]:
-        held = room(built, grids, ["1", "2", "3"], ZONES, figured)
-        return [
-            len(page_checks.cites(entry.text))
-            for entry, _ in references(grids[0], held, ZONES)
-            if entry.mark == "figure"
-        ]
-
-    assert stand_ins({}) == [1]
-    # The box on sheet 2 is A, from V. Only the pages whose rows draw both of its pins count.
-    v, a = PinId("K1", "V"), PinId("K1", "A")
-    both, one = frozenset({"2", "3"}), frozenset({"2"})
-    assert stand_ins({v: both, a: one}) == [1]
-    assert stand_ins({v: both}) == [1]
-    assert stand_ins({v: both, a: both}) == [2]
-
-
-def test_a_block_that_no_row_uses_has_a_figure_only_where_show_lists_it(tmp_path: Path) -> None:
+@pytest.mark.parametrize("show", ["", ", show=[M1]"], ids=["no show", "in show="])
+def test_a_block_that_no_row_uses_has_a_figure(tmp_path: Path, show: str) -> None:
     # `.spare()` with no argument leaves every pin of the device open on purpose.
     declared = FOUR.replace('.pin(Earth, PE).spare("S1", "S2", "S3")', ".spare()")
-    rows = "..."
-    built = build_text(tmp_path, declared.format(show="", rows=rows), "panel.py")[1]
-    found = package(built, ZONES)
-    assert [f.device for page in found.pages for f in page.figures] == []
-    built = build_text(tmp_path, declared.format(show=", show=[M1]", rows=rows), "panel.py")[1]
+    built = build_text(tmp_path, declared.format(show=show, rows="..."), "panel.py")[1]
     found = package(built, ZONES)
     check(built, found)
-    place = figure(found, "2", "M1")
+    assert [(page.title, len(page.figures)) for page in found.pages] == (
+        [("One", 1)] if show else [("One", 0), ("Devices", 1)]
+    )
+    place = figure(found, "2" if show else "3", "M1")
     assert [t.point for t in place.terminals] == [None] * 6
     assert [t.zone for t in place.terminals] == [None] * 6
     assert [beside(place, pin) for pin in ("S1", "S2", "S3")] == [["spare"]] * 3
@@ -1040,74 +913,3 @@ def test_a_jumper_on_another_point_than_its_pins_is_a_short(
     )
     with pytest.raises(Short):
         board([replace(relays, jumpers=(low, *rest))])
-
-
-def with_inputs(tmp_path: Path, sheets: list[list[tuple[str, int, int]]]) -> BuiltProject:
-    """Return a panel whose first sheet has the 8 inputs of PLC1, with a sheet for each item of *sheets*.
-
-    Each row of an item is the output of PLC1 that starts it, or "", then the
-    number of its contacts, and the number of branches of the `Or` that ends it.
-    """
-    number, lamp = count(1), count(1)
-    pages = [
-        "".join(f"        with wire(S[{next(number)}]): sense(PLC1.x[{n}])\n" for n in range(1, 9))
-    ]
-    for rows in sheets:
-        body = ""
-        for output, contacts, branches in rows:
-            items = [output] if output else []
-            items += [f"S[{next(number)}]" for _ in range(contacts)]
-            if branches:
-                items.append(f"Or({', '.join(f'S[{next(number)}]' for _ in range(branches))})")
-            body += f"        with wire({', '.join(items)}): load(L[{next(lamp)}])\n"
-        pages.append(body)
-    _, built = build_text(
-        tmp_path,
-        f"""\
-from ferrule import *
-from ferrule.hardware.automationdirect import *
-from ferrule.hardware.generic import *
-
-P, N = Rail.supply("P", neutral="N", volts="24vdc")
-with Location("Main"):
-    PLC1 = C0_10DD2E_D("PLC1").pin({{("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P}})
-    S = {{n: LimitSwitch(f"S{{n}}", f"Door {{n}}") for n in range(1, {next(number)})}}
-    L = {{n: PilotLight(f"L{{n}}", f"Lamp {{n}}") for n in range(1, {next(lamp)})}}
-"""
-        + "".join(
-            f'with Sheet("Sheet {n}"):\n    with power(P, ret=N):\n{body}'
-            for n, body in enumerate(pages, 1)
-        ),
-    )
-    return built
-
-
-def outputs(first: int, *row: int) -> list[list[tuple[str, int, int]]]:
-    """Return one sheet for each output of PLC1 from *first*, with one row of the contacts and branches *row*."""
-    contacts, branches = row
-    return [[(f"PLC1.y[{n}]", contacts, branches)] for n in range(first, 7)]
-
-
-FULL_SHEETS = {
-    "stations of ten rows": (
-        [[(f"PLC1.y[{n}]", 2, 0), *[("", 2, 0)] * 9] for n in range(1, 7)],
-        ("iec",),
-    ),
-    "stations of one long row": (outputs(1, 10, 0), ("us",)),
-    "three long outputs": ([[(f"PLC1.y[{n}]", 13, 0) for n in range(1, 4)]], ("us", "iec-level")),
-    "an output into ten branches": ([[("PLC1.y[1]", 0, 10)], *outputs(2, 0, 0)], ("iec",)),
-}
-"""Sheets after the inputs of PLC1 that each fit on one page beside their own figure of PLC1."""
-
-
-@pytest.mark.parametrize(
-    ("name", "way"), [(name, way) for name, (_, ways) in FULL_SHEETS.items() for way in ways]
-)
-def test_a_page_has_room_for_its_own_figures_only(name: str, way: str, tmp_path: Path) -> None:
-    """The figure of PLC1 is widest on the first sheet, because it lists the pins that no row there draws."""
-    sheets, _ = FULL_SHEETS[name]
-    found = package(with_inputs(tmp_path, sheets), WAYS[way])
-    assert len(found.pages) == len(sheets) + 1
-    assert [f.problem for f in found.findings if f.level == "error"] == []
-    widths = [each.ink.w for page in found.pages for each in page.figures]
-    assert len(widths) == len(found.pages) and widths[0] > max(widths[1:])

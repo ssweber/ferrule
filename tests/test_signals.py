@@ -228,8 +228,7 @@ def test_a_range_outside_the_input_is_a_warning(tmp_path: Path) -> None:
 )
 def test_an_output_within_the_input_fits(tmp_path: Path, devices: str, rows: str) -> None:
     built = build(tmp_path, drawing(devices, rows))
-    # PLC1 is on no row, so the only findings are the block-sheet warnings about it.
-    assert {f.code for f in built.findings} == {"block-sheet"}, [str(f) for f in built.findings]
+    assert built.findings == [], [str(f) for f in built.findings]
 
 
 @pytest.mark.parametrize(

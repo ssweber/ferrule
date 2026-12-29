@@ -1481,7 +1481,10 @@ def check_grid(text: str, style: Style = STYLE, *, always: bool = True) -> None:
             assert uncabled(whole, built) == []
             assert premade_faults(whole, built) == []
             assert pieces(grids, whole) == [], labels
-    every = [page.placed.grid for page in found.pages]
+    # The sheet "Devices" comes after those of the build, and it has no rows.
+    numbers = [sheet.number for sheet in built.sheets]
+    assert [*dict.fromkeys(page.number for page in found.pages)][: len(numbers)] == numbers
+    every = [page.placed.grid for page in found.pages if page.number in numbers]
     # Only a wire that no row draws can be on no page. The findings of the package name it.
     lost = (
         {}

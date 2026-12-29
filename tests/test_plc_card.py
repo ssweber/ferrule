@@ -430,7 +430,7 @@ def test_the_free_pins_of_a_board_on_a_cable_are_one_box(
     text, (row, free) = BOARDS[name]
     built = build_text(tmp_path, text, "panel.py")[1]
     pages = package(built, WAYS[way])
-    (page,) = pages.pages
+    page = pages.pages[0]
     drawn = [
         (len(glyph.parts) or 1, sym.names)
         for glyph, sym in zip(page.placed.grid.glyphs, page.placed.glyphs, strict=True)
@@ -457,7 +457,7 @@ def test_a_part_on_a_row_that_cannot_spread_stays_above_the_card_of_the_free_pin
     text = text.replace('H1 = Horn("H1")', 'LS1 = LimitSwitch("LS1")')
     text = text.replace("with wire(B1.out): load(H1)", "with wire(LS1): sense(B1.x1)")
     built = build_text(tmp_path, text, "panel.py")[1]
-    (page,) = package(built, WAYS[way]).pages
+    page = package(built, WAYS[way]).pages[0]
     drawn = [
         (glyph.symbol, len(glyph.parts) or 1, glyph.lines)
         for glyph in page.placed.grid.glyphs
@@ -494,8 +494,7 @@ def test_a_device_with_one_card_symbol_is_a_card_in_any_order_of_its_rows(
     for n, order in enumerate(permutations(ROWS)):
         built = build_text(tmp_path, MODULE + "".join(order), f"panel{n}.py")[1]
         pages = package(built, WAYS[way])
-        (page,) = pages.pages
-        put = page.placed
+        put = pages.pages[0].placed
         cards = {i for i, glyph in enumerate(put.grid.glyphs) if glyph.device == "PLC1"}
         assert {put.glyphs[i].names for i in cards} == {"card"}, order
         said.add(
@@ -572,6 +571,10 @@ def test_channels_of_two_pins_on_rows_that_follow_each_other_are_one_box(way: st
 @pytest.mark.parametrize("way", sorted(WAYS))
 def test_a_page_ends_between_two_channels_and_never_between_the_pins_of_one(way: str) -> None:
     text = channel_card("".join(map(CHANNEL.format, range(1, 23))) + RELAY + RUN)
+    # With its 45 terminals on one face, the figure of the card is taller than the page.
+    faces = [" ".join(f"IN{n}+ IN{n}-" for n in half) for half in (range(1, 12), range(12, 23))]
+    sides = f'    west = "{faces[0]} RUN"\n    east = "{faces[1]}"\n'
+    text = text.replace('    part = "ANALOG"\n', f'    part = "ANALOG"\n{sides}')
     check_grid(text, WAYS[way])
     built = ferrule.build(_record(text))
     found = package(built, WAYS[way])

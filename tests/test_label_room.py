@@ -874,7 +874,7 @@ def test_the_page_names_two_texts_of_a_figure_that_have_no_room() -> None:
         for each in (style, large)
     ]
     assert crowds[0] == []
-    assert 'on page 2, in the figure of K1, "OUT1" stands on "OUT2"' in crowds[1]
+    assert 'on page 3, in the figure of K1, "OUT1" stands on "OUT2"' in crowds[1]
 
 
 @pytest.mark.parametrize("name", STYLES)

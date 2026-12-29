@@ -566,20 +566,25 @@ def test_a_sheet_with_rows_gets_a_page_of_its_own_for_the_tables(
     ("way", "shown", "pages"),
     [
         ("us 11x17 landscape", ["X2", "X4"], {"X2": ["3"], "X4": ["3"]}),
-        # X1 is nearly as wide as the page, so it has no room beside the figure.
+        # X1 is nearly as wide as the page, so it has no room right of the figure.
         ("us A4 landscape", ["X1"], {"X1": ["3.1"]}),
     ],
 )
-def test_a_table_stands_left_of_the_figures_of_its_page(
+def test_a_table_stands_right_of_the_figures_of_its_page(
     tmp_path: Path, way: str, shown: list[str], pages: dict[str, list[str]]
 ) -> None:
-    last = f'with Sheet("Both", show=[PS1, {", ".join(shown)}]): ...'
+    # The order of the show= doesn't matter here: the figures come first.
+    last = f'with Sheet("Both", show=[{", ".join(shown)}, PS1]): ...'
     text = PANEL.format(first="", rows="", last=last, long=30)
     supply = '    PS1 = PowerSupply("PS1").pin({"L": L, "N": N, "PE": PE}).spare("+", "-")\n'
     _, built = build_all(tmp_path, text.replace("    R1 = ", f"{supply}    R1 = "))
     assert not built.errors, built.errors
     found = package(built, WAYS[way])
-    assert [figure.device for figure in found.page("3").figures] == ["PS1"]
+    (figure,) = found.page("3").figures
+    assert figure.device == "PS1"
+    for table in found.page("3").tables:
+        left = min(text.x for text in table.items if isinstance(text, Text))
+        assert left > figure.ink.x + figure.ink.w
     assert [fault for each in found.pages for fault in faults(built, each)] == []
     assert {tag: assert_as_listed(built, found, tag).pages for tag in shown} == pages
 
@@ -668,5 +673,6 @@ def test_a_bank_at_the_head_of_a_rail_prints_a_terminal_and_numbers_no_line(
     assert {marking for marking, each in refs.items() if each and "(not drawn)" not in each} == used
     if STYLES[name].border != "zones":
         cited = {line for each in refs.values() for ref in each for _, _, line in cites(ref)}
-        cited |= {line for text in prints for _, _, line in cites(text)}
+        every = (text.text for page in found.pages for text in printed_on(draw(built, page)))
+        cited |= {line for text in every for page, _, line in cites(text) if page == "2"}
         assert set(rows.lines) == cited

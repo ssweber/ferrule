@@ -232,16 +232,19 @@ class Edge(NamedTuple):
     """A side of the sheet that a page reaches past.
 
     `more` is "wider" or "taller", and `larger` says whether ferrule has a
-    sheet that is longer that way.
+    sheet that is longer that way. `boxes` says whether the box of a device
+    takes some of the room.
     """
 
     more: str
     larger: bool
+    boxes: bool = False
 
     def hint(self, way: str = "") -> str:
-        """Return *way* and the larger sheet as one hint."""
+        """Return *way*, the move of a box and the larger sheet as one hint."""
+        box = "list the device in the `show=` of another sheet" if self.boxes else ""
         paper = f"choose a {self.more} sheet with `sheet_size` or `sheet_layout` in ferrule.toml"
-        found = [each for each in (way, paper if self.larger else "") if each]
+        found = [each for each in (way, box, paper if self.larger else "") if each]
         return ", or ".join(found) or f"ferrule has no {self.more} sheet"
 
 
@@ -1503,8 +1506,9 @@ def _columns(
     stays as it is.
     """
     bands = _pieces(len(grid.tracks), tracks)
-    # The arrows and the names of a cut print the number of another page. No number is
-    # known here, so each prints the longest that a page of the sheet can have.
+    # The arrows and the names of a cut print the number of another page. That number is not known
+    # yet, so each has room for the longest one that the sheet can have. The first page keeps its
+    # own number, because *over* looks up the width of its figures by that number.
     most = (len({stretch.track for stretch in grid.ranges}) + 1) * (len(stops) + 1)
     label = _label(grid.label, most)
     beside: dict[Side, str | None] = dict.fromkeys(("N", "E", "S", "W"), label)
@@ -1512,7 +1516,8 @@ def _columns(
     def fits(start: int, stop: int) -> bool:
         for band in bands:
             if any(start <= column < stop for column, _ in chain(*splicer.rows[slice(*band)])):
-                if over(splicer.page(band, (start, stop), label, beside, (0, 0))).along:
+                own = label if band[0] or start else grid.label
+                if over(splicer.page(band, (start, stop), own, beside, (0, 0))).along:
                     return False
         return True
 

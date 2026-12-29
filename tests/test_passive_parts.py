@@ -272,7 +272,7 @@ def test_a_potentiometer_feeds_an_analog_input_from_its_wiper(tmp_path: Path, lo
         assert frozenset(pair) in ends
     drawn = package(built, PRESETS[look])
     assert drawn.findings == ()
-    (page,) = drawn.pages
+    page = drawn.pages[0]
     # The row to the potentiometer draws it whole, with its wiper. The other row starts at a box.
     assert "potentiometer" in {g.symbol for g in page.placed.grid.glyphs if g.device == "POT1"}
 

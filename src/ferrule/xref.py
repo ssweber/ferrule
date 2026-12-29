@@ -36,10 +36,9 @@ numbers, the reference names the line instead. These are the references:
 - Beside the arrow under a rail that a page break splits, and after the
   rail's name on the next page, the zone of the arrow at the other side of
   the break.
-- Under a box of a device drawn as a block, a small box and the zone of
-  the part's first pin on the figure of the device, for each page whose
-  rows draw that part (`XRef.figure`). The other figures of the device
-  draw the part for the sake of other rows, so no reference names them.
+- Under a part of a device drawn as a block, a small box and the zone of
+  the part's first pin on one figure of the device (`XRef.figure`): the one
+  on the same page, or else the first one of the package.
   A part that prints one of the lines above prints no such line. A list
   counts only when one of its contacts is in use, so a coil whose contacts
   are all free prints this line.
@@ -48,7 +47,7 @@ numbers, the reference names the line instead. These are the references:
   package that draws it. When no row draws the pin, the zone of the first text
   at the end of a line that stands for it, such as "PS1 - / 6". After each such
   text, the zone of the terminal on the figure of the same page, or else on the
-  first figure that draws it.
+  first one of the package.
 
 Each reference is worked out from where the pages placed what it names,
 so it cannot go stale, and it names a place where the thing is drawn. A
@@ -111,8 +110,8 @@ class XRef:
     `contact` is "no" or "nc" for the small contact that a line under a
     coil starts with, and None for a line with no contact. `figure` is True
     for the line under a part of a device drawn as a block. The line starts
-    with a small box, and its zones say where the figures of the device
-    draw the part's first pin.
+    with a small box, and its zone is that of the part's first pin on a figure
+    of the device.
     """
 
     text: str

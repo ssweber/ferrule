@@ -15,7 +15,7 @@ The outputs of ferrule draw whole pages with `ferrule.grid.page`.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Mapping
 
 from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.frame import Frame
@@ -88,7 +88,7 @@ def measure(
     built: BuiltProject,
     style: Style,
     room: Room | None = None,
-    taken: Callable[[Grid], float] | None = None,
+    taken: Mapping[str, float] | None = None,
 ) -> Measure:
     """Return the measure that says whether a placed page of *built* reaches past its frame.
 
@@ -97,9 +97,9 @@ def measure(
     the right, and it ends `row_clear` above the title band.
 
     With *room*, the page is placed with a stand-in for each of its
-    cross-references (`ferrule.grid.refs`). *taken* returns the width that
-    the figures of a page take at its right edge. The frame of that page is
-    that much narrower.
+    cross-references (`ferrule.grid.refs`). *taken* holds the width that
+    the figures of a page take at its right edge, by the number of the page. The
+    frame of that page is that much narrower.
 
     A quick question stops placing the page as soon as it is wider or
     taller than the frame (`ferrule.grid.place.size`). The answer then
@@ -110,9 +110,12 @@ def measure(
 
     def over(page: Grid, quick: bool = False) -> Over:
         found = layers(page, built, style) if room is None else entries(page, built, room, style)[0]
-        rows = frame.room(taken(page) if taken else 0.0)
+        boxes = (taken or {}).get(page.label, 0.0)
+        rows = frame.room(boxes)
+        # The boxes stand right of the rows, so they take from the width only.
+        named = [each._replace(boxes=boxes > 0 and each.more == "wider") for each in words]
         along, across = past(size(page, found, style, rows, quick), rows, style)
-        return Over(words[0] if along else None, words[1] if across else None)
+        return Over(named[0] if along else None, named[1] if across else None)
 
     return over
 

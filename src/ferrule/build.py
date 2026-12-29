@@ -343,7 +343,6 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             values=with_tolerances(rec.values),
             drawn_as=rec.drawn_as,
             sides=dict(rec.sides),
-            sheet=drawing.block_sheet(rec),
             leads=dict(rec.leads),
             pinned=drawing.pins(rec),
             numbers=_numbers(rec),
@@ -353,6 +352,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             lands=_lands(rec, model),
             moves=moves,
             returns=lone_returns(rec.parts, rec.pins),
+            declared_at=rec.where,
             fitted=tuple(device(other) for other in fitted.get(id(rec), [])),
             included_with=None if rec.included_with is None else rec.included_with.tag,
             settings=dict(rec.settings),
@@ -493,8 +493,7 @@ def _free_pins(built: BuiltProject) -> list[BuiltFreePins]:
     `ZL1.X2`, draws no pin of the cable.
 
     A cable that no row draws a pin of is left out, because no sheet draws
-    the cable. The build reports the card with `block-sheet` until a
-    `show=` places it.
+    the cable. The box of the card shows its pins.
     """
     cords = drawn_cords(built)
     if not cords:

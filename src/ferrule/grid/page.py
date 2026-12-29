@@ -5,47 +5,36 @@ rows, the figures of its block devices, its cross-references and the line
 numbers that its border prints. `draw(built, page)` returns the scene of
 one page. A sheet with no rows is a page with its border and its figures.
 
-`package()` first gives a figure to each wired device that no row draws
+`package()` first gives a figure to each wired device that no row draws, and
+adds the sheet "Devices" for each device that no `show=` lists
 (`ferrule.grid.boxed`). The steps then read that build:
 
 1. Compose the grid of each sheet (`ferrule.grid.sheet.composed`).
-2. Cut each grid into the pages that fit (`ferrule.grid.cut`). The measure
+2. Place the figures of each `show=` (`ferrule.figures`).
+3. Cut each grid into the pages that fit (`ferrule.grid.cut`). The measure
    places a page with a stand-in for each reference, and it keeps the page
    left of the figures that stand at the right edge of that page.
-3. Place the figures (`ferrule.figures.place`). It reads which pins the
-   rows of each page draw, and no place of a row.
 4. Place each page (`ferrule.grid.place`).
 5. Read the place of each part, each arrow and each terminal of a figure
    from the placed pages, and give each reference its text
    (`ferrule.xref`).
 
-Steps 2 and 3 depend on each other. The figures of a page take width that
-its rows cannot use, and the pins that the rows of a page draw say which
-figures stand on it. The pages also say how wide the widest reference is,
-because it prints the longest page number. The reference beside a part of a
-block names the figure on each page whose rows draw that part, and the
-pages say how many that is. So `package()` repeats steps 2 and 3. For each
-page that the cut tries, it places the figures that this page would have if
-the other pages were those of the pass before (`_Beside`). In the first pass,
-each sheet is one page, a reference has room for one page, and the page
-numbers are those of the sheets. `package()` stops when no page has
-figures wider than the cut left room for, no page number is longer than
-the cut counted, and no part of a block is on more pages than the cut counted.
-
-A figure can turn out wider than the cut left room for, because the other
-pages changed. The next pass then keeps that width for the page with the same
-number and the same pins. Those widths, the width of the widest reference and
-the pages counted for each pin only grow from one pass to the next,
-so the passes end. A cut can also ask for a sheet that is composed again, with its
-rows apart or with an arrow at a pin. The same pass then cuts the sheet again. A sheet
-keeps its arrows and stays apart, and it has a limited number of pins, so that ends too. A reference can
+The pages say how wide the widest reference is, because it prints the
+longest page number. In the first pass, the page numbers are those of the
+sheets. `package()` repeats steps 2 and 3 while a page number is wider than
+the pass counted. The width only grows from one pass to the next, so the
+passes end. A cut can also ask for a sheet that is composed again, with its
+rows apart or with an arrow at a pin. A sheet keeps its arrows and stays apart,
+and it has a limited number of pins, so that ends too. A reference can
 keep room for a page that an earlier pass had and a later pass did
 not. That room stays blank.
 
 Where things stand on a page:
 
 - The rows start at the top left corner of `Frame.rows`.
-- The figures stand in a column at the top of the right edge of that room.
+- On a page with rows, the figures stand in a column at the top of the right
+  edge of that room. On a sheet with no rows, they fill the pages in columns
+  from the left.
 - The border, the zone bands, the line numbers and the title band are
   those of `ferrule.frame.border`. A line number prints at each line that
   a reference names.
@@ -59,8 +48,8 @@ Where things stand on a page:
 
 The tables of the strips in a `show=` (`ferrule.striptable`) and the drawings of its
 cables (`ferrule.cablesheet`) come last, in the order of the `show=`, so
-they move nothing on the other pages. They start on the page of a sheet that
-has no rows, left of its figures. A sheet with rows gets a page of its own
+they move nothing on the other pages. On a sheet with no rows, they start
+right of its last figure. A sheet with rows gets a page of its own
 for them, after the pages of its rows.
 
 A reference names the middle of the symbol of a part, the end of the line
@@ -86,8 +75,7 @@ warning for each device in a `show=` that has no figure on the sheet, a
 no page draws a mark between, a
 `look-principle` warning for each principle of the look that a size of
 the style breaks (`ferrule.principles`), a `title-crowded` warning for
-each page whose title band has a text wider than its cell, and the error
-`pages-not-settled` when the cuts of the sheets do not settle. The pages
+each page whose title band has a text wider than its cell. The pages
 still draw.
 """
 
@@ -98,7 +86,6 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import combinations
-from typing import NamedTuple, TypeAlias
 
 from ferrule import cableends, cablesheet, figures, fonts, principles, striptable, symbols, xref
 from ferrule.built import (
@@ -139,11 +126,8 @@ from ferrule.grid.refs import (
     arrow_ends,
     contacts_of,
     entries,
-    figure_ref,
     figured_pins,
     line_ends,
-    pages_with,
-    part_pins,
     refs_at,
     room,
 )
@@ -153,21 +137,16 @@ from ferrule.grid.uses import Crossed, Uses
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, TerminalId, tag_of
 from ferrule.rows import CLEAR
 from ferrule.scene import Box, Group, Item, Scene, Text
-from ferrule.shown import Shown, laid
+from ferrule.shown import Shown, laid, whole_room
 from ferrule.style import STYLE, Style
-
-# How many passes `package()` makes before it gives up. Each pass after the first makes room for
-# a wider figure, a longer page number or a reference that lists more figures, so a few passes are
-# enough. A pass can cut a sheet several times (`_composed_again`). More passes than this mean a
-# defect in `package()` and no mistake in a drawing, and the package reports `pages-not-settled`.
-_PASSES = 12
 
 
 @dataclass(frozen=True)
 class Page:
     """One page of a package.
 
-    `number` is the number of the page's sheet. `placed` holds the rows,
+    `number` is the number of the page's sheet. `where` is the line of the
+    sheet, or line 0 for the sheet "Devices" that ferrule adds. `placed` holds the rows,
     with every reference. `figures` holds the figures of the page's block
     devices, each with its zones. `lines` holds the number of each line
     of the page that a reference names (`xref.line_of`). `cited` holds the
@@ -179,6 +158,7 @@ class Page:
     """
 
     number: int
+    where: Where
     placed: Placed
     figures: tuple[FigurePlace, ...] = ()
     lines: frozenset[int] = frozenset()
@@ -233,79 +213,72 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     The arrow stays when a later cut brings the text back to the page of the
     pin. The two then refer to each other on that page. Without the arrow, the
     sheet could go back to the cut that asked for it, and the passes would not end.
-    The sheets are cut again while a figure needs
-    more room, a page number gets longer or a pin is on more pages than
-    its references made room for. When that does not settle,
-    the package keeps the last pages and reports `pages-not-settled`.
+    The sheets are cut again while a page number gets wider.
     """
     built, goes, printed = boxed(built)
     grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
     labels = {str(number) for number in grids}
     ends = Uses(built).ends
-    # What the rows of each page of the last pass draw. At first each sheet is one page.
-    rows = {str(number): _drawn(built, number, grid) for number, grid in grids.items()}
-    # The width of the figures that a pass found wider than the cut left room for.
-    grown: dict[_Key, float] = {}
-    drawn_on: dict[PinId, frozenset[str]] = {}
-    settled = False
-    for _ in range(_PASSES):
-        while True:
-            held = room(built, list(grids.values()), labels, style, drawn_on)
-            # No page has a smaller pitch than the whole sheet.
-            spaced = {
-                number: pitched(grid, entries(grid, built, held, style)[0], style)
-                for number, grid in grids.items()
-            }
-            beside = _Beside(built, rows, grown, held, goes, style)
-            over = measure(built, style, held, beside.width)
-            cuts = {
-                sheet.number: cut(spaced[sheet.number], built, over)
-                if sheet.blocks
-                else Cut((spaced[sheet.number],))
-                for sheet in built.sheets
-            }
-            # Each time, a sheet gets its rows apart or an arrow at one more pin or name, and it
-            # keeps both. So this ends, and `_PASSES` does not count it.
-            again = _composed_again(built, grids, cuts, ends, style)
-            if not again:
-                break
-            grids |= again
-        numbered = [(number, grid) for number, found in cuts.items() for grid in found.pages]
-        rows = {grid.label: _drawn(built, number, grid) for number, grid in numbered}
-        drawn = _figures(built, rows, held, goes, style)
-        wider: list[str] = []
-        for _, grid in numbered:
-            wide = figures.width(drawn.get(grid.label, ()), style)
-            if wide > beside.width(grid) + 1e-9:
-                grown[grid.label, rows[grid.label]] = wide
-                wider.append(grid.label)
-        longer = _labels(cuts) - labels
-        # One of the pages is the box's own, so its reference needs more room only when a pin is
-        # on a second page.
-        more = {
-            pin: both
-            for pin, pages in _drawn_on(rows, drawn).items()
-            if len(both := pages | drawn_on.get(pin, frozenset())) > 1 and both != drawn_on.get(pin)
+    while True:
+        held = room(built, list(grids.values()), labels, style)
+        # No page has a smaller pitch than the whole sheet.
+        spaced = {
+            number: pitched(grid, entries(grid, built, held, style)[0], style)
+            for number, grid in grids.items()
         }
-        if not wider and not more and not _wider(labels | longer, labels, style):
-            settled = True
+        whole = figures.whole(built, _named(built, grids.values()), goes, held.widest, style)
+        # The figures of each page of a sheet. A sheet with rows has them on its first page.
+        shown: dict[int, list[tuple[FigurePlace, ...]]] = {}
+        for sheet in built.sheets:
+            listed = [whole[tag] for tag in sheet.show if tag in whole]
+            shown[sheet.number] = (
+                [figures.beside(listed, style)]
+                if sheet.blocks
+                else figures.in_columns(listed, style)
+            )
+        # The width that the figures of a page take from its rows, by the number of the page.
+        taken = {
+            str(sheet.number): figures.width(shown[sheet.number][0], style)
+            for sheet in built.sheets
+            if sheet.blocks
+        }
+        over = measure(built, style, held, taken)
+        cuts = {
+            sheet.number: cut(spaced[sheet.number], built, over)
+            if sheet.blocks
+            else Cut(tuple(_nth(spaced[sheet.number], n) for n in range(len(shown[sheet.number]))))
+            for sheet in built.sheets
+        }
+        # Each time, a sheet gets its rows apart or an arrow at one more pin or name, and it
+        # keeps both. So this ends.
+        if again := _composed_again(built, grids, cuts, ends, style):
+            grids |= again
+            continue
+        longer = labels | {grid.label for found in cuts.values() for grid in found.pages}
+        if xref.widest(longer, style) <= xref.widest(labels, style) + 1e-9:
             break
-        labels |= longer
-        drawn_on |= more
-    placed = [
-        (
+        labels = longer
+    where = {sheet.number: Where(sheet.file, sheet.line) for sheet in built.sheets}
+    pages = tuple(
+        Page(
             number,
+            where[number],
             place(
                 grid,
                 entries(grid, built, held, style)[0],
                 style,
-                Frame(style).room(beside.width(grid)),
+                Frame(style).room(taken.get(grid.label, 0.0)),
             ),
+            # A cut can make more pages than have figures.
+            shown[number][n] if n < len(shown[number]) else (),
         )
         for number, found in cuts.items()
-        for grid in found.pages
-    ]
-    pages = _refer(built, placed, drawn, _drawn_on(rows, drawn), held, style)
+        for n, grid in enumerate(found.pages)
+    )
+    for page in pages:
+        # A jumper on the stub of a pin of another point is a bug in ferrule, so this raises.
+        figures.board(page.figures, style)
+    pages = _refer(built, pages, held, style)
     findings = [f for found in cuts.values() for f in found.findings]
     undrawn = undrawn_ends(
         built,
@@ -330,13 +303,14 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     pages, wide = _tables(built, pages, style)
     findings += wide
     findings += _titles(built, pages, style)
-    if not settled:
-        # The last pass still changed these pages.
-        named = [label for pages in more.values() for label in pages]
-        changed = {label.split(".")[0] for label in [*wider, *longer, *named]}
-        findings.append(_unsettled(built, changed))
     note = not_clean([*built.findings, *findings])
     return Package(tuple(replace(page, note=note) for page in pages), tuple(findings))
+
+
+def _nth(grid: Grid, n: int) -> Grid:
+    """Return *grid*, the grid of a sheet or its first page, as page *n* of the sheet. Page 0 is the first."""
+    number = grid.label.partition(".")[0]
+    return replace(grid, label=f"{number}.{n}" if n else number, piece=(n, 0))
 
 
 def _composed_again(
@@ -448,21 +422,6 @@ def _crossed(ends: Mapping[BuiltPointRef, tuple[NodeId, ...]], pages: Sequence[G
     return frozenset(apart)
 
 
-def _unsettled(built: BuiltProject, changed: set[str]) -> Finding:
-    """Return the error for pages that did not settle in `_PASSES` passes.
-
-    It points at the first sheet whose pages the last pass still changed,
-    by its figures or its page numbers, or else at the first sheet.
-    """
-    sheet = next((s for s in built.sheets if str(s.number) in changed), built.sheets[0])
-    return finding(
-        "pages-not-settled",
-        Where(sheet.file, sheet.line),
-        problem=f"the pages did not settle in {_PASSES} passes, and they draw as the last pass cut them",
-        hint="this is a bug in ferrule. Please report it with the drawing file",
-    )
-
-
 def draw(built: BuiltProject, page: Page) -> Scene:
     """Return the scene of *page* in the style that it was placed with: its border, its rows and its figures.
 
@@ -496,8 +455,8 @@ def draw(built: BuiltProject, page: Page) -> Scene:
 def _links(page: Page) -> list[Group]:
     """Return the area of a link over each reference of *page*, to the page that the reference names.
 
-    The references are on the rows, at the terminals of the figures, in
-    the notes of the figures and in the tables. "(not drawn)" names no page.
+    The references are on the rows, at the terminals of the figures and in the
+    tables. "(not drawn)" names no page.
     """
     placed, style = page.placed, page.placed.style
     texts = [
@@ -507,8 +466,8 @@ def _links(page: Page) -> list[Group]:
         for text in put.texts
     ]
     for figure in page.figures:
-        named = [*figure.noted(style), *(terminal.zone for terminal in figure.terminals)]
-        texts += [Text(t.x, t.y, t.text, t.role, t.anchor) for t in named if t is not None]
+        zones = [terminal.zone for terminal in figure.terminals]
+        texts += [Text(t.x, t.y, t.text, t.role, t.anchor) for t in zones if t is not None]
     texts += [
         text
         for table in page.tables
@@ -523,42 +482,17 @@ def _links(page: Page) -> list[Group]:
     ]
 
 
-def _labels(cuts: Mapping[int, Cut]) -> set[str]:
-    return {grid.label for found in cuts.values() for grid in found.pages}
-
-
-def _wider(labels: set[str], than: set[str], style: Style) -> bool:
-    """Say whether the widest reference to a page of *labels* is wider than the widest to a page of *than*."""
-    return xref.widest(labels, style) > xref.widest(than, style) + 1e-9
-
-
-def _pins(grid: Grid) -> list[NodeId]:
-    """Return each pin that the rows of *grid* draw, from the top track down and then from left to right."""
-    found: list[NodeId] = []
-    for _, glyph in _in_order(grid):
-        if glyph.kind in NAME_KINDS:
-            continue
-        for at in cells_of(glyph):
-            found += [port.pin for port in grid.cells[at].ports if port.pin is not None]
+def _named(built: BuiltProject, grids: Iterable[Grid]) -> set[NodeId]:
+    """Return each pin that a row of *grids* draws, and each pin of a block that a text at the end of a line stands for."""
+    figured = figured_pins(built)
+    found: set[NodeId] = set()
+    for grid in grids:
+        for glyph in grid.glyphs:
+            if glyph.kind not in NAME_KINDS:
+                ports = [port for at in cells_of(glyph) for port in grid.cells[at].ports]
+                found |= {port.pin for port in ports if port.pin is not None}
+        found |= {pin for each in line_ends(grid, figured) for pin in each.figured}
     return found
-
-
-def _numbered(built: BuiltProject, grid: Grid) -> list[NodeId]:
-    """Return each pin that only a figure shows and that a name of *grid* gives.
-
-    That is an output by the number of its point, such as "PS1 / 1", and the
-    pin of a device that no row draws at an arrow.
-    """
-    outputs = source_pins(built)
-    numbers = {point.id for point in built.points if point.origin != "rail"}
-    return [
-        pin
-        for at in sorted(grid.cells)
-        for port in grid.cells[at].ports
-        if port.point in numbers
-        for pin in port.names
-        if pin in outputs or grid.cells[at].token == "arrow"
-    ]
 
 
 def _in_order(grid: Grid) -> Iterator[tuple[int, Glyph]]:
@@ -586,125 +520,10 @@ def _line_end(put: Placed, index: int, stub: int | None) -> xref.Spot:
     return xref.Spot(put.grid.label, *put.at(port), row)
 
 
-class _Drawn(NamedTuple):
-    """What the figures of a page depend on.
-
-    `number` is the number of the sheet, `pins` holds the pins that the rows
-    draw (`_pins`), `named` the outputs that a name gives by a number
-    (`_numbered`), and `ends` the pins that a text at the end of a line
-    stands for (`ferrule.grid.refs.line_ends`).
-    """
-
-    number: int
-    pins: tuple[NodeId, ...]
-    named: tuple[NodeId, ...]
-    ends: tuple[PinId, ...]
-
-
-_Key: TypeAlias = tuple[str, _Drawn]
-"""The number of a page as it prints, and what its rows draw."""
-
-
-def _drawn(built: BuiltProject, number: int, grid: Grid) -> _Drawn:
-    ends = tuple(pin for each in line_ends(grid, figured_pins(built)) for pin in each.figured)
-    return _Drawn(number, tuple(_pins(grid)), tuple(_numbered(built, grid)), ends)
-
-
-def _figures(
-    built: BuiltProject,
-    pages: Mapping[str, _Drawn],
-    held: Room,
-    goes: Mapping[NodeId, str],
-    style: Style,
-) -> dict[str, tuple[FigurePlace, ...]]:
-    """Return the figures of each page of *pages*, which are in the order of the package, by the page's number."""
-    order = [(label, page.number) for label, page in pages.items()]
-    pins = {label: page.pins for label, page in pages.items()}
-    named = {label: page.named for label, page in pages.items()}
-    rows = Frame(style).rows
-    ends = {pin for page in pages.values() for pin in page.ends}
-    origin = (rows.x, rows.y)
-    drawn = figures.place(built, order, pins, named, goes, ends, held.widest, origin, style)
-    for found in drawn.values():
-        # A jumper on the stub of a pin of another point is a bug in ferrule, so this raises.
-        figures.board(found, style)
-    return drawn
-
-
-@dataclass(frozen=True)
-class _Beside:
-    """Says how much width the figures of a page take at its right edge, in one pass of `package()`.
-
-    `pages` holds what the pages of the pass before draw, and `grown` the
-    widths that an earlier pass found too small. `found` holds each width
-    that this pass has worked out.
-    """
-
-    built: BuiltProject
-    pages: Mapping[str, _Drawn]
-    grown: Mapping[_Key, float]
-    held: Room
-    goes: Mapping[NodeId, str]
-    style: Style
-    found: dict[_Key, float] = field(default_factory=dict)
-
-    def width(self, page: Grid) -> float:
-        """Return the width that the figures of *page* take when the other pages are those of the pass before.
-
-        A pin that *page* draws is on none of the other pages then.
-        """
-        sheet = int(page.label.partition(".")[0])
-        here = _drawn(self.built, sheet, page)
-        key = (page.label, here)
-        if key not in self.found:
-            pins, named, ends = set(here.pins), set(here.named), set(here.ends)
-            pages = {
-                label: each._replace(
-                    pins=tuple(pin for pin in each.pins if pin not in pins),
-                    named=tuple(pin for pin in each.named if pin not in named),
-                    ends=tuple(pin for pin in each.ends if pin not in ends),
-                )
-                for label, each in self.pages.items()
-            }
-            pages[page.label] = here
-            # The pages of a sheet are 4, 4.1, 4.2 and so on. The sheets are in the order of the build.
-            sheets = [each.number for each in self.built.sheets]
-            order = sorted(pages, key=lambda p: (sheets.index(pages[p].number), len(p), p))
-            tried = {label: pages[label] for label in order}
-            drawn = _figures(self.built, tried, self.held, self.goes, self.style)
-            self.found[key] = figures.width(drawn.get(page.label, ()), self.style)
-        return max(self.found[key], self.grown.get(key, 0.0))
-
-
-def _drawn_on(
-    rows: Mapping[str, _Drawn], drawn: Mapping[str, tuple[FigurePlace, ...]]
-) -> dict[PinId, frozenset[str]]:
-    """Return the pages whose rows draw each pin of the figures in *drawn*, by the pin's id, such as PLC1:X1.
-
-    *rows* holds what the rows of each page draw.
-    """
-    found: dict[PinId, set[str]] = {}
-    for label, placed in drawn.items():
-        here = set(rows[label].pins)
-        for figure in placed:
-            for terminal in figure.terminals:
-                if (pin := PinId(figure.device, terminal.pin)) in here:
-                    found.setdefault(pin, set()).add(label)
-    return {pin: frozenset(pages) for pin, pages in found.items()}
-
-
 def _refer(
-    built: BuiltProject,
-    placed: list[tuple[int, Placed]],
-    drawn: Mapping[str, tuple[FigurePlace, ...]],
-    drawn_on: Mapping[PinId, frozenset[str]],
-    held: Room,
-    style: Style,
+    built: BuiltProject, pages: tuple[Page, ...], held: Room, style: Style
 ) -> tuple[Page, ...]:
-    """Return the pages of *placed* with the text of each reference, and the figures with their zones.
-
-    *drawn_on* holds the pages whose rows draw each pin of a figure (`_drawn_on`).
-    """
+    """Return *pages* with the text of each reference, and the figures with their zones."""
     devices = figures.blocks(built)
     # Where the pages draw each part, each pin of a block, each text that stands for such a pin
     # and each arrow, and where a figure draws each pin.
@@ -719,9 +538,8 @@ def _refer(
     # The place of each pin on each figure that draws it, by the number of the page and in the
     # order of the pages.
     on_figure: dict[tuple[str, str], dict[str, xref.Spot]] = {}
-    for _, put in placed:
-        grid = put.grid
-        label = grid.label
+    for page in pages:
+        put, grid, label = page.placed, page.placed.grid, page.label
         for index, glyph in _in_order(grid):
             box = put.glyphs[index].box
             cx, cy = box.x + box.w / 2, box.y + box.h / 2
@@ -760,33 +578,16 @@ def _refer(
             for pin in each.figured:
                 spot = _line_end(put, each.glyph, each.stub)
                 names.setdefault((pin.tag, pin.pin), []).append(spot)
-        for figure in drawn.get(label, ()):
+        for figure in page.figures:
             for terminal in figure.terminals:
                 key = (figure.device, terminal.pin)
                 on_figure.setdefault(key, {})[label] = figures.spot(label, terminal)
     # Each place that a reference names. The border numbers the lines of these places.
     seen: set[xref.Spot] = set()
 
-    def figures_of(parts: list[list[PinId]]) -> str:
-        """Return the reference to the figure on each page whose rows draw one of *parts*, each as its pins.
-
-        The rest of the figures of the device are copies for other parts. The figure beside the
-        rows names a row or the figure of each of those, so the list leaves them out.
-        `Room.on_pages` counts the pages.
-        """
-        spots: dict[str, xref.Spot] = {}
-        for pins in parts:
-            places = on_figure.get((pins[0].tag, pins[0].pin), {})
-            for label in pages_with(drawn_on, pins):
-                spots.setdefault(label, places[label])
-        cited = [xref.cite(spots[label], style, seen) for label in drawn if label in spots]
-        return " ".join(cited) or xref.NOT_DRAWN
-
     def terminal_of(label: str, key: tuple[str, str]) -> str:
         """Return the reference to the terminal of *key* on a figure of page *label*, or else on the first figure."""
-        spots = on_figure.get(key)
-        if not spots:
-            return xref.NOT_DRAWN
+        spots = on_figure[key]
         return xref.cite(spots.get(label) or next(iter(spots.values())), style, seen)
 
     def matching(grid: Grid, index: int, end: xref.End) -> list[tuple[Grid, int, xref.End]]:
@@ -814,8 +615,13 @@ def _refer(
             if page is not grid or all(on is grid for on, *_ in matching(grid, k, other))
         ]
 
-    def text(put: Placed, cite: Cite, under: dict[int, tuple[xref.XRef, ...]]) -> Entry | None:
-        """Return the entry that *cite* stands for on *put*, or None for an entry that prints nothing."""
+    def text(
+        put: Placed, held_for: Entry, cite: Cite, under: dict[int, tuple[xref.XRef, ...]]
+    ) -> Entry | None:
+        """Return the entry that *cite* stands for on *put*, or None for an entry that prints nothing.
+
+        *held_for* is the entry that made room for it.
+        """
         grid = put.grid
         glyph = grid.glyphs[cite.glyph]
         at = cite.at
@@ -830,9 +636,6 @@ def _refer(
                     return None
                 ref = lines[cite.line]
                 return Entry("references", at, ref.text, mark=ref.contact)
-            case "figure":
-                said = figures_of(part_pins(grid, glyph, devices))
-                return figure_ref(cite.glyph, glyph, said, style)
             case "arrow":
                 own = next(e for i, k, e in arrow_ends(grid) if (i, k) == (cite.glyph, cite.stub))
                 named = 1 if own.pair is not None else xref.expected(own, held.ends)
@@ -843,7 +646,9 @@ def _refer(
             case "terminal":
                 keys = [(pin.tag, pin.pin) for pin in cite.pins]
                 said = [terminal_of(grid.label, key) for key in keys if key in on_figure]
-                return refs_at(at, " ".join(dict.fromkeys(said))) if said else None
+                if not said:
+                    return None
+                return replace(refs_at(at, " ".join(dict.fromkeys(said))), mark=held_for.mark)
             case "pin":
                 tag = glyph.device or ""
                 spot = earthed.get(tag) or firsts.get(tag)
@@ -859,21 +664,22 @@ def _refer(
                     said = xref.NOT_DRAWN
                 return Entry("references", AtList(cite.glyph, cite.line), said, contact=contact)
 
-    pages: list[tuple[int, Placed]] = []
-    for number, put in placed:
+    referred: list[Page] = []
+    for page in pages:
+        put = page.placed
         cites = entries(put.grid, built, held, style)[1]
         under: dict[int, tuple[xref.XRef, ...]] = {}
         new: dict[int, Entry] = {}
         for index in sorted(cites):
             cite = cites[index]
-            entry = text(put, cite, under)
+            entry = text(put, put.entries[index], cite, under)
             new[index] = replace(put.entries[index], text="") if entry is None else entry
         for glyph, lines in under.items():
             count = sum(1 for cite in cites.values() if (cite.glyph, cite.kind) == (glyph, "part"))
             if len(lines) > count:
                 name = put.grid.glyphs[glyph].text
                 raise AssertionError(f"{name} prints {len(lines)} references in room for {count}")
-        pages.append((number, reworded(put, new)))
+        referred.append(replace(page, placed=reworded(put, new)))
 
     def row_of(label: str, key: tuple[str, str]) -> str:
         """Return the zone of the row that the terminal of *key* on page *label* names.
@@ -889,23 +695,20 @@ def _refer(
         own = next((spot for spot in places if spot.sheet == label), places[0])
         return xref.cite(own, style, seen)
 
-    def referred(label: str, figure: FigurePlace) -> FigurePlace:
-        """Return *figure*, on page *label*, with the text of each zone and of its note."""
+    def zoned(label: str, figure: FigurePlace) -> FigurePlace:
+        """Return *figure*, on page *label*, with the text of each zone."""
         terminals = tuple(
             replace(t, zone=replace(t.zone, text=row_of(label, (figure.device, t.pin))))
             if t.zone is not None
             else t
             for t in figure.terminals
         )
-        note = figure.note
-        if note is not None:
-            runs = [(run, terminal_of(label, (figure.device, run.first))) for run in figure.rest]
-            note = replace(note, text=figures.note_text(runs))
-        return replace(figure, terminals=terminals, note=note)
+        return replace(figure, terminals=terminals)
 
-    shown = {
-        label: tuple(referred(label, figure) for figure in found) for label, found in drawn.items()
-    }
+    referred = [
+        replace(page, figures=tuple(zoned(page.label, figure) for figure in page.figures))
+        for page in referred
+    ]
     # A reference can name a place on a page before or after its own, so the lines of
     # each page are known only when every page has its references.
     lines: dict[str, set[int]] = {}
@@ -913,14 +716,7 @@ def _refer(
         lines.setdefault(spot.sheet, set()).add(xref.line_of(spot, style))
     cited = {xref.cite(spot, style): spot.sheet for spot in seen}
     return tuple(
-        Page(
-            number,
-            put,
-            shown.get(put.grid.label, ()),
-            frozenset(lines.get(put.grid.label, ())),
-            cited,
-        )
-        for number, put in pages
+        replace(page, lines=frozenset(lines.get(page.label, ())), cited=cited) for page in referred
     )
 
 
@@ -968,18 +764,20 @@ def _tables(
     for spot in seen:
         lines.setdefault(spot.sheet, set()).add(xref.line_of(spot, style))
 
-    def room(page: Page | None) -> Box:
-        """Return the room for tables on *page*, left of its figures, or on a page with none."""
-        frame, gap = Frame(style), CLEAR * style.grid
-        taken = figures.width(page.figures, style) if page is not None else 0.0
-        x, y = frame.inner.x + gap, frame.inner.y + gap
-        return Box(x, y, frame.inner.w - 2 * gap - taken, frame.title.y - gap - y)
+    room = whole_room(style)
+
+    def right_of(page: Page) -> Box:
+        """Return the room for tables on *page*, right of its figures."""
+        if not page.figures:
+            return room
+        x = max(each.ink.x + each.ink.w for each in page.figures) + (CLEAR + 2) * style.grid
+        return replace(room, x=x, w=room.x + room.w - x)
 
     at = cableends.cable_ends(ends)
 
     def items(listed: list[BuiltStrip | BuiltCable]) -> list[striptable.Table | cablesheet.Drawn]:
         """Return what a sheet draws for each of *listed*. The cables are in line when that fits on a page."""
-        wide = room(None).w
+        wide = room.w
         cables = {
             each.tag: cablesheet.cable(each, ends, at, drawn, style)
             for each in listed
@@ -1011,7 +809,7 @@ def _tables(
         tables: list[Shown] = []
         listed = shown[sheet.number]
         for each, table in zip(listed, items(listed), strict=True):
-            if table.width > room(None).w:
+            if table.width > room.w:
                 if isinstance(table, striptable.Table):
                     what, table = "table", striptable.too_wide(table)
                     how = "give the strip fewer levels or shorter names"
@@ -1028,19 +826,13 @@ def _tables(
                     )
                 )
             tables.append(table)
-        if sheet.blocks:
-            # A grid with no cells, so the page can draw nothing of the rows.
-            empty = Grid(str(sheet.number), sheet.title or "", (), 0, {}, (), 0, 0)
-            first = Page(sheet.number, place(empty, (), style))
-            before = len(own)
-        else:
-            first, before = out.pop(), 0
-        for k, placed in enumerate(laid(tables, room(first), room(None), style)):
-            n = before + k
-            grid = first.placed.grid
-            label = f"{sheet.number}.{n}" if n else str(sheet.number)
-            put = replace(first.placed, grid=replace(grid, label=label, piece=(n, 0)))
-            page = first if k == 0 else Page(sheet.number, put)
+        # A grid with no cells, so the page can draw nothing of the rows.
+        grid = Grid(str(sheet.number), sheet.title or "", (), 0, {}, (), 0, 0)
+        empty = Page(sheet.number, own[0].where, place(grid, (), style))
+        first, before = (empty, len(own)) if sheet.blocks else (out.pop(), len(own) - 1)
+        for k, placed in enumerate(laid(tables, right_of(first), room, style)):
+            page = empty if k else first
+            put = replace(page.placed, grid=_nth(page.placed.grid, before + k))
             out.append(
                 replace(page, placed=put, tables=tuple(placed), cited={**page.cited, **cited})
             )
@@ -1092,21 +884,25 @@ def _crowded(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
 
     The warning points at the row, the block or the end whose tracks hold
     the place. For a place in the figure of a block device, or beside the
-    names and arrows that a page cut adds, it points at the sheet. Figures
-    that don't fit on the page have a warning too (`_unfit`).
+    names and arrows that a page cut adds, it points at the sheet. On the sheet
+    "Devices", which no line of the file declares, it points at the device.
+    Figures that don't fit on the page have a warning too (`_unfit`).
     """
-    sheets = {sheet.number: sheet for sheet in built.sheets}
+    declared = {device.tag: device.declared_at for device in built.devices}
     usual = "give the text room, such as with a shorter description or a row of its own"
     found: list[Finding] = []
     for page in pages:
         grid = page.placed.grid
-        sheet = sheets[page.number]
         places: list[tuple[Where, str, str]] = []
+
+        def at(tag: str, page: Page = page) -> Where:
+            return page.where if page.where.line else declared.get(tag) or page.where
+
         for problem in page.placed.problems:
             if problem.kind != "crowded":
                 continue
             ranges = [s for s in grid.ranges if s.track <= problem.track < s.stop]
-            inner = max(ranges, key=lambda s: s.depth, default=sheet)
+            inner = max(ranges, key=lambda s: s.depth, default=page.where)
             places.append((Where(inner.file, inner.line), problem.text, problem.hint))
         if page.figures:
             rows = [text for put in page.placed.puts for text in put.texts]
@@ -1115,10 +911,10 @@ def _crowded(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
             wide, _ = edges(page.placed.style)
             hint = wide.hint(_FEWER)
             places += [
-                (Where(sheet.file, sheet.line), f"in the figure of {figure.device}, {text}", hint)
+                (at(figure.device), f"in the figure of {figure.device}, {text}", hint)
                 for text in figures.crowded(figure, page.placed.style, rows, lines)
             ]
-        places += [(Where(sheet.file, sheet.line), *each) for each in _unfit(page)]
+        places += [(at(tag), text, hint) for tag, text, hint in _unfit(page)]
         for where, text, hint in places:
             found.append(
                 finding(
@@ -1132,23 +928,26 @@ def _crowded(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
     return found
 
 
-def _unfit(page: Page) -> Iterator[tuple[str, str]]:
-    """Yield the problem and the hint for each figure of *page* that is too big, and for figures that are too many.
+def _unfit(page: Page) -> Iterator[tuple[str, str, str]]:
+    """Yield the device, the problem and the hint for each figure of *page* that is too big, and for figures that are too many.
 
-    The columns of figures start at the right edge, so too many figures
-    reach the column of the line numbers.
+    The columns of figures beside rows start at the right edge, so too many figures
+    reach the column of the line numbers. On a sheet with no rows they start at the
+    left, and a figure that is too wide reaches past the right edge.
     """
     style = page.placed.style
     frame, (wide, tall) = Frame(style), edges(style)
-    rows, past = frame.rows, []
+    rows, inner, past = frame.rows, frame.inner, []
     for figure in page.figures:
         ink = figure.ink
         if ink.y + ink.h > frame.title.y + 1e-9:
-            yield f"the figure of {figure.device} is too tall for the sheet", tall.hint()
-        elif ink.x < rows.x - 1e-9:
+            problem = f"the figure of {figure.device} is too tall for the sheet"
+            yield figure.device, problem, tall.hint()
+        elif ink.x < rows.x - 1e-9 or ink.x + ink.w > inner.x + inner.w + 1e-9:
             # A figure moves left onto the grid, by less than one unit.
             if ink.w > rows.w - style.figure_edge - style.grid:
                 yield (
+                    figure.device,
                     f"the figure of {figure.device} is too wide for the sheet",
                     wide.hint(f"shorten the description of {figure.device}"),
                 )
@@ -1156,7 +955,7 @@ def _unfit(page: Page) -> Iterator[tuple[str, str]]:
                 past.append(figure.device)
     if past:
         problem = f"there are too many figures, so there is no room for {', '.join(past)}"
-        yield problem, wide.hint(_FEWER)
+        yield past[0], problem, wide.hint(_FEWER)
 
 
 def _shown_left(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
@@ -1450,7 +1249,6 @@ def _titles(built: BuiltProject, pages: tuple[Page, ...], style: Style) -> list[
     at the end of its cell.
     """
     wide, _ = edges(style)
-    sheets = {sheet.number: sheet for sheet in built.sheets}
     found: list[Finding] = []
     for page in pages:
         cells = title_cells(
@@ -1463,7 +1261,6 @@ def _titles(built: BuiltProject, pages: tuple[Page, ...], style: Style) -> list[
         )
         if not (over := title_overflow(cells, style)):
             continue
-        sheet = sheets[page.number]
         names = ", ".join(cell.caption for cell in over)
         hint = wide.hint(
             f"shorten the text of {names}, or shorten or leave out title-block texts of `Project(...)`"
@@ -1471,7 +1268,7 @@ def _titles(built: BuiltProject, pages: tuple[Page, ...], style: Style) -> list[
         found.append(
             finding(
                 "title-crowded",
-                Where(sheet.file, sheet.line),
+                page.where,
                 problem=f"on page {page.label}, the title band has no room for the text of {names}",
                 hint=f"{hint}. The page draws either way",
                 level="warning",

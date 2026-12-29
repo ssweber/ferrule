@@ -694,19 +694,15 @@ FED = '.pin("1", N).pin("5", P).spare("coil[2..4]", "ch[1..4]")'
 @pytest.mark.parametrize(
     ("declared", "rows", "codes"),
     [
-        (f'module = RS4N_DE("K1-4").pin("99", N){FED}', (), ["block-sheet", "unknown-pin"]),
-        (f'module = RS4N_DE("K1-4"){FED}.spare("zz")', (), ["block-sheet", "unknown-pin"]),
-        (
-            'module = C0_10DD2E_D("PLC1").pin("zz", N).pin("C1", N)',
-            (),
-            ["block-sheet", "unknown-pin"],
-        ),
+        (f'module = RS4N_DE("K1-4").pin("99", N){FED}', (), ["unknown-pin"]),
+        (f'module = RS4N_DE("K1-4"){FED}.spare("zz")', (), ["unknown-pin"]),
+        ('module = C0_10DD2E_D("PLC1").pin("zz", N).pin("C1", N)', (), ["unknown-pin"]),
         (
             f'module = RelayModule("K1-2").mount(socket1={RELAY}, socket2=L1.nope)'
             '.pin("1", N).pin("5", P)'
             + ".spare({})".format(", ".join(f'"{n}"' for n in range(1, 17) if n not in (1, 5))),
             (),
-            ["block-sheet", "unknown-part"],
+            ["unknown-part"],
         ),
         (f'module = RS4N_DE("K1-4"){FED}', ("load(module.nope)",), ["unknown-part"]),
         (
@@ -747,7 +743,7 @@ ROW_MISTAKES = {
 def test_a_block_whose_only_row_has_a_mistake_is_not_reported_too(row: str) -> None:
     declared = f'module = RS4N_DE("K1-4"){FED}'
     text = drawing(declared, "load(L1)")
-    assert [code for code, _, _ in findings(text)] == ["block-sheet"]
+    assert findings(text) == []
     wrong = f"{text}    {row}\n"
     if row.startswith("with MAIN"):
         wrong = f"{text}{row}\n"

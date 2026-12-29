@@ -73,7 +73,7 @@ from ferrule.carets import place, reader
 from ferrule.config import preset
 from ferrule.cover import Cover, covers
 from ferrule.fieldlist import field_list_csv
-from ferrule.findings import Finding, Where, count, finding, shown
+from ferrule.findings import Finding, count, finding, shown
 from ferrule.grid.page import Package, draw, package
 from ferrule.init import start
 from ferrule.iolist import io_list_csv
@@ -211,9 +211,8 @@ def _not_in_pdf(
     pages, so it gets a warning only for a character that none of them has,
     or that a text of its own has. That one points at the `Project(...)`.
     """
-    sheets = {sheet.number: Where(sheet.file, sheet.line) for sheet in built.sheets}
     lacking = [
-        (page.label, sheets[page.number], missing(scene))
+        (page.label, page.where, missing(scene))
         for page, scene in zip(pages.pages, scenes, strict=True)
     ]
     seen = {char for _, _, characters in lacking for char in characters}

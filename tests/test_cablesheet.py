@@ -338,7 +338,7 @@ with Sheet("Cables", show=[E1]): ...
 """
     _, built = build_all(tmp_path, text)
     found = package(built)
-    (page,) = found.pages
+    page = found.pages[0]
     (group,) = page.tables
     assert [t.text for t in texts(group)] == [
         "E1", "Cat6 patch", "Main", "Door", "A.ethernet", "B.ethernet",

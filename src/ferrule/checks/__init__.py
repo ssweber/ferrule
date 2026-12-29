@@ -72,7 +72,7 @@ from ferrule.checks.rated import rated_current
 from ferrule.checks.ratings import part_twice, rating_differs
 from ferrule.checks.references import reference_supply
 from ferrule.checks.repeats import ends_meet, row_twice
-from ferrule.checks.sheets import block_sheet, sheet_clash, symbol_unknown
+from ferrule.checks.sheets import sheet_clash, symbol_unknown
 from ferrule.checks.shorts import short_when_closed
 from ferrule.checks.signals import signal_mismatch
 from ferrule.checks.strips import (
@@ -168,7 +168,6 @@ CHECKS: tuple[Check, ...] = (
     unguarded,
     contactors_both_on,
     device_unused,
-    block_sheet,
     symbol_unknown,
     spare_connected,
     spare_notes,

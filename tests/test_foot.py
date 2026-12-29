@@ -400,7 +400,7 @@ def test_a_circuit_that_just_fits_the_page_stays_on_it(rows: str, along: bool) -
     built = build("from ferrule.hardware.automationdirect import *\n" + text)
     found = package(built, reading(STYLE, pin=along))
     assert [f.concise() for f in found.findings] == []
-    (page,) = found.pages
+    page = found.pages[0]
     _, last, _, _ = STYLE.circuits.spans(Frame(STYLE).rows)
     assert last - page.placed.columns[-1].end < STYLE.lane
     assert page.placed.columns[page.placed.grid.rail].start == page.placed.columns[-1].end

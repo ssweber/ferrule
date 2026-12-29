@@ -805,7 +805,7 @@ def test_free_pins_stand_as_close_as_their_texts_allow(tmp_path: Path, preset: s
     text = PANEL + WIRED["positions on both commons of the outputs"]
     built = build_text(tmp_path, text, "panel.py")[1]
     style = PITCHED[preset]
-    (page,) = package(built, style).pages
+    page = package(built, style).pages[0]
     (run,) = page_checks.free_runs(built, page)
     assert len(run.pins) == 19
     tracks = [page.placed.tracks[track].at for track in run.pins]
@@ -887,11 +887,16 @@ def slashed(page: Page) -> Page:
     return replace(page, placed=replace(put, glyphs=glyphs))
 
 
-# One switch more than the drawing of twelve has, which fits on one page.
+# Three switches more than the drawing of twelve has, and a long wire number. So all but the last
+# symbols of the row fit on one page.
 WIDE = (
     drawing(SHAPES["a row of twelve limit switches into an input on a ZIPLink"])
-    .replace("    PLC1 = ", '    LS13 = LimitSwitch("LS13")\n    PLC1 = ', 1)
-    .replace("LS12)", "LS12, LS13)")
+    .replace(
+        "    PLC1 = ",
+        '    LS13, LS14, LS15 = (LimitSwitch(f"LS{n}") for n in (13, 14, 15))\n    PLC1 = ',
+        1,
+    )
+    .replace("LS12)", f'LS12("{"W" * 16}"), LS13, LS14, LS15)')
 )
 
 
@@ -1000,7 +1005,7 @@ def test_the_sheets_of_a_wire_are_the_ones_whose_rows_draw_it() -> None:
     assert (pins["X3"].wires, pins["X3"].alone) == ((), ())
 
 
-@pytest.mark.parametrize(("preset", "above"), [("us", 5), ("iec", 2), ("iec-level", 2)])
+@pytest.mark.parametrize(("preset", "above"), [("us", 5), ("iec", 6), ("iec-level", 2)])
 def test_a_page_that_ends_between_two_free_pins_gives_no_warning(
     tmp_path: Path, preset: str, above: int
 ) -> None:
@@ -1018,9 +1023,10 @@ def test_a_page_that_ends_between_two_free_pins_gives_no_warning(
     built = build_text(tmp_path, text.replace(top, top + rows), "panel.py")[1]
     style = STYLES[preset]
     found = package(built, style)
-    assert [page.label for page in found.pages] == ["2", "2.1"]
+    # Sheet 3 is "Devices".
+    assert [page.label for page in found.pages] == ["2", "2.1", "3"]
     assert found.findings == ()
-    assert [len(page_checks.free_runs(built, page)) for page in found.pages] == [1, 1]
+    assert [len(page_checks.free_runs(built, page)) for page in found.pages] == [1, 1, 0]
     assert page_checks.package_faults(built, found, style) == []
     # Each page draws its part of the capsule with the cable's tag.
     capsules = [

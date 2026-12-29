@@ -111,10 +111,10 @@ with Location("Main"):
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
     R3 = ControlRelay("R3").spare("contact")
-with Sheet("One"):
+with Sheet("One", show=[K1]):
     with power(P, ret=N1):
         with wire(K1.a): load(R1)
-with Sheet("Two"):
+with Sheet("Two", show=[K1]):
     with power(P, ret=N1):
         with wire(K1.b): load(R2)
         with wire(K1.c): load(R3)
@@ -137,12 +137,11 @@ def _blocks(count: int, pins: int, description: str) -> str:
 def outputs(count: int, description: str = "") -> str:
     """Return a drawing of a block K1 with *count* outputs and a row from each to a pilot light.
 
-    With vertical circuits, each page draws the figure of K1, and the
-    reference beside each box names the figure of its own page.
+    The figure of K1 is on the first page of the sheet, beside the rows.
     """
     text = _blocks(1, count, description)
     text += "".join(f'    PL{n} = PilotLight("PL{n}")\n' for n in range(1, count + 1))
-    text += 'with Sheet("Lamps"):\n    with power(P, ret=N):\n'
+    text += 'with Sheet("Lamps", show=[K1]):\n    with power(P, ret=N):\n'
     return text + "".join(f"        with wire(K1.a{n}): load(PL{n})\n" for n in range(1, count + 1))
 
 
@@ -161,8 +160,7 @@ def card(count: int) -> str:
     V. The group `more` has the outputs C1 to C4, from the common W. Sheet
     "One" draws a row from each output of `outs` and then a row from C1,
     so that a large *count* runs it onto more pages. Sheet "Two" draws the
-    rows from C2 to C4. So `more` has a figure on a page of sheet "One" and
-    on sheet "Two", and the reference under each box of it lists both.
+    rows from C2 to C4. Both sheets list K1.
     """
     outs = [f"a{n}" for n in range(1, count + 1)]
     more = [f"c{n}" for n in range(1, 5)]
@@ -180,8 +178,8 @@ def card(count: int) -> str:
         f'    R{n} = ControlRelay("R{n}").spare("contact")\n' for n in range(1, len(names) + 1)
     )
     rows = [f"        with wire(K1.{name}): load(R{n})\n" for n, name in enumerate(names, 1)]
-    text += 'with Sheet("One"):\n    with power(P, ret=N1):\n' + "".join(rows[: count + 1])
-    text += 'with Sheet("Two"):\n    with power(P, ret=N1):\n' + "".join(rows[count + 1 :])
+    for name, part in (("One", rows[: count + 1]), ("Two", rows[count + 1 :])):
+        text += f'with Sheet("{name}", show=[K1]):\n    with power(P, ret=N1):\n' + "".join(part)
     return text
 
 
@@ -275,8 +273,8 @@ def tumbler_guards(count: int) -> str:
     horn = "    with power(DC_24V, ret=DC_0V):\n        with wire(CR10.contact, CR11.contact): load(AS9)\n"
     for marker, added in (
         ("eth1 = Cable(", declared),
-        ('with Sheet("PLC - Therm Card"):', guards + "\n"),
-        ('with Sheet("HMI"):', horn + "\n"),
+        ('with Sheet("PLC - Therm Card"', guards + "\n"),
+        ('with Sheet("HMI"', horn + "\n"),
     ):
         assert marker in text, marker
         text = text.replace(marker, added + marker, 1)

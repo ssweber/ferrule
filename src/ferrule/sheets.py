@@ -3,9 +3,8 @@
 The build calls these once the model is resolved. They copy what the drawing
 file says, in source order. From the resolved model they add the ids of the
 points that `as` names, the pins and points that each part in a row uses,
-the pins that each `.pin()` connects, the point of each terminal of a strip,
-and the sheet of each device drawn as a block. A renderer reads the result
-from the built project and never needs the recorder.
+the pins that each `.pin()` connects and the point of each terminal of a strip.
+A renderer reads the result from the built project and never needs the recorder.
 """
 
 from __future__ import annotations
@@ -45,7 +44,7 @@ from ferrule.built import (
 )
 from ferrule.cords import Mounted, land
 from ferrule.declare import Location, Rail
-from ferrule.grammar import And, Or, elements
+from ferrule.grammar import And, Or
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 from ferrule.parts import Terminal
 from ferrule.project import (
@@ -55,7 +54,6 @@ from ferrule.project import (
     Lines,
     Point,
     PowerBlock,
-    ShownGroup,
     Switched,
     Windows,
     WireBlock,
@@ -136,25 +134,6 @@ class Drawing:
             )
             for key, node in ends:
                 self.on_bank[key].append((wire, node, index))
-        # The number of the sheet of each device, by the device's id: the first sheet
-        # whose show= lists it, else the first sheet whose rows name it, else
-        # the first sheet whose show= lists one of its groups.
-        self.first: dict[int, int] = {}
-        for sheet in project.sheets:
-            for block in sheet.body:
-                for el in elements(block):
-                    self.first.setdefault(id(el.device), self.numbers[id(sheet)])
-                    # A row that names a block's part on its host names a part of the host.
-                    if el.device.named_on is not None:
-                        self.first.setdefault(id(el.device.named_on), self.numbers[id(sheet)])
-        for sheet in project.sheets:
-            for item in sheet.show:
-                if isinstance(item, ShownGroup):
-                    self.first.setdefault(id(item.rec), self.numbers[id(sheet)])
-        for sheet in reversed(project.sheets):
-            for item in sheet.show:
-                if not isinstance(item, ShownGroup):
-                    self.first[id(item)] = self.numbers[id(sheet)]
         self.wire_ids = wire_ids(model)
         self.mounted = Mounted(model)
         self.askers = askers(model)
@@ -194,17 +173,6 @@ class Drawing:
             BuiltPlace(p.kind, self.number(p.sheet), p.where.file, p.where.line) for p in found
         }
         return tuple(sorted(built, key=place_order))
-
-    def block_sheet(self, rec: DeviceRec) -> int | None:
-        """Return the number of the sheet that draws *rec* as a block.
-
-        A sheet whose `show=` lists the block places it.
-        Otherwise it is the first sheet, in source order, whose rows name one
-        of the device's parts or pins. It is
-        None for a device that is not a block, and for a block that neither
-        places; `block_sheet` in checks/sheets.py reports that block.
-        """
-        return self.first.get(id(rec)) if rec.drawn_as == "block" else None
 
     def sheets(self) -> list[BuiltSheet]:
         """Return every sheet, in source order, with its power blocks."""

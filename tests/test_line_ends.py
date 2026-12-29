@@ -432,8 +432,7 @@ def test_two_as_names_at_one_terminal_need_no_reference_on_its_page(style: Style
 def test_a_sheet_that_needs_many_arrows_settles(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each arrow takes room, so the next cut can part another name from its pin.
 
-    `package()` makes as many of these cuts as it needs. `_PASSES` limits only the passes that make
-    room for the figures and the references.
+    `package()` makes as many of these cuts as it needs.
     """
     again: list[int] = []
     real = ferrule.grid.page._composed_again
@@ -449,7 +448,7 @@ def test_a_sheet_that_needs_many_arrows_settles(monkeypatch: pytest.MonkeyPatch)
     ]
     built = recorded(A + "".join(first + second))
     monkeypatch.setattr(ferrule.grid.page, "_composed_again", counted)
-    monkeypatch.setattr(ferrule.grid.page, "_PASSES", 2)
+
     found = package(built, WAYS["us"])
     assert len(again) > 2
     assert [f.concise() for f in found.findings if f.level != "info"] == []

@@ -235,10 +235,6 @@ def stands_in(lookup: _Lookup) -> _Lookup:
     is missing because its block or its relay had a mistake
     (`DeviceRec.missing`) gives a `StandIn` with no finding too. The device
     then counts as used, but its pins keep their findings.
-
-    The name can stand in a row or in a `.pin()`, and the lookup can't tell.
-    Only a row puts the device on a sheet. `leave_out` then marks the owner
-    of each `StandIn` in the row.
     """
 
     @functools.wraps(lookup)
@@ -256,10 +252,10 @@ def stands_in(lookup: _Lookup) -> _Lookup:
             if isinstance(owner, Device) and name in owner._rec.missing:
                 # The drawing means a part that is not on the device, so each pin of the device
                 # keeps its findings.
-                project.cover(entries=[owner._rec])
+                project.cover(devices=[owner._rec])
                 return StandIn(owner)
             project.refuse(err)
-            leave_out(project, [owner], in_row=False)
+            leave_out(project, [owner])
             return StandIn(owner)
 
     return wrapper  # ty: ignore[invalid-explicit-return]
@@ -271,7 +267,6 @@ def leave_out(
     verb: Verb | None = None,
     *,
     entry_of: Device | None = None,
-    in_row: bool = True,
 ) -> None:
     """Hide what *items* name from the checks, because a finding left out the statement.
 
@@ -283,9 +278,7 @@ def leave_out(
     bare device names. With no verb, as for a `.mount()` list or a name
     that a finding reports, a device or a place hides all of its pins.
     *entry_of* is the device whose `.pin()` or `.spare()` held the items, and
-    it hides all of its pins too. *in_row* is False for such a statement,
-    because it puts no block on a sheet. The block then keeps its
-    `block-sheet` finding.
+    it hides all of its pins too.
     `RecordedProject.left_out` says what the build then hides.
     """
     from ferrule.grammar import And, Or
@@ -352,10 +345,7 @@ def leave_out(
     walk(list(items))
     if entry_of is not None:
         whole(entry_of)
-    if in_row and entry_of is None:
-        project.cover(pins, devices, points, named=named)
-    else:
-        project.cover(pins, points=points, entries=devices, named=named)
+    project.cover(pins, devices, points, named)
 
 
 def spoiled(item: object) -> bool:
@@ -2258,7 +2248,7 @@ class Device:
                 continue
             if spoiled(target):
                 project.cover(named=[self._owner(name) for name, _ in resolved])
-                leave_out(project, [target], in_row=False)
+                leave_out(project, [target])
                 continue
             point_of = _pin_target(project, target, arg.at or at, arg)
             via = {self._owner(n) for n, by_function in resolved if by_function}

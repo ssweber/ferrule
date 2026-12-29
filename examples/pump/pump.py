@@ -43,7 +43,7 @@ with Sheet("Power"):
         with wire(pump_breaker, pump_starter, pump_overload):   load(pump)
         with wire(supply_breaker):                              load(power_supply)
 
-with Sheet("PLC inputs"):
+with Sheet("PLC inputs", show=[plc]):
     with power(DC_24V):
         with wire(door_switch):                     sense(plc.x[1])
         with wire(tank_float):                      sense(plc.x[2])

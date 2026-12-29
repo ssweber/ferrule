@@ -347,24 +347,25 @@ def _by_pins(tmp_path: Path, case: Fed, sheets: int, named: bool) -> BuiltProjec
 
 
 @pytest.mark.parametrize(("case", "sheets", "style"), cross(NO_ROW, SHEETS, WAYS))
-def test_the_first_page_with_the_number_of_an_output_has_the_figure_of_the_device(
+def test_the_figure_of_a_device_has_the_number_of_each_output(
     tmp_path: Path, case: Fed, sheets: int, style: Style
 ) -> None:
     """The page printed "VFD1 / 1", and no page said which output has the number 1."""
     built = _by_pins(tmp_path, case, sheets, named=False)
     found = package(built, style)
     assert [f.concise() for f in found.findings if f.code != "page-crowded"] == []
-    assert len(found.pages) == sheets
+    assert len(found.pages) == sheets + 1
     names = {pin: point.name for point in built.points for pin in point.pins}
     (numbers,) = [
         {pin: names[PinId(device.tag, pin)] for pin in case[2]}
         for device in built.devices
         if device.drawn_as == "block"
     ]
-    (figure,) = found.pages[0].figures
+    *rows, devices = found.pages
+    (figure,) = devices.figures
     assert set(numbers) <= {terminal.pin for terminal in figure.terminals}
-    assert not [f for each in found.pages[1:] for f in each.figures]
-    for each in found.pages:
+    assert not [f for each in rows for f in each.figures]
+    for each in rows:
         # The figure prints the number of each output, and the names on the page have the same ones.
         printed = {g.text.split(" / ")[1] for g in each.placed.grid.glyphs if g.kind == "rail"}
         assert printed == set(numbers.values())
@@ -372,8 +373,8 @@ def test_the_first_page_with_the_number_of_an_output_has_the_figure_of_the_devic
 
 
 @pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
-def test_the_number_of_a_return_adds_no_second_figure(tmp_path: Path, style: Style) -> None:
-    """Twelve rows and a figure don't fit on one page in the iec style."""
+def test_a_supply_that_two_sheets_name_has_one_figure(tmp_path: Path, style: Style) -> None:
+    """One sheet draws the supply's input, and the other prints the numbers of its outputs."""
     text = (
         "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
         'L, N = Rail.supply("L", neutral="N", volts="120vac")\nPE = Rail.earth("PE")\n'
@@ -390,20 +391,20 @@ def test_the_number_of_a_return_adds_no_second_figure(tmp_path: Path, style: Sty
     built = build_text(tmp_path, text, "panel.py")[1]
     assert built.errors == []
     found = package(built, style)
-    assert [len(page.figures) for page in found.pages] == [1, 0]
+    assert [len(page.figures) for page in found.pages] == [0, 0, 1]
     assert found.findings == ()
 
 
 @pytest.mark.parametrize(("case", "sheets", "style"), cross(NO_ROW, SHEETS, WAYS))
-def test_a_device_that_no_row_feeds_has_a_figure_on_the_first_sheet(
+def test_a_device_that_no_row_feeds_has_a_figure(
     tmp_path: Path, case: Fed, sheets: int, style: Style
 ) -> None:
-    """The rows start at the names of its outputs, and rails feed it. No page had its figure."""
+    """The rows start at the names of its outputs, and rails feed it."""
     built = _by_pins(tmp_path, case, sheets, named=True)
     found = package(built, style)
     assert [f.concise() for f in found.findings if f.code != "page-crowded"] == []
-    assert [len(each.figures) for each in found.pages] == [1] + [0] * (sheets - 1)
-    (figure,) = found.pages[0].figures
+    assert [len(each.figures) for each in found.pages] == [0] * sheets + [1]
+    (figure,) = found.pages[-1].figures
     (device,) = [each for each in built.devices if each.drawn_as == "block"]
     assert {terminal.pin for terminal in figure.terminals} == set(device.points)
     assert page_checks.package_faults(built, found, style) == []

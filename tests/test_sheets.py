@@ -120,7 +120,7 @@ TUMBLER_SHEETS = [
     [
         4,
         "PLC Inputs",
-        [],
+        ["PLC1"],
         [
             [
                 "power(TB2.P)",
@@ -143,7 +143,7 @@ TUMBLER_SHEETS = [
     [
         5,
         "PLC Outputs",
-        [],
+        ["R5-8"],
         [
             [
                 "power(TB2.P)",
@@ -295,17 +295,9 @@ def test_each_part_has_the_symbol_that_its_type_writes(built: BuiltProject) -> N
     assert symbols[("PWS1", "pos")] == "source"
 
 
-def test_a_block_is_drawn_on_the_first_sheet_whose_rows_name_it(built: BuiltProject) -> None:
-    # Sam ruled that a block is drawn where it is used first.
-    assert {d.tag: d.sheet for d in built.devices if d.drawn_as == "block"} == {
-        "PWS1": 2,  # load(PWS1) on AC Power
-        "PLC1": 4,  # sense(PLC1.x[1]) on PLC Inputs
-        "AI2": 6,  # sense(AI2.tc[1]) on PLC - Therm Card
-        "R5-8": 5,  # load(R5) on PLC Outputs, before its contacts on Control
-        "HMI1": 8,  # load(HMI1) on HMI. The HMI is drawn as a block.
-    }
-    # A device that is not a block has no sheet of its own.
-    assert {d.sheet for d in built.devices if d.drawn_as is None} == {None}
+def test_tumbler_draws_its_plc_and_the_hmi_as_blocks(built: BuiltProject) -> None:
+    blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
+    assert blocks == {"PWS1", "PLC1", "AI2", "R5-8", "HMI1"}
 
 
 def places(built: BuiltProject, wire: str) -> list[list[tuple[str, int | None, int]]]:
@@ -482,7 +474,6 @@ def render_data(built: BuiltProject) -> dict[str, Any]:
                 [
                     d["parts"],
                     d["drawn_as"],
-                    d["sheet"],
                     d["leads"],
                     sorted(
                         json.dumps(plain({**p, "line": 0}), sort_keys=True) for p in d["pinned"]
@@ -997,123 +988,20 @@ PWS1.pin(Earth, EARTHY)
     assert (pin.pins, pin.target) == (("PE",), row.points[0])
 
 
-def test_a_block_that_no_row_names_has_no_sheet(tmp_path: Path) -> None:
+@pytest.mark.parametrize("show", ["", ", show=[PWS1]"])
+def test_a_block_that_nothing_uses_gets_device_unused(tmp_path: Path, show: str) -> None:
     _, built = build_text(
         tmp_path,
         PANEL
-        + """\
-    PWS1 = PowerSupply("PWS1", phases=3).spare("L1", "L2", "L3", "+", "-")
-PE = Rail.earth("PE")
-PWS1.pin(Earth, PE)
-with Sheet("S"):
-    with power(L1, ret=N):
-        with wire(LS1, LS2): load(C1)
-""",
-        "panel.py",
-    )
-    # A .pin() places no block, so PWS1 is on no sheet, and the build says so.
-    assert device(built, "PWS1").sheet is None
-    (finding,) = [f for f in built.findings if f.code == "block-sheet"]
-    assert (finding.level, finding.where.line, finding.message) == (
-        "warning",
-        10,
-        "no row names PWS1 and no show= lists it",
-    )
-    assert finding.hint == "list PWS1 in the show= of the sheet where it should be drawn"
-
-
-def test_show_places_a_block_that_only_pin_reaches(tmp_path: Path) -> None:
-    _, built = build_text(
-        tmp_path,
-        PANEL
-        + """\
-    PWS1 = PowerSupply("PWS1", phases=3).spare("L1", "L2", "L3", "-")
-    R1 = ControlRelay("R1").spare("contact")
-with Sheet("A"):
-    with power(L1, ret=N):
-        with wire(LS1): load(C1)
-with Sheet("B"):
-    with power(L1):
-        with wire(LS2) as OUT: ...
-with Sheet("C", show=[PWS1]):
-    with power(OUT, ret=N): load(R1)
-PWS1.pin("+", OUT)
-""",
-        "panel.py",
-    )
-    # B makes OUT, which PWS1 is pinned to, but only show= places a block that no row names.
-    assert device(built, "PWS1").sheet == 4
-    assert "block-sheet" not in {f.code for f in built.findings}
-
-
-def test_a_block_with_some_pins_spare_and_no_sheet_is_reported(tmp_path: Path) -> None:
-    _, built = build_text(
-        tmp_path,
-        PANEL
-        + """    PWS1 = PowerSupply("PWS1", phases=3).spare("L1", "L2", "L3", "+", "-")
-with Sheet("S"):
-    with power(L1, ret=N):
-        with wire(LS1, LS2): load(C1)
-""",
-        "panel.py",
-    )
-    assert [(f.code, f.where.line) for f in built.findings if f.code == "block-sheet"] == [
-        ("block-sheet", 10)
-    ]
-
-
-def test_a_block_that_only_show_names_keeps_its_sheet(tmp_path: Path) -> None:
-    _, built = build_text(
-        tmp_path,
-        PANEL
-        + """    PWS1 = PowerSupply("PWS1", phases=3)
-with Sheet("S", show=[PWS1]):
-    with power(L1, ret=N):
-        with wire(LS1, LS2): load(C1)
-""",
-        "panel.py",
-    )
-    assert device(built, "PWS1").sheet == 2
-    found = [(f.code, f.where.line) for f in built.findings]
-    assert ("device-unused", 10) in found
-    assert "block-sheet" not in {code for code, _ in found}
-
-
-def test_a_block_that_nothing_uses_gets_device_unused_only(tmp_path: Path) -> None:
-    _, built = build_text(
-        tmp_path,
-        PANEL
-        + """\
+        + f"""\
     PWS1 = PowerSupply("PWS1", phases=3)
-with Sheet("S"):
+with Sheet("S"{show}):
     with power(L1, ret=N):
         with wire(LS1, LS2): load(C1)
 """,
         "panel.py",
     )
-    codes = {f.code for f in built.findings}
-    assert "device-unused" in codes
-    assert "block-sheet" not in codes
-
-
-def test_a_block_that_a_row_names_stays_on_that_sheet(tmp_path: Path) -> None:
-    _, built = build_text(
-        tmp_path,
-        PANEL
-        + """\
-    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3)
-L2, L3 = Rail.supply("L2", "L3", volts="480vac")
-with Sheet("A"):
-    with power(N):
-        with wire(LS1) as EARTHY: ...
-with Sheet("B"):
-    with power(L1, L2, L3): load(PWS1)
-PWS1.pin(Earth, EARTHY)
-""",
-        "panel.py",
-    )
-    # A row on B names PWS1, and the .pin() to a point on A places nothing.
-    assert device(built, "PWS1").sheet == 3
+    assert ("device-unused", 10) in [(f.code, f.where.line) for f in built.findings]
 
 
 SHOWN = (
@@ -1130,31 +1018,6 @@ with Sheet("C"{c}):
     ...
 """
 )
-
-
-def test_show_places_a_block_on_its_sheet_over_first_use(tmp_path: Path) -> None:
-    _, built = build_text(tmp_path, SHOWN.format(b="", c=", show=[PWS1]"), "panel.py")
-    # A row on A names PWS1, but C's show= decides.
-    assert device(built, "PWS1").sheet == 4
-    assert built.sheets[2].show == ("PWS1",)
-
-
-def test_a_block_shown_on_two_sheets_is_reported_and_the_first_places_it(
-    tmp_path: Path,
-) -> None:
-    path = tmp_path / "panel.py"
-    path.write_text(SHOWN.format(b=", show=[PWS1]", c=", show=[PWS1]"), encoding="utf-8")
-    project = ferrule.record(path)
-    (finding,) = project.findings
-    assert finding.code == "show-item"
-    assert [(f.where.line, f.label) for f in finding.frames] == [
-        (17, "PWS1 is shown twice"),
-        (14, "'B' shows it first"),
-    ]
-    assert finding.hint == "list PWS1 in the show= of one sheet"
-    built = ferrule.build(project)
-    assert device(built, "PWS1").sheet == 3
-    assert [sheet.show for sheet in built.sheets] == [(), ("PWS1",), ()]
 
 
 def test_a_block_listed_twice_in_one_show_is_reported(tmp_path: Path) -> None:
@@ -1184,11 +1047,11 @@ NAMED = SHOWN.replace(
     [
         ("tb, psu, tb", "TB-2", "list tb once", ("TB-2", "PWS9")),
         ("cbl, cbl, cbl", "CBL1", "list cbl once", ("CBL1",)),
-        ("strips[0], strips[0]", "TB3", "list strips[0] once", ("TB3",)),
+        ("psu, cbl, psu", "PWS9", "list psu once", ("PWS9", "CBL1")),
         ("tb, cbl", "", "", ("TB-2", "CBL1")),
     ],
 )
-def test_a_strip_or_a_cable_listed_twice_in_one_show_is_reported_and_drawn_once(
+def test_an_item_listed_twice_in_one_show_is_reported_and_drawn_once(
     tmp_path: Path, listed: str, tag: str, hint: str, show: tuple[str, ...]
 ) -> None:
     path = tmp_path / "panel.py"
@@ -1206,13 +1069,13 @@ def test_a_strip_or_a_cable_listed_twice_in_one_show_is_reported_and_drawn_once(
     assert ferrule.build(project).sheets[-1].show == show
 
 
-def test_two_sheets_may_show_one_strip_and_one_cable(tmp_path: Path) -> None:
+def test_two_sheets_may_show_one_strip_one_cable_and_one_device(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    show = ", show=[tb, cbl]"
+    show = ", show=[tb, cbl, psu]"
     path.write_text(NAMED.format(b=show, c=show), encoding="utf-8")
     project = ferrule.record(path)
     assert project.findings == []
-    assert [s.show for s in ferrule.build(project).sheets[-2:]] == [("TB-2", "CBL1")] * 2
+    assert [s.show for s in ferrule.build(project).sheets[-2:]] == [("TB-2", "CBL1", "PWS9")] * 2
 
 
 @pytest.mark.parametrize(
@@ -1222,7 +1085,7 @@ def test_two_sheets_may_show_one_strip_and_one_cable(tmp_path: Path) -> None:
         ("tb", "TB-2"),
         ("cbl", "CBL1"),
         ("strips[0]", "TB3"),
-        ("plc.outputs", "PLC1.outputs"),
+        ("plc", "PLC1"),
     ],
 )
 @pytest.mark.parametrize("gap", ["", "\n    "], ids=["one-line", "own-line"])

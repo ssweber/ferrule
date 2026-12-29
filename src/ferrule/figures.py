@@ -12,54 +12,41 @@ a `.pin()` grounds, as in "PE" or "TB1-1 / PE".
 The rows of the ladder stay as they are. A figure only refers to them, and
 they refer to it.
 
-A device splits at the `Group`s of its type. Each group is a piece, and the
-terminals in no group are one more piece. These rules say which pages draw
-each piece:
+A figure always shows the whole device. Each sheet whose `show=` lists the
+device draws it, and the sheet "Devices" draws each device that no `show=` lists
+(`ferrule.grid.boxed`). The figures of a sheet are in the order of its `show=`:
 
-- Each page whose rows draw one of its terminals draws it.
-- A sheet whose `show=` lists the group draws it too. A sheet whose
-  `show=` lists the device draws every piece that no `show=` lists by its
-  group. When no page of that sheet draws the piece by the first rule, the
-  sheet's first page draws it.
-- A piece that neither rule places goes on the first page, in the order
-  of the package, that draws another piece of the device.
-- When no page has a figure of a device, the first page that names one of its
-  outputs by number, such as "PS1 / 1", draws one. So does the first page
-  with an arrow to one of its pins, such as "R3-A1".
-- Any other device with no placed piece has no figure.
+- On a sheet with rows, they stand on the first page, in a column at the top of
+  the right edge, right-aligned (`beside`). A figure that would reach the title
+  band starts another column to the left.
+- On a sheet with no rows, they fill the pages in columns from the left
+  (`in_columns`).
 
 The rows draw the mark of a wire (`BuiltWire.mark`). A wire that only a
 `.pin()` asks for is on no row, so its mark stands on the stub of its
-terminal, on each figure that draws the terminal.
+terminal, on each figure of the device.
 
-The pieces of one device on one page make one figure. So a device can have
-a figure on several pages, and a piece can be on several of them. All five
-published packages that ferrule was compared with, and that use one device
-on several pages, draw a figure of it on each. The
-figures of a page stand in a column at the top of the right edge,
-right-aligned. A figure that would reach the title band starts another
-column to the left.
-
-This module reads which pins the rows of each page draw. It reads no
-position of a row, so `ferrule.grid.page` can place the figures before the
-rows and keep the rows clear of them. `ferrule.grid.page` fills in each
-zone afterwards.
+This module reads no position of a row, so `ferrule.grid.page` can place the
+figures before the rows and keep the rows clear of them. `ferrule.grid.page`
+fills in each zone afterwards.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from itertools import combinations, groupby, product
+from itertools import combinations, product
 from typing import TYPE_CHECKING
 
 from ferrule import fonts, symbols, xref
 from ferrule.board import Board, Line, crossings
 from ferrule.built import BuiltDevice, BuiltProject, BuiltWire
+from ferrule.frame import Frame
 from ferrule.ids import PinId, WireId
 from ferrule.labels import ON_FIGURES
 from ferrule.scene import Anchor, Arc, Box, Circle, Font, Group, Item, Rect, Shape, Text, struck
 from ferrule.scene import Line as Stroke
+from ferrule.shown import laid, whole_room
 from ferrule.style import STYLE, Style
 
 if TYPE_CHECKING:
@@ -67,10 +54,6 @@ if TYPE_CHECKING:
     from ferrule.project import Side
 
 SPARE = xref.SPARE
-# The width that a note gets past its widest line, in points. Without it, a rounding error could
-# break that line.
-_SLACK = 0.01
-REST = "rest: "
 
 # The way out of the body through each face, as (dx, dy).
 _OUT: dict[Side, tuple[int, int]] = {
@@ -170,29 +153,13 @@ class JumperPlace:
 
 
 @dataclass(frozen=True)
-class RestRun:
-    """A run of terminals, in the order of the module, that a figure leaves out.
-
-    One other figure of the device draws all of them. The same figure is the
-    first one in the package to draw each of them.
-    """
-
-    first: str
-    last: str
-
-
-@dataclass(frozen=True)
 class FigurePlace:
     """The figure of one device on one page.
 
     `box` is the body. `texts` are the tag, the description with the part
     number, each terminal's name inside the body, and the point's name or
-    "spare" outside it. `rest` lists the runs of terminals that other
-    figures of the device draw. `note` is the place of the line that names
-    them, or None for a figure of the whole device. Its text is empty
-    until `ferrule.grid.page` fills it in, and `noted()` breaks the text into
-    lines no wider than `note_width`. `ink` holds everything that the
-    figure prints, with the room for each zone.
+    "spare" outside it. `ink` holds everything that the figure prints, with
+    the room for each zone.
     """
 
     device: str
@@ -200,24 +167,11 @@ class FigurePlace:
     terminals: tuple[TerminalPlace, ...]
     texts: tuple[TextPlace, ...]
     jumpers: tuple[JumperPlace, ...] = ()
-    rest: tuple[RestRun, ...] = ()
-    note: TextPlace | None = None
-    note_width: float = 0.0
     ink: Box = Box(0, 0, 0, 0)
 
     def terminal(self, pin: str) -> TerminalPlace | None:
         """Return the terminal of *pin*, or None when the figure does not draw it."""
         return next((t for t in self.terminals if t.pin == pin), None)
-
-    def noted(self, style: Style = STYLE) -> tuple[TextPlace, ...]:
-        """Return each line of the note, at its place."""
-        if self.note is None or not self.note.text:
-            return ()
-        step = style.types["xref"].size + style.text_gap
-        lines = fonts.wrapped(self.note.text, "xref", self.note_width, style)
-        return tuple(
-            replace(self.note, text=line, y=self.note.y + k * step) for k, line in enumerate(lines)
-        )
 
 
 def blocks(built: BuiltProject) -> dict[str, BuiltDevice]:
@@ -260,193 +214,93 @@ def pin_marks(built: BuiltProject) -> dict[PinId, tuple[str, tuple[WireId, ...]]
     }
 
 
-def pieces(built: BuiltProject) -> dict[str, dict[str, str]]:
-    """Return the piece of each terminal of each block, by the device's tag and the pin.
-
-    A piece is the name of a `Group` of the type, or "" for a terminal in
-    no group. A pin that two groups name goes with the first.
-    """
-    found: dict[str, dict[str, str]] = {}
-    for device in blocks(built).values():
-        pins = {part.name: part.pins for part in device.parts}
-        owner: dict[str, str] = {}
-        for group in built.groups:
-            if group.device != device.tag:
-                continue
-            for part in group.parts:
-                for pin in pins.get(part, ()):
-                    owner.setdefault(pin, group.name)
-            for pin in group.common_pins:
-                owner.setdefault(pin, group.name)
-        found[device.tag] = {pin: owner.get(pin, "") for pin in device.points}
-    return found
-
-
-def assign(
+def whole(
     built: BuiltProject,
-    pages: Sequence[tuple[str, int]],
-    drawn: Mapping[str, Sequence[NodeId]],
-) -> dict[str, dict[str, list[str]]]:
-    """Return the terminals of each figure of each page, by the page's label and the device's tag.
-
-    *pages* holds the label and the sheet number of each page, in the order
-    of the package. *drawn* holds the ids of the pins that the rows of each
-    page draw, in the order of the rows. The devices of a page are in the
-    order that its rows first draw them, then in the order of `show=`, and
-    then in the order of `built.devices`. A figure's terminals are in the
-    order of the module.
-    """
-    devices = blocks(built)
-    piece_of = pieces(built)
-    sheet_of = dict(pages)
-    # The pieces that the rows of each page draw, in the order of the rows.
-    used: dict[str, list[tuple[str, str]]] = {}
-    for label, _ in pages:
-        seen: dict[tuple[str, str], None] = {}
-        for pin_id in drawn.get(label, ()):
-            if (found := block_pin(devices, pin_id)) is not None:
-                tag, pin = found
-                seen.setdefault((tag, piece_of[tag][pin]))
-        used[label] = list(seen)
-    first_page = {number: label for label, number in reversed(pages)}
-
-    # The sheet whose show= lists each group, and the sheet whose show= lists each device.
-    shown_group: dict[tuple[str, str], int] = {}
-    shown_device: dict[str, int] = {}
-    order: dict[int, list[str]] = {}
-    groups = {(g.device, g.name) for g in built.groups}
-    for sheet in built.sheets:
-        if sheet.number not in first_page:
-            continue
-        for item in sheet.show:
-            if item in piece_of:
-                shown_device.setdefault(item, sheet.number)
-                order.setdefault(sheet.number, []).append(item)
-                continue
-            tag, _, group = item.rpartition(".")
-            if (tag, group) in groups and tag in piece_of:
-                shown_group.setdefault((tag, group), sheet.number)
-                order.setdefault(sheet.number, []).append(tag)
-
-    rank = {label: k for k, (label, _) in enumerate(pages)}
-    # The pages that draw each piece: each page whose rows draw one of its terminals, and the
-    # first page of the sheet whose show= lists it, when no page of that sheet draws it.
-    placed: dict[tuple[str, str], set[str]] = {}
-    for label, _ in pages:
-        for key in used[label]:
-            placed.setdefault(key, set()).add(label)
-    for tag, owners in piece_of.items():
-        names = list(dict.fromkeys(owners.values()))
-        for name in names:
-            key = (tag, name)
-            number = shown_group.get(key, shown_device.get(tag))
-            on = placed.setdefault(key, set())
-            if number is not None and not any(sheet_of[label] == number for label in on):
-                on.add(first_page[number])
-        # A piece that neither rule places goes with the device's first figure.
-        drawn_on = [label for name in names for label in placed[tag, name]]
-        if drawn_on:
-            home = min(drawn_on, key=rank.__getitem__)
-            for name in names:
-                placed[tag, name] = placed[tag, name] or {home}
-
-    out: dict[str, dict[str, list[str]]] = {}
-    for label, number in pages:
-        tags = [tag for tag, _ in used[label]]
-        tags += order.get(number, []) if first_page[number] == label else []
-        tags += [tag for (tag, _), on in placed.items() if label in on]
-        for tag in dict.fromkeys(tags):
-            pins = [pin for pin, name in piece_of[tag].items() if label in placed[tag, name]]
-            if pins:
-                out.setdefault(label, {})[tag] = pins
-    return out
-
-
-def _with_numbers(
-    built: BuiltProject,
-    pages: Sequence[tuple[str, int]],
-    drawn: Mapping[str, Sequence[NodeId]],
-    numbered: Mapping[str, Sequence[NodeId]],
-) -> dict[str, dict[str, list[str]]]:
-    """Return the figures of `assign()`, with one for each device that has none and that a page names.
-
-    Only a figure says which output has the number of a name such as
-    "PS1 / 1". So the first page with such a name gets the figure of PS1. The
-    first page with an arrow such as "R3-A1" gets the figure of R3.
-    """
-    assigned = assign(built, pages, drawn)
-    devices = blocks(built)
-    have = {tag for figures in assigned.values() for tag in figures}
-    asked = {label: list(pins) for label, pins in drawn.items()}
-    for label, _ in pages:
-        found = {pin: block_pin(devices, pin) for pin in numbered[label]}
-        new = {pin: at[0] for pin, at in found.items() if at is not None and at[0] not in have}
-        asked[label] += new
-        have |= set(new.values())
-    return assign(built, pages, asked) if asked != drawn else assigned
-
-
-def place(
-    built: BuiltProject,
-    pages: Sequence[tuple[str, int]],
-    drawn: Mapping[str, Sequence[NodeId]],
-    numbered: Mapping[str, Sequence[NodeId]],
+    named: Collection[NodeId],
     goes: Mapping[NodeId, str],
-    ends: Collection[NodeId],
     widest: str,
-    origin: tuple[float, float],
     style: Style = STYLE,
-) -> dict[str, tuple[FigurePlace, ...]]:
-    """Return the figures of each page of *pages*, by the page's label.
+) -> dict[str, FigurePlace]:
+    """Return the figure of each block of *built*, by its tag, with the top left corner of its body at (0, 0).
 
-    *drawn* holds the ids of the pins that the rows of each page draw, and
-    *numbered* those of the outputs that its names give by a number.
-    *ends* holds each pin that a text at the end of a line stands for, such as
-    "R3-A1" or "PS1 - / 6" (`ferrule.grid.refs.line_ends`). The stub of each pin
-    that a row draws, or that such a text stands for, has a reference to that
-    place.
+    *named* holds each pin that a row draws, and each pin that a text at the
+    end of a line stands for, such as "R3-A1" or "PS1 - / 6"
+    (`ferrule.grid.refs.line_ends`). The stub of each of them has a reference to
+    that place. *goes* holds the text at the stub of a pin that a `.pin()` joins
+    to a pin or a terminal (`ferrule.grid.boxed`).
     *widest* is the widest reference to a page. Every zone gets the width of
-    that reference, so no place depends on a reference's text. *origin* is a
-    place on the grid of the page: the x of the left rail and the y of the
-    top rail. The top left corner of each body stands a whole number of
-    grid units from it, so every line and every terminal of a figure is on
-    the grid of the rows. A figure moves left and down
-    onto the grid, by less than one unit each way.
+    that reference, so no place depends on a reference's text.
     """
-    st = style
-    devices = blocks(built)
-    named = {*ends, *(pin for pins in drawn.values() for pin in pins)}
-    inner = st.margin + st.zone_band
-    top = inner + st.figure_top
-    bottom = st.page_height - inner - st.title_height - st.row_clear
-    edge = st.page_width - inner - st.figure_edge
-    assigned = _with_numbers(built, pages, drawn, numbered)
     marks = {pin: text for pin, (text, _) in pin_marks(built).items()}
-    # The first page with a figure that draws each terminal of each device.
-    firsts: dict[str, dict[str, str]] = {}
-    for label, figures in assigned.items():
-        for tag, pins in figures.items():
-            for pin in pins:
-                firsts.setdefault(tag, {}).setdefault(pin, label)
-    out: dict[str, tuple[FigurePlace, ...]] = {}
-    for label, figures in assigned.items():
-        right, y = edge, top
-        left = right
-        placed: list[FigurePlace] = []
-        for tag, pins in figures.items():
-            figure = _figure(built, devices[tag], pins, firsts[tag], named, goes, marks, widest, st)
-            ink = figure.ink
-            dy = origin[1] + _grid(y - ink.y - origin[1], st)
-            if placed and y > top and dy + ink.y + ink.h > bottom:
-                right, y = left - st.figure_gap, top
-                dy = origin[1] + _grid(y - ink.y - origin[1], st)
-            dx = origin[0] + _down(right - (ink.x + ink.w) - origin[0], st)
-            moved = _shift(figure, dx, dy, st)
-            placed.append(moved)
-            left = min(left, moved.ink.x)
-            y = moved.ink.y + moved.ink.h + st.figure_gap
-        out[label] = tuple(placed)
-    return out
+    return {
+        tag: _figure(built, device, named, goes, marks, widest, style)
+        for tag, device in blocks(built).items()
+    }
+
+
+def beside(found: Iterable[FigurePlace], style: Style = STYLE) -> tuple[FigurePlace, ...]:
+    """Return the figures *found*, placed in columns from the top right corner of a page with rows.
+
+    The top left corner of each body stands a whole number of grid units from
+    the corner of `Frame.rows`, so every line and every terminal of a figure is on
+    the grid of the rows. A figure moves left and down onto the grid, by less
+    than one unit each way.
+    """
+    st, frame = style, Frame(style)
+    corner, top = frame.rows, frame.inner.y + st.figure_top
+    right, y = frame.inner.x + frame.inner.w - st.figure_edge, top
+    left = right
+    placed: list[FigurePlace] = []
+    for figure in found:
+        ink = figure.ink
+        dy = corner.y + _grid(y - ink.y - corner.y, st)
+        if placed and y > top and dy + ink.y + ink.h > corner.y + corner.h:
+            right, y = left - st.figure_gap, top
+            dy = corner.y + _grid(y - ink.y - corner.y, st)
+        dx = corner.x + _down(right - (ink.x + ink.w) - corner.x, st)
+        moved = _shift(figure, dx, dy, st)
+        placed.append(moved)
+        left = min(left, moved.ink.x)
+        y = moved.ink.y + moved.ink.h + st.figure_gap
+    return tuple(placed)
+
+
+@dataclass(frozen=True)
+class _Cell:
+    """A figure that `ferrule.shown.laid` places. It is one row, so no page ends inside it.
+
+    It has room for one more grid unit each way, because it moves right and
+    down onto the grid of `Frame.rows`.
+    """
+
+    figure: FigurePlace
+    style: Style
+    rows: tuple[None] = (None,)
+
+    @property
+    def width(self) -> float:
+        return self.figure.ink.w + self.style.grid
+
+    def tall(self, start: int, stop: int) -> float:
+        return self.figure.ink.h + self.style.grid
+
+    def part(self, x: float, y: float, start: int, stop: int) -> FigurePlace:
+        ink, st = self.figure.ink, self.style
+        corner = Frame(st).rows
+        dx = corner.x + _grid(x - ink.x - corner.x, st)
+        dy = corner.y + _grid(y - ink.y - corner.y, st)
+        return _shift(self.figure, dx, dy, st)
+
+
+def in_columns(found: Iterable[FigurePlace], style: Style = STYLE) -> list[tuple[FigurePlace, ...]]:
+    """Return the figures *found* of each page of a sheet with no rows, placed.
+
+    They stand under each other from the top left corner, then in the next
+    column to the right, and then on the next page. With no figure, the sheet
+    has one page.
+    """
+    room = whole_room(style)
+    return [tuple(page) for page in laid((_Cell(f, style) for f in found), room, room, style)]
 
 
 def width(figures: Iterable[FigurePlace], style: Style = STYLE) -> float:
@@ -467,19 +321,6 @@ def spot(label: str, terminal: TerminalPlace) -> xref.Spot:
     return xref.Spot(label, terminal.x, terminal.y)
 
 
-def note_text(runs: Sequence[tuple[RestRun, str]]) -> str:
-    """Return the text that names the terminals that other figures draw, each run with its zone.
-
-    It reads "rest: C2..Y6 (4.1-B-12), C3..C4 (5-A-2)". Each of *runs* comes
-    with the reference to its first terminal on another figure.
-    """
-    said = [
-        f"{run.first} {zone}" if run.first == run.last else f"{run.first}..{run.last} {zone}"
-        for run, zone in runs
-    ]
-    return REST + ", ".join(said)
-
-
 def _ascent(role: Font, style: Style) -> float:
     return -fonts.text_box(0, 0, "", role, style=style).y
 
@@ -487,20 +328,15 @@ def _ascent(role: Font, style: Style) -> float:
 def _figure(
     built: BuiltProject,
     device: BuiltDevice,
-    pins: Sequence[str],
-    firsts: Mapping[str, str],
-    named: set[NodeId],
+    named: Collection[NodeId],
     goes: Mapping[NodeId, str],
     marks: Mapping[PinId, str],
     widest: str,
     style: Style,
 ) -> FigurePlace:
-    """Return the figure of *device* with the terminals *pins*, its body's top left corner at (0, 0).
+    """Return the figure of *device*, its body's top left corner at (0, 0).
 
-    *firsts* holds the first page with a figure that draws each terminal of
-    the device, and *marks* the text of the mark on the stub of a pin
-    (`pin_marks`). The note that names the other terminals leaves room for
-    one reference for each run (`_rest`).
+    *marks* holds the text of the mark on the stub of a pin (`pin_marks`).
     """
     st = style
     points = {point.id: point for point in built.points}
@@ -508,16 +344,14 @@ def _figure(
     # The pages print nothing at the pins of a contact set that no row uses.
     contacts = {pin for part in device.parts if part.contact for pin in part.pins}
     spares = set(built.spares) - {PinId(device.tag, pin) for pin in contacts}
-    drawn = set(pins)
+    # An optional earth pin that nothing reaches is in no list.
     sides: dict[Side, list[str]] = {
-        side: [pin for pin in listed if pin in drawn] for side, listed in device.sides.items()
+        side: [pin for pin in listed if pin in device.points]
+        for side, listed in (device.sides or {"west": tuple(device.points)}).items()
     }
-    if not device.sides:
-        sides = {"west": list(pins)}
     west, east = sides.get("west", []), sides.get("east", [])
     north, south = sides.get("north", []), sides.get("south", [])
-    one = xref.stand_in(1, widest, st)
-    zone_w = fonts.text_width(one, "xref", st)
+    zone_w = fonts.text_width(xref.stand_in(1, widest, st), "xref", st)
 
     def name_of(pin: str) -> str | None:
         """Return the text at the end of the stub of *pin*, or None for a pin with no name there.
@@ -736,47 +570,18 @@ def _figure(
         head.append(TextPlace(extra, "xref", after, head_y))
     texts += head
     inks += [text.box(st) for text in head]
-
-    # The note that names the terminals that other figures of the device draw.
-    rest = _rest(list(device.points), drawn, firsts)
-    note: TextPlace | None = None
-    if rest:
-        low = max(ink.y + ink.h for ink in inks)
-        note = TextPlace("", "xref", 0.0, low + st.label_gap + _ascent("xref", st))
-    lines: tuple[TextPlace, ...] = ()
-    figure = FigurePlace(
+    x0 = min(ink.x for ink in inks)
+    y0 = min(ink.y for ink in inks)
+    x1 = max(ink.x + ink.w for ink in inks)
+    y1 = max(ink.y + ink.h for ink in inks)
+    return FigurePlace(
         device.tag,
         box,
         tuple(terminals),
         tuple(texts),
         _jumpers(built, device.tag, terminals, st),
-        tuple(rest),
-        note,
-        st.comment_width,
+        Box(x0, y0, x1 - x0, y1 - y0),
     )
-    if note is not None:
-        # The note gets the lines that the widest references need. The narrower references of the
-        # page then break at the widest of these lines, so they take no more room.
-        text = note_text([(run, one) for run in rest])
-        lines = replace(figure, note=replace(note, text=text)).noted(st)
-        inks += [replace(line.box(st), h=st.types["xref"].size) for line in lines]
-    x0 = min(ink.x for ink in inks)
-    y0 = min(ink.y for ink in inks)
-    x1 = max(ink.x + ink.w for ink in inks)
-    y1 = max(ink.y + ink.h for ink in inks)
-    wide = max((line.box(st).w for line in lines), default=0.0)
-    return replace(figure, note_width=wide + _SLACK, ink=Box(x0, y0, x1 - x0, y1 - y0))
-
-
-def _rest(order: Sequence[str], drawn: set[str], firsts: Mapping[str, str]) -> list[RestRun]:
-    """Return the runs of the terminals in *order* that are not in *drawn*.
-
-    A run ends at a terminal in *drawn*. It also ends when the next terminal is
-    first drawn on a different page. *firsts* holds that page for each terminal.
-    """
-    pages = groupby(order, lambda pin: None if pin in drawn else firsts[pin])
-    runs = [list(run) for page, run in pages if page is not None]
-    return [RestRun(run[0], run[-1]) for run in runs]
 
 
 def _jumpers(
@@ -878,7 +683,6 @@ def draw(figure: FigurePlace, style: Style = STYLE) -> Group:
     for jumper in figure.jumpers:
         on = (("point", str(jumper.point)),) if jumper.point is not None else ()
         items.append(Group(("jumper",), tuple(_jumper_shapes(jumper, st)), on))
-    items += [Text(line.x, line.y, line.text, line.role) for line in figure.noted(st)]
     ink = figure.ink
     return Group(
         ("figure",),
@@ -993,7 +797,6 @@ def _shift(figure: FigurePlace, dx: float, dy: float, style: Style) -> FigurePla
             )
             for j in figure.jumpers
         ),
-        note=text(figure.note) if figure.note else None,
         ink=box(figure.ink),
     )
 
