@@ -1954,6 +1954,9 @@
   "an arrow down skips the rails under a bracket for the rest of its block on that page, Hypothesis": [
    "d2cebc8726a67021"
   ],
+  "an as name after an Or of two names, at no pin": [
+   "33ad26545e6b42f5"
+  ],
   "an input on a ZIPLink from the name of a terminal, after a second one": [
    "58cfb3652d232bf2"
   ],
@@ -2067,6 +2070,10 @@
   ],
   "an output on a ZIPLink and a row from its module terminal": [
    "cf2dcaba35a411d2"
+  ],
+  "arrows that a cut asks for, two of them in one zone": [
+   "f3c3419f3d24cdfb",
+   "5cc9829ac64b1b2c"
   ],
   "before an Or": [
    "789e2e1933b9b64a"
@@ -4806,6 +4813,9 @@
   ],
   "an Or with a branch from a named point through a terminal, over a row that starts at a terminal, Hypothesis": [
    "9a90292ed6f35ba8"
+  ],
+  "an as name after an Or of two names, at no pin": [
+   "24ca3260a5a985ce"
   ],
   "an input on a ZIPLink from the name of a terminal, after a second one": [
    "256daa6ba62da80e"
@@ -7621,6 +7631,9 @@
   ],
   "an Or with a branch from a named point through a terminal, over a row that starts at a terminal, Hypothesis": [
    "078b95b4b5cd1386"
+  ],
+  "an as name after an Or of two names, at no pin": [
+   "f80a87713c442f19"
   ],
   "an input on a ZIPLink from the name of a terminal, after a second one": [
    "bce70265290fa9ce"
