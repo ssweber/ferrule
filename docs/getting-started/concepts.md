@@ -497,7 +497,7 @@ M1  Contactor
 | `conveyor.bom.csv` | the parts |
 | `ferrule.lock` | the wire numbers and terminals that the build picked |
 
-Keep the lock with the drawing file, and give each drawing a folder of its own. It lists the pins, terminals and cores of each wire that ferrule numbered:
+Keep the lock with the drawing file, and give each drawing a folder of its own. The lock lists the pins, terminals and cores of each wire that ferrule numbered:
 
 ```toml
 [numbers]
@@ -505,7 +505,7 @@ Keep the lock with the drawing file, and give each drawing a folder of its own. 
 "121" = ["CB2:2", "X1:1", "W1:BN", "MTR1:T1"]
 ```
 
-A wire keeps its number while any of these are left, so you can replace a device or delete a row. When an edit splits a wire or joins two, a warning says which markers to change. The warning comes once, because `ferrule build` then writes the numbers of the edited drawing to the lock. So commit the lock when the markers in the panel match it, and compare with that commit later.
+A wire keeps its number while any of these are left, so you can replace a device or delete a row. When you rename a device, rename it in the lock too. When an edit splits a wire or joins two, a warning says which markers to change. A wire that had the name of a rail gets no warning. The warning comes once, because `ferrule build` then writes the numbers of the edited drawing to the lock. So commit the lock when the markers in the panel match it, and compare with that commit later.
 
 To set a number yourself, write it with one pin of the wire, such as `"200" = ["SV1:1"]`. The next build adds the others. Write only one pin, because ferrule reports a wrong pin that stands alone. It drops a wrong pin from a longer list without a word.
 

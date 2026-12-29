@@ -1038,7 +1038,9 @@ def test_two_numbers_that_a_person_set_for_one_wire(tmp_path: Path) -> None:
     assert numbers(built) == {"LS1:14": "1", "LS2:14": "6"}
     (two,) = [f for f in built.findings if f.code.startswith("lock-")]
     assert (two.code, two.level) == ("lock-renumbered", "warning")
-    assert two.message == ("The lock has two numbers for one wire, 5 and 1. The wire is 1.")
+    assert two.message == (
+        "The lock has two numbers for the wire at R1:A1, 5 and 1. The wire is 1."
+    )
     assert two.hint == (
         'to have 5 on the wire, write "5" = ["R1:A1"] under [numbers], in place of any other '
         "entry of 5 there"

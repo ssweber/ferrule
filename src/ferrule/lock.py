@@ -78,7 +78,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ferrule.built import BuiltProject
-from ferrule.findings import Finding, Level, Where, count, finding, shown, site
+from ferrule.findings import Finding, Level, Where, finding, shown, site
 from ferrule.ids import PinId, keyable, pin_key
 
 if TYPE_CHECKING:
@@ -296,36 +296,25 @@ def _read_tables(lock: Lock, data: dict[str, Any]) -> None:
     def not_a(table: str, key: str, label: str, hint: str) -> None:
         _report(lock, "lock-value", lock.line(table, key), label, hint, token=key)
 
-    turned: list[tuple[str, str, str]] = []
     for table, wires in (("numbers", lock.numbers), ("removed", lock.removed)):
         for key, value in _table(lock, data, table, _NUMBERS_FIX.format(table)).items():
             ends = _pins(value)
-            if not isinstance(value, list) and pin_key(key) is not None:
-                sound = isinstance(value, str | int) and not isinstance(value, bool) and value != ""
-                turned.append((table, key, str(value) if sound else "27"))
-            elif not key.strip():
+            if not key.strip():
                 hint = 'write the number of the wire first, such as "27" = ["LS1:14"]'
                 not_a(table, key, "no wire number", hint)
             elif ends is None:
                 sound = isinstance(value, str) and pin_key(value) is not None
                 example = value if sound else "LS1:14"
-                hint = f'write the ends of the wire as a list, such as "{key}" = ["{example}"]'
+                number = "27" if pin_key(key) else key
+                hint = (
+                    "write the number of the wire and then a list of its ends, such as "
+                    f'"{number}" = ["{example}"]'
+                )
                 not_a(table, key, f"{value!r} is not a list of pins", hint)
             elif twice := next((e for e in ends if ends.count(e) > 1), None):
                 not_a(table, key, f"lists {twice} twice", "name each end once")
             else:
                 wires[key] = ends
-    if turned:
-        table, key, number = turned[0]
-        more = f", like {count(len(turned) - 1, 'other')}" if len(turned) > 1 else ""
-        not_a(
-            table,
-            key,
-            f"this entry has the pin before the number{more}",
-            f'turn each such entry round and keep its number: "{number}" = ["{key}"]. The next '
-            "build adds the other ends of each wire. Or delete the lock. The numbers then start "
-            "again from 1, and can match old markers on other wires",
-        )
     for key, value in _table(lock, data, "terminals", _TERMINALS_FIX).items():
         if " " not in key:
             hint = 'key each terminal by its bank and a wire end, such as "TB2:P LS1:13" = "1"'

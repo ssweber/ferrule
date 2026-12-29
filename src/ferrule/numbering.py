@@ -8,7 +8,8 @@ The lock lists the ends of each numbered wire: the pins, terminals, banks and
 cores on its point. An edit can move some of these ends to other points. So
 the build compares each entry with the points of the drawing. Two ends of one
 entry that are still on one point are a wire that stayed, and its marker is
-still in the panel. One end that is on another point has a new wire. The
+still in the panel. One end that is on another point has a new wire. Pins that
+a device joins inside count as one end, because no wire runs between them. The
 entries give their numbers to the points in this order (`Claim.rank`):
 
 1. An entry with one end. A person wrote it to set the number of the wire,
@@ -23,27 +24,28 @@ entries give their numbers to the points in this order (`Claim.rank`):
    another wire brings no number there.
 4. An entry of `[numbers]` with one of its ends left on the point.
 
-A point takes no number from the lock when a rail or a row names it. When a
-wire that stayed gets another number, `Model.renumbered` says so, and a check
-reports it, because the markers in the panel are then wrong.
+A point takes no number from the lock when a rail or a row names it. This
+module reports nothing. `checks.names.lock_renumbered()` compares each claim
+with the number that its point has in the end.
 
 After the build, `[numbers]` lists the numbered wires of the drawing, each with
 the ends that its point has now. An end that stays keeps its place in the
 entry, and the new ones follow it. An entry that lost its wire goes to
-`[removed]` as it was. `[removed]` holds only the numbers that a wire can want
-back. When a person sets the number of a wire in the lock, they give up every
-other number that the lock has for it. Those entries leave the lock, and
-`highest_used` keeps the numbers from being used again. An entry with one end
+`[removed]` as it was, unless it lists a pin for which a person wrote another
+number. The person gave the old number up, so its entry leaves the lock, and
+`highest_used` keeps the number from being used again. An entry with one end
 stays in `[numbers]` when that end has no wire, or when a rail or a row names
 the wire. A check reports it, because it can be a typing mistake.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from ferrule.groups import UnionFind
 from ferrule.ids import PinId, pin_key
 from ferrule.lock import counted
 
@@ -87,8 +89,8 @@ def lock_nodes(col: Collected) -> dict[PinId, int]:
 def name_points(model: Model) -> None:
     """Name each point of *model*, and store what the lock holds after the build.
 
-    It fills `numbers`, `removed`, `renumbered`, `given_up`, `unmatched` and
-    `highest_used` of *model*, and the name of each point.
+    It fills `numbers`, `removed`, `claims`, `unmatched` and `highest_used` of
+    *model*, and the name of each point.
     """
     nodes = model.collected.nodes
     for point in model.points:
@@ -133,8 +135,17 @@ def name_points(model: Model) -> None:
         if len(listed) == 1 and number not in given and not beaten:
             model.unmatched.append(number)
             model.numbers[number] = listed
-    gone = known.keys() - model.numbers.keys() - model.given_up
-    model.removed = {n: e for n, e in known.items() if n in gone}
+    # The build never lists one end alone, or in two entries of [numbers]. So a person wrote
+    # a number for each of these ends.
+    times = Counter(end for listed in lock.numbers.values() for end in listed)
+    by_hand = {
+        end
+        for listed in lock.numbers.values()
+        for end in listed
+        if len(listed) == 1 or times[end] > 1
+    }
+    gone = {n: e for n, e in known.items() if n not in model.numbers}
+    model.removed = {n: e for n, e in gone.items() if by_hand.isdisjoint(e)}
 
 
 def _from_lock(model: Model, taken: set[str]) -> dict[str, ModelPoint]:
@@ -157,20 +168,9 @@ def _from_lock(model: Model, taken: set[str]) -> dict[str, ModelPoint]:
             point.name, point.origin = claim.number, "lock"
             point.where = lock.where("removed" if claim.rank == 3 else "numbers", claim.number)
     for claim in claims:
-        point, number = claim.point, claim.number
-        kept = given.get(number)
-        if claim.rank != 3 and (kept is None or kept is point):
-            point.hits += (number,)
-        used = lock.numbers.get(point.name or "", ()) if point.origin == "lock" else ()
-        by_hand = len(used) == 1
-        # The build lists an end once. So when two entries have one end, a person wrote one.
-        twice = claim.rank == 2 and not {*used}.isdisjoint(claim.ends)
-        if kept is None and claim.rank != 4 and (by_hand or twice):
-            model.given_up.add(number)
-        # A person who sets the number of a wire knows that its marker changes.
-        stayed = claim.rank == 2 and not by_hand and point.name != number
-        if stayed or claim.rank == 1 and kept is not point:
-            model.renumbered.append(claim)
+        if claim.rank != 3 and given.get(claim.number, claim.point) is claim.point:
+            claim.point.hits += (claim.number,)
+    model.claims = claims
     return given
 
 
@@ -183,6 +183,7 @@ def _claims(model: Model, taken: set[str]) -> Iterator[Claim]:
     nothing there, and neither does one whose number is in *taken* or in `[numbers]`.
     """
     lock = model.lock
+    inside = UnionFind({}, [c for c in model.collected.connections if c.kind == "join"])
     back = {n: e for n, e in lock.removed.items() if n not in taken and n not in lock.numbers}
     for number, listed in [*lock.numbers.items(), *reversed(back.items())]:
         on: dict[int, list[PinId]] = {}
@@ -191,9 +192,10 @@ def _claims(model: Model, taken: set[str]) -> Iterator[Claim]:
             if point is not None and point.wired:
                 on.setdefault(point.index, []).append(end)
         for index, ends in on.items():
+            stayed = len({inside.find(model.lock_nodes[end]) for end in ends}) > 1
             if number not in back:
-                rank = 1 if len(listed) == 1 else 2 if len(ends) > 1 else 4
-            elif len(ends) > 1:
+                rank = 1 if len(listed) == 1 else 2 if stayed else 4
+            elif stayed:
                 rank = 3
             else:
                 continue

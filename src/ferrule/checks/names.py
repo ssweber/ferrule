@@ -83,25 +83,35 @@ def lock_contradicts(model: Model) -> list[Finding]:
             ),
             hint=delete_entry(model, "numbers", x.number),
         )
-        for x in model.renumbered
-        if x.point.origin == "rail" and x.number in model.unmatched
+        for x in model.claims
+        if x.rank == 1 and x.point.origin == "rail"
     ]
 
 
 def lock_renumbered(model: Model) -> list[Finding]:
     """Report each wire whose number in the lock is not its number in this build.
 
-    A wire has two ends or more, so an end that moved alone is no wire that
-    stayed (`ferrule.numbering`). It gets no finding, unless a person wrote
-    the entry with that end alone. After `write_lock()`, `[numbers]` fits the
-    drawing, so the next build no longer reports the wires that this build
-    renumbered. An entry with one end stays there, and so does its finding.
+    This compares the lock with the result, and never asks how the build
+    picked the number. Two ends or more of one entry that are on one point are
+    a wire that stayed (`ferrule.numbering`). Its markers are wrong when the
+    point has another number. The one exception is a number that a person
+    wrote for one of these ends, because they know that the marker changes.
+
+    A number that a person wrote for one end is reported too when the point
+    has another one. If a rail names the point, `lock_contradicts()` does that.
+
+    After `write_lock()`, `[numbers]` fits the drawing, so the next build no
+    longer reports the wires that this build renumbered. An entry with one end
+    stays there when a row names the wire, and so does its finding.
     """
-    return [
-        _renumbered(model, x)
-        for x in model.renumbered
-        if not (x.point.origin == "rail" and x.number in model.unmatched)
-    ]
+    found = []
+    for x in model.claims:
+        now = model.lock.numbers.get(x.point.name or "", ())
+        wanted = len(now) == 1 and now[0] in x.ends
+        overruled = x.rank == 1 and x.point.origin != "rail"
+        if x.point.name != x.number and (overruled or x.rank == 2 and not wanted):
+            found.append(_renumbered(model, x))
+    return found
 
 
 def _renumbered(model: Model, x: Claim) -> Finding:
@@ -132,12 +142,18 @@ def _renumbered(model: Model, x: Claim) -> Finding:
             f"The drawing splits the wire {number}. The part at {kept.locked[0]} keeps {number}, "
             f"and the part at {listed} is {name}."
         )
-        hint = f"{markers}. Or, to have {number} at these ends, {keep}"
+        hint = (
+            f"{markers}. Or, to have {number} at these ends, {keep}. The part at "
+            f"{kept.locked[0]} then gets another number, and its markers change too"
+        )
     elif point.origin == "rail":
         problem = f"The lock has {number} on the wire at {listed}, and that wire is on {name}."
         hint = markers
-    elif number in model.given_up:
-        problem = f"The lock has two numbers for one wire, {number} and {name}. The wire is {name}."
+    elif x.rank == 1 or not {*x.ends}.isdisjoint(model.lock.numbers.get(name, ())):
+        problem = (
+            f"The lock has two numbers for the wire at {listed}, {number} and {name}. The wire is "
+            f"{name}."
+        )
         hint = f"to have {number} on the wire, {keep}"
     else:
         problem = (
@@ -232,7 +248,7 @@ def lock_stale(model: Model) -> list[Finding]:
     is left, a person deleted the wire, and its entry moves to `[removed]`.
     """
     found = []
-    on_wire = {x.number for x in model.renumbered}
+    on_wire = {x.number for x in model.claims if x.rank == 1}
     for number in model.unmatched:
         if number in on_wire:
             continue

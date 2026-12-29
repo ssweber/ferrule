@@ -160,7 +160,8 @@ def test_a_wire_that_is_split(tmp_path: Path) -> None:
     )
     assert lost.hint == (
         "change the markers at TB:2 and R2:A1 from 1 to 2. Or, to have 1 at these ends, write "
-        '"1" = ["TB:2"] under [numbers], in place of any other entry of 1 there'
+        '"1" = ["TB:2"] under [numbers], in place of any other entry of 1 there. The part at LS1:14 '
+        "then gets another number, and its markers change too"
     )
     # The lock follows the drawing, so the next build has nothing to report.
     assert about_lock(save(tmp_path, *parts)) == []
@@ -310,16 +311,94 @@ def test_a_number_that_a_person_replaced_never_comes_back(tmp_path: Path) -> Non
     assert int(fresh) > 50
 
 
-def test_a_person_gives_up_each_number_of_a_joined_wire(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("pin", "removed"), [("LS1:14", ["2"]), ("TB:2", [])])
+def test_a_person_gives_up_the_numbers_of_the_pin_that_they_write(
+    tmp_path: Path, pin: str, removed: list[str]
+) -> None:
     whole, parts = SPLIT
     save(tmp_path, *parts)
     save(tmp_path, *whole)
     assert [*table(tmp_path, "removed")] == ["2"]
-    edit(tmp_path, "[numbers]\n", '[numbers]\n"50" = ["LS1:14"]\n')
+    edit(tmp_path, "[numbers]\n", f'[numbers]\n"50" = ["{pin}"]\n')
     save(tmp_path, *whole)
-    # The whole wire has the marker 50, so no part of it wants 1 or 2.
+    # The entry of 1 lists both pins, and the entry of 2 lists TB:2 alone.
     assert [*table(tmp_path)] == ["50"]
-    assert table(tmp_path, "removed") == {}
+    assert [*table(tmp_path, "removed")] == removed
+
+
+def test_a_number_by_hand_and_a_join_in_one_build(tmp_path: Path) -> None:
+    whole, parts = SPLIT
+    save(tmp_path, *parts)
+    edit(tmp_path, "[numbers]\n", '[numbers]\n"50" = ["LS1:14"]\n')
+    built = save(tmp_path, *whole)
+    assert [*table(tmp_path)] == ["50"]
+    # The person knows about the wire of LS1. The other wire has the marker 2.
+    (lost,) = [f for f in built.findings if f.code == "lock-renumbered"]
+    assert lost.message == (
+        "The lock has the wires 2 and 50, and the drawing joins them. The number of the wire is 50."
+    )
+    assert "change the markers at TB:2 and R2:A1 from 2 to 50." in str(lost.hint)
+    assert [*table(tmp_path, "removed")] == ["2"]
+
+
+def test_the_hint_of_a_join_before_the_lock_is_written(tmp_path: Path) -> None:
+    whole, parts = SPLIT
+    save(tmp_path, *parts)
+    # `ferrule check` prints this hint, and writes no lock.
+    edit(tmp_path, '"2" = ["LS2:14", "TB:2", "R2:A1"]', '"2" = ["TB:2"]')
+    built = save(tmp_path, *whole)
+    assert [*table(tmp_path)] == ["2"]
+    (lost,) = [f for f in built.findings if f.code == "lock-renumbered"]
+    assert "change the markers at LS1:14, TB:1 and R1:A1 from 1 to 2." in str(lost.hint)
+    assert [*table(tmp_path, "removed")] == ["1"]
+
+
+def test_a_number_by_hand_that_waits_for_its_pin(tmp_path: Path) -> None:
+    row, other = "with wire(LS1): load(R1)", "with wire(LS2): load(R2)"
+    save(tmp_path, row, other)
+    edit(tmp_path, "[numbers]\n", '[numbers]\n"50" = ["LS3:14"]\n')
+    assert [code for code, _ in about_lock(save(tmp_path, row, other))] == ["lock-stale"]
+    built = save(tmp_path, "with wire(Or(LS1, LS3)): load(R1)", other)
+    assert table(tmp_path)["50"][0] == "LS3:14"
+    (lost,) = [f for f in built.findings if f.code == "lock-renumbered"]
+    assert "change the markers at LS1:14 and R1:A1 from 1 to 50." in str(lost.hint)
+
+
+MODULE = """\
+from ferrule.device import Device
+from ferrule.parts import Joins, Load, Pin
+class Module(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    other = Pin("B1")
+    inside = Joins("A1", "B1")
+"""
+
+
+def test_the_pins_that_a_device_joins_inside_are_no_wire(tmp_path: Path) -> None:
+    def build(*rows: str) -> BuiltProject:
+        text = drawing(*rows).replace("P, N =", f"{MODULE}P, N =")
+        used = "" if "load(M1)" in text else ".spare()"
+        text = text.replace("    TB =", f'    M1 = Module("M1"){used}\n    TB =')
+        path = tmp_path / "panel.py"
+        path.write_text(text, encoding="utf-8")
+        built = ferrule.build(ferrule.record(path))
+        assert ferrule.write_lock(built), built.errors
+        return built
+
+    build("with wire(LS1): load(M1)", "with wire(LS2): load(R2)")
+    assert table(tmp_path) == {"1": ["LS1:14", "M1:A1", "M1:B1"], "2": ["LS2:14", "R2:A1"]}
+    # M1 moves to the wire of LS2. That wire is still there, and has its number.
+    built = build("with wire(LS1): load(R1)", "with wire(LS2):", "    load(M1)", "    load(R2)")
+    assert about_lock(built) == []
+    assert table(tmp_path) == {
+        "1": ["LS1:14", "R1:A1"],
+        "2": ["LS2:14", "R2:A1", "M1:A1", "M1:B1"],
+    }
+    # It leaves the drawing with its wire, and comes back on a new one.
+    build("with wire(LS3): load(M1)")
+    build("with wire(LS1): load(R1)")
+    build("with wire(LS1): load(R1)", "with wire(LS4): load(M1)")
+    assert table(tmp_path)["3"] == ["LS4:14", "M1:A1", "M1:B1"]
 
 
 def test_a_rail_never_gets_an_entry(tmp_path: Path) -> None:
@@ -394,12 +473,16 @@ def test_a_person_adds_a_second_number_with_every_end(tmp_path: Path) -> None:
     edit(tmp_path, entry, entry + entry.replace("1", "70", 1))
     built = save(tmp_path, row)
     (two,) = [f for f in built.findings if f.code == "lock-renumbered"]
-    # The markers say 1, so no marker changes.
-    assert two.message == "The lock has two numbers for one wire, 70 and 1. The wire is 1."
+    # The build can't tell which of the two is on the markers.
+    assert two.message == (
+        "The lock has two numbers for the wire at LS1:14 and R1:A1, 70 and 1. The wire is 1."
+    )
     assert two.hint == (
         'to have 70 on the wire, write "70" = ["LS1:14"] under [numbers], in place of any other '
         "entry of 70 there"
     )
+    # The 70 was never on a marker, so it can't come back.
+    assert table(tmp_path, "removed") == {}
 
 
 def test_a_build_with_an_error_writes_no_lock(tmp_path: Path) -> None:
@@ -444,14 +527,16 @@ def test_a_lock_with_the_pin_before_the_number(
     rows = [f"with wire(LS{n}): load(R{n})" for n in (1, 2, 3)]
     path = tmp_path / "panel.py"
     path.write_text(drawing(*rows), encoding="utf-8")
-    # One finding for the whole lock. It is an error, so the build changes no number in the file.
+    # Each entry is an error, so the build changes no number in the file.
     assert cli.main(["build", str(path)]) == 1
     assert lock.read_text(encoding="utf-8") == text
-    (old,) = ferrule.build(ferrule.record(path)).errors
-    assert (old.code, old.where.line) == ("lock-value", 4)
-    assert old.message == "this entry has the pin before the number, like 2 others"
-    assert 'its number: "7" = ["LS1:14"].' in str(old.hint)
-    # The hint keeps the numbers.
+    errors = ferrule.build(ferrule.record(path)).errors
+    assert [(f.code, f.where.line) for f in errors] == [("lock-value", n) for n in (4, 5, 6)]
+    assert errors[0].message == "'7' is not a list of pins"
+    assert errors[0].hint == (
+        'write the number of the wire and then a list of its ends, such as "27" = ["LS1:14"]'
+    )
+    # An entry the right way round keeps its number.
     lock.write_text(re.sub(r'(".*:.*") = "?(\d)"?', r'"\2" = [\1]', text), encoding="utf-8")
     assert cli.main(["build", str(path)]) == 0
     assert table(tmp_path) == {
@@ -469,7 +554,7 @@ def test_a_lock_with_the_pin_before_the_number(
         ('"7" = ["LS1"]', "['LS1'] is not a list of pins", '"7" = ["LS1:14"]'),
         ('"7" = ["LS1:14", "LS1:14"]', "lists LS1:14 twice", "name each end once"),
         ('"" = ["LS1:14"]', "no wire number", '"27" = ["LS1:14"]'),
-        ('"LS1:14" = true', "this entry has the pin before the number", '"27" = ["LS1:14"]'),
+        ('"LS1:14" = true', "True is not a list of pins", '"27" = ["LS1:14"]'),
     ],
 )
 @pytest.mark.parametrize("name", ["numbers", "removed"])
@@ -687,16 +772,45 @@ def _wires(built: BuiltProject) -> dict[frozenset[str], str | None]:
     return {frozenset((str(w.start), str(w.end))): w.number for w in built.wires}
 
 
-def _set_by_hand(folder: Path, which: int) -> str | None:
-    """Write the number 900 for one of the wires in the lock, as a person does.
+def _sentence(ends: list[str], old: str, new: str) -> str:
+    """Return what the hint of a finding says about the markers at *ends*."""
+    *most, last = ends
+    return f"change the markers at {', '.join(most)} and {last} from {old} to {new}"
 
-    Return the number that the wire had, or None when the lock has no number.
+
+def _wrong_markers(
+    before: dict[str, list[str]], built: BuiltProject, by_hand: dict[str, str]
+) -> set[str]:
+    """Return a sentence for each wire of *built* that has another number than its markers.
+
+    *before* is `[numbers]` of the lock that the build read. This is the rule
+    itself: two ends of an entry that are on one point are a wire that stayed.
+    *by_hand* has the pin of each number that a person wrote with one pin.
+    They know that the marker of the wire at that pin changes.
     """
-    if not (numbers := table(folder)):
-        return None
-    number = [*numbers][which % len(numbers)]
-    edit(folder, "[numbers]\n", f'[numbers]\n"900" = ["{numbers[number][0]}"]\n')
-    return number
+    found = set()
+    for number, listed in before.items():
+        for point in built.points:
+            pins = {*map(str, point.pins)}
+            ends = [end for end in listed if end in pins]
+            if point.name is None or point.name == number or len(ends) < 2:
+                continue
+            if by_hand.get(point.name) not in ends:
+                found.add(_sentence(ends, number, point.name))
+    return found
+
+
+def _set_by_hand(folder: Path, which: int) -> dict[str, str]:
+    """Write the number 900 for a pin of one of the wires in the lock, as a person does.
+
+    Return the pin by its number, or nothing when the lock has no number.
+    """
+    if not (entries := [*table(folder).values()]):
+        return {}
+    ends = entries[which % len(entries)]
+    pin = ends[which % len(ends)]
+    edit(folder, "[numbers]\n", f'[numbers]\n"900" = ["{pin}"]\n')
+    return {"900": pin}
 
 
 @pytest.mark.parametrize(("whole", "which"), _histories())
@@ -720,19 +834,32 @@ def test_no_edit_changes_the_number_of_a_wire_that_is_left(
     last = build(history[0])
     # The number of each wire in each drawing of the history, when it was built last.
     then = {history[0]: numbered(last)}
+    by_hand: dict[str, str] = {}
+    read = 0  # the last build that read the number of the person
     for at, text in enumerate(history[1:], 1):
-        old = {**table(tmp_path, "removed"), **table(tmp_path)}
+        # A person writes a number into the lock and edits the drawing, and then builds once.
+        if at == 1 + which % 6:
+            by_hand = _set_by_hand(tmp_path, which)
+        before, removed = table(tmp_path), table(tmp_path, "removed")
         built = build(text)
         after = _wires(built)
-        said = [str(f) for f in built.findings if f.code == "lock-renumbered"]
-        for ends, number in numbered(last).items():
-            if after.get(ends, number) != number:
-                assert any(f'"{number}" = [' in each for each in said), (ends, number, after[ends])
+        # The findings name each wire whose marker is wrong, and no other wire.
+        said = [f for f in built.findings if f.code == "lock-renumbered"]
+        waiting = {n: pin for n, pin in by_hand.items() if before.get(n) == [pin]}
+        read = at if waiting else read
+        wrong = _wrong_markers(before, built, waiting)
+        hints = [str(f.hint).split(". Or, ")[0] for f in said]
+        assert {hint[hint.index("change the markers") :] for hint in hints} == wrong
+        # The lock keeps each number that no wire has, unless the person wrote another for its pin.
+        for number, listed in {**removed, **before}.items():
+            if number not in table(tmp_path):
+                given_up = not {*listed}.isdisjoint(waiting.values())
+                assert (number in table(tmp_path, "removed")) != given_up, number
         for number, listed in table(tmp_path).items():
             # The build lists every end, so an entry with one end is one that a person wrote.
-            assert len(listed) > 1, number
+            assert len(listed) > 1 or number in by_hand, number
             # No number goes to a wire that has no end of its old wire.
-            assert {*listed} & {*old.get(number, listed)}, number
+            assert {*listed} & {*{**removed, **before}.get(number, listed)}, number
         # A terminal that the lock holds stays too.
         picked = {t.key: t.number for t in last.terminals}
         assert all(picked.get(t.key, t.number) == t.number for t in built.terminals)
@@ -742,12 +869,9 @@ def test_no_edit_changes_the_number_of_a_wire_that_is_left(
         assert "lock-renumbered" not in {f.code for f in last.findings}
         # When a person undoes an edit, each wire has the number that it had before the edit.
         # After other edits in between, a wire can have another number, and a finding says so.
-        had = then.setdefault(text, numbered(last))
-        same = {ends: n for ends, n in after.items() if ends in had} == had
-        assert same or said and text != history[at - 2]
-        if at == 3 and (changed := _set_by_hand(tmp_path, which)):
-            # From here on, the wire of *changed* has the number 900 in each drawing.
-            last = build(text)
-            for numbers in then.values():
-                numbers |= {ends: "900" for ends, n in numbers.items() if n == changed}
-            assert numbered(last) == then[text]
+        # When the build read a number of the person in between, an earlier finding can say it.
+        had = then.get(text, {})
+        same = all(n == had.get(ends, n) for ends, n in after.items())
+        undone = text == history[at - 2] and read <= at - 2
+        assert same or not undone and (wrong or by_hand)
+        then[text] = numbered(last)
