@@ -216,6 +216,7 @@ from ferrule.built import (
     row_lines,
     source_pins,
 )
+from ferrule.grid.boxed import with_crossed
 from ferrule.grid.branches import branched, opened, starts
 from ferrule.grid.cells import (
     Cell,
@@ -228,6 +229,7 @@ from ferrule.grid.cells import (
     Track,
     TrackKind,
     cells_of,
+    refers,
 )
 from ferrule.grid.claims import Claims, claims
 from ferrule.grid.grounds import on_their_lines
@@ -238,7 +240,7 @@ from ferrule.grid.screws import Screws, StripEnd, pin_name, pins
 from ferrule.grid.spans import ANY, Carries, Prints, Spans, Spreads, can_spread, is_card, pin_box
 from ferrule.grid.stamp import stamp
 from ferrule.grid.started import started
-from ferrule.grid.uses import PinArrow, Uses
+from ferrule.grid.uses import Crossed, PinArrow, RowArrow, Uses
 from ferrule.ids import (
     BankId,
     NodeId,
@@ -286,6 +288,7 @@ def grid(
     prints: Prints | None = None,
     apart: bool = False,
     outputs: Outputs | None = None,
+    crossed: Crossed = frozenset(),
 ) -> Grid:
     """Return the grid of *sheet*, which is one of the sheets of *built*.
 
@@ -328,6 +331,11 @@ def grid(
     *outputs* says how many outputs each symbol has a place for beside a
     `Return` pin. Without it, no symbol has a place for one.
 
+    *crossed* holds the pins and the `as` names that a text on another page of
+    the sheet stands for. Each of them gets an arrow
+    (`ferrule.grid.boxed.with_crossed`). The grid repeats them in
+    `Grid.crossed`.
+
     A line that starts at a pin of a header runs from the cell of that
     pin, and the header may stand below the line. One walk over the
     sheet puts each cell where it meets it, so the walk does not know a
@@ -362,7 +370,7 @@ def grid(
     bare: frozenset[_Head] = frozenset()
     shifts: dict[int, int] = {}
     close: frozenset[int] = frozenset()
-    built = started(built)
+    built = started(with_crossed(built, sheet.number, crossed))
     built = rows_joined(built, sheet.number, apart)
     (sheet,) = (each for each in built.sheets if each.number == sheet.number)
     table = claims(built, sheet)
@@ -413,7 +421,7 @@ def grid(
                 bare |= composer.unused
                 continue
             if composer.risen <= close:
-                return replace(found, apart=apart)
+                return replace(found, apart=apart, crossed=crossed)
             # A row that belongs to the block above takes one track less, so the tracks move.
             close |= composer.risen
             known = composer.places
@@ -979,8 +987,8 @@ class _Composer:
             if len(self.pending) == began[1] + 1:
                 alone[began[1]] = id(block)
             self._range(block, start, top, 0, began)
-            if id(block) in self.close:
-                # The row belongs to the block above, so a page keeps the two together.
+            if id(block) in self.close or _arrow_of_row(block):
+                # The row or the arrow belongs to the block above, so a page keeps the two together.
                 above = max(k for k, r in enumerate(self.ranges[:inside]) if r.depth == 0)
                 self.ranges[above] = replace(self.ranges[above], stop=top)
                 self.ranges[inside:] = [replace(r, depth=r.depth + 1) for r in self.ranges[inside:]]
@@ -1067,6 +1075,7 @@ class _Composer:
         *began* is what the sheet had before *item* (`_drawn_yet`). *branch*
         says that a branch of joined rows draws the item.
         """
+        branch = branch or _arrow_of_row(item)
         kind = "branch" if branch else _KINDS[item.kind]
         groups = frozenset() if branch else self._groups(item)
         self.ranges.append(Range(kind, start, stop, depth, item.file, item.line, groups))
@@ -3735,7 +3744,9 @@ class _Composer:
         return next((pin for pin in pins if isinstance(pin, PinId) and pin in self.outputs), None)
 
     def _citing(self, glyph: Glyph, found: Grid) -> Glyph:
-        """Return *glyph* of *found* with each pin of another sheet that it stands for (`Glyph.cites`)."""
+        """Return *glyph* of *found* with each pin of another sheet or page that it stands for (`Glyph.cites`)."""
+        if not refers(glyph):
+            return glyph
         ports = [port for at in cells_of(glyph) for port in found.cells[at].ports]
         stands = [pin for port in ports for pin in (port.pin, *port.names)] + [glyph.output]
         cites = self.uses.cites(self.sheet.number, *(pin for pin in stands if pin is not None))
@@ -3950,6 +3961,12 @@ def _drawn(item: _Body) -> list[BuiltRef]:
     heads = item.sources if isinstance(item, BuiltPower) else item.items
     found = [ref for each in heads for ref in part_refs(each)]
     return found + [ref for each in item.body for ref in _drawn(each)]
+
+
+def _arrow_of_row(item: _Body) -> bool:
+    """Say whether *item* is the block of an arrow that belongs to the row above it, or the row in that block."""
+    names = [name for row in _rows(item) for name in row.points or (None,)]
+    return bool(names) and all(isinstance(name, RowArrow) for name in names)
 
 
 def _rows(item: _Body) -> list[BuiltRow]:

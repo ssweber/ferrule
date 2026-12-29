@@ -439,8 +439,8 @@
    "3447eb1bdc699d2f"
   ],
   "a down arrow toward a page that sets the rest of its block aside, Hypothesis": [
-   "5b7698485dc1df78",
-   "2b738c232fc886ef"
+   "403b76b4330afc05",
+   "1754c28874b2fe3c"
   ],
   "a field cable to a ZIPLink's terminal, a sheet after the free pins": [
    "9ecab35e702c1427",
@@ -517,22 +517,22 @@
   ],
   "a name inside a header, seed 13": [
    "127880d61829a166",
-   "771c023a1347b17f",
-   "94061591109d7745",
-   "61329c44afaabccd"
+   "4d62606ec1f36a5d",
+   "8567f8048e0d5340",
+   "0b38382a5c3e126c"
   ],
   "a name inside a header, seed 61": [
-   "08cc927b86564eab",
-   "02831879dbd79e0b",
-   "099c81bab18362b5",
-   "beae959a1084c56e"
+   "9ec2206595c811f3",
+   "040b9530958784a1",
+   "20cf7e8fb43a43ed",
+   "6bca295e534a0c19"
   ],
   "a name inside a header, seed 81": [
-   "0f8fcb3f94492946",
-   "f6b7af3f4588e49a",
-   "44ee7457371ae3a3",
-   "3c512372e06b75c8",
-   "5a346c8a14c3fc06"
+   "8af6a8d122d9d219",
+   "ba46552a3f457179",
+   "0207df5cd4976bc3",
+   "e40e62e4cb136947",
+   "d60761d0ff97451b"
   ],
   "a name of several points as a nested source": [
    "ab7e997b3478c43a"
@@ -867,12 +867,12 @@
    "189fc16a0719c8de"
   ],
   "a numbered line from an Or below a break that ends in the air, Hypothesis": [
-   "eb78f0b5ad796aa9",
-   "dc770c4e7be62550",
-   "4a64b6b73438a4ac",
-   "309c1935c76f53dc",
-   "1b263a25255f4583",
-   "b293e7046cb59b36"
+   "a6c8d775369f89ef",
+   "7cf1113e40753785",
+   "0daf8f107083c01c",
+   "b976f05fb8f60cb4",
+   "672192cc9bf16365",
+   "58a97fa11e5c5d22"
   ],
   "a one-line branch and a name beside a breaker of three poles, issue 235": [
    "29a3078d28b6199b"
@@ -923,36 +923,36 @@
    "fe7cbd8710b4ab67"
   ],
   "a rail chains past a page that draws it only under names, Hypothesis": [
-   "612cdbca16f8b9e1",
-   "9a6f482d126f3d8a",
-   "ccd95597ed45dcc2",
-   "193f8935b5bfb162",
-   "c5e6dc7a80db6239",
-   "7a5a6e9d6000da22",
-   "0dcc72122c2c2f59",
+   "a79766d5d05e052a",
+   "e8157191c01d6b0e",
+   "739eb9f2f3bd8ec9",
+   "6b73c19dfe2bca77",
+   "07610fb3d7221192",
+   "1f84fbd177e39cfd",
+   "0748a13819212322",
    "eff70d3f8cb6c1dd"
   ],
   "a rail chains past a page that starts it only under a bracket, Hypothesis": [
-   "899040fbc43b5d57",
-   "3d6e94bd84e00c4a",
-   "ca6e04743d1f0615"
+   "36b4d0f60ddee3ba",
+   "703fd55e7c77dd46",
+   "78d4313bc6957e5e"
   ],
   "a rail that cites the first arrow of a name of three points, Hypothesis": [
-   "4eeeb348c9143d6e",
-   "fa27384105828f78",
-   "d076a32efa9558da"
+   "b557d9dddab645e7",
+   "3bd1d837d9b7bf14",
+   "25c700e3f33448e7"
   ],
   "a rail's name under a pin name of the row above its block, from Hypothesis": [
    "090709473e015124"
   ],
   "a ret= rail that only a nested block reaches before a break, Hypothesis": [
-   "1efe5a4f400a9999",
-   "6c0abc4e52c74f7a",
-   "7b937c6f9fc43377"
+   "f33a104b7a3ba2f9",
+   "31213f4ffc264132",
+   "5886122949615a25"
   ],
   "a ret= rail that the head of its block never reaches, Hypothesis": [
-   "41107ca4f72c9f14",
-   "a2fc79dd33749046"
+   "f9e035810dad42a0",
+   "96081da3b42cb77c"
   ],
   "a ret= that names a row with a body": [
    "5c802343e9f5a97a"
@@ -962,14 +962,14 @@
    "65a4f2eda836e02c"
   ],
   "a right rail in a row drawn on the rail of its block, which ends at an arrow down below its last tap, Hypothesis": [
-   "a473864805580593",
-   "958e2a7d7cc5a2c0",
-   "0927c08561aacb84"
+   "c5f1be0800018f76",
+   "aba895262751209c",
+   "8c2d9b4c6ec15507"
   ],
   "a right rail on a pin of a row past the frame that ends at an arrow, from Hypothesis": [
-   "766cd594b9017b11",
+   "cd7c74ada891127b",
    "5da1feae2c6036d0",
-   "db396f864ce9a23f"
+   "467cfaeae07faec9"
   ],
   "a row from a limit switch to a ZIPLink's terminal beside the free pins": [
    "ccc81d418cd42a49"
@@ -1001,21 +1001,20 @@
    "64305fc390800fd9"
   ],
   "a row set aside for room under its last part that it does not print, above the arrows of a page break, Hypothesis": [
-   "7e23ad256db88928",
-   "686d382700489b4c",
-   "23f7aec2d417ef40"
+   "635c6a7993ad5709",
+   "b48d10cf270e654f"
   ],
   "a row set aside on a later page on the 6 pt grid for references that the layout does not print, Hypothesis": [
-   "fc355a4f4c272aba",
-   "1e7b9be73bcee700",
-   "d424e66b95e70dba",
-   "fae03cfd3f584a25",
-   "ba8d1abf9d7f17e2",
-   "ffa55a3ab8befd5a"
+   "67bba64d753b4775",
+   "d4ce6501ebbce464",
+   "efc8183558e5c004",
+   "61cae9eaf733f121",
+   "943a2eef92ed4f89",
+   "b4cf5372d7cbfc21"
   ],
   "a row set aside on the 6 pt grid for references that the layout does not print, Hypothesis": [
-   "82ae16c55af874b8",
-   "4a17569c803cc5b0"
+   "8ea1dbcdbfa0bbcf",
+   "0af55f12e700d481"
   ],
   "a row that ends on a terminal": [
    "9ae3377ddf64564f"
@@ -1041,26 +1040,26 @@
   "a row too long for the sheet, seed 169": [
    "3b54b9fa23cf1408",
    "4a8207adbaa37376",
-   "36fea4d591f74151",
-   "881de82c39056d67",
-   "4b7167d68aa71b7a",
+   "64a590da15fd051f",
+   "b7850519f8c68817",
+   "4d2a696e932bf8b1",
    "81ea87d5fa10cf42",
-   "2cffac46638d0329",
-   "cbc1b3b5b8f08260",
+   "9f26e65b3144c9bf",
+   "7f0a78ff166bcd96",
    "85a7619c0904bd81"
   ],
   "a row too long for the sheet, seed 470": [
-   "e4131c8329990851",
-   "a180fd9b6d5717c4",
-   "a89292215d15d56a"
+   "19c3390915ccb945",
+   "b6d5561e050c6fcd",
+   "ba6e611b3f824f61"
   ],
   "a row with no body that does not fit below the rows around it, from Hypothesis": [
    "677105136c0b661e",
-   "8c441305281b876a",
-   "1b90764e8031af60",
-   "d0757266f0d8ee36",
-   "c3927c7912800b83",
-   "5f6aa4bcf4875943"
+   "1e9a148de6c7545b",
+   "3a0cd7ec7f20975a",
+   "6cd9f7b8879aabc7",
+   "8186902ac20b5824",
+   "714d2b245dfbd9dd"
   ],
   "a sensor before and after a part": [
    "e40aecc73cc2b54d"
@@ -1079,16 +1078,16 @@
    "022dfe27d74ae3b5"
   ],
   "a supply output and screws, a nested and and or with a name, first, 3 lines": [
-   "651ecdf9e978fcd9",
-   "9662a91b70fab013"
+   "a8f05169dd7a68fd",
+   "9b4624781825cfa4"
   ],
   "a supply output and screws, a nested and and or with a name, later, 3 lines": [
-   "651ecdf9e978fcd9",
-   "17ea2190b22685b6"
+   "8cef5b1bfb54e0f5",
+   "842a8ebc45d270e9"
   ],
   "a supply output and screws, a nested and and or with a name, on the block, 3 lines": [
-   "96fa2df9f51a287b",
-   "8d423af60d018c70"
+   "517a0f6496b9a0c3",
+   "57498b2de2e8e233"
   ],
   "a supply output and screws, a nested and and or with a name, only, 3 lines": [
    "50c225dfad2c9286"
@@ -1190,16 +1189,16 @@
    "d2016ac6523c8bc4"
   ],
   "a supply output and screws, an or of names, first, 3 lines": [
-   "dc966b6607bc3bfa",
-   "58e506c9f4ed6f07"
+   "f12480b2989b6ea5",
+   "8490b3799c1de932"
   ],
   "a supply output and screws, an or of names, later, 3 lines": [
-   "00938247641abe7e",
-   "b14ff281de8ecbfa"
+   "ff263aa328c003ae",
+   "ff28d62caaf51f24"
   ],
   "a supply output and screws, an or of names, on the block, 3 lines": [
-   "5cc028895b9deb52",
-   "67ae737266548468"
+   "efb845b747c6db3c",
+   "344dc097ce172b87"
   ],
   "a supply output and screws, an or of names, only, 3 lines": [
    "9b83e69898beff21"
@@ -1889,28 +1888,28 @@
    "a3287e56ef5da164"
   ],
   "a wire that the build names at two places, seed 361": [
-   "6eb02d0f75d2ed7b",
-   "07bae551ca462f14"
+   "7461c87b2b24e086",
+   "b8834c4d71eda894"
   ],
   "a wire that the build names at two places, seed 529": [
    "e06dcfb3780920ff",
-   "e4b3bd28d0ab0a32",
-   "f7c29f86e411f794",
-   "4be47616962b5e7e",
-   "1654d10eaefeca8d",
-   "99e6ab2ea149dfc3"
+   "807284dedbbbfe58",
+   "d8f2cb00b51e9339",
+   "4d5a0cd5a4bbbcac",
+   "91c6e3ce648ee313",
+   "5087fe9e696c9f57"
   ],
   "a wire that the build names at two places, seed 716": [
    "2acd99a09e60e678"
   ],
   "a wire that the build names at two places, seed 865": [
-   "b90860fabb88da1f",
-   "b9d5bf9694a7849c"
+   "627ef380a1275d0f",
+   "a5e60cd9ee09c8bc"
   ],
   "a wire that the build names at two places, seed 905": [
-   "c3c4646061496451",
-   "2c6ca75549da1e7c",
-   "3a77d5773c1b2c9b"
+   "cda13cab14df54fb",
+   "dc1a1d802e93ee84",
+   "e6cdde93e4c9e12f"
   ],
   "a wire that two loads share": [
    "6ff48d81a6a9563d"
@@ -1937,15 +1936,14 @@
    "d203e90302631e12"
   ],
   "an Or that fits a page with no room for the motor below it, from Hypothesis": [
-   "3e9e4cf4a79727e4",
-   "abfb03c0e055c89a"
+   "ffa99e306efc54c6"
   ],
   "an Or that lists a name of three points twice": [
    "a84fdb1addbdd023"
   ],
   "an Or that starts from a name of three points, which the oracle joined to no arrow of the name, Hypothesis": [
-   "1d752c52af2c94e4",
-   "c01493346cf70ee9"
+   "cf6e158051131e97",
+   "22780449188e2a85"
   ],
   "an Or whose branches are all terminals, with its name started again by a later block, Hypothesis": [
    "163f523d0702a95d"
@@ -2120,8 +2118,8 @@
    "191bcd753d302858"
   ],
   "names that start an or inside a branch of an or, seed 71": [
-   "b05a84df97372012",
-   "02b02c207209f138"
+   "079763a37dacef6a",
+   "9897d53086fe6a6f"
   ],
   "nested or in a block with ret, nested ret block with or": [
    "0751c0195fc41e26"
@@ -2571,29 +2569,29 @@
    "a25844c18587dd1b"
   ],
   "rows in rows that end at one place, seed 11": [
-   "52cd5563d62af87c",
-   "5c4ee6bd667b3b38",
-   "a85e99c226fca17e",
-   "79d35a9d4e6e1a98",
-   "7d584e0ee447d728",
-   "4e9036b17b559c8d"
+   "b7987489be55cccd",
+   "0a201a2b423623ff",
+   "a9fbb153a4970672",
+   "7a0539e90fea8ee2",
+   "8822b9d4a1255270",
+   "f416f37cd9452e2e"
   ],
   "rows in rows that end at one place, seed 112": [
    "120287a628a2547f",
-   "6d66b792fce55e47",
+   "72afd56148358107",
    "e34c6d7c6232c728",
-   "7552d6f7f04d99aa",
-   "27c03a31e8d6b09c",
-   "69bb755a70040c4f",
-   "d1470f5c540f6503",
-   "775cd2a23a2534b2",
-   "a786025ae709b1e0",
-   "d95a33ae70110908"
+   "908d5d030bb5a3f3",
+   "1fb52508b54521d3",
+   "0e9936074d3cbd91",
+   "27e7948846e9af6a",
+   "f6468705cd66e727",
+   "ef6c04f23284f36d",
+   "bcc5cc9921b1e41a"
   ],
   "rows in rows that end at one place, seed 412": [
-   "f36c075896f6c855",
-   "54a51946008aaee4",
-   "18b4a127ee766b13"
+   "26b8ecd6646bb0f8",
+   "d02c526695aeef9a",
+   "63132cb4a96e191a"
   ],
   "rows of two points through one window": [
    "cfd22c6869742fa2"
@@ -2965,8 +2963,8 @@
    "cf9c7e36fc4f6704"
   ],
   "three terminals that a page draws again for a block that starts from the name on them, Hypothesis": [
-   "b7e75bc66ea742b9",
-   "726820c4506c5dc6"
+   "c123100d7e9819a4",
+   "1d58652c3be208ce"
   ],
   "transformer case, its ground row through a terminal and a core": [
    "b3e9eae5a3ea9e93"
@@ -2978,13 +2976,13 @@
    "ed30840094ccea0e",
    "bed9f539a507c9eb",
    "ebf456abae1b8030",
-   "bbde4aca5f826ff4",
+   "783e76a2d12cda2b",
    "6a502d790f79bb4a",
    "45b7b690d2388b53",
-   "96b68abcea3365b5",
+   "0ead50a34804e306",
    "63ee0538c3f41ac5",
-   "b3f1a4d5276512fe",
-   "ab5b2405271359b7"
+   "dfdd24cabbf7f3bf",
+   "fd73570618fccb63"
   ],
   "two contactors that meet at a motor": [
    "b5c7b4492c318285"
@@ -5794,12 +5792,12 @@
    "07dc27d39c752e28",
    "4c87f68d2a6ae86e",
    "e7b33ec3ffaa5cd7",
-   "276d3f42ba964aef",
+   "e7d7fab8c22533de",
    "c70110de52ffe45d",
-   "67124986cb097d84",
+   "541b0bcbb43a54ee",
    "0b701e9c976a72ea",
-   "18e494a7f32040fe",
-   "cd547fa78260a81d"
+   "2f724972c8d2c1cb",
+   "0fd18d11ee3fc2e5"
   ],
   "two contactors that meet at a motor": [
    "eb662cd70f728aa8"
@@ -8608,13 +8606,13 @@
   "tumbler": [
    "1b26016da3a0baa3",
    "2484811b6029ac3a",
-   "c0fb4a84bbcf9f5c",
-   "d65a84c849cd43f5",
+   "f0649535ef36fe64",
+   "e758ae4b261b3bea",
    "bfd7028d560162fa",
-   "49574bc8a080b5d4",
+   "41d737c169c73cd9",
    "0bf6723f273e6adc",
-   "015cc6093bd673c1",
-   "36577588c8785508"
+   "c5b057cae675da8c",
+   "e6aeb657eed581f1"
   ],
   "two contactors that meet at a motor": [
    "57f00dd9beedd643"
@@ -8663,13 +8661,13 @@
    "716bcab4ca59b298",
    "63d6f43d1ce4b8d4",
    "19723f94117d0243",
-   "cd8f58b258f72614",
+   "e2e95af6839a0769",
    "39895913bbd359ba",
    "45b7b690d2388b53",
-   "37776182b2302414",
+   "d73dcad93adcc036",
    "303ae172598ab2aa",
-   "76da440dad0ddc6c",
-   "ab5b2405271359b7"
+   "2175b643db0425a3",
+   "fd73570618fccb63"
   ]
  }
 }

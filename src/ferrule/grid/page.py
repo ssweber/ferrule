@@ -36,7 +36,9 @@ A figure can turn out wider than the cut left room for, because the other
 pages changed. The next pass then keeps that width for the page with the same
 number and the same pins. Those widths, the width of the widest reference and
 the pages counted for each pin only grow from one pass to the next,
-so the passes end. A reference can
+so the passes end. A cut can also ask for a sheet that is composed again, with its
+rows apart or with an arrow at a pin. The same pass then cuts the sheet again. A sheet
+keeps its arrows and stays apart, and it has a limited number of pins, so that ends too. A reference can
 keep room for a page that an earlier pass had and a later pass did
 not. That room stays blank.
 
@@ -93,15 +95,19 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import combinations
 from typing import NamedTuple, TypeAlias
 
 from ferrule import cableends, cablesheet, figures, fonts, principles, striptable, symbols, xref
 from ferrule.built import (
+    BuiltBankRef,
     BuiltCable,
     BuiltEnd,
+    BuiltPartRef,
+    BuiltPin,
+    BuiltPointRef,
     BuiltPower,
     BuiltProject,
     BuiltRailRef,
@@ -143,16 +149,17 @@ from ferrule.grid.refs import (
 )
 from ferrule.grid.sheet import composed, edges, measure
 from ferrule.grid.symbol import stubs
-from ferrule.ids import BankId, CoreId, NodeId, PinId, TerminalId
+from ferrule.grid.uses import Crossed, Uses
+from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, TerminalId, tag_of
 from ferrule.rows import CLEAR
 from ferrule.scene import Box, Group, Item, Scene, Text
 from ferrule.shown import Shown, laid
 from ferrule.style import STYLE, Style
 
-# How many times `package()` cuts the sheets before it gives up. Each pass after the first
-# makes room for a wider figure, a longer page number or a reference that lists more figures,
-# so a few passes are enough. More passes than this mean a defect in `package()` and no
-# mistake in a drawing, and the package reports `pages-not-settled`.
+# How many passes `package()` makes before it gives up. Each pass after the first makes room for
+# a wider figure, a longer page number or a reference that lists more figures, so a few passes are
+# enough. A pass can cut a sheet several times (`_composed_again`). More passes than this mean a
+# defect in `package()` and no mistake in a drawing, and the package reports `pages-not-settled`.
 _PASSES = 12
 
 
@@ -217,10 +224,15 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     """Return every page of *built*, with its rows, its figures and its references.
 
     `Style.circuits` says which way the lines of the rows run on every page.
-    Each sheet is composed once, with no pages, and the cut makes its
+    Each sheet is composed with no pages, and the cut makes its
     pages. Each page draws the spans that it holds, split where a page
     ends. When a cut would go through joined rows, or a row fits on no
     page, the sheet is composed again with its rows apart (`_parted`).
+    When a cut parts a pin from a text that stands for it, the sheet is
+    composed again with an arrow at the pin, which the text cites (`_crossed`).
+    The arrow stays when a later cut brings the text back to the page of the
+    pin. The two then refer to each other on that page. Without the arrow, the
+    sheet could go back to the cut that asked for it, and the passes would not end.
     The sheets are cut again while a figure needs
     more room, a page number gets longer or a pin is on more pages than
     its references made room for. When that does not settle,
@@ -229,6 +241,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     built, goes, printed = boxed(built)
     grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
     labels = {str(number) for number in grids}
+    ends = Uses(built).ends
     # What the rows of each page of the last pass draw. At first each sheet is one page.
     rows = {str(number): _drawn(built, number, grid) for number, grid in grids.items()}
     # The width of the figures that a pass found wider than the cut left room for.
@@ -236,26 +249,27 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     drawn_on: dict[PinId, frozenset[str]] = {}
     settled = False
     for _ in range(_PASSES):
-        held = room(built, list(grids.values()), labels, style, drawn_on)
-        # No page has a smaller pitch than the whole sheet.
-        spaced = {
-            number: pitched(grid, entries(grid, built, held, style)[0], style)
-            for number, grid in grids.items()
-        }
-        beside = _Beside(built, rows, grown, held, goes, style)
-        over = measure(built, style, held, beside.width)
-        cuts = {
-            sheet.number: cut(spaced[sheet.number], built, over)
-            if sheet.blocks
-            else Cut((spaced[sheet.number],))
-            for sheet in built.sheets
-        }
-        parted = _parted(built, grids, cuts)
-        if parted:
-            # The next pass cuts the sheet with its rows apart.
-            for sheet in (each for each in built.sheets if each.number in parted):
-                grids[sheet.number] = composed(built, sheet, style, apart=True)
-            continue
+        while True:
+            held = room(built, list(grids.values()), labels, style, drawn_on)
+            # No page has a smaller pitch than the whole sheet.
+            spaced = {
+                number: pitched(grid, entries(grid, built, held, style)[0], style)
+                for number, grid in grids.items()
+            }
+            beside = _Beside(built, rows, grown, held, goes, style)
+            over = measure(built, style, held, beside.width)
+            cuts = {
+                sheet.number: cut(spaced[sheet.number], built, over)
+                if sheet.blocks
+                else Cut((spaced[sheet.number],))
+                for sheet in built.sheets
+            }
+            # Each time, a sheet gets its rows apart or an arrow at one more pin or name, and it
+            # keeps both. So this ends, and `_PASSES` does not count it.
+            again = _composed_again(built, grids, cuts, ends, style)
+            if not again:
+                break
+            grids |= again
         numbered = [(number, grid) for number, found in cuts.items() for grid in found.pages]
         rows = {grid.label: _drawn(built, number, grid) for number, grid in numbered}
         drawn = _figures(built, rows, held, goes, style)
@@ -325,6 +339,30 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     return Package(tuple(replace(page, note=note) for page in pages), tuple(findings))
 
 
+def _composed_again(
+    built: BuiltProject,
+    grids: Mapping[int, Grid],
+    cuts: Mapping[int, Cut],
+    ends: Mapping[BuiltPointRef, tuple[NodeId, ...]],
+    style: Style,
+) -> dict[int, Grid]:
+    """Return a grid for each sheet that *cuts* show has to be composed again, by its number.
+
+    A sheet with joined rows that a cut goes through gets its rows apart
+    (`_parted`). When there is none, each sheet gets an arrow at each pin and name that
+    its cut parts from a text (`_crossed`). *ends* is `Uses.ends`.
+    """
+    parted = _parted(built, grids, cuts)
+    crossed = {n: grids[n].crossed for n in cuts}
+    if not parted:
+        crossed = {n: crossed[n] | _crossed(ends, found.pages) for n, found in cuts.items()}
+    return {
+        n: composed(built, sheet, style, apart=n in parted or grids[n].apart, crossed=crossed[n])
+        for sheet in built.sheets
+        if (n := sheet.number) in parted or crossed[n] != grids[n].crossed
+    }
+
+
 def _parted(
     built: BuiltProject, grids: Mapping[int, Grid], cuts: Mapping[int, Cut]
 ) -> frozenset[int]:
@@ -340,6 +378,70 @@ def _parted(
         and not grids[number].apart
         and rows_joined(built, number) is not built
     )
+
+
+def _one_arrow(grid: Grid, one: int, other: int) -> bool:
+    """Say whether glyphs *one* and *other* of *grid* are the two ends of an arrow that belongs to a row (`RowArrow`)."""
+    tracks = {grid.glyphs[one].track, grid.glyphs[other].track}
+    return any(
+        each.kind == "branch" and tracks <= {*range(each.track, each.stop)} for each in grid.ranges
+    )
+
+
+def _crossed(ends: Mapping[BuiltPointRef, tuple[NodeId, ...]], pages: Sequence[Grid]) -> Crossed:
+    """Return each pin that a row draws on one of *pages*, and that only a name stands for on another.
+
+    *pages* are the pages of one sheet, and *ends* holds the pins at the end
+    of the row of each `as` name (`Uses.ends`). The name of a pin can be a text, the
+    symbol that a block starts at or the end of a stub. Any name of a
+    terminal but an `as` name, such as "TB-1 / P", has no reference, so it
+    doesn't count.
+
+    The value also holds each `as` name that a line starts at on a page where
+    the end of its row doesn't print the name. A name that ends at a rail
+    doesn't count, because each page names its rails.
+    """
+    if len(pages) < 2:
+        return frozenset()
+    drawn: dict[NodeId, set[str]] = {}
+    named: dict[NodeId, set[str]] = {}
+    # The pages with the text of each `as` name at the end of its row, and those where a line
+    # starts at the name.
+    homes: dict[BuiltPointRef, set[str]] = {}
+    starts: dict[BuiltPointRef, set[str]] = {}
+    for page in pages:
+        texts: list[NodeId] = [pin for stub in page.stubs for pin in stub.to.names]
+        for glyph in page.glyphs:
+            cells = [page.cells[at] for at in cells_of(glyph) if at in page.cells]
+            ports = [port for cell in cells for port in cell.ports]
+            pins = [port.pin for port in ports if port.pin is not None]
+            if glyph.kind in ("part", "end", "terminal"):
+                for pin in pins:
+                    drawn.setdefault(pin, set()).add(page.label)
+            elif glyph.kind == "source":
+                texts += pins
+            elif glyph.kind in NAME_KINDS:
+                texts += [name for port in ports for name in port.names]
+                texts += [glyph.output] if glyph.output is not None else []
+                sides = {side for cell in cells for side in cell.sides}
+                points = {port.point for port in ports}
+                for name in ends:
+                    if name.name == glyph.text and not points.isdisjoint(name.points):
+                        # A row ends at the name when its line runs into the name.
+                        on = homes if sides and sides <= {"W", "N"} else starts
+                        on.setdefault(name, set()).add(page.label)
+        for pin in texts:
+            if isinstance(pin, PinId):
+                named.setdefault(pin, set()).add(page.label)
+    apart: set[NodeId | BuiltPointRef] = {
+        pin for pin in drawn.keys() & named.keys() if named[pin] - drawn[pin]
+    }
+    for name, on in starts.items():
+        # A row that goes on past its name may print no text of it. Its last pins then count.
+        near = homes.get(name) or set().union(*(drawn.get(pin, on) for pin in ends[name]))
+        if on - near and not any(isinstance(pin, RailId) for pin in ends[name]):
+            apart.add(name)
+    return frozenset(apart)
 
 
 def _unsettled(built: BuiltProject, changed: set[str]) -> Finding:
@@ -605,7 +707,7 @@ def _refer(
     parts: dict[xref.Key, list[tuple[xref.Spot, bool]]] = {}
     rows: dict[tuple[str, str], list[xref.Spot]] = {}
     names: dict[tuple[str, str], list[xref.Spot]] = {}
-    ends: list[xref.End] = []
+    ends: list[tuple[Grid, int, xref.End]] = []
     contacts: dict[Moved, list[xref.Spot]] = {}
     # The first symbol of each device, and the first one that has an earth pin.
     firsts: dict[str, xref.Spot] = {}
@@ -649,7 +751,7 @@ def _refer(
                             rows.setdefault(key, []).append(spot)
         order = {index: k for k, (index, _) in enumerate(_in_order(grid))}
         for index, stub, found in sorted(arrow_ends(grid), key=lambda each: order[each[0]]):
-            ends.append(replace(found, spot=_line_end(put, index, stub)))
+            ends.append((grid, index, replace(found, spot=_line_end(put, index, stub))))
         for each in sorted(line_ends(grid, held.figured), key=lambda each: order[each.glyph]):
             for pin in each.figured:
                 spot = _line_end(put, each.glyph, each.stub)
@@ -683,6 +785,31 @@ def _refer(
             return xref.NOT_DRAWN
         return xref.cite(spots.get(label) or next(iter(spots.values())), style, seen)
 
+    def matching(grid: Grid, index: int, end: xref.End) -> list[tuple[Grid, int, xref.End]]:
+        """Return the ends that match *end* of glyph *index* of *grid*, without the one at the other end of its line."""
+        return [
+            (page, k, other)
+            for page, k, other in ends
+            if xref.matches(end, other) and not (page is grid and _one_arrow(grid, index, k))
+        ]
+
+    def others(grid: Grid, index: int, end: xref.End) -> list[xref.End]:
+        """Return the ends that the text of glyph *index* of *grid* cites, which is *end*.
+
+        A reader sees the ends on this page, so no text cites them. But when an
+        arrow has no text on another page, it and the texts on its page cite each
+        other.
+        """
+        found = matching(grid, index, end)
+        if end.side == "to":
+            away = [other for page, _, other in found if page is not grid]
+            return away or [other for *_, other in found]
+        return [
+            other
+            for page, k, other in found
+            if page is not grid or all(on is grid for on, *_ in matching(grid, k, other))
+        ]
+
     def text(put: Placed, cite: Cite, under: dict[int, tuple[xref.XRef, ...]]) -> Entry | None:
         """Return the entry that *cite* stands for on *put*, or None for an entry that prints nothing."""
         grid = put.grid
@@ -705,7 +832,9 @@ def _refer(
             case "arrow":
                 own = next(e for i, k, e in arrow_ends(grid) if (i, k) == (cite.glyph, cite.stub))
                 named = 1 if own.pair is not None else xref.expected(own, held.ends)
-                said = xref.arrow_text(own, ends, named, style, seen)
+                right = others(grid, cite.glyph, own)
+                named -= xref.expected(own, [end for *_, end in ends]) - len(right)
+                said = xref.arrow_text(own, right, named, style, seen)
                 return None if said is None else Entry("references", at, said)
             case "terminal":
                 keys = [(pin.tag, pin.pin) for pin in cite.pins]
@@ -1198,12 +1327,12 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
     those symbols has an earth pin, and no row draws a pin of the entry. The
     symbol of a transformer draws its outputs with no ground, so an output
     there doesn't count as drawn. Its stub grounds the case, so an entry that
-    bonds an output counts too (`earth_ends`). The hint for a pin of a supply
+    bonds an output counts too (`earth_ends`). So does one that bonds an output at
+    a ground terminal. The hint for a pin of a supply
     gives the row that draws the wire.
     """
     sources = source_pins(built)
     bonded = bonded_outputs(built)
-    earth = {rail.name for rail in built.rails if rail.earth}
     drawn: set[NodeId] = set()
     shown: set[str] = set()
     stubbed: set[str] = set()
@@ -1225,7 +1354,8 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
         if device.drawn_as == "block" or device.tag not in shown:
             continue
         for entry in device.pinned:
-            if not isinstance(entry.target, BuiltRailRef) or entry.target.name not in earth:
+            rail = _earth_of(built, device.tag, entry)
+            if rail is None:
                 continue
             bonds = any(device.points.get(pin) in bonded for pin in entry.pins)
             if device.tag in stubbed and not bonds:
@@ -1246,8 +1376,10 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
                 "earth-not-drawn",
                 Where(entry.file, entry.line),
                 problem=("" if bonds else f"no symbol of {device.tag} has an earth pin, so ")
-                + f"no sheet draws the wire from {pins} to {entry.target.name}",
-                hint=row_hint(PinId(device.tag, supply), entry.target.name)
+                + f"no sheet draws the wire from {pins} to {rail[0]}",
+                hint=row_hint(
+                    PinId(device.tag, supply), rail[1], rail[0] if rail[0] != rail[1] else None
+                )
                 if supply is not None
                 else (
                     f"give a part of the type of {device.tag} a symbol that has an earth"
@@ -1257,6 +1389,36 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
             )
             found.append((device.tag, warning))
     return found
+
+
+def _earth_of(built: BuiltProject, tag: str, entry: BuiltPin) -> tuple[str, str] | None:
+    """Return the text of the far end of *entry* and the name of its earth rail, or None when it is no such entry.
+
+    *entry* is a `.pin()` of the device *tag*. It counts when it names an earth rail, or when it bonds
+    an output at a ground terminal. The wire of a bond is on the point of the earth, and the
+    output is not.
+    """
+    earth = {rail.name for rail in built.rails if rail.earth}
+    if isinstance(entry.target, BuiltRailRef):
+        return (entry.target.name, entry.target.name) if entry.target.name in earth else None
+    if not isinstance(entry.target, BuiltPartRef | BuiltBankRef):
+        return None
+    points = next(device.points for device in built.devices if device.tag == tag)
+    rails = {p.id: r.name for p in built.points for r in p.rails if r.name in earth}
+    for wire in built.wires:
+        for pin, far in ((wire.start, wire.end), (wire.end, wire.start)):
+            if (
+                wire.sheet is None
+                and wire.point is not None
+                and wire.point in rails
+                and isinstance(pin, PinId)
+                and pin.tag == tag
+                and pin.pin in entry.pins
+                and points.get(pin.pin) != wire.point
+                and tag_of(far) == entry.target.device
+            ):
+                return str(far), rails[wire.point]
+    return None
 
 
 def _principles(built: BuiltProject, style: Style) -> list[Finding]:

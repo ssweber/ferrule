@@ -72,6 +72,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
+    from ferrule.grid.uses import Crossed
     from ferrule.ids import NodeId, PinId, WireId
 
 Token = Literal["wire", "crossing", "part", "screw", "name", "arrow"]
@@ -452,7 +453,8 @@ class Range:
 
     `kind` is "end" for a load, a sense or a feed. It is "branch" for a
     block, a row or an end with a comment that the page draws as a branch of
-    joined rows (`ferrule.grid.joined`). No page ends between two branches.
+    joined rows (`ferrule.grid.joined`), and for an arrow that belongs to the
+    row above it (`ferrule.grid.uses.RowArrow`). No page ends before a branch.
     The range takes the tracks from `track` up to `stop`, and `stop` is not
     one of them. Its arrows and everything in its body are among them. `depth` counts the
     blocks and rows that the range is inside, so a block of the sheet
@@ -513,6 +515,10 @@ class Grid:
 
     `apart` is True when the sheet does not join the rows that end at one
     place (`ferrule.grid.joined`).
+
+    `crossed` holds each pin that a text on another page of the sheet stands
+    for, and each such `as` name (`ferrule.grid.uses.CrossedSheet`). It is
+    empty until a cut has parted a pin or a name from such a text.
     """
 
     label: str
@@ -529,6 +535,7 @@ class Grid:
     piece: tuple[int, int] = (0, 0)
     runs: Mapping[WireId, int] = field(default_factory=dict)
     apart: bool = False
+    crossed: Crossed = frozenset()
 
     def link(self, at: tuple[int, int], side: Side) -> Link | None:
         """Return the link on side *side* of the cell at *at*, or None where that side is closed.
@@ -611,6 +618,15 @@ def columns_of(glyph: Glyph) -> range:
 def tracks_of(glyph: Glyph) -> range:
     """Return the tracks that the lines of *glyph* stand on."""
     return range(glyph.track, glyph.track + (1 if glyph.across else glyph.lines))
+
+
+def refers(glyph: Glyph) -> bool:
+    """Say whether *glyph* stands for a pin that is drawn at another place.
+
+    A name does, and so does the symbol that a block starts at. The symbol of
+    a part in a row draws the pin itself.
+    """
+    return glyph.kind in NAME_KINDS or glyph.kind == "source"
 
 
 def goes_out(grid: Grid, glyph: Glyph) -> bool:

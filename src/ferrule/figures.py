@@ -8,7 +8,7 @@ In a project with several earth rails, the mark has the name of its rail
 beside it.
 The stub of a device that no row draws ends at the pin that it goes to,
 such as "LS1-14 / 1" (`ferrule.grid.boxed`). So does the stub of an output that
-a `.pin()` grounds, as in "PE / 2".
+a `.pin()` grounds, as in "PE" or "TB1-1 / PE".
 The rows of the ladder stay as they are. A figure only refers to them, and
 they refer to it.
 

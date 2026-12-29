@@ -26,10 +26,11 @@ numbers, the reference names the line instead. These are the references:
   each place where an output of the sensor is drawn, such as its
   secondary. Under the output, one line for each place where wires pass
   through the window.
-- After the name at an arrow to or from another sheet, on the same line,
+- After the name at an arrow to or from another sheet, or another page of the same
+  sheet, on the same line,
   the zone of each text that shares a pin with it (`ferrule.grid.uses`).
 - After the name at an arrow from an output of a device with no figure, such
-  as X1 of a transformer, the zone of each place where another sheet draws a
+  as X1 of a transformer, the zone of each place where another sheet or page draws a
   name or a symbol of the output. At each of those places, the zone of the
   arrow.
 - Beside the arrow under a rail that a page break splits, and after the
@@ -139,6 +140,9 @@ class End:
     the first page after a break that its block's rail goes on past. That
     arrow then answers both the arrows of the name and the arrow down on
     the page before.
+
+    `name` is the `as` name that the end prints, or None. Two rows can end at
+    one pin and have an `as` name each. Each name then answers its own arrow.
     """
 
     side: Side
@@ -146,6 +150,7 @@ class End:
     spot: Spot | None = None
     pair: str | None = None
     also: str | None = None
+    name: str | None = None
 
     @property
     def pairs(self) -> frozenset[str | None]:
@@ -336,10 +341,14 @@ class Moves:
 def matches(end: End, other: End) -> bool:
     """Say whether *other* is at the other end of *end*.
 
-    The two have different sides, and share a point and a break.
+    The two have different sides, and share a point and a break. When both
+    print an `as` name, it is the same one.
     """
     return (
-        other.side != end.side and bool(other.points & end.points) and bool(other.pairs & end.pairs)
+        other.side != end.side
+        and bool(other.points & end.points)
+        and bool(other.pairs & end.pairs)
+        and (end.name == other.name or None in (end.name, other.name))
     )
 
 

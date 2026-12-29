@@ -22,6 +22,11 @@ each pin of it then has its own arrow. The arrow is one of these:
 - An arrow that `ferrule.grid.boxed` adds, when the sheet has no such name
   (`Uses.bare`). Each row has an arrow of its own.
 
+A sheet can take several pages, and a cut can part a pin from a text that
+stands for it. `ferrule.grid.page` then marks the pin on the sheet
+(`CrossedSheet`), and composes the sheet again. The pin gets its arrow, and the
+text cites it, as if the text stood on another sheet.
+
 A pin that a figure draws needs no arrow. The text cites the figure, and
 `ferrule.grid.refs.line_ends` finds it. A pin on the point of a rail needs none
 either, because each page names the rail.
@@ -30,7 +35,8 @@ either, because each page names the rail.
 from __future__ import annotations
 
 from collections.abc import Container, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
+from typing import TypeAlias
 
 from ferrule.built import (
     BuiltEnd,
@@ -40,12 +46,16 @@ from ferrule.built import (
     BuiltPower,
     BuiltProject,
     BuiltRow,
+    BuiltSheet,
     OddReturn,
     odd_returns,
     part_refs,
     point_refs,
 )
 from ferrule.ids import NodeId, PinId
+
+Crossed: TypeAlias = "frozenset[NodeId | BuiltPointRef]"
+"""The pins and the `as` names of a sheet that a text on another page of the sheet stands for."""
 
 Body = BuiltPower | BuiltRow | BuiltEnd
 
@@ -57,8 +67,33 @@ class PinArrow(BuiltPointRef):
     pin: PinId = field(kw_only=True)
 
 
+@dataclass(frozen=True)
+class RowArrow(BuiltPointRef):
+    """The arrow that `ferrule.grid.boxed` adds at a pin of a row. No page ends between the row and the arrow."""
+
+
+@dataclass(frozen=True)
+class CrossedSheet(BuiltSheet):
+    """A sheet of several pages, where a name on one page stands for a pin that a row draws on another.
+
+    `crossed` holds these pins. It also holds an `as` name when its row ends on one page and a line
+    starts at the name on another.
+    """
+
+    crossed: Crossed = frozenset()
+
+    @classmethod
+    def of(cls, sheet: BuiltSheet, crossed: Crossed) -> CrossedSheet:
+        """Return *sheet* with the pins and the names *crossed*."""
+        had = {each.name: getattr(sheet, each.name) for each in fields(BuiltSheet)}
+        return cls(**had, crossed=crossed)
+
+
 class Uses:
     """The texts of the sheets of a built project that stand for a pin of another sheet.
+
+    A text on another page of the same sheet counts too, for each pin and each
+    name of `CrossedSheet.crossed`. `crossed` holds them by the number of the sheet.
 
     `texts` holds, for each such pin, the sheets that print a text for it.
     `drawn` holds each pin that a row draws, with the first row that does so on
@@ -69,6 +104,9 @@ class Uses:
 
     def __init__(self, built: BuiltProject) -> None:
         odd: Mapping[NodeId, OddReturn] = {**odd_returns(built)}
+        self.crossed: dict[int, Crossed] = {
+            sheet.number: sheet.crossed for sheet in built.sheets if isinstance(sheet, CrossedSheet)
+        }
         self.drawn: dict[NodeId, dict[int, _Place]] = {}
         self.begun: set[tuple[NodeId, int]] = set()
         self.symbols: dict[str, tuple[int, str | None]] = {}
@@ -127,7 +165,11 @@ class Uses:
                     for at in line if len(line) > 1 or not starts else ():
                         place = _Place(row, at, (id(row), ref.device, at is line[0]))
                         self.drawn.setdefault(at.pin, {}).setdefault(number, place)
-        self.users = {n: on - {homes[n]} for n, on in users.items() if n in homes}
+        self.users = {
+            n: on if n in self.own(homes[n]) else on - {homes[n]}
+            for n, on in users.items()
+            if n in homes
+        }
         # The pins that each `as` name with an arrow stands for on its sheet.
         self.arrows = {name: self.ends[name] for name, on in self.users.items() if on}
         self.texts: dict[NodeId, set[int]] = {}
@@ -145,7 +187,8 @@ class Uses:
                     points[pin] = point
                 else:
                     continue
-                if point is not None and on and (away := away_on.get(pin, set()) - on):
+                away = away_on.get(pin, set()) - {n for n in on if pin not in self.own(n)}
+                if point is not None and on and away:
                     self.texts[pin] = away
         # The first place of each point that needs an arrow on a sheet with no `as` name for it.
         lone: dict[tuple[int, NodeId], _Place] = {}
@@ -165,8 +208,12 @@ class Uses:
             together.setdefault(place.side, []).append(place)
         self.bare = [(each[0].row, tuple(p.at for p in each)) for each in together.values()]
 
+    def own(self, sheet: int) -> Crossed:
+        """Return the pins and the `as` names of sheet number *sheet* that texts on other pages of it stand for."""
+        return self.crossed.get(sheet, frozenset())
+
     def cites(self, sheet: int, *stands: NodeId | BuiltPointRef) -> tuple[NodeId, ...]:
-        """Return each pin of another sheet that a text of sheet number *sheet* for *stands* cites."""
+        """Return each pin of another sheet or page that a text of sheet number *sheet* for *stands* cites."""
         found: list[NodeId] = []
         for each in stands:
             if isinstance(each, BuiltPointRef):
@@ -176,7 +223,7 @@ class Uses:
         return tuple(dict.fromkeys(found))
 
     def on(self, sheet: int) -> set[NodeId]:
-        """Return each pin of another sheet that the texts of sheet number *sheet* cite."""
+        """Return each pin of another sheet or page that the texts of sheet number *sheet* cite."""
         return set(self.cites(sheet, *self.texts, *self.users))
 
     def elsewhere(self, sheet: int) -> set[NodeId]:

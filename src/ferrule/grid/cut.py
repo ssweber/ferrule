@@ -949,6 +949,7 @@ class _Splicer:
             piece=piece,
             runs=grid.runs,
             apart=grid.apart,
+            crossed=grid.crossed,
         )
 
 

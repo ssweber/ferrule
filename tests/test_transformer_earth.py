@@ -188,6 +188,33 @@ def test_a_pin_that_grounds_x2_is_no_earth_of_the_case(
         assert page.placed.grid.glyphs[end.joins].symbol == "transformer"
 
 
+@pytest.mark.parametrize("way", WAYS)
+def test_a_pin_that_grounds_x2_at_a_terminal_gives_the_warning_of_the_rail(
+    tmp_path: Path, way: str
+) -> None:
+    row = "with power(PE): feed(X1.PE)"
+    found = {}
+    for to in ("PE", "X1.PE"):
+        text = drawing("Transformer", f'.pin("X2", {to})', row)
+        pages = package(built_from(tmp_path, text), WAYS[way])
+        (found[to],) = [f for f in pages.findings if f.level != "info" and f.code != "not-started"]
+        # The warning names the wire, so no info names it again.
+        assert "wire-not-drawn" not in {f.code for f in pages.findings}
+    assert {f.code for f in found.values()} == {"earth-not-drawn"}
+    assert found["PE"].message.startswith("no sheet draws the wire from T1:X2 to PE")
+    assert found["X1.PE"].message.startswith("no sheet draws the wire from T1:X2 to X1:PE")
+    row, _, rest = str(found["PE"].hint).partition("The wire list")
+    assert rest == " has the wire either way"
+    # The row lands on the rail, so the hint says what the terminal loses.
+    assert str(found["X1.PE"].hint) == (
+        f"{row}The wire list then has it at PE and not at X1:PE. If the wire lands on X1:PE,"
+        " keep the .pin()"
+    )
+    # The page has the wire when the user follows the hint.
+    text = drawing("Transformer", "", 'with power(T1["X2"]): feed(PE)')
+    assert [f.level for f in package(built_from(tmp_path, text), WAYS[way]).findings] == []
+
+
 @pytest.mark.parametrize("kind", OWN)
 def test_a_class_with_an_earth_pin_of_its_own_has_only_that_one(tmp_path: Path, kind: str) -> None:
     for pinned, row in (

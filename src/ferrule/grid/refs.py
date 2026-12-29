@@ -29,6 +29,10 @@ a glyph:
   output. At each of those places, one entry that names the arrow. A symbol
   of several outputs names the arrow of each. It is the same for any other pin
   that only another sheet draws (`Glyph.cites`).
+- A sheet can take several pages. A text for a pin on another page of its own
+  sheet names the arrow of the pin in the same way (`Grid.crossed`). A text on
+  the page of the arrow has no reference, unless no other page has a text for
+  the arrow.
 - At the name at an arrow of a page cut, one entry that names the arrow
   at the other end of its line, on the other page.
 - At each text at the end of a line that stands for a pin of a device drawn
@@ -298,7 +302,11 @@ def end(grid: Grid, index: int, spot: xref.Spot | None = None) -> xref.End | Non
         return xref.End("from", points, spot, f"{glyph.page}>{grid.label} {line}")
     if not glyph.cites:
         return None
-    return xref.End("to" if goes_out(grid, glyph) else "from", frozenset(glyph.cites), spot)
+    # The ports of an `as` name list no pin. The arrow of a pin lists the pin.
+    ports = [port for at in cells_of(glyph) if at in grid.cells for port in grid.cells[at].ports]
+    given = glyph.kind in ("point", "arrow") and not any(port.names for port in ports)
+    side = "to" if goes_out(grid, glyph) else "from"
+    return xref.End(side, frozenset(glyph.cites), spot, name=glyph.text if given else None)
 
 
 def arrow_ends(grid: Grid) -> Iterator[tuple[int, int | None, xref.End]]:

@@ -379,6 +379,7 @@ GRID = {
     "grid.compose": {
         "ferrule.boxes",
         "ferrule.built",
+        "ferrule.grid.boxed",
         "ferrule.grid.branches",
         "ferrule.grid.cells",
         "ferrule.grid.claims",
@@ -406,11 +407,13 @@ GRID = {
     "grid.nets": {
         "ferrule.built",
         "ferrule.grid.asked",
+        "ferrule.grid.boxed",
         "ferrule.grid.cells",
         "ferrule.grid.grounds",
         "ferrule.grid.joined",
         "ferrule.grid.screws",
         "ferrule.grid.started",
+        "ferrule.grid.uses",
         "ferrule.ids",
     },
     "grid.mismatch": {
@@ -534,6 +537,7 @@ GRID = {
         "ferrule.grid.placed",
         "ferrule.grid.refs",
         "ferrule.grid.symbol",
+        "ferrule.grid.uses",
         "ferrule.scene",
         "ferrule.style",
     },
@@ -559,6 +563,7 @@ GRID = {
         "ferrule.grid.refs",
         "ferrule.grid.sheet",
         "ferrule.grid.symbol",
+        "ferrule.grid.uses",
         "ferrule.ids",
         "ferrule.principles",
         "ferrule.rows",

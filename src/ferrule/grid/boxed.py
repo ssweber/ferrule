@@ -25,7 +25,9 @@ same point.
 A pin that a row draws can also need an arrow, because a text of another sheet
 stands for the pin, such as "LS1-14". When no `as` name of the sheet has the
 point of the pin, the build gets a block for the arrow in the same way
-(`_with_arrows`). The name of the arrow is the number of the point.
+(`_with_arrows`). The name of the arrow is the number of the point. A text on
+another page of the same sheet needs the arrow too (`with_crossed`). Only the
+cut shows which texts those are, so `ferrule.grid.page` calls it after a cut.
 
 `boxed()` decides once whether the figures print a wire of these devices or an
 arrow has to draw it. It puts the wire on the sheet of its arrow, or on no
@@ -62,7 +64,7 @@ from ferrule.built import (
 from ferrule.grid.outlets import Outlets
 from ferrule.grid.screws import dashed, pins
 from ferrule.grid.started import started
-from ferrule.grid.uses import PinArrow, Uses
+from ferrule.grid.uses import Crossed, CrossedSheet, PinArrow, RowArrow, Uses
 from ferrule.ids import NodeId, PinId, WireId, tag_of
 
 _Body = BuiltPower | BuiltRow | BuiltEnd
@@ -74,8 +76,10 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
     """Return *built* with a figure for each wired device that no row draws, and what draws its wires.
 
     The second value holds the text at the stub of each pin of a figure that a
-    `.pin()` joins to a pin or a terminal, such as "LS1-14 / 1", or to a rail
-    that is not its own point, such as "PE / 120-N" at a grounded output. A
+    `.pin()` joins to a pin or a terminal, such as "LS1-14 / 1". The number is
+    that of the wire that lands there, so the text of an output that is grounded
+    at a terminal is "TB1-1 / PE" (`_goes_to`). A rail that is not the pin's own
+    point is a text too, such as "PE" at a grounded output. A
     power supply in a row has a figure too, and it gets the text of a grounded
     output in the same way. The third value holds each wire of these pins that
     no row draws. It is True when the figures print the wire: the name of a
@@ -113,8 +117,8 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
         if wire.sheet is None and owns.get(pin) not in (None, wire.point)
     ]
     leaving = Outlets(built, Uses(built)).leaving
-    # The point of each pin, and what the pin goes to.
-    goes: dict[NodeId, tuple[NodeId, list[str]]] = {}
+    # What each pin goes to: the point of each wire, with the far pin, or None for a rail.
+    goes: dict[NodeId, list[tuple[NodeId, NodeId | None]]] = {}
     printed: dict[WireId, bool] = {}
     if not (alone or grounded) or not built.sheets:
         return built, {}, printed
@@ -155,9 +159,9 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
         # The figure of a drive in a row names the pin too, because no row has the point. It
         # keeps its earth mark.
         both = near is None and tag and tag not in alone and point not in grounds
-        names_far = [(far, pin, point)] if both else []
-        for end, to, at in ((pin, far, own), *names_far):
-            goes.setdefault(end, (at, []))[1].append(dashed(to) if tag else names[point])
+        goes.setdefault(pin, []).append((point, far if tag else None))
+        if both:
+            goes.setdefault(far, []).append((point, pin))
         if tag is None or near is None or by_figure:
             continue
         placed.add(pin.tag)
@@ -188,7 +192,29 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
             for sheet in built.sheets
         ],
     )
-    return new, {end: f"{', '.join(to)} / {names[at]}" for end, (at, to) in goes.items()}, printed
+    return new, {end: _goes_to(wires, names) for end, wires in goes.items()}, printed
+
+
+def _goes_to(wires: Sequence[tuple[NodeId, NodeId | None]], names: Mapping[NodeId, str]) -> str:
+    """Return the text at the stub of a pin with *wires*: the point of each, and its far pin or None for a rail.
+
+    The number of a wire follows the far pins that it lands on, as in
+    "LS1-14, TB1-2 / 1". It is the number of the wire and not of the pin's own
+    point. A wire that bonds an output to earth is on the point of the earth, so
+    its marker reads PE. A rail stands alone, because its name is the number too.
+    """
+    by_point: dict[NodeId, list[NodeId]] = {}
+    said: list[str] = []
+    for point, far in wires:
+        if far is None:
+            said.append(names[point])
+        else:
+            by_point.setdefault(point, []).append(far)
+    said += [
+        f"{', '.join(dashed(far) for far in fars)} / {names[point]}"
+        for point, fars in by_point.items()
+    ]
+    return ", ".join(said)
 
 
 def _arrow(
@@ -233,12 +259,26 @@ def _with_arrows(built: BuiltProject) -> BuiltProject:
     arrows: dict[tuple[int, bool], list[BuiltPower]] = {}
     for k, (row, ats) in enumerate(Uses(built).bare):
         points = tuple(at.point for at in ats if at.point is not None)
-        name = BuiltPointRef(", ".join(names[point] for point in points), points, -1 - k)
+        name = RowArrow(", ".join(names[point] for point in points), points, -1 - k)
         arrows.setdefault(_beside(row, ats[0].pin), []).append(_arrow(name, ats, row))
     return replace(
         built,
         sheets=[replace(each, blocks=_added(each.blocks, arrows)) for each in built.sheets],
     )
+
+
+def with_crossed(built: BuiltProject, number: int, crossed: Crossed) -> BuiltProject:
+    """Return *built* with an arrow at each pin and name of *crossed* on sheet *number* (`CrossedSheet`).
+
+    The value is *built* itself when *crossed* is empty.
+    """
+    if not crossed:
+        return built
+    sheets = [
+        CrossedSheet.of(sheet, crossed) if sheet.number == number else sheet
+        for sheet in built.sheets
+    ]
+    return _with_arrows(started(replace(built, sheets=sheets)))
 
 
 def _undrawn(built: BuiltProject) -> set[str]:

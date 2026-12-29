@@ -11,19 +11,24 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from itertools import permutations
+from typing import Any
 
 import page_checks
 import pytest
 import test_shapes as shapes
+from crossed import cross
 from ways import WAYS
 
 import ferrule
+import ferrule.grid.page
 from ferrule import xref
 from ferrule.built import BuiltProject
 from ferrule.grid import nets
 from ferrule.grid.boxed import boxed
+from ferrule.grid.cells import Grid
 from ferrule.grid.compose import grid
 from ferrule.grid.page import Package, package
+from ferrule.ids import PinId
 from ferrule.style import Style
 
 A, B, C = (f'with Sheet("{name}"):\n' for name in "ABC")
@@ -237,6 +242,31 @@ SHEETS = {
 """The sheets of drawings where a point runs over several sheets, or a return has a contact."""
 
 
+def filler(first: int, line: str = "L", back: str = "N") -> str:
+    """Return rows that fill most of a page in each style, with the lights LT*first* and up."""
+    lights = range(first, first + 12)
+    return "".join(f"    with power({line}, ret={back}): load(LT{n})\n" for n in lights)
+
+
+def on_one_sheet(rows: str) -> str:
+    """Return *rows* with the rows of every sheet on one sheet, and a `filler()` between two sheets.
+
+    A `.pin()` closes the sheet, so each one comes after the last row.
+    """
+    first, *others = re.split(r'with Sheet\("\w+"\):\n', rows)[1:]
+    rails = ("L1", "N" if "ret=N" in rows else "L2") if "power(L1" in rows else ("L", "N")
+    filled = [filler(20 * k, *rails) + other for k, other in enumerate(others, 1)]
+    lines = "".join((first, *filled)).splitlines(keepends=True)
+    inside = [line for line in lines if line.startswith(" ")]
+    return A + "".join((*inside, *(line for line in lines if not line.startswith(" "))))
+
+
+LONG = {
+    name: on_one_sheet("".join(rows))
+    for name, rows in (*ONE_PIN.items(), *MORE.items(), *SHEETS.items())
+}
+
+
 def orders(sheets: Sequence[str]) -> Iterator[str]:
     """Yield the text of *sheets* in each order that names X only after its row."""
     for order in permutations(sheets):
@@ -310,6 +340,125 @@ def test_each_name_cites_its_own_pin_in_each_order_of_the_sheets(
             for end in page_checks.line_ends(page):
                 own = f"({page.label}-"
                 assert not any(word.startswith(own) for word in end.words), (end.text, end.words)
+
+
+@pytest.mark.parametrize(("rows", "style"), cross(LONG, WAYS))
+def test_a_name_and_the_place_on_another_page_of_the_sheet_refer_to_each_other(
+    rows: str, style: Style
+) -> None:
+    """A name on a later page had no reference to the pin on an earlier page (issue 623)."""
+    pages = drawn(rows, style).pages
+    assert len(pages) > 1
+    for page in pages:
+        # A text for a pin that a figure draws cites the figure on every page.
+        figured = {figure.device for each in pages for figure in each.figures}
+        for end in page_checks.line_ends(page):
+            here = [word for word in end.words if word.startswith(f"({page.label}-")]
+            assert here == [] or {pin.tag for pin in end.pins} & figured, (end.text, end.words)
+
+
+FROM_A_COIL = """\
+    with power(L, ret=N), wire(LS1): load(R1)
+{}\
+    with power(R1["A1"], ret=N), wire(LS2): load(R2)
+"""
+
+
+def test_a_block_from_a_pin_on_an_earlier_page_cites_its_arrow() -> None:
+    first, second = drawn(A + FROM_A_COIL.format(filler(10)), WAYS["us"]).pages
+    (arrow,) = [end for end in page_checks.line_ends(first) if end.words]
+    (name,) = [end for end in page_checks.line_ends(second) if end.words]
+    assert (arrow.text, name.text) == ("1", "R1 A1")
+    assert arrow.words == (xref.cite(name.at, WAYS["us"]),)
+    assert name.words == (xref.cite(arrow.at, WAYS["us"]),)
+
+
+@pytest.mark.parametrize("between", ["", 'with Sheet("B"):\n'], ids=["one sheet", "two sheets"])
+def test_each_of_two_as_names_at_one_pin_cites_its_own_arrow(between: str) -> None:
+    """An `Or` with one name as both branches puts its own name on the same pin."""
+    rows = """\
+    with power(L, ret=N):
+        with wire(LS1) as X: load(R1)
+    with power(L, ret=N):
+        with wire(Or(X, X)) as Y: ...
+{}\
+    with power(X, ret=N), wire(LS2): load(R2)
+    with power(Y, ret=N), wire(LS3): load(R3)
+"""
+    built = recorded(A + rows.format(between or filler(10)))
+    assert [f.code for f in built.findings if f.level != "info"] == ["branch-twice"]
+    first, second = package(built, WAYS["us"]).pages
+    ends = [end for end in page_checks.line_ends(first) if end.text in ("X", "Y") and end.words]
+    cited = {end.text: end.words for end in ends}
+    here = {end.text: xref.cite(end.at, WAYS["us"]) for end in page_checks.line_ends(second)}
+    assert cited == {"X": (here["X"],), "Y": (here["Y"],)}
+
+
+@pytest.mark.parametrize("before", range(6, 12))
+def test_an_added_arrow_and_its_row_stay_on_one_page(before: int) -> None:
+    """The row comes last on its page, or the arrow has no room below it and the two move on."""
+    lights = "".join(f"    with power(L, ret=N): load(LT{n})\n" for n in range(30, 30 + before))
+    pages = drawn(A + lights + FROM_A_COIL.format(""), WAYS["us"]).pages
+    for page in pages:
+        grid = page.placed.grid
+        rows = {port.pin for cell in grid.cells.values() for port in cell.ports}
+        for end in page_checks.line_ends(page):
+            if end.glyph is not None and grid.glyphs[end.glyph].kind == "arrow":
+                assert PinId("R1", "A1") in rows
+                assert end.words
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+def test_two_as_names_at_one_terminal_need_no_reference_on_its_page(style: Style) -> None:
+    built = recorded(
+        A
+        + "    with power(L, ret=N):\n        with wire(TB[1]) as X:\n"
+        + "            with wire(Or(X, X)) as Y: ...\n"
+        + "    with power(Y, ret=N): load(R2)\n"
+    )
+    found = package(built, style)
+    (only,) = found.pages
+    assert [end.text for end in page_checks.line_ends(only) if end.words] == []
+    assert page_checks.package_faults(built, found, style) == []
+
+
+def test_a_sheet_that_needs_many_arrows_settles(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each arrow takes room, so the next cut can part another name from its pin.
+
+    `package()` makes as many of these cuts as it needs. `_PASSES` limits only the passes that make
+    room for the figures and the references.
+    """
+    again: list[int] = []
+    real = ferrule.grid.page._composed_again
+
+    def counted(*given: Any) -> dict[int, Grid]:
+        found = real(*given)
+        again.append(len(found))
+        return found
+
+    first = [f"    with power(L, ret=N), wire(LS{n}): load(R{n})\n" for n in range(8)]
+    second = [
+        f'    with power(R{n}["A1"], ret=N), wire(LS{n + 8}): load(R{n + 8})\n' for n in range(8)
+    ]
+    built = recorded(A + "".join(first + second))
+    monkeypatch.setattr(ferrule.grid.page, "_composed_again", counted)
+    monkeypatch.setattr(ferrule.grid.page, "_PASSES", 2)
+    found = package(built, WAYS["us"])
+    assert len(again) > 2
+    assert [f.concise() for f in found.findings if f.level != "info"] == []
+    assert page_checks.package_faults(built, found, WAYS["us"]) == []
+
+
+def test_a_name_on_a_sheet_of_one_page_has_no_reference_and_no_arrow() -> None:
+    """A sheet that takes one page from the first cut has no arrow for its own names.
+
+    A sheet of several pages can have a name, its pin and an arrow on one page
+    (`ferrule.grid.page.package`).
+    """
+    (page,) = drawn(A + FROM_A_COIL.format(""), WAYS["us"]).pages
+    assert page.placed.grid.crossed == frozenset()
+    assert [end.text for end in page_checks.line_ends(page) if end.words] == []
+    assert "arrow" not in {glyph.kind for glyph in page.placed.grid.glyphs}
 
 
 def test_an_as_name_cites_one_arrow_when_its_point_goes_on_to_a_third_sheet() -> None:

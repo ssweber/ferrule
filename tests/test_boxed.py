@@ -334,7 +334,7 @@ with Sheet("S"):
 T1.pin("H1", A).pin("H2", B)
 """,
         [["T1-H1", "T1-H2"]],
-        [["H1 CB1-2 / 1 H2 CB1-4 / 2 X1 120-H X2 PE / 120-N T1"]],
+        [["H1 CB1-2 / 1 H2 CB1-4 / 2 X1 120-H X2 PE T1"]],
     ),
     "a lamp on a grounded transformer": (
         f'{THREE}    {LT1}\n    R3 = ControlRelay("R3").spare("contact")\n'
@@ -389,7 +389,7 @@ T1.pin("H1", A).pin("H2", B)
         [["BN 3 BU N BK LS2-14 / 1 PX2"]],
     ),
     # Issue 229: a row draws PS1, and neither a page nor a finding had the wire from PE to PS1:-.
-    "a grounded supply in a row": (GROUNDED, [[]], [["L L1 N N + 1 - PE / 3 PE PS1"]]),
+    "a grounded supply in a row": (GROUNDED, [[]], [["L L1 N N + 1 - PE PE PS1"]]),
     # Issue 229: both marks looked the same.
     "devices on two earth rails": (
         THREE.replace("P, N =", 'IE = Rail.earth("IE")\nP, N =')

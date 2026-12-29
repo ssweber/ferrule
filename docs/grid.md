@@ -26,7 +26,7 @@ print(dump(page.placed.grid))
 
 | Step | Function | Returns |
 | --- | --- | --- |
-| box | `grid.boxed.boxed(built)` | the build with a figure for each wired device that no row draws, and a block for each arrow to it. It also has a block for each arrow at a pin that a text of another sheet stands for. The next steps read this build |
+| box | `grid.boxed.boxed(built)` | the build with a figure for each wired device that no row draws, and a block for each arrow to it. It also has a block for each arrow at a pin that a text of another sheet stands for. The next steps read this build. A cut can part a pin from a text of the same sheet that stands for it. `package()` then composes the sheet again, with an arrow at that pin (`grid.boxed.with_crossed()`) |
 | join | `grid.joined.rows_joined(built, number, apart)` | the build with one row for the rows of a sheet that end at one place, such as two contactors at one motor. With `apart=True` they stay rows, and each later one ends at the first terminals or cores after which an earlier row names the same places. Compose and the check read this build |
 | compose | `grid.compose.grid(built, sheet)` | a `Grid` of the whole sheet: cells on tracks and columns |
 | check | `grid.nets.check(grid, built, sheet)`, `check_pages(pages, built, sheet)` | faults, such as a short, a wire that is not drawn, a loose side or a false line |

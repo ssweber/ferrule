@@ -51,7 +51,7 @@ import math
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
-from itertools import combinations, pairwise
+from itertools import chain, combinations, pairwise
 
 from oracle import EPS, DrawnPin, Place, drawn_figures
 
@@ -64,6 +64,7 @@ from ferrule.built import (
     BuiltPower,
     BuiltProject,
     BuiltRow,
+    part_refs,
     point_refs,
     row_pins,
     source_pins,
@@ -206,23 +207,25 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
       pin's terminal on the figure of its own page, or else on the first figure
       that draws it. The terminal prints a zone. `figure_faults()` checks the
       zone.
-    - A pin that a row draws, and only on another sheet, such as "LS1 14 / 2".
+    - A pin that a row draws, and only on another page, such as "LS1 14 / 2".
       The text cites one arrow. That is an arrow on the sheet that draws the pin,
       at the point of the pin. A pin on the point of a rail is left out, because
       every page names the rail. An output of a transformer counts there too.
-    - The `as` name of a row of another sheet. The text cites the arrow with
+    - The `as` name of a row of another page. The text cites the arrow with
       that name on the sheet of the row.
 
-    An arrow where a line leaves its sheet cites exactly the texts that cite it,
-    and at least one. No text cites anything else. So no text cites its own line.
+    An arrow where a line leaves its page cites exactly the texts that cite it,
+    and at least one. A text on the page of the arrow cites it only when no text
+    on another page does. No text cites anything else. So no text cites its own line.
     A wire to a pin on a figure has one arrow at most.
-    A name of a rail alone, such as "N1", stands for no one place. A name that
-    stands for a place on another page of its own sheet prints no reference, and
-    this function doesn't report it.
+    A name of a rail alone, such as "N1", stands for no one place.
     """
     figured: dict[PinId, dict[str, str]] = {}
     zones: set[PinId] = set()
     drawn: dict[NodeId, set[int]] = {}
+    # The pages that draw each pin, and those with the end of the row of each `as` name.
+    pages_of: dict[NodeId, set[str]] = {}
+    homes_on: dict[tuple[int, str], set[str]] = {}
     ends: list[tuple[Page, LineEnd]] = []
     # How many arrows of the pages give each pin.
     arrows_to: Counter[PinId] = Counter()
@@ -241,11 +244,22 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
             if glyph.kind in ("part", "end"):
                 for pin in ports(grid, glyph):
                     drawn.setdefault(pin, set()).add(page.number)
+            # A row can end at a terminal, so a terminal shows where its `as` name is too.
+            if glyph.kind in ("part", "end", "terminal"):
+                for pin in ports(grid, glyph):
+                    pages_of.setdefault(pin, set()).add(page.label)
         for end in line_ends(page):
             glyph = None if end.glyph is None else grid.glyphs[end.glyph]
             cells = [] if glyph is None else [grid.cells[at] for at in cells_of(glyph)]
             if glyph is not None and glyph.kind == "arrow":
                 arrows_to.update(end.pins)
+            if (
+                glyph is not None
+                and glyph.kind in ("arrow", "point")
+                and any(cell.sides for cell in cells)
+                and all({*cell.sides} <= {"W", "N"} for cell in cells)
+            ):
+                homes_on.setdefault((page.number, end.text), set()).add(page.label)
             if (
                 glyph is not None
                 and glyph.kind == "arrow"
@@ -260,6 +274,8 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
     outputs = source_pins(built)
     points_of = {PinId(d.tag, name): p for d in built.devices for name, p in d.points.items()}
     homes: dict[BuiltPointRef, int] = {}
+    # The pins at the end of the row of each `as` name.
+    last: dict[BuiltPointRef, list[NodeId]] = {}
     users: dict[tuple[int, str], set[BuiltPointRef]] = {}
     for sheet in built.sheets:
         for item in _items(sheet.blocks):
@@ -267,6 +283,9 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
                 continue
             if isinstance(item, BuiltRow):
                 homes |= dict.fromkeys(item.points, sheet.number)
+                pins = [at for x in item.items for ref in part_refs(x) for at in chain(*ref.pins)]
+                for name in item.points:
+                    last[name] = [at.pin for at in pins if at.point in name.points]
             heads = item.items if isinstance(item, BuiltRow) else (*item.sources, item.ret)
             for name in (x for head in heads if head is not None for x in point_refs(head)):
                 users.setdefault((sheet.number, name.name or ""), set()).add(name)
@@ -306,11 +325,11 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
         due: list[tuple[set[int], NodeId | None, str | None]] = [
             (drawn[pin], points_of.get(pin), None)
             for pin in end.pins
-            if pin not in figured and pin in drawn and page.number not in drawn[pin]
+            if pin not in figured and pin in drawn and page.label not in pages_of[pin]
             if pin in outputs or points_of.get(pin) not in rails
         ]
         name = end.text.partition(" / ")[0]
-        if glyph is not None and glyph.kind in ("rail", "arrow"):
+        if glyph is not None and glyph.kind in ("rail", "arrow", "point"):
             points = {
                 port.point for at in cells_of(glyph) for port in page.placed.grid.cells[at].ports
             }
@@ -318,7 +337,16 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
             for number in (numbers.get(point) for point in points):
                 name = name.removesuffix(f" {number}")
             names = users.get((page.number, name), set())
-            if names and all(homes.get(each, page.number) != page.number for each in names):
+            # A row that goes on past its name may print it nowhere at its end. Then the pins at
+            # the end of the row show where it is.
+            on_page = homes_on.get((page.number, name)) or set().union(
+                *(pages_of.get(pin, ()) for each in names for pin in last.get(each, ()))
+            )
+            homed = {homes[each] for each in names if each in homes}
+            # An error in the header of a row can leave its name on the rails, at no pin.
+            pinned = any(last.get(each) for each in names) or not points <= rails
+            away = page.number not in homed or (pinned and page.label not in on_page)
+            if names and away and all(each in homes for each in names):
                 refs_to = [each for each in names if points & set(each.points)]
                 # The name gives the place, so the pins that it lists give no other.
                 due = [({homes[each]}, each.points[0], name) for each in refs_to]
@@ -340,6 +368,14 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
             for word, other, arrow in back or to:
                 right.add(word)
                 citing.setdefault((other.label, arrow.glyph), set()).add(here)
+        for word in end.words if not due else ():
+            own = f"({page.label}-"
+            for other, arrow, _ in arrows.get(word, ()):
+                if other is page and all(each.startswith(own) for each in arrow.words):
+                    right.add(word)
+                    citing.setdefault((page.label, arrow.glyph), set()).add(
+                        xref.cite(end.at, style)
+                    )
         # A symbol can also cite its figure, or the part that moves it, as any other part does.
         if not symbol and (extra := [word for word in end.words if word not in right]):
             found.append(f"extra: {what} reads {' '.join(extra)}, which it does not stand for")
@@ -568,7 +604,9 @@ def _missing_references(built: BuiltProject, pages: Package) -> list[str]:
             cells = [grid.cells[at] for at in cells_of(glyph)]
             named_by = [str(name) for cell in cells for port in cell.ports for name in port.names]
             count = 1 + any(name in places for name in named_by if glyph.kind == "arrow")
-            if len(entries) != count and any(f"{other} {name}" in arrows for name in _joins(own)):
+            # An arrow on the page itself is in plain view, so a name there doesn't cite it.
+            spots = [at for name in _joins(own) for at in arrows.get(f"{other} {name}", ())]
+            if len(entries) != count and any(at.sheet != page.label for at in spots):
                 found.append(
                     f"the arrow of {glyph.text} on page {page.label} prints "
                     f"{len(entries)} references, and the other side has an arrow"

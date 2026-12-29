@@ -14,7 +14,8 @@ the wires back on their screws. The steps:
    (meetings.py). Rows, and branches of an `Or`, that feeders.py refuses
    are left out too.
 2. Bonds. A connection between an earth rail and a Source part's pin, as
-   in `PWS1.pin("-", PE)`, bonds that supply output to earth. So does the
+   in `PWS1.pin("-", PE)`, bonds that supply output to earth. So does a
+   `.pin()` on a ground terminal, as in `PWS1.pin("-", TB1.PE)`, and the
    last wire of a row that grounds a supply output or a neutral, as in
    `with power(X2), wire(TB2[22]): feed(PE)`, and of a row between two
    earth rails. A bond joins no points.
@@ -1347,7 +1348,8 @@ class _Resolver:
     def _wire_node(self, c: Connection) -> int:
         """Return the end of *c* whose point names the wire: the earth end of a bond.
 
-        A `.pin()` has its rail or its terminal first. Between two earth rails, that is the rail that the row ends on.
+        In the connection of a `.pin()`, `c.a` is the rail or the terminal. In a bond
+        between two earth rails, the named end is the rail that the row ends on.
         """
         if is_bond(self.col, c) and c.b in self.col.earth:
             return c.b

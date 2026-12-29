@@ -203,18 +203,20 @@ def off_sheets(
 
     *told* holds the tag of the device and the place of the `.pin()` for
     each earth `.pin()` that has an `earth-not-drawn` warning. The info
-    leaves out the wires of these to an earth rail. The place alone is not
-    enough, because one line of the file can declare several devices.
+    leaves out each wire of such a `.pin()` that is on the point of an earth
+    rail. The place alone is not enough, because one line of the file can
+    declare several devices.
     """
     if any(f.level == "error" for f in built.findings):
         return []
-    earths = {RailId(rail.name) for rail in built.rails if rail.earth}
+    earth = {rail.name for rail in built.rails if rail.earth}
+    earths = {point.id for point in built.points if any(r.name in earth for r in point.rails)}
     drawing = drawing_sheets(built)
     left = [
         wire
         for wire in built.wires
         if wire.id in undrawn and not drawing[wire.id]
-        if earths.isdisjoint((wire.start, wire.end))
+        if wire.point not in earths
         or told.isdisjoint((tag_of(end), Where(wire.file, wire.line)) for end in undrawn[wire.id])
     ]
     return [_info(built, left, "no sheet draws")] if left else []
@@ -456,15 +458,23 @@ def _wire(wire: BuiltWire) -> str:
     return f"the {wire.kind} from {wire.start} to {wire.end}"
 
 
-def row_hint(pin: PinId, rail: str) -> str:
+def row_hint(pin: PinId, rail: str, terminal: str | None = None) -> str:
     """Return the hint to write the ground wire from *pin* of a supply to *rail* as a row.
 
-    The hint gives no code, because the names that the file binds are not
+    *terminal* is the ground terminal that the `.pin()` names in place of
+    the rail. No row lands the wire there, so the hint says when to keep the
+    `.pin()`. The hint gives no code, because the names that the file binds are not
     known here. The tag and the name of the rail can differ from them.
     """
-    return (
+    row = (
         f"in place of the .pin(), write a row from pin {pin.pin} of {pin.tag} that ends with"
-        f" feed() on the rail {rail}. The wire list has the wire either way"
+        f" feed() on the rail {rail}. "
+    )
+    if terminal is None:
+        return row + "The wire list has the wire either way"
+    return row + (
+        f"The wire list then has it at {rail} and not at {terminal}. If the wire lands on"
+        f" {terminal}, keep the .pin()"
     )
 
 

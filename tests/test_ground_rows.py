@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from itertools import pairwise
+from itertools import pairwise, permutations
 from pathlib import Path
 
 import pytest
@@ -781,6 +781,60 @@ def test_a_pin_on_a_ground_terminal_bonds_a_supply(
     wires = [w for w in built.wires if any(pin.fullmatch(str(end)) for end in (w.start, w.end))]
     grounds = [w for w in wires if re.match("(B1|X1):", f"{w.start}")]
     assert [str(w.point) for w in grounds] == ["PE"]
+
+
+TWO_SUPPLIES = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+PE = Rail.earth("PE")
+with Location("Panel"):
+    TB1 = Strip("TB1", PE=Bank(6))
+    PWS1, PWS2 = (
+        PowerSupply(f"PWS{n}", volts_in="480vac", volts_out="24vdc", phases=3) for n in (1, 2)
+    )
+    LT1, LT2 = (PilotLight(f"LT{n}", volts="24vdc") for n in (1, 2))
+for p in (PWS1, PWS2):
+    p.pin("-", TO).pin(Earth, TB1.PE)
+with Sheet("S", show=[TB1]):
+    with power(L1, L2, L3): load(PWS1); load(PWS2)
+    with power(PWS1["+"], ret=PWS1["-"]): load(LT1)
+    with power(PWS2["+"], ret=PWS2["-"]): load(LT2)
+    with power(PE): feed(TB1.PE)
+"""
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+def test_the_figure_of_a_bonded_supply_prints_the_number_of_the_ground_wire(
+    tmp_path: Path, style: Style
+) -> None:
+    """The text at a terminal has the number that the wire list gives the wire to it.
+
+    It had the number of the supply's minus, so one ground bank seemed to carry two wire numbers.
+    """
+    built = build(tmp_path, TWO_SUPPLIES.replace("TO", "TB1.PE"))
+    assert reported(built) == []
+    numbers = {point.id: point.name for point in built.points}
+    wires = {
+        str(pin): f"{str(at).replace(':', '-')} / {numbers[wire.point]}"
+        for wire in built.wires
+        for pin, at in permutations((wire.start, wire.end))
+        if str(pin) in ("PWS1:-", "PWS2:-") and str(at).startswith("TB1:") and wire.point
+    }
+    assert {text.partition(" / ")[2] for text in wires.values()} == {"PE"}
+    for tag in ("PWS1", "PWS2"):
+        (texts,) = _figure_texts(built, tag, style)
+        assert texts[texts.index("-") + 1] == wires[f"{tag}:-"]
+    # A rail is the end and the number of its wire.
+    built = build(tmp_path, TWO_SUPPLIES.replace("TO", "PE"))
+    (texts,) = _figure_texts(built, "PWS1", style)
+    assert texts[texts.index("-") + 1] == "PE"
+
+
+def _figure_texts(built: BuiltProject, tag: str, style: Style) -> list[list[str]]:
+    """Return the texts of each figure of the device *tag*."""
+    figures = [figure for page in package(built, style).pages for figure in page.figures]
+    return [[each.text for each in figure.texts] for figure in figures if figure.device == tag]
 
 
 def test_a_pin_and_a_row_that_ground_one_output_are_one_bond(tmp_path: Path) -> None:

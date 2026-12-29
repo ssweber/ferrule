@@ -28,6 +28,7 @@ from ferrule.grid.place import past, place, size
 from ferrule.grid.placed import Placed
 from ferrule.grid.refs import Room, entries
 from ferrule.grid.symbol import outputs, prints, spreads, stubs
+from ferrule.grid.uses import Crossed
 from ferrule.scene import Scene
 from ferrule.style import PAPERS, STYLE, Style
 
@@ -37,6 +38,7 @@ def composed(
     sheet: BuiltSheet,
     style: Style = STYLE,
     apart: bool = False,
+    crossed: Crossed = frozenset(),
 ) -> Grid:
     """Return the grid of *sheet* that the placement of *style* takes.
 
@@ -50,6 +52,8 @@ def composed(
     `Style.draw_spares` says whether the spare conductors are drawn. A
     style with a foot rail (`Style.foot`) draws one return rail for a block.
     *apart* keeps the rows that end at one place apart (`ferrule.grid.joined`).
+    *crossed* holds the pins and the `as` names that a text on another page
+    of the sheet stands for (`Grid.crossed`).
     """
     return grid(
         built,
@@ -61,6 +65,7 @@ def composed(
         lambda name: prints(name, style),
         apart,
         lambda name: outputs(name, style),
+        crossed,
     )
 
 
