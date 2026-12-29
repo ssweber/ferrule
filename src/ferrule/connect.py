@@ -1849,8 +1849,10 @@ class _Collector:
                 rest = f"the row brings {_count(given, 'line')}"
                 label = f"takes {what}, because .spare() names the others, and {rest}"
             if given <= len(every) > 1 and not contacts:
+                # A load at the end of a row from one line needs a return. A feed() needs none.
+                ret = " and write the other side in ret=" if takes == 1 and not ends_row else ""
                 hint = (
-                    f"start the row from {lines}, or make .spare() name both pins "
+                    f"start the row from {lines}{ret}, or make .spare() name both pins "
                     "of each pole that the row does not use, and no other pole"
                 )
         self._report("line-count", site(el.where, label), hint=hint)
