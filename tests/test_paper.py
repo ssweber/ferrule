@@ -57,15 +57,22 @@ TALLER = WIDER.replace("wider", "taller")
 FEWER = f"move some of the rows, or of the devices in `show=`, to another sheet, or {WIDER}"
 
 
-def no_room(name: str, way: str, size: str, layout: Layout) -> bool:
-    """Say whether a sheet of the drawing *name* gets a page for each row there, with an error for the row.
+def no_room(name: str, way: str, size: str, layout: Layout) -> list[str]:
+    """Return the pages of the drawing *name* with a row that has no room between the left edge and the figures.
 
-    A page of sheet 4, one of sheet 5 and one of sheet 7 of Tumbler hold one
-    row each, between the figures of the page and the edge. The row ends in a
-    name with a reference on either side of its line. Letter paper is 17
-    points wider than A4, and it has room for both.
+    Each of them gets an error. Letter paper is 17 points wider than A4.
     """
-    return (name, size, layout) == ("tumbler", "A4", "portrait") and way in UPRIGHT
+    if name != "tumbler" or layout != "portrait" or way not in UPRIGHT:
+        return []
+    return {"A4": ["4.3", "5.2", "7"], "letter": ["4.3"]}.get(size, [])
+
+
+def long_title(name: str, size: str, layout: Layout) -> list[str]:
+    """Return the pages of the drawing *name* with a title that is wider than its cell.
+
+    That is "DC & TB Blocks (continued)" on portrait A4.
+    """
+    return ["3.1"] if (name, size, layout) == ("tumbler", "A4", "portrait") else []
 
 
 def on(style: Style, size: str, layout: Layout) -> Style:
@@ -118,8 +125,9 @@ def test_a_page_has_the_size_of_its_paper(size: str, layout: Layout) -> None:
 def test_a_drawing_draws_on_each_paper(name: str, way: str, size: str, layout: Layout) -> None:
     """Each wire is drawn, and each text stands inside the paper, clear of the others.
 
-    Only a drawing of `no_room()` has an error. The texts of that sheet may
-    stand on others, with a warning for each.
+    Only the pages of `no_room()` have an error, and only those of
+    `long_title()` a `title-crowded` warning. The texts of a sheet with an
+    error may stand on others, with a warning for each.
     """
     built, style = built_of(name), on(WAYS[way], size, layout)
     found = package(built, style)
@@ -128,12 +136,16 @@ def test_a_drawing_draws_on_each_paper(name: str, way: str, size: str, layout: L
             grids = [page.placed.grid for page in found.pages if page.number == sheet.number]
             assert check_pages(grids, built, sheet) == []
     assert package_faults(built, found, style) == []
-    assert not {f.code for f in found.findings} & {"title-crowded", "page-mismatch"}
+    assert "page-mismatch" not in {f.code for f in found.findings}
+    titles = [f.problem for f in found.findings if f.code == "title-crowded"]
+    pages = [re.findall(r"on page (\S+),", each)[0] for each in titles]
+    assert pages == long_title(name, size, layout)
     errors = [f for f in found.findings if f.level == "error"]
-    assert bool(errors) == no_room(name, way, size, layout), errors
     for error in errors:
         assert (error.code, error.hint) == ("row-not-drawn", WIDER)
-    failed = {int(re.findall(r"fits on sheet (\d+)", error.problem)[0]) for error in errors}
+    pages = [re.findall(r"fits on sheet ([\d.]+)\. ", f.problem)[0] for f in errors]
+    assert pages == no_room(name, way, size, layout), errors
+    failed = {int(page.split(".")[0]) for page in pages}
     for each in found.findings:
         if each.code == "page-crowded":
             assert int(re.findall(r"on page (\d+)", each.problem)[0]) in failed, each.problem
