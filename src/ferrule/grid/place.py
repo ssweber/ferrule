@@ -2273,9 +2273,13 @@ class _Placer:
                 box = symbols.ink([shape], self.st)
                 _, _, c0, c1 = self.flow.spans(box)
                 lines = [i for i, y in enumerate(ys) if c0 <= y <= c1]
-                if self.syms[index].names == "card" and isinstance(shape, Polyline):
+                names = self.syms[index].names
+                if (names == "card" and isinstance(shape, Polyline)) or (
+                    names == "cable" and shape.role != "symbol"
+                ):
                     # The edge of a card is open at each terminal, so its outline is in pieces.
-                    # Together they are one shape over all the lines.
+                    # The sides and the corners of a capsule are pieces too. Together the pieces
+                    # are one shape over all the lines.
                     lines = [0, end]
                 boxes.append((box, min(lines, default=0), max(lines, default=end), "shape"))
             if sized:

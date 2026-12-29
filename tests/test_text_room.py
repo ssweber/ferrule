@@ -26,7 +26,7 @@ from ferrule.built import BuiltProject
 from ferrule.drawing import FONTS
 from ferrule.flow import UPRIGHT
 from ferrule.grid import refs, sheet
-from ferrule.grid.cells import Grid
+from ferrule.grid.cells import CAPSULES, Grid
 from ferrule.grid.layers import AtBox, AtComment, AtLead, AtSlot, AtWire, Entry, layers
 from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, package
@@ -57,15 +57,19 @@ def kind_of(entry: Entry) -> Font | None:
 def longer(kind: Font) -> Change:
     """Return the change that adds letters to each text of kind *kind*, some of them under the baseline.
 
-    The markings of a cable with spare cores keep their words, because the
+    The markings of the cores of a cable keep their words, because the
     symbol of the cable measures them before the page has any text.
     """
 
     def words(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
         out: list[Entry] = []
         for entry in layers(grid, built, style):
-            spare = isinstance(entry.at, AtSlot) and grid.glyphs[entry.at.glyph].spares
-            if entry.text and not spare and kind_of(entry) == kind:
+            core = (
+                isinstance(entry.at, AtSlot)
+                and entry.at.name == "pin"
+                and grid.glyphs[entry.at.glyph].symbol in CAPSULES
+            )
+            if entry.text and not core and kind_of(entry) == kind:
                 more = " longer words" if entry.wrap else "-LONGER,gy"
                 entry = replace(entry, text=entry.text + more)
             out.append(entry)

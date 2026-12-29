@@ -1511,12 +1511,17 @@ def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
     The pins of one cable have one pitch on all the pages of the sheet,
     so the lines of two pages side by side stand equally far apart. Each
     text of one line keeps `Style.line_clear` from what stands next to
-    it at the other line: a text, a module terminal, the slash of a core
+    it at the other line: a text, a module terminal, other ink of one core
     in a capsule, or the line itself. One grid unit less would break that
     somewhere on the pages, so the pins take no more room than their texts
     need. The lines of an upright page stand side by side, so the check
     counts across the lines. It does not read a shape over several lines,
     such as the outline of a capsule.
+
+    The pitch is set before the cut, when the name at the start of a line
+    has no reference yet. A reference later moves the name away from the name
+    at the next line. So the check for too much room reads two such names as
+    names that stand beside each other.
     """
     out: list[str] = []
     # The pitches of each cable on a sheet, and the least gap between the texts of two pins.
@@ -1539,6 +1544,18 @@ def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
             boxes = [put.flow.spans(fonts.box(text, st)) for text in each.texts]
             texts.setdefault(glyph.track + line, []).extend(boxes)
         ink = {track: list(boxes) for track, boxes in texts.items()}
+        # Where the name at the start of each line starts and ends across the lines.
+        names: dict[tuple[int, int], tuple[float, float]] = {}
+        for each in put.puts:
+            at = put.entries[each.entry].at
+            if isinstance(at, AtSlot) and put.entries[each.entry].layer != "references":
+                glyph = grid.glyphs[at.glyph]
+                if glyph.kind in NAME_KINDS and glyph.lines == 1 and not glyph.across:
+                    boxes = [put.flow.spans(fonts.box(text, st)) for text in each.texts]
+                    names[glyph.track, glyph.column] = (
+                        min(b[2] for b in boxes),
+                        max(b[3] for b in boxes),
+                    )
         for index, glyph in enumerate(grid.glyphs):
             if glyph.kind in NAME_KINDS or glyph.across:
                 continue
@@ -1572,7 +1589,12 @@ def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
                 if not found:
                     continue
                 least = min(found)
-                gaps.setdefault((run.tag, run.sheet), []).append(least)
+                beside = [
+                    names[b, column][0] - end
+                    for (track, column), (_, end) in names.items()
+                    if track == a and (b, column) in names
+                ]
+                gaps.setdefault((run.tag, run.sheet), []).append(min([least, *beside]))
                 if least < st.line_clear - EPS:
                     out.append(
                         f"the free pins on tracks {a} and {b} of page {page.label} stand too "

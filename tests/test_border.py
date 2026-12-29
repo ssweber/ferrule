@@ -293,8 +293,9 @@ def test_the_border_numbers_the_lines_that_references_name(built: dict[str, Buil
         # The zones print on all four edges.
         assert {t.text for t in texts if t.x != column} >= {"A", "K", "1", "14"}
         if page.tables:
-            # The page has only tables of strips, and no reference names a line of it.
-            assert (page.label, named, numbers) == ("3.1", set(), set())
+            # The page has only tables of strips or cables, and no reference names a line of it.
+            assert page.label in ("3.1", "9")
+            assert (named, numbers) == (set(), set())
             continue
         # Every fifth line prints too, unless a line beside it prints its number.
         counted = {

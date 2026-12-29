@@ -66,8 +66,8 @@ Names = Literal["outside", "inside", "card", "marking", "cable"]
 - "marking": the symbol is a terminal. It prints its strip and its screw,
   and no pin name.
 - "cable": the symbol is the capsule of a cable. It prints the marking of
-  each core, such as its color, by the core's slash, and "spare" at the end
-  of a spare.
+  each core, such as its color, in the middle of the capsule, and "spare" at
+  the end of a spare.
 """
 
 FONTS: dict[SlotName, Font] = {
@@ -276,6 +276,10 @@ class Drawing:
     line that it feeds. So a card can have fewer terminals than `pins`. The
     tuple is empty for any other symbol.
 
+    `cores` holds what each core in the capsule of a cable prints, such as
+    ("1", "BK") (`ferrule.built.BuiltCable.printed`). It is empty for any
+    other symbol.
+
     The function that draws a symbol draws it with its lines running to
     the right, and `turned()` returns it on the page. A text among the
     shapes, such as the "M" of a motor, has the anchor "middle".
@@ -289,6 +293,7 @@ class Drawing:
     leads: Mapping[StubName, Line] = field(default_factory=dict)
     stops: tuple[tuple[float, float], ...] = ()
     terminals: Terminals = ()
+    cores: tuple[tuple[str, ...], ...] = ()
 
     def __post_init__(self) -> None:
         for pin in self.pins:
@@ -357,6 +362,7 @@ def turned(drawing: Drawing, style: Style) -> Drawing:
         {name: line(lead) for name, lead in drawing.leads.items()},
         points(*drawing.stops),
         drawing.terminals,
+        drawing.cores,
     )
 
 
@@ -372,11 +378,6 @@ def stub_end(pin: Pin, style: Style) -> tuple[float, float]:
     """Return where the stub that leaves *pin* ends: `Style.earth_stub` from the pin, away from the symbol."""
     dx, dy = pin.step
     return pin.x + dx * style.earth_stub, pin.y + dy * style.earth_stub
-
-
-def core_slash(width: float, style: Style) -> float:
-    """Return how far along a cable's capsule of *width* the slash of each core stands: `slash_offset` past the middle."""
-    return width / 2 + style.sizes.slash_offset
 
 
 def slash(x: float, y: float, dx: float, dy: float) -> Line:

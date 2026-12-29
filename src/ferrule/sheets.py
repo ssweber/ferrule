@@ -39,13 +39,14 @@ from ferrule.built import (
     BuiltStripTerminal,
     BuiltTerminalPart,
     BuiltWindow,
+    RowWay,
     cutting,
     place_order,
 )
 from ferrule.cords import Mounted, land
 from ferrule.declare import Location, Rail
 from ferrule.grammar import And, Or, elements
-from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
+from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 from ferrule.parts import Terminal
 from ferrule.project import (
     Element,
@@ -65,7 +66,7 @@ from ferrule.strips import Seat, TerminalPart
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ferrule.collected import Connection, Place
+    from ferrule.collected import Connection, Kind, Place
     from ferrule.declare import Cable
     from ferrule.model import Model, ModelWire
     from ferrule.project import DeviceRec, SheetBlock
@@ -661,6 +662,36 @@ def askers(model: Model) -> list[Connection]:
     return [first.get(index, wire.connection) for index, wire in enumerate(model.wires)]
 
 
+_WAYS: dict[Kind, tuple[RowWay, RowWay]] = {
+    "row": ("leaves", "lands"),
+    "ret": ("leaves", "lands"),
+    "or": ("leaves", "leaves"),
+}
+"""How a row draws the connection of each kind at its `a` and its `b`. No row draws the other kinds."""
+
+
+def row_ways(model: Model) -> list[tuple[RowWay | None, RowWay | None]]:
+    """Return how the rows draw each wire of *model* at the cores that it ends on (`BuiltWire.ways`).
+
+    The list is in the order of `model.wires`.
+    """
+    found: list[dict[int, set[RowWay]]] = [defaultdict(set) for _ in model.wires]
+    for c, index in model.wire_of:
+        # The contacts in a `.pin()` are connections of a row's kind, on no sheet.
+        if c.sheet is not None and c.kind in _WAYS:
+            for node, way in zip((c.a, c.b), _WAYS[c.kind], strict=True):
+                if isinstance(model.id(node), CoreId):
+                    found[index][node].add(way)
+
+    def one(ways: set[RowWay]) -> RowWay | None:
+        return next(iter(ways)) if len(ways) == 1 else None
+
+    return [
+        (one(ways[wire.connection.a]), one(ways[wire.connection.b]))
+        for wire, ways in zip(model.wires, found, strict=True)
+    ]
+
+
 def wire_ids(model: Model) -> list[WireId]:
     """Return the id of each wire of *model*, in the order of `model.wires`.
 
@@ -714,12 +745,14 @@ def built_cables(cables: list[Cable]) -> list[BuiltCable]:
     for cable in cables:
         ends = cable.ends
         link = ends is not None and not isinstance(ends[0], Location)
+        places = (None, None) if ends is None else (_place(ends[0]), _place(ends[1]))
         out.append(
             BuiltCable(
                 tag=cable.tag,
                 description=cable.description,
                 link=link,
                 ends=None if ends is None else (_end(ends[0]), _end(ends[1])),
+                places=places,
                 cores=tuple(pin.text for pin in cable._rec.pins.values()),
                 shield=None if cable.shield is None else cable.shield.name,
                 file=cable.where.file,
@@ -728,9 +761,15 @@ def built_cables(cables: list[Cable]) -> list[BuiltCable]:
                 maker=type(cable).maker,
                 catalog=type(cable).catalog,
                 gauge=None if cable._rec.gauge is None else str(cable._rec.gauge),
+                colors={cable._rec.pins[key].text: c for key, c in cable._colors.items()},
             )
         )
     return out
+
+
+def _place(end: Location | Element) -> str | None:
+    """Return the name of the location of one end of a cable, or None for a port whose device has none."""
+    return end.name if isinstance(end, Location) else end.device.location_name
 
 
 def _end(end: Location | Element) -> str:

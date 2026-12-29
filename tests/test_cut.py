@@ -897,9 +897,9 @@ def test_each_sheet_of_tumbler_and_the_pump_cuts_to_small_pages_that_check_clean
 def tumbler_from_pws1() -> BuiltProject:
     """Return Tumbler with the rows of sheet 4 fed from PWS1, and not from the terminals of TB2.
 
-    Its rows are shorter, so each one fits on a small page.
+    No row has a core of a cable. Its rows are shorter, so each one fits on a small page.
     """
-    head, sheet, rest = TUMBLER.read_text(encoding="utf-8").partition('with Sheet("PLC"):')
+    head, sheet, rest = pages.tumbler_without_cores().partition('with Sheet("PLC"):')
     fed = head.replace('("V1", "V2"):        TB2.P', '("V1", "V2"):        DC_24V')
     rows = rest.replace("with power(TB2.P):", "with power(DC_24V):", 1)
     assert fed != head and rows != rest

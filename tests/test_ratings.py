@@ -707,7 +707,7 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
         "kind": "volts",
         "quantity": {"low": 24, "high": 24, "ac": False, "dc": True},
         "file": str(TUMBLER),
-        "line": 94,
+        "line": 98,
         "keyword": "volts_out",
         "part_class": None,
     }

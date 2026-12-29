@@ -35,7 +35,7 @@ print(dump(page.placed.grid))
 | layers | `grid.layers.layers(grid, built, style)` | the texts and the stubs of a page, each on an anchor |
 | place | `grid.place.place(grid, entries, style)` | a `Placed`: a place for each column, track and layer entry. The placement widens the gap between two close lines until `overlaps()` finds nothing on the page that a wider gap can part. The cut measures its pages with the same placement |
 | draw | `grid.draw.draw(placed, built)` | a `Scene` of the rows of a page |
-| page | `grid.page.package(built, style)`, `grid.page.draw(built, page)` | the pages, with the border, the figures, the tables of strips and the references |
+| page | `grid.page.package(built, style)`, `grid.page.draw(built, page)` | the pages, with the border, the figures, the tables of strips, the drawings of cables and the references |
 
 `ferrule.grid.cells` gives the model: a track, a column, the tokens of a cell, the link between two cells, and the one rule that joins them.
 

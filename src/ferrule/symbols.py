@@ -67,7 +67,7 @@ from dataclasses import dataclass, replace
 from functools import cache
 from itertools import pairwise
 from types import MappingProxyType
-from typing import Literal
+from typing import Literal, TypeAlias
 
 from ferrule import fonts
 from ferrule.drawing import (
@@ -81,7 +81,6 @@ from ferrule.drawing import (
     Stub,
     StubName,
     Terminals,
-    core_slash,
     finish,
     ink,
     line_pins,
@@ -96,7 +95,7 @@ from ferrule.drawing import (
     turned,
 )
 from ferrule.flow import WAY
-from ferrule.labels import labels_of, name_slots, over_line
+from ferrule.labels import CoreTexts, labels_of, name_slots
 from ferrule.scene import (
     Arc,
     Box,
@@ -107,7 +106,6 @@ from ferrule.scene import (
     Rect,
     Shape,
     Side,
-    Stroke,
     Text,
     inked,
 )
@@ -303,11 +301,15 @@ class Symbol:
 Draw = Callable[[int, bool, Style], Drawing]
 """A function that draws a symbol, from its number of lines, whether it is normally closed, and the style."""
 
-Spread = Callable[[Sequence[float], Style, Sequence[str]], Drawing]
+Cores: TypeAlias = Sequence[tuple[str, ...]]
+"""What each core in the capsule of a cable prints, such as ("1", "BK")."""
+
+Spread = Callable[[Sequence[float], Style, Cores, int], Drawing]
 """A function that draws a symbol over lines at the given ys, which may stand any distance apart.
 
-Its third argument holds the marking of each spare core of a cable, which
-stands on one of the last lines, in order. Every other symbol takes none.
+Its third argument holds what the core of a cable on each line prints, and the
+fourth is how many of the last lines are spare cores. Every other symbol takes
+none.
 """
 
 
@@ -433,7 +435,7 @@ def _without_leads(drawing: Drawing, terminals: Terminals, style: Style) -> Draw
 
     shapes = [shape for shape in drawing.shapes if not goes(shape)]
     found = finish(shapes, drawing.width, kept, style, drawing.names)
-    return replace(found, leads=drawing.leads)
+    return replace(found, leads=drawing.leads, cores=drawing.cores)
 
 
 @cache
@@ -442,7 +444,8 @@ def spread(
     ys: tuple[float, ...],
     style: Style,
     labels: LabelStyle = STYLE.labels,
-    spares: tuple[str, ...] = (),
+    cores: tuple[tuple[str, ...], ...] = (),
+    spares: int = 0,
     plugs: Plugs = (),
     terminals: Terminals | None = None,
 ) -> Symbol:
@@ -450,9 +453,9 @@ def spread(
 
     That is the box of a span, whose lines are rows of their own heights,
     or the capsule of a cable over its cores. *ys*
-    holds how far each line stands across the lines from the first. A cable
-    draws a spare core with each marking of *spares* on its last lines, one
-    on each. *plugs* puts a chevron at a pin for each molded plug that it
+    holds how far each line stands across the lines from the first. *cores*
+    holds what the core of a cable on each line prints, and its last *spares*
+    lines are spare cores. *plugs* puts a chevron at a pin for each molded plug that it
     goes through (`plugged()`), such as where an extension's plug meets a
     bulkhead's receptacle. *terminals* is as in `symbol()`. Raise
     `LookupError` when the entry of *name* in the set has no `Entry.spread`.
@@ -462,7 +465,7 @@ def spread(
     draw = entry(name, style.symbol_set).spread
     if draw is None:
         raise LookupError(f"the entry of {name!r} in the set has no spread, so it spans no rows")
-    return _symbol(draw(ys, style, spares), plugs, style, terminals)
+    return _symbol(draw(ys, style, cores, spares), plugs, style, terminals)
 
 
 @dataclass(frozen=True)
@@ -1034,7 +1037,7 @@ def _evenly(spread: Spread) -> Draw:
     """Return a symbol that *spread* draws over lines one line gap apart."""
 
     def draw(lines: int, nc: bool, style: Style) -> Drawing:
-        return spread(line_ys(lines, style), style, ())
+        return spread(line_ys(lines, style), style, (), 0)
 
     return draw
 
@@ -1045,8 +1048,8 @@ def _spread(body: Span, names: Names = "outside") -> Spread:
     It draws no spare core, so it takes none.
     """
 
-    def spread(ys: Sequence[float], style: Style, spares: Sequence[str]) -> Drawing:
-        assert not spares, "only a cable draws spare cores"
+    def spread(ys: Sequence[float], style: Style, cores: Cores, spares: int) -> Drawing:
+        assert not cores and not spares, "only a cable draws cores"
         w = snap(style.sizes.width, style)
         shapes = body(list(ys), w, style)
         return finish(shapes, w, line_pins(ys, w), style, names)
@@ -1911,76 +1914,79 @@ def _upended(pole: Pole) -> Draw:
 # ── Cables ─────────────────────────────────────────────────────────────
 
 
-def _capsule_x(style: Style) -> tuple[float, float, float]:
-    """Return the width of a cable's capsule, and where its middle and each core's slash stand, along the row.
-
-    The capsule stands in the middle of the width, so that the tag over it
-    and the references under it are centered as on every symbol. Each
-    slash stands `slash_offset` past the middle.
-    """
-    k = style.sizes
-    w = snap(2 * (k.slash_offset + k.core_slash_half), style)
-    return w, w / 2, core_slash(w, style)
-
-
-def _core_slash(x: float, y: float, k: SymbolSizes) -> Line:
-    """Return the slash of a core, with its middle at (x, y)."""
-    return slash(x, y, k.core_slash_half, k.core_slash_rise)
-
-
 def _core(y: float, w: float, style: Style) -> list[Shape]:
     """Return a core drawn alone: the line through, with a slash in the middle."""
-    return [Line(0, y, w, y), _core_slash(w / 2, y, style.sizes)]
+    k = style.sizes
+    return [Line(0, y, w, y), slash(w / 2, y, k.core_slash_half, k.core_slash_rise)]
 
 
-def _capsule(cx: float, first: float, last: float, dashed: bool, k: SymbolSizes) -> list[Shape]:
-    """Return a capsule with its middle at x = *cx*, from `capsule_reach` over *first* to as far under *last*.
+def capsule(
+    cx: float, ys: Sequence[float], cores: CoreTexts, dashed: bool, style: Style, start: int = 0
+) -> list[Shape]:
+    """Return the capsule around the texts of *cores*, with its middle at x = *cx*.
 
-    A dashed capsule is a shielded cable. It draws in the role "link", and a
-    solid one in the role "detail". A core keeps the role of a symbol, because
-    the line of its wire runs through it.
+    *ys* holds the line of each core in it, from core *start* on. There is
+    `capsule_room` between the capsule and the texts, and between the
+    capsule and an outer line that has no text on that side. The corners
+    are round. They meet at the ends of a small capsule, which then is an
+    oval. A dashed capsule is a shielded cable. It draws in the role
+    "link", and a solid one in the role "detail". A core keeps the role of
+    a symbol, because the line of its wire runs through it.
     """
-    half = k.capsule_half
-    role: Stroke = "link" if dashed else "detail"
-    top, bottom = first - k.capsule_reach + half, last + k.capsule_reach - half
-    return [
-        Line(cx - half, top, cx - half, bottom, role),
-        Line(cx + half, top, cx + half, bottom, role),
-        Arc(cx, top, half, 180, 360, role),
-        Arc(cx, bottom, half, 0, 180, role),
+    room, role = style.sizes.capsule_room, "link" if dashed else "detail"
+    left, right = cx - cores.half - room, cx + cores.half + room
+    top = min(y - before for y, before in zip(ys, cores.before[start:], strict=False)) - room
+    foot = max(y + after for y, after in zip(ys, cores.after[start:], strict=False)) + room
+    # A rounder corner would come nearer than `pin_gap` to the corner of a text. The curve cuts
+    # (1 - 1/sqrt(2)) of its radius off each side of a square corner.
+    most = max(0.0, room - style.pin_gap) / (1 - math.sqrt(0.5))
+    r = min(style.sizes.capsule_corner, (right - left) / 2, (foot - top) / 2, most)
+    a, b, c, d = left + r, right - r, top + r, foot - r
+    sides = [Line(left, c, left, d, role), Line(right, c, right, d, role)]
+    ends = [Line(a, top, b, top, role), Line(a, foot, b, foot, role)]
+    corners = [
+        Arc(a, c, r, 180, 270, role),
+        Arc(b, c, r, 270, 360, role),
+        Arc(b, d, r, 0, 90, role),
+        Arc(a, d, r, 90, 180, role),
     ]
+    straight = [each for each in (*sides, *ends) if each.x2 - each.x1 + each.y2 - each.y1 > 1e-6]
+    return [*straight, *corners]
+
+
+# What each core prints in a capsule whose drawing gives no text, as on the page of all symbols.
+_SOME_COLOR = ("BK",)
 
 
 def _cable(dashed: bool) -> Spread:
     """Return the capsule of a cable over its cores at any ys, dashed for a shielded cable.
 
-    Each core runs straight through, with a pin at each end, and has a
-    slash. The last lines are the spare cores, one for each marking of
-    the spares. A spare is a stub with a slash. It starts a capsule's
-    width before the capsule and ends at pin "spare", `spare_tail` past
-    its slash or past the widest marking of the spares, whichever is
-    further. So the marking over the stub ends before the stub does, and
-    "spare" stands past the end of the stub. The capsule reaches over every
-    line.
+    Each core runs straight through, with a pin at each end. The capsule
+    stands in the middle of the symbol, so that the tag over it and the
+    references under it are centered as on every symbol. It is as large as
+    the texts of the cores need, as `Labels.cores` places them, and it
+    reaches over every line.
+
+    The last lines are the spare cores. A spare is a stub that reaches
+    `spare_tail` past the capsule, and as far as the ends of the symbol. It
+    ends at pin "spare", and the word "spare" stands past it.
     """
 
-    def spread(ys: Sequence[float], style: Style, spares: Sequence[str]) -> Drawing:
-        k = style.sizes
-        w, cx, sx = _capsule_x(style)
-        cores = len(ys) - len(spares)
-        shapes: list[Shape] = []
-        for y in dict.fromkeys(ys[:cores]):
-            shapes += [Line(0, y, w, y), _core_slash(sx, y, k)]
-        pins = line_pins(ys[:cores], w)
-        wide = max((fonts.text_width(s, "pin", style) for s in spares), default=0.0)
-        start = cx - 2 * k.capsule_half
-        end = snap(max(sx + k.spare_tail, over_line(sx, 0, style)[0] + wide + style.pin_gap), style)
-        for line in range(cores, len(ys)):
+    def spread(ys: Sequence[float], style: Style, cores: Cores, spares: int) -> Drawing:
+        printed = tuple(cores) or (_SOME_COLOR,) * len(ys)
+        texts = labels_of(style).cores(printed, style)
+        half = texts.half + style.sizes.capsule_room
+        w = snap(max(style.sizes.capsule_width, 2 * half), style)
+        cx, wired = w / 2, len(ys) - spares
+        shapes: list[Shape] = [Line(0, y, w, y) for y in dict.fromkeys(ys[:wired])]
+        pins = line_pins(ys[:wired], w)
+        end = snap(max(w, cx + half + style.sizes.spare_tail), style)
+        for line in range(wired, len(ys)):
             y = ys[line]
-            shapes += [Line(start, y, end, y), _core_slash(sx, y, k)]
+            shapes.append(Line(w - end, y, end, y))
             pins.append(Pin("spare", line, end, y, (1, 0)))
-        shapes += _capsule(cx, ys[0], ys[-1], dashed, k)
-        return finish(shapes, w, pins, style, "cable")
+        shapes += capsule(cx, ys, texts, dashed, style)
+        return replace(finish(shapes, w, pins, style, "cable"), cores=printed)
 
     return spread
 
@@ -2647,10 +2653,10 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
             per_line=True,
         ),
         # A core of a cable that a sheet draws alone is a slash on its line. A run of cores
-        # is a capsule over them, with a slash on each, and a shielded cable's capsule is
+        # is a capsule over them with no slash, and a shielded cable's capsule is
         # dashed. The IEC set draws them so too.
         "core": Entry(
-            _poles(_core, link=False, width=lambda k: 2 * k.capsule_half, names="marking"),
+            _poles(_core, link=False, width=lambda k: 4 * k.core_slash_half, names="marking"),
             per_line=True,
         ),
         "cable": Entry(_evenly(_CABLE), per_line=False, spread=_CABLE),

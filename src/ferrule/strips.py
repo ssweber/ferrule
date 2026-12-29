@@ -1858,11 +1858,12 @@ class Strip(Places):
         if kind not in ("fuse", "disconnect"):
             return
         label = f"{lead}{rated.called} is a {kind} terminal, and the build treats it as a plain one"
+        device = "Fuse" if kind == "fuse" else "Disconnect"
         project.report(
             "strip-kind",
             site(at, label),
             hint=f"{kind} terminals are not built yet: draw the {kind} as a device, "
-            "such as Fuse(...), and land its wires on plain terminals",
+            f"such as {device}(...), and land its wires on plain terminals",
             level="warning",
         )
 

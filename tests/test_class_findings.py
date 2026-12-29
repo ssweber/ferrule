@@ -88,6 +88,8 @@ KINDS = 'write one of "plain", "fuse", "disconnect" or "ground", such as kind = 
 TEXT = "write it in quotes, such as"
 CORES = "is not a number of cores or a list of them"
 LIST_CORES = 'write how many cores the cable has, or list their markings: cores = ("BN", "BU")'
+CORE_COLORS = "is not a list of colors"
+LIST_COLORS = 'list one color for each core, such as colors = ["BK", "WH"]'
 PLAIN = "write it as a plain class attribute, such as"
 WHERE = "and write it where a strip uses the part"
 WRONG = {
@@ -112,6 +114,9 @@ WRONG = {
             "<object object> is not a marking",
             "write each marking as a number or a string",
         ),
+        'colors = "BK"': ("colors", f"'BK' {CORE_COLORS}", LIST_COLORS),
+        "colors = ()": ("colors", f"() {CORE_COLORS}", LIST_COLORS),
+        'colors = ["BK", 5]': ("colors", f"['BK', 5] {CORE_COLORS}", LIST_COLORS),
         'gauge = "17 AWG"': ("gauge", "'17 AWG' is not a wire size", AWG),
         "gauge = object()": ("gauge", "<object object> is not a wire size", AWG),
         'gauge: str = "18 AWG"': ("gauge", "the annotation makes gauge a keyword", PLAIN),

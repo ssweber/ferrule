@@ -103,7 +103,7 @@ def line_number_problems(scenes: Mapping[str, Scene], style: Style = STYLE) -> l
     reports a number that touches a tick or an edge of the column, and a
     shape that is not part of the border and that reaches into the column.
     A border with zones alone has no numbers, so it has no problems. A page
-    with a table of a strip can have no column. It then numbers no line.
+    with a table of a strip or the drawing of a cable can have no column. It then numbers no line.
     The check reports any other page that has no column.
     """
     if style.border == "zones":
@@ -129,7 +129,9 @@ def line_number_problems(scenes: Mapping[str, Scene], style: Style = STYLE) -> l
         borders = [i for i in scene.items if isinstance(i, Group) and i.classes == ("border",)]
         shapes = [s for g in borders for s in _flat(g.items)]
         edge = column_edge(scene, style)
-        tables = any(isinstance(i, Group) and i.classes == ("strip",) for i in scene.items)
+        tables = any(
+            isinstance(i, Group) and i.classes in (("strip",), ("cable",)) for i in scene.items
+        )
         if edge is None and not tables:
             found.append(f"sheet {page} has no column of line numbers")
         printed: set[int] = set()

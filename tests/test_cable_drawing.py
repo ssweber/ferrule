@@ -1,7 +1,7 @@
 """How a page draws a cable and a molded plug.
 
 The cores of a cable on rows that follow each other stand in one capsule,
-in one lane, with a slash and the marking of each core. The capsule prints
+in one lane, with the marking of each core inside it. The capsule prints
 the cable's tag over it, with the description under the tag. A cable split
 over rows that do not follow each other has a capsule for each run. A
 cable that a sheet draws once, with no spare, is a lone core. A shielded
@@ -21,6 +21,7 @@ cables, are in `tests/once.py` (`uncabled`, `span_faults`, `pieces`,
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from itertools import pairwise
@@ -38,6 +39,7 @@ from test_shapes import SHAPES, SHEETS, _record, check_grid, drawing
 from ways import STYLES, WAYS, reading
 
 import ferrule
+from ferrule import symbols
 from ferrule.built import BuiltPointRef, BuiltProject, BuiltRow
 from ferrule.fonts import text_box
 from ferrule.grid import layers
@@ -53,7 +55,7 @@ from ferrule.grid.placed import wires
 from ferrule.grid.sheet import composed
 from ferrule.grid.symbol import symbol
 from ferrule.ids import PinId, TerminalId
-from ferrule.scene import Box, Group, Line, Polyline, Scene, Shape, Text
+from ferrule.scene import Arc, Box, Group, Line, Polyline, Scene, Text
 from ferrule.style import Style
 
 W1 = 'W1 = Cable("W1", "4C 16 AWG", cores=["BK", "WH", "RD", "GN"], ends=(PANEL, FIELD))\n'
@@ -272,9 +274,9 @@ def test_a_shielded_cable_has_a_dashed_capsule_and_no_drain_that_no_row_states(
         (page,) = package(each).pages
         assert page.placed.grid.glyphs[index].device == "W2"
         links = [s for s in page.placed.glyphs[index].shapes if s.role == "link"]
-        # The dashed capsule: two upright sides and an arc at each end.
-        assert len(links) == (4 if dashed else 0)
-        assert all(not isinstance(s, Line) or s.x1 == s.x2 for s in links)
+        # The dashed capsule: four sides and four round corners.
+        assert Counter(type(s) for s in links) == ({Line: 4, Arc: 4} if dashed else {})
+        assert all(s.x1 == s.x2 or s.y1 == s.y2 for s in links if isinstance(s, Line))
 
 
 def test_a_drain_that_a_row_states_is_drawn_as_a_core(tmp_path: Path) -> None:
@@ -289,6 +291,46 @@ def test_a_drain_that_a_row_states_is_drawn_as_a_core(tmp_path: Path) -> None:
     first, drain = of(found, "W2")
     assert ([w for w, _ in first.pins], [w for w, _ in drain.pins]) == (["WH", "BK"], ["DRN"])
     assert (first.symbol, drain.symbol, drain.kind) == ("shielded_cable", "shielded_cable", "end")
+
+
+COLORED = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+PANEL, FIELD = Location("Panel"), Location("Field")
+with PANEL:
+    P, N = Rail.supply("P", neutral="N", volts="24vdc")
+    R1, R2, R3 = (ControlRelay(f"R{n}").spare("contact") for n in (1, 2, 3))
+with FIELD:
+    LS1, LS2, LS3 = LimitSwitch("LS1"), LimitSwitch("LS2"), LimitSwitch("LS3")
+W1 = Cable("W1", cores=3, colors=["BK", "WH", "RD"], ends=(PANEL, FIELD)).spare(3)
+W2 = Cable("W2", cores=1, colors=["BU"], ends=(PANEL, FIELD))
+with Sheet("S"), power(P, ret=N):
+    with wire(W1[1], LS1): load(R1)
+    with wire(W1[2], LS2): load(R2)
+    with wire(W2[1], LS3): load(R3)
+"""
+
+
+@pytest.mark.parametrize("preset", STYLES)
+def test_a_core_with_a_color_prints_both_and_only_a_core_with_no_oval_has_a_slash(
+    tmp_path: Path, preset: str
+) -> None:
+    """Sam: "Drop the slash inside ovals"."""
+    built = build_text(tmp_path, COLORED, "panel.py")[1]
+    found = package(built, STYLES[preset])
+    texts = printed(found)
+    # The last one is a core drawn alone, which prints its color too.
+    for text in ("1 BK", "2 WH", "3 RD", "1 BU"):
+        assert texts.count(text) == 1, texts
+    (page,) = found.pages
+    slashes = {
+        glyph.device: [
+            s for s in sym.shapes if isinstance(s, Line) and s.x1 != s.x2 and s.y1 != s.y2
+        ]
+        for glyph, sym in zip(page.placed.grid.glyphs, page.placed.glyphs, strict=True)
+        if glyph.device in ("W1", "W2")
+    }
+    assert {tag: len(lines) for tag, lines in slashes.items()} == {"W1": 0, "W2": 1}
 
 
 def test_a_spare_core_is_a_stub_that_ends_in_spare(tmp_path: Path) -> None:
@@ -746,7 +788,7 @@ def test_no_text_of_a_ziplink_stands_on_another_text(tmp_path: Path) -> None:
 # along its line, and the pin then takes the width of its PLC address, which is level. With level
 # lines, the iec preset prints the marking under the terminal, over the terminal of the next
 # line.
-PITCHES = {"us": 2, "iec": 4, "iec-level": 3, "iec, turned names": 3}
+PITCHES = {"us": 2, "iec": 3, "iec-level": 3, "iec, turned names": 3}
 PITCHED = {**STYLES, "iec, turned names": reading(STYLES["iec"], pin=True)}
 
 
@@ -806,7 +848,7 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
             patch.setattr(_Placer, "_fit_close", wrong)
             # The rounds of the placement would widen a pitch that is too small.
             patch.setattr(_Placer, "lacks", lambda *_: {})
-            # Markings so close also stand on the slash or the terminal of the next pin, and the
+            # Markings so close also stand on the line or the terminal of the next pin, and the
             # page says so. With level lines, the iec preset still leaves a little room there.
             crowded = [f for f in package(built, style).findings if f.code == "page-crowded"]
             assert bool(crowded) == (units < 0 and preset != "iec-level")
@@ -814,7 +856,7 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
             # With turned markings, one unit less is too close only where two pins that follow
             # each other both have an address, which is level.
             says(words, 1 if units > 0 else 9 if preset == "iec, turned names" else 18)
-    # The slash of each core, four times as large, reaches a text at the next line.
+    # A stroke across each core of the capsule, longer than the room, reaches the next marking.
     found = package(built, style)
     faults = page_checks.pitch_faults(built, replace(found, pages=tuple(map(slashed, found.pages))))
     assert faults
@@ -822,18 +864,21 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
 
 
 def slashed(page: Page) -> Page:
-    """Return *page* with each slash of a core four times as large, and everything else as it was."""
-
-    def larger(shape: Shape) -> Shape:
-        if not isinstance(shape, Line) or shape.x1 == shape.x2 or shape.y1 == shape.y2:
-            return shape
-        x, y = (shape.x1 + shape.x2) / 2, (shape.y1 + shape.y2) / 2
-        dx, dy = 2 * (shape.x2 - shape.x1), 2 * (shape.y2 - shape.y1)
-        return replace(shape, x1=x - dx, y1=y - dy, x2=x + dx, y2=y + dy)
-
+    """Return *page* with a stroke across each core in a capsule, which stops just before the next line."""
     put = page.placed
+    flow = put.flow
+
+    def crossed(sym: symbols.Symbol) -> symbols.Symbol:
+        pins = [pin for pin in sym.pins if pin.name == "in"]
+        lines = [flow.across(pin.x, pin.y) for pin in pins]
+        reach = min(b - a for a, b in pairwise(lines)) - 0.1
+        start, end, _, _ = flow.spans(sym.box)
+        middle = (start + end) / 2
+        ends = [(flow.xy(middle, y - reach), flow.xy(middle, y + reach)) for y in lines]
+        return replace(sym, shapes=(*sym.shapes, *(Line(*a, *b, "detail") for a, b in ends)))
+
     glyphs = tuple(
-        replace(sym, shapes=tuple(map(larger, sym.shapes))) if glyph.symbol == "cable" else sym
+        crossed(sym) if glyph.symbol == "cable" else sym
         for glyph, sym in zip(put.grid.glyphs, put.glyphs, strict=True)
     )
     return replace(page, placed=replace(put, glyphs=glyphs))

@@ -15,6 +15,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
+from ferrule.colors import color_of_marking
 from ferrule.findings import Finding, Frame, Where, count
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 
@@ -74,6 +75,10 @@ class BuiltPoint:
     supplies: tuple[str, ...] = ()
     volts: Voltage | None = None
     protection: tuple[str, ...] = ()
+
+
+RowWay: TypeAlias = Literal["lands", "leaves"]
+"""How a row draws a wire at a core of a cable: it lands on the core, or it goes on from there."""
 
 
 @dataclass(frozen=True)
@@ -167,6 +172,16 @@ class BuiltWire:
     A page can still draw such a wire at a free pin of a ZIPLink cable
     (`BuiltFreePin.alone`).
 
+    `ways` says how the rows draw the wire at its `start` and at its `end`, for
+    an end that is a core of a cable. In `power(P), wire(W1[1]): load(H1)`, the
+    row lands on W1:1 and then leaves it. So the wire from P has "lands" at
+    the core, and the wire to H1 has "leaves". The wire of a `ret=` leaves the
+    core that the `ret=` names. The join of an `Or` leaves each core that it
+    joins, because the row goes on from every branch. A `.pin()` is no row, so
+    a core has None on a wire that only a `.pin()` asks for. It has None too
+    when one row lands on it and another leaves it by the same wire. An end
+    that is no core always has None.
+
     `color` is the color of the wire, such as "ORG" or "WHT/BLU"
     (wire_colors.py), or None when the build can't tell it. `gauge` is the
     size that `gauge=` states for the wire, such as "14 AWG", and
@@ -212,6 +227,7 @@ class BuiltWire:
     drawn: tuple[NodeId, NodeId] | None = None
     id: WireId = field(kw_only=True)
     places: tuple[tuple[BuiltPlace, ...], tuple[BuiltPlace, ...]] = ((), ())
+    ways: tuple[RowWay | None, RowWay | None] = (None, None)
     color: str | None = None
     gauge: str | None = None
     wire_kind: str | None = None
@@ -766,19 +782,23 @@ class BuiltCable:
     for a cable between two locations, and True for a link between two
     ports. `ends` holds the names of the two locations, or the two ports
     written as `TAG.part`, such as `PLC1.ethernet`. It is None when `ends=`
-    names neither. A finding reports that. `cores` lists the markings of
+    names neither. A finding reports that. `places` holds the name of the location at each
+    end. That of a port is the location of its device, or None. `cores` lists the markings of
     the cores in order. A link has no cores. `shield` is the name of the
     location where the shield's drain is grounded, or None. It is None too
     when `shield=` is not one of the cable's locations. A finding reports
     that. `part`, `maker` and `catalog` are the part facts that the cable's
     class states, or None. `gauge` is the size that the class states for the
-    cores, such as "18 AWG", or None.
+    cores, such as "18 AWG", or None. `colors` maps the marking of a core to its
+    color, as the drawing or the class writes it. A core with no stated color
+    is not in it.
     """
 
     tag: str
     description: str | None
     link: bool
     ends: tuple[str, str] | None
+    places: tuple[str | None, str | None]
     cores: tuple[str, ...]
     shield: str | None
     file: str
@@ -787,6 +807,17 @@ class BuiltCable:
     maker: str | None = None
     catalog: str | None = None
     gauge: str | None = None
+    colors: Mapping[str, str] = field(default_factory=dict)
+
+    def printed(self, core: str) -> tuple[str, ...]:
+        """Return the words that a page prints at *core*: its marking, and then its color.
+
+        A core whose marking is its color, such as GNYE, prints it once.
+        """
+        color = self.colors.get(core)
+        if color is None or color_of_marking(core) is not None:
+            return (core,)
+        return core, color
 
 
 @dataclass(frozen=True)

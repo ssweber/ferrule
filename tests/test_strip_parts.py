@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib import import_module
 from pathlib import Path
 
 import pytest
@@ -329,6 +330,16 @@ def test_a_fuse_terminal_is_drawn_as_a_plain_one(tmp_path: Path) -> None:
         finding.frames[0].label == "ONE is a fuse terminal, and the build treats it as a plain one"
     )
     assert built.errors == []
+
+
+@pytest.mark.parametrize(("kind", "device"), [("fuse", "Fuse"), ("disconnect", "Disconnect")])
+def test_the_hint_for_a_terminal_that_is_not_plain_names_the_device_to_draw(
+    tmp_path: Path, kind: str, device: str
+) -> None:
+    part = ONE_WIRE.replace("    wires = 1\n", f'    kind = "{kind}"\n')
+    path, built = build(tmp_path, drawing("T=Terminals(ONE(4))", 1, part))
+    assert f"such as {device}(...)" in str(found(built.findings, "strip-kind", path, 12).hint)
+    assert hasattr(import_module("ferrule.hardware.generic"), device)
 
 
 @pytest.mark.parametrize(

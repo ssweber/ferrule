@@ -199,9 +199,9 @@ def test_a_terminal_prints_its_points_name_and_the_zone_of_the_row_that_draws_it
     # A row of sheet 4 draws X1 and Y4.
     assert beside(plc, "X1") == ["1", "(4-B-7)"]
     # This zone is a copy of the grid's own output, not a value read from the PDF.
-    assert beside(plc, "Y4") == ["12", "(4-H-3)"]
+    assert beside(plc, "Y4") == ["12", "(4-I-3)"]
     # The rows draw V1 in four places. The figure names the first.
-    assert beside(plc, "V1") == ["24vdc", "(4-F-3)"]
+    assert beside(plc, "V1") == ["24vdc", "(4-G-3)"]
     # `.pin()` wires C1, and no row draws it.
     assert beside(plc, "C1") == ["0vdc"]
     # `.spare()` leaves X7 open.
@@ -211,7 +211,7 @@ def test_a_terminal_prints_its_points_name_and_the_zone_of_the_row_that_draws_it
     assert beside(plc, "GRD") == [] and terminal_of(plc, "GRD").earth
     relays = figure(found, "4", "R5-8")
     # Sheet 4 draws the coil on 5, and sheet 6 the contact on 9 and 13.
-    assert beside(relays, "5") == ["9", "(4-F-7)"]
+    assert beside(relays, "5") == ["9", "(4-G-7)"]
     assert beside(relays, "13") == ["24vac-A", "(6-B-2)"]
 
 
@@ -236,7 +236,7 @@ def test_a_terminal_names_a_row_of_its_own_page_first(
     contacts = figure(found, "6", "R5-8")
     assert on_sheet(contacts, "6") == [*("9", "13", "10", "14", "11", "15", "12", "16")]
     # No row on sheet 6 draws pin 5, so both figures name its row on sheet 4.
-    assert beside(contacts, "5") == beside(relays, "5") == ["9", "(4-F-7)"]
+    assert beside(contacts, "5") == beside(relays, "5") == ["9", "(4-G-7)"]
     supply = figure(found, "2", "PWS1")
     assert on_sheet(supply, "2") == ["L1", "L2", "L3"]
 

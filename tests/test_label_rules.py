@@ -17,7 +17,7 @@ import pytest
 from ways import directed, reading
 
 from ferrule import fonts
-from ferrule.drawing import Drawing, Names, Pin, Slot, SlotName, core_slash, stub_pin, turned
+from ferrule.drawing import Drawing, Names, Pin, Slot, SlotName, stub_pin, turned
 from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow
 from ferrule.labels import LABELS, STACK, name_slots
 from ferrule.scene import Box, Line, Rect, Side, Text
@@ -57,7 +57,9 @@ def styled(**texts: str) -> Style:
 
 
 def slots(flow: Flow, names: Names = "outside", style: Style = STYLE) -> tuple[Slot, ...]:
-    return LABELS[flow].slots(turned(replace(DRAWN, names=names), directed(style, flow)), style)
+    cores = (("BK",), ("WH",)) if names == "cable" else ()
+    drawing = replace(DRAWN, names=names, cores=cores)
+    return LABELS[flow].slots(turned(drawing, directed(style, flow)), style)
 
 
 def spans(flow: Flow, slot: Slot, text: str = "A1") -> tuple[float, float, float, float]:
@@ -245,7 +247,10 @@ def test_a_joined_terminal_prints_one_text_on_one_of_those_two_places(
 def test_the_word_at_a_spare_core_stands_past_the_end_of_its_stub(flow: Flow, along: bool) -> None:
     style = reading(STYLE, pin=along)
     cable = replace(
-        DRAWN, names="cable", pins=(PINS["in", 0], Pin("spare", 1, 60, 18, WAY["right"]))
+        DRAWN,
+        names="cable",
+        pins=(PINS["in", 0], Pin("spare", 1, 60, 18, WAY["right"])),
+        cores=(("BK",), ("WH",)),
     )
     found = LABELS[flow].slots(turned(cable, directed(style, flow)), style)
     (slot,) = [s for s in found if s.pin == "spare"]
@@ -257,32 +262,25 @@ def test_the_word_at_a_spare_core_stands_past_the_end_of_its_stub(flow: Flow, al
 
 @READS
 @SETTINGS
-def test_the_marking_of_a_core_stands_clear_of_its_line_and_its_slash(
+def test_the_text_of_a_core_stands_clear_of_its_line_in_the_middle_of_the_capsule(
     flow: Flow, along: bool, side: str
 ) -> None:
     style = directed(reading(styled(upright_pins=side), pin=along), flow)
-    cable = replace(DRAWN, names="cable")
+    cable = replace(DRAWN, names="cable", cores=(("BK",), ("BK",)))
     found = LABELS[flow].slots(turned(cable, directed(style, flow)), style)
-    sizes, slash = style.sizes, core_slash(60, style)
     cores = [s for s in found if s.name == "pin"]
     assert len(cores) == 2
     for slot in cores:
         line = 18 * slot.line
-        start, end, first, last = spans(flow, slot, "BK")
+        _, _, first, last = spans(flow, slot, "BK")
+        ink = fonts.ink(Text(slot.x, slot.y, "BK", slot.font, slot.anchor, slot.angle), style)
+        start, end, _, _ = flow.spans(ink)
+        assert (start + end) / 2 == pytest.approx(30)
         if flow == LEVEL:
-            # Over its line, past the slash.
             assert last <= line - style.pin_gap
-            assert start == pytest.approx(slash + sizes.core_slash_half + style.pin_gap)
-            continue
-        if along:
-            # Beside its line, on the side of the pin names, just past the slash.
-            assert start == pytest.approx(slash + sizes.core_slash_half + style.pin_gap)
-            assert (line - last if side == "left" else first - line) == pytest.approx(style.pin_gap)
-            continue
-        # Beside the slash, on the side of the pin names.
-        assert start < slash < end
-        gap = sizes.core_slash_rise + style.pin_gap
-        assert (line - last if side == "left" else first - line) == pytest.approx(gap)
+        else:
+            gap = style.pin_gap if along else style.text_gap
+            assert (line - last if side == "left" else first - line) == pytest.approx(gap)
 
 
 def test_the_stack_stands_over_and_under_a_level_symbol() -> None:

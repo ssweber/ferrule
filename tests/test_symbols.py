@@ -152,7 +152,7 @@ BETWEEN = {
 }
 
 # A terminal prints its strip and its screw, and no pin name. A cable's capsule prints the
-# color of each core by its slash instead.
+# marking of each core in its middle instead.
 UNNAMED = {"marking", "cable"}
 BOXED = {"inside", "card"}
 
@@ -464,22 +464,33 @@ def dashed(shape: Shape, sym: Symbol) -> bool:
 
     The link stands upright, or it is the path that joins the two blades of
     each pole of a US fused disconnect. The capsule of a shielded cable is
-    dashed too, with an arc at each end.
+    dashed too.
     """
     if isinstance(shape, Polyline):
         return same(shape, handle_link(sym))
-    upright = isinstance(shape, Line) and shape.x1 == shape.x2
-    return upright or (sym.names == "cable" and isinstance(shape, Arc))
+    if sym.names == "cable":
+        return in_capsule(shape, sym)
+    return isinstance(shape, Line) and shape.x1 == shape.x2
 
 
-def marks_a_wire(shape: Shape, name: str) -> bool:
+def in_capsule(shape: Shape, sym: Symbol) -> bool:
+    """Say whether *shape* is a side, an end or a corner of the capsule of the cable *sym*, and not a core."""
+    if isinstance(shape, Line):
+        ys = {pin.y for pin in sym.pins}
+        return shape.x1 == shape.x2 or (shape.y1 == shape.y2 and shape.y1 not in ys)
+    return isinstance(shape, Arc)
+
+
+def marks_a_wire(shape: Shape, name: str, sym: Symbol) -> bool:
     """Say whether *shape* is a mark around lines or across them: a cable's, or a sensor's window.
 
     A line itself is level, and it keeps the stroke of a symbol. Around one line, the window of an
     IEC current transformer is an empty circle with its middle on the line. Around several lines, it
     is two arcs and two strokes.
     """
-    if name not in ("core", "cable", "shielded_cable", "current_transformer"):
+    if sym.names == "cable":
+        return in_capsule(shape, sym)
+    if name not in ("core", "current_transformer"):
         return False
     if isinstance(shape, Circle):
         return name == "current_transformer" and shape.cy == 0 and not shape.fill
@@ -498,7 +509,7 @@ def test_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_link_stroke(
         elif shape.role == "link":
             assert dashed(shape, sym), shape
         elif shape.role == "detail":
-            assert marks_a_wire(shape, name), shape
+            assert marks_a_wire(shape, name, sym), shape
         else:
             assert shape.role == "symbol", shape
 
@@ -508,7 +519,7 @@ def test_the_window_of_an_iec_current_transformer_is_a_mark_around_its_lines(lin
     """Around one line the window is a circle, and around several lines it is not (issue #525)."""
     sym = symbols.symbol("current_transformer", lines, False, styled("iec"))
     marks = [shape for shape in sym.shapes if shape.role == "detail"]
-    assert all(marks_a_wire(shape, "current_transformer") for shape in marks)
+    assert all(marks_a_wire(shape, "current_transformer", sym) for shape in marks)
     assert [type(shape) for shape in marks if isinstance(shape, Circle | Arc)] == (
         [Circle] if lines == 1 else [Arc, Arc]
     )
@@ -746,11 +757,11 @@ def test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box(
         expected = [(sym.width / 2, i, "middle") for i in range(lines)]
         assert [(s.x, s.line, s.anchor) for s in middles] == expected
     elif sym.names == "cable":
-        # The color of each core stands over its line, past the middle of the capsule.
+        # The marking of each core stands over its line, in the middle of the capsule.
         ys = {p.line: p.y for p in sym.pins if p.name == "in"}
         assert [s.line for s in middles] == list(range(lines))
         for slot in middles:
-            assert slot.x > sym.width / 2 and slot.y < ys[slot.line] and slot.anchor == "start"
+            assert slot.x == sym.width / 2 and slot.y < ys[slot.line] and slot.anchor == "middle"
     else:
         assert middles == []
 
@@ -1159,10 +1170,22 @@ def test_an_upright_symbol_is_the_level_symbol_with_x_and_y_swapped(
     level = symbols.symbol(name, lines, nc, styled(symbol_set))
     upright = symbols.symbol(name, lines, nc, directed(styled(symbol_set), UPRIGHT))
     assert upright.width == level.width
-    box = level.box
-    assert same(upright.box, replace(box, x=box.y, y=box.x, w=box.h, h=box.w))
     expected = [replace(p, x=p.y, y=p.x, step=p.step[::-1]) for p in level.pins]
     assert same(list(upright.pins), expected)
+    if level.names == "cable":
+        # The capsule has the size of its texts, which are level on both pages. `test_cablesheet.py`
+        # checks its size in each direction.
+        cores, turned = (
+            [s for s in sym.shapes if isinstance(s, Line) and s.role == "symbol"]
+            for sym in (level, upright)
+        )
+        assert len(cores) == lines
+        assert [(s.x1, s.y1, s.x2, s.y2) for s in turned] == [
+            (*swapped(s.x1, s.y1), *swapped(s.x2, s.y2)) for s in cores
+        ]
+        return
+    box = level.box
+    assert same(upright.box, replace(box, x=box.y, y=box.x, w=box.h, h=box.w))
     for a, b in zip(level.shapes, upright.shapes, strict=True):
         assert type(a) is type(b) and a.role == b.role
         for x, y in ink_points(a):
@@ -2217,7 +2240,7 @@ def test_with_the_look_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_l
         elif shape.role == "link":
             assert dashed(shape, sym), shape
         elif shape.role == "detail":
-            assert marks_a_wire(shape, name), shape
+            assert marks_a_wire(shape, name, sym), shape
         else:
             assert shape.role == "symbol", shape
 

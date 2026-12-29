@@ -450,6 +450,18 @@ with Sheet("Terminals", show=[TB1, X1]): ...
 
 A long table goes on in the next column and then on the next page. On a sheet that has rows too, the tables get a page of their own after the rows.
 
+## A cable with its cores
+
+```python
+with Sheet("Cables", show=[W1]): ...
+```
+
+![The Cables sheet, with the four cores of W1. Each runs through the oval from the terminal in the panel to the motor](../images/concepts-cable.svg)
+
+`show=` draws a cable with a line for each core, in the order of the cable. The first location of `ends=` is on the left. A core with no wire says "spare", with the note of `W1.spare("GY", note="cut")` if there is one. An end of a core that has no wire says "no wire". Where the drawing doesn't settle which end of the cable a wire is at, its name says "(side not known)". This can happen when its far end is a rail that you declare outside every `with` block of a location, or a part in a third location. A row settles it when it wires the other end of the core to a part with a known side. One `show=` can list strips and cables together.
+
+When the cores have numbers and colors, list the colors in the same order: `Cable("W2", cores=4, colors=["BK", "WH", "RD", "GN"], ends=(panel, machine))`. The pages print a core as "1 BK", and the wire list has its color.
+
 ## The names of a device
 
 ```python
@@ -497,7 +509,7 @@ Name it as the drawing prints it: a wire number, a pin such as `CR1:A1`, or a te
 
 ferrule never reuses a wire number, because a wire in the panel may still have that marker. That holds for a number that you freed or edited, and for a number that a row no longer writes. The line `highest_used` in the lock holds the highest number so far, and the next new number is higher. If you typed 5000 for 50 by mistake, correct the row and delete each entry above 5000. Then change that line to the highest number that was right.
 
-`ferrule.toml` sets how the pages look, and your [wire colors](#wire-colors). `style` is `"us"` or `"iec"`. `draw_spares = false` leaves the spare wires of cables off the pages. [The look of the pages](look.md) shows the borders that you can choose, which way the circuits run, and where comments print.
+`ferrule.toml` sets how the pages look, and your [wire colors](#wire-colors). `style` is `"us"` or `"iec"`. `draw_spares = false` leaves the spare wires of cables off the pages of the rows. The drawing of a cable that `show=` lists keeps them. [The look of the pages](look.md) shows the borders that you can choose, which way the circuits run, and where comments print.
 
 ## The cover
 

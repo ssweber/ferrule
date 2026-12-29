@@ -338,7 +338,8 @@ def _pick(
 ) -> ast.withitem | None:
     if not items:
         return None
-    if len(items) == 1:
+    # When no item has an `as`, it makes no difference which one runs.
+    if len(items) == 1 or all(item.optional_vars is None for item in items):
         return items[0]
     raw = code.co_code
     if _BEFORE_WITH is None or raw[2 * index] != _BEFORE_WITH:

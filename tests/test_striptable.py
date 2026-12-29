@@ -18,6 +18,7 @@ from oracle import _box, _flat, cites, line_y
 from pypdf import PdfReader
 from test_banks import loads
 from test_build import build_all
+from test_wirelist import past_cores
 from ways import STYLES
 
 from ferrule.built import BuiltProject
@@ -320,11 +321,15 @@ def test_the_tables_of_tumbler_have_what_the_pdf_prints(tmp_path: Path) -> None:
     panel_strip = assert_as_listed(built, found, "TB5")
     assert {number for _, number, _ in panel_strip.wires["1"]} == {"24vdc"}
     assert panel_strip.joined == {frozenset("23")}
-    assert panel_strip.wires["4"] == [("in", "16", "AS1:A1"), ("out", "16", "R5-8:12")]
+    # The wire of 16 comes through a core of cbl2, which the table prints and the PDF does not.
+    assert panel_strip.wires["4"] == [("in", "16", "AS1:A1"), ("out", "16", "cbl2:3")]
+    wires = past_cores(built)
+    assert ("16", "R5-8:12", "TB5:4") in wires
     # The PDF puts AS1's 0 V on terminal 2. In the box of the 480 V machine it is on 3, and the
     # cable and HMI1 are on 2. The box has two ground blocks that the PDF doesn't, so the strip
     # has six blocks between its end stops, and not four.
-    assert panel_strip.wires["2"] == [("in", "0vdc", "HMI1:-"), ("out", "0vdc", "TB2:7")]
+    assert panel_strip.wires["2"] == [("in", "0vdc", "HMI1:-"), ("out", "0vdc", "cbl2:2")]
+    assert ("0vdc", "TB2:7", "TB5:2") in wires
     assert panel_strip.wires["3"] == [("in", "0vdc", "AS1:A2")]
     assert list(panel_strip.wires) == ["PE1", "PE2", "1", "2", "3", "4"]
     assert panel_strip.stops == [0, 6]
@@ -543,7 +548,7 @@ def test_a_full_bank_stands_on_its_own_level(tmp_path: Path) -> None:
 def test_a_sheet_with_rows_gets_a_page_of_its_own_for_the_tables(
     tmp_path: Path, preset: str
 ) -> None:
-    built = panel(tmp_path, rows=", show=[X2, X2]", last='with Sheet("Next"): ...')
+    built = panel(tmp_path, rows=", show=[X2]", last='with Sheet("Next"): ...')
     found = package(built, WAYS[f"{preset} 11x17 landscape"])
     assert [page.label for page in found.pages] == ["2", "2.1", "3"]
     assert [len(page.tables) for page in found.pages] == [0, 1, 0]

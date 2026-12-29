@@ -2,8 +2,8 @@
 
 PDF_WIRES was read from the Tumbler PDF, sheet by sheet. The test does not
 need the PDF. Each entry is (wire number, from, to). A pin is "TAG:PIN". A
-wire that the PDF draws through a cable core skips the core, because tumbler.py
-names no core. The terminals that tumbler.py names are in
+wire that the PDF draws through a cable core skips the core, so the comparison
+joins the two wires of each core of tumbler.py (`past_cores`). The terminals that tumbler.py names are in
 PDF_WIRES, except those of a supply. Their numbers come from the strip tables
 on sheets 7 and 8. A wire that the PDF draws through any other terminal skips
 it. If that wire comes from a rail, it is written from the rail's name. The
@@ -23,6 +23,7 @@ leaves unnumbered.
 
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,7 @@ from texts import printed
 
 import ferrule
 from ferrule.built import BuiltProject
+from ferrule.ids import CoreId
 from ferrule.wirelist import COLUMNS, wire_list, wire_list_csv
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
@@ -205,6 +207,21 @@ SUPPLY_TERMINALS = {
 }
 
 
+def past_cores(built: BuiltProject) -> list[Wire]:
+    """Return each wire of *built*, with one wire in place of the two that end on a core of a cable.
+
+    Each core that a wire ends on has one wire into it, and one or more out of it.
+    """
+    wires = [(w.number or "", w.start, w.end) for w in built.wires]
+    cores = {node for _, *ends in wires for node in ends if isinstance(node, CoreId)}
+    assert Counter(end for _, _, end in wires if end in cores) == dict.fromkeys(cores, 1)
+    assert {start for _, start, _ in wires if start in cores} == cores
+    into = {end: start for _, start, end in wires if isinstance(end, CoreId)}
+    out = [(n, into.get(start, start), end) for n, start, end in wires if end not in into]
+    assert not any(isinstance(node, CoreId) for _, *ends in out for node in ends)
+    return [(number, str(start), str(end)) for number, start, end in out]
+
+
 def without_supply_terminals(built: BuiltProject) -> list[Wire]:
     """Return each wire of *built*, with the supply's name in place of a terminal of a supply.
 
@@ -222,7 +239,7 @@ def without_supply_terminals(built: BuiltProject) -> list[Wire]:
     def end(text: str) -> str:
         return names[text] if text in SUPPLY_TERMINALS else text
 
-    wires = [(w.number or "", end(str(w.start)), end(str(w.end))) for w in built.wires]
+    wires = [(number, end(start), end(far)) for number, start, far in past_cores(built)]
     return [wire for wire in wires if wire[1] != wire[2]]
 
 
@@ -247,8 +264,8 @@ BOX_TERMINALS: set[tuple[str, str]] = {
 
 
 def test_the_supply_terminals_of_tumbler_have_the_wires_of_the_box(built: BuiltProject) -> None:
-    wires = [w for w in built.wires if w.kind == "wire"]
-    ends = [(str(w.start), str(w.end)) for w in wires]
+    bars = {(str(w.start), str(w.end)) for w in built.wires if w.kind != "wire"}
+    ends = [(start, end) for _, start, end in past_cores(built) if (start, end) not in bars]
     assert BOX_TERMINALS - set(ends) == set()
     (cable,) = [start for start, end in ends if end == "TB5:2"]
     assert cable.startswith("TB2:")
@@ -309,10 +326,10 @@ def test_tumbler_spares(built: BuiltProject) -> None:
 
 def test_wire_list_rows_and_csv(built: BuiltProject) -> None:
     rows = wire_list(built)
-    assert rows[0] == ("L1", "L1", "TB1:2", "BLK", "", "", "2", "tumbler.py:153")
-    assert ("27", "TS2:2", "R3:A1", "VIO", "", "", "8", "tumbler.py:211") in rows
+    assert rows[0] == ("L1", "L1", "TB1:2", "BLK", "", "", "2", "tumbler.py:152")
+    assert ("27", "TS2:2", "R3:A1", "VIO", "", "", "8", "tumbler.py:210") in rows
     # A wire that a declaration asks for has no sheet.
-    assert ("PE", "PE", "PWS1:PE", "GRN", "", "", "", "tumbler.py:94") in rows
+    assert ("PE", "PE", "PWS1:PE", "GRN", "", "", "", "tumbler.py:98") in rows
     text = wire_list_csv(built)
     assert text.splitlines()[0] == ",".join(COLUMNS)
     assert len(text.splitlines()) == len(rows) + 1

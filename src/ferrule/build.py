@@ -108,7 +108,7 @@ from ferrule.protection import (
 )
 from ferrule.quantities import Unusable
 from ferrule.resolve import resolve
-from ferrule.sheets import Drawing, built_cables
+from ferrule.sheets import Drawing, built_cables, row_ways
 from ferrule.spares import lead_notes
 from ferrule.symbols import NAMES
 from ferrule.totals import SupplyTotal, supply_totals
@@ -255,16 +255,18 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             drawn=_drawn(model, w, drawing.mounted),
             id=wire_id,
             places=(drawing.places(a), drawing.places(b)),
+            ways=ways,
             color=color.text,
             gauge=_values(gauge),
             wire_kind=_values(kind),
             mark=_mark(color, *gauge, *kind),
         )
-        for w, wire_id, asker, (a, b), color, gauge, kind in zip(
+        for w, wire_id, asker, (a, b), ways, color, gauge, kind in zip(
             model.wires,
             drawing.wire_ids,
             drawing.askers,
             model.places,
+            row_ways(model),
             colored,
             settled(model, "gauge"),
             settled(model, "kind"),

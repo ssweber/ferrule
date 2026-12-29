@@ -237,17 +237,19 @@ class SymbolSizes:
     # A terminal: a circle, with a slash when the style has no look.
     terminal_radius: float = _units(3)
 
-    # A cable: a capsule across its cores, `capsule_half` to each side of its
-    # middle, reaching `capsule_reach` past the first and the last core. Each core has a slash
-    # `slash_offset` along the row from the middle of the capsule. The slash reaches
-    # `core_slash_half` along the row to each side and `core_slash_rise` across it. A spare
-    # core is a stub that ends `spare_tail` past its slash.
-    capsule_half: float = _units(3.6)
-    capsule_reach: float = _units(7.2)
-    slash_offset: float = _units(10.8)
+    # A cable: a capsule across its cores, `capsule_room` clear of the text of each core and
+    # of the outer lines, with corners of the radius `capsule_corner`. With more room, the oval
+    # around an upright "BK" in bold small letters would break principle 2 of `docs/symbols.md`.
+    # Its symbol is `capsule_width` long, and longer when a text needs it. A spare core is a stub
+    # that reaches `spare_tail` past the capsule at each end. The slash of a core with no capsule,
+    # and of the mark of a wire, reaches `core_slash_half` along the row to each side and
+    # `core_slash_rise` across it.
+    capsule_room: float = _units(3.51)
+    capsule_corner: float = _units(7.2)
+    capsule_width: float = _units(28.8)
     core_slash_half: float = _units(1.8)
     core_slash_rise: float = _units(3.6)
-    spare_tail: float = _units(10.8)
+    spare_tail: float = _units(5.4)
     # A chevron where a molded plug mates: its arms reach `chevron_half` back from its point
     # and to each side. The chevrons of one pin stand `chevron_pitch` apart.
     chevron_half: float = _units(2.7)
@@ -664,12 +666,12 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "breaker_rise": (2 / 3, "M"),
     "loop_radius": (1 / 2, "M"),
     "terminal_radius": (1 / 2, "O"),
-    "capsule_half": (2 / 3, "M"),
-    "capsule_reach": (4 / 3, "M"),
-    "slash_offset": (2, "M"),
+    "capsule_room": (0.65, "M"),
+    "capsule_corner": (4 / 3, "M"),
+    "capsule_width": (4, "U"),
     "core_slash_half": (1 / 3, "M"),
     "core_slash_rise": (2 / 3, "M"),
-    "spare_tail": (2, "M"),
+    "spare_tail": (1, "M"),
     "chevron_half": (1 / 2, "M"),
     "chevron_pitch": (1, "M"),
     "window_loop": (2 / 3, "M"),

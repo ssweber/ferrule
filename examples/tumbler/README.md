@@ -20,7 +20,7 @@ Tumbler is a controls retrofit. The old controls were removed, and some of the f
 | 6 | Control | Relay module channels on different commons (24vac-A and 24vdc); overload contacts in coil circuits; wires continuing to other sheets |
 | 7 | HMI | Second enclosure; HMI power and ground; horn driven from another sheet |
 | 8 | Burner Loop | Long series string across locations; motor speed switch; NC high limits; an ignition control drawn as a relay (call-for-heat input, valve output); factory harness colors |
-| 9 | Cables | Generated cable drawings (WireViz) |
+| 9 | Cables | The drawing of two cables, core by core (`show=`) |
 
 ## Mistakes in the PDF, corrected in the transcription
 
@@ -91,6 +91,8 @@ The terminals of one wire are a bank with a jumper. On TB4, each terminal stands
 - TS1 and TS2 are high limits in the call-for-heat string: closed when cool, written `~TS1`, `~TS2`.
 - R3 is an intermittent burner (ignition) control, not a relay. A call for heat goes in, and power for the gas valve comes out. The PDF draws it as a relay. Its other terminals are omitted, as on the PDF.
 - TH1 is type J (not on the drawing).
+- Each row names the cores that sheet 9 gives it. The colors of the cores are those of sheet 9. In the box of the 480 V machine, the wires of cbl2 at TB5 have the same colors.
+- Core 9 of cbl1 is the ground of the machine. Sheet 9 ends it at "ground" and doesn't say what it lands on there, so no row has it yet. The drawing of the cable therefore says "spare" at core 9, which is wrong.
 - The PDF names no part for CB1, C1, C2, OL1, OL2, R4 or HMI1. `tumbler.py` has a part class for each, from the label of the part in the box of the 480 V machine. The ratings are from the maker's sheets, and a comment in each class cites the page. Where a label doesn't give the whole number, the comment says how it was found.
 - The aux blocks of C1 and C2 show no part number that can be read, so they stay generic. They have an NO contact on 53-54 and an NC contact on 61-62.
 - The PDF names no part for FU1, LS1–LS3, TS1, TS2, TH1, MTR1 or MTR2 either, and they are on the machine and not in the box. The PDF prints labels on them that differ from the standard markings of their generic types. For example, it prints 1-2 on LS1's NO contact, where `LimitSwitch` uses 13-14, 1L1-2T1 on FU1, where `Fuse` uses 1-2, and U, V, W and E on MTR1, where `Motor` uses T1, T2, T3 and PE. So `tumbler.py` declares each of them with a stand-in class, such as `TumblerLimitSwitch`, that maps the pins of its type to the PDF's labels in `labels`.

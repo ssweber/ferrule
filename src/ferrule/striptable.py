@@ -1,8 +1,8 @@
 """Draw a terminal strip as a table, for a sheet whose `show=` lists it.
 
-`table()` lays out the table of one strip from the build, and `laid()` places
-tables on pages. `ferrule.grid.page` says where on a page the tables may stand,
-and where the pages draw each terminal. This module knows nothing of the grid.
+`table()` lays out the table of one strip from the build, and `ferrule.shown.laid` places
+it on pages. `ferrule.grid.page` says where the pages draw each terminal. This module knows
+nothing of the grid.
 
 The table has a row for each block of the strip, from the first one down.
 The cells of a row, from left to right, are:
@@ -35,7 +35,7 @@ the blocks. A strip with no terminals says so.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, TypeAlias
 
@@ -44,8 +44,9 @@ from ferrule.built import BuiltStrip
 from ferrule.ends import Ends
 from ferrule.frame import page_title
 from ferrule.ids import NodeId, TerminalId
-from ferrule.rows import CLEAR, ROW, cell, height
-from ferrule.scene import Anchor, Box, Circle, Font, Group, Line, Rect, Shape, Text
+from ferrule.rows import ROW, cell, height
+from ferrule.scene import Anchor, Circle, Font, Group, Line, Rect, Shape, Text
+from ferrule.shown import cited
 from ferrule.style import STYLE, Style
 from ferrule.symbols import earth_mark
 from ferrule.terminallist import Landed, landed
@@ -260,7 +261,7 @@ def table(
     order = sorted(blocks)
     for n, position in enumerate(order):
         texts: dict[_At, tuple[str, ...]] = {}
-        cited: list[str] = []
+        drawn_at: list[str] = []
         earths: set[int] = set()
         for level, each in sorted(blocks[position].items()):
             held = isinstance(each.node, TerminalId)
@@ -281,10 +282,9 @@ def table(
                 earths.add(level)
             if refs := drawn.get(each.node):
                 least = (_COLUMNS["drawn"].least - 2 * _INSET) * style.grid
-                wide = max(least, fonts.narrowest(refs, style))
                 name = f"LEVEL {level} " if levels > 1 else ""
-                cited += [name + line for line in fonts.wrapped(refs, "xref", wide, style)]
-        texts[_DRAWN] = tuple(cited)
+                drawn_at += [name + line for line in cited(refs, least, style)]
+        texts[_DRAWN] = tuple(drawn_at)
         after = order[n + 1] if n + 1 < len(order) else position + len(strip.terminals)
         stop = any(position <= each < after for each in strip.stops)
         cells = max(height(len(ls), _COLUMNS[name].role, style) for (name, _), ls in texts.items())
@@ -346,42 +346,3 @@ def too_wide(each: Table) -> Table:
     """Return *each* with no rows. It prints the name of the strip and a note that the table is too wide for the page."""
     places = _places((), 1, False, False, each.style)
     return replace(each, rows=(), jumpers=(), places=places, note="too wide for this page")
-
-
-def laid(tables: Iterable[Table], first: Box, room: Box, style: Style = STYLE) -> list[list[Group]]:
-    """Return the tables of each page, placed.
-
-    The tables stand under each other in the order of *tables*, then in the
-    next column, and then on the next page. *first* is the room on the first
-    page, and *room* that on each later one. A table that is longer than a
-    whole column breaks between two blocks. Each part of it has the tag and the heads.
-    """
-    unit = style.grid
-    pages: list[list[Group]] = [[]]
-    box, x, y, wide = first, first.x, first.y, 0.0
-    for each in tables:
-        start, count = 0, len(each.rows)
-        while True:
-            left = box.y + box.h - y + 1e-6
-            stop = next(
-                (n for n in range(count, start, -1) if each.tall(start, n) <= left),
-                start,
-            )
-            whole = stop == count and each.tall(start, stop) <= left
-            top, blank = y == box.y, not pages[-1] and box == room
-            fits = x + each.width <= box.x + box.w + 1e-6
-            if blank or (fits and (whole or (top and stop > start))):
-                # A block that is taller than a page still draws, alone on its page.
-                stop = max(stop, min(start + 1, count))
-                pages[-1].append(each.part(x, y, start, stop))
-                y += each.tall(start, stop) + (CLEAR + 1) * unit
-                wide = max(wide, each.width)
-                if stop == count:
-                    break
-                start = stop
-            elif not top:
-                x, y, wide = x + wide + (CLEAR + 2) * unit, box.y, 0.0
-            else:
-                pages.append([])
-                box, x, y, wide = room, room.x, room.y, 0.0
-    return pages

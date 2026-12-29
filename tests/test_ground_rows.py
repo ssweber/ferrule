@@ -885,24 +885,27 @@ def test_a_ground_row_that_joins_the_motor_above_stands_beside_the_phases(
     assert names == [tracks[-1]]
 
 
-@pytest.mark.parametrize(("along", "most"), [(True, 2), (False, 1.5)], ids=["turned", "level"])
+@pytest.mark.parametrize("along", [True, False], ids=["turned", "level"])
 def test_the_ground_line_of_an_upright_page_stands_just_right_of_the_last_phase(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, along: bool, most: float
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, along: bool
 ) -> None:
-    """The earth pin of the motor stands between the two lines, so they need a little more room.
+    """The earth pin of the motor stands between the two lines, so they need more room than two phases.
 
-    With level pin names, the marking GNYE and the tag X1 need as much. The
-    ground line stands as far from the last phase in both cases. The phases
-    stand closer together when the names are turned, at the least gap of the style.
+    The phases stand at the least gap of the style, because the marking of a
+    core needs no more, turned or level.
     """
     monkeypatch.setitem(WAYS, "iec", reading(WAYS["iec"], pin=along))
     text = SPECIAL["a ground row through the terminals and the cable of the phases"]
     (page,) = pages(tmp_path, text, "iec")
     at = [page.placed.tracks[track].at for track in tracks_of(page, "X1")]
     phases, _, ground = [b - a for a, b in pairwise(at)]
-    assert phases <= ground <= most * phases + 1e-6
+    assert phases == pytest.approx(page.placed.style.line_gap)
     assert ground == pytest.approx(4 * page.placed.style.grid)
-    assert (phases == pytest.approx(page.placed.style.line_gap)) == along
+    # The motor needs that room, and the cable does not.
+    bare = text.replace(", (W1.BN, W1.BK, W1.GY)", "").replace(", W1.GNYE", "")
+    (page,) = pages(tmp_path, bare, "iec")
+    at = [page.placed.tracks[track].at for track in tracks_of(page, "X1")]
+    assert at[-1] - at[-2] == pytest.approx(ground)
 
 
 @pytest.mark.parametrize("way", WAYS)

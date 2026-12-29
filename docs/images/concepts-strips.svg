@@ -240,7 +240,7 @@ text.xref{font-size:7px}
   <text class="number" x="161.6" y="292.09" text-anchor="middle">121</text>
   <text class="number" x="255.2" y="292.09" text-anchor="middle">121</text>
   <text class="note" x="282.56" y="292.09">W1:BN</text>
-  <text class="xref" x="361.76" y="292.09">(11-09)</text>
+  <text class="xref" x="361.76" y="292.09">(11-10)</text>
   <line class="grid" x1="60.8" y1="296.96" x2="420.8" y2="296.96" />
   <line class="grid" x1="60.8" y1="311.36" x2="420.8" y2="311.36" />
   <rect class="symbol" x="183.2" y="296.96" width="28.8" height="14.4" />
@@ -250,7 +250,7 @@ text.xref{font-size:7px}
   <text class="number" x="161.6" y="306.49" text-anchor="middle">122</text>
   <text class="number" x="255.2" y="306.49" text-anchor="middle">122</text>
   <text class="note" x="282.56" y="306.49">W1:BK</text>
-  <text class="xref" x="361.76" y="306.49">(11-11)</text>
+  <text class="xref" x="361.76" y="306.49">(11-12)</text>
   <line class="grid" x1="60.8" y1="311.36" x2="420.8" y2="311.36" />
   <line class="grid" x1="60.8" y1="325.76" x2="420.8" y2="325.76" />
   <rect class="symbol" x="183.2" y="311.36" width="28.8" height="14.4" />
@@ -260,7 +260,7 @@ text.xref{font-size:7px}
   <text class="number" x="161.6" y="320.89" text-anchor="middle">123</text>
   <text class="number" x="255.2" y="320.89" text-anchor="middle">123</text>
   <text class="note" x="282.56" y="320.89">W1:GY</text>
-  <text class="xref" x="361.76" y="320.89">(11-13)</text>
+  <text class="xref" x="361.76" y="320.89">(11-14)</text>
   <line class="grid" x1="60.8" y1="325.76" x2="420.8" y2="325.76" />
   <line class="grid" x1="60.8" y1="340.16" x2="420.8" y2="340.16" />
   <rect class="symbol" x="183.2" y="325.76" width="28.8" height="14.4" />
@@ -270,7 +270,7 @@ text.xref{font-size:7px}
   <text class="number" x="161.6" y="335.29" text-anchor="middle">PE</text>
   <text class="number" x="255.2" y="335.29" text-anchor="middle">PE</text>
   <text class="note" x="282.56" y="335.29">W1:GNYE</text>
-  <text class="xref" x="361.76" y="335.29">(11-17)</text>
+  <text class="xref" x="361.76" y="335.29">(11-18)</text>
   <rect class="symbol" x="183.2" y="340.16" width="50.4" height="4.32" />
   <line class="grid" x1="60.8" y1="282.56" x2="60.8" y2="340.16" />
   <line class="grid" x1="140" y1="282.56" x2="140" y2="340.16" />

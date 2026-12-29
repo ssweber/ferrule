@@ -19,7 +19,7 @@ from functools import cache
 from types import MappingProxyType
 
 from ferrule import symbols
-from ferrule.grid.cells import Glyph, GlyphKind
+from ferrule.grid.cells import CAPSULES, Glyph, GlyphKind
 from ferrule.labels import as_read, labels_of
 from ferrule.style import Style
 
@@ -79,8 +79,9 @@ def _terminals(glyph: Glyph) -> symbols.Terminals:
 def spread(glyph: Glyph, ys: tuple[float, ...], style: Style) -> symbols.Symbol:
     """Return the box of the span *glyph* in *style*, with its lines at *ys* across the lines (`symbols.spread`).
 
-    A cable's capsule draws the spare cores of `Glyph.spares` on its last
-    lines, and a chevron at a pin for each plug of `Glyph.plugs`.
+    A cable's capsule has room for what each core prints (`Glyph.printed`).
+    It draws the spare cores of `Glyph.spares` on its last lines, and a
+    chevron at a pin for each plug of `Glyph.plugs`.
     """
     assert glyph.symbol is not None
     # An empty line of the span stands on the last line before it that is not empty. So a capsule
@@ -88,7 +89,14 @@ def spread(glyph: Glyph, ys: tuple[float, ...], style: Style) -> symbols.Symbol:
     full = [k for k, part in enumerate(glyph.parts) if part or any(glyph.pins[k])]
     ys = tuple(ys[max((k for k in full if k <= line), default=line)] for line in range(len(ys)))
     return symbols.spread(
-        glyph.symbol, ys, style, style.labels, glyph.spares, glyph.plugs, _terminals(glyph)
+        glyph.symbol,
+        ys,
+        style,
+        style.labels,
+        glyph.printed if glyph.symbol in CAPSULES else (),
+        len(glyph.spares),
+        glyph.plugs,
+        _terminals(glyph),
     )
 
 

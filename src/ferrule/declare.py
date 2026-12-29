@@ -7,16 +7,17 @@ project records. Strips have a module of their own, `ferrule.strips`.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import (
     Any,
     ClassVar,
     Self,
+    TypeGuard,
 )
 
 from ferrule.class_facts import CABLE_FACTS, is_marking_list
-from ferrule.colors import color_of_marking
+from ferrule.colors import NoColor, color_of_marking, read_color
 from ferrule.context import current, where
 from ferrule.details import (
     DETAILS,
@@ -534,11 +535,20 @@ class Cable(Places):
     shield. A `description` that is not text is a `text-value` finding, and
     the cable then has no description.
 
+    `colors` is the color of each core, in the order of `cores`, such as
+    `colors=["BK", "WH", "RD", "GN"]` or `colors=["BK"] * 8 + ["GN"]`. The
+    pages print the color after the marking, such as "1 BK", as you wrote it.
+    The wire list has it too. Leave it out when the
+    markings are the colors, as in `cores=["BN", "BU"]`. When the number of
+    colors is not the number of cores, the build reports `cable-colors` and
+    the cable has no colors.
+
     A cable that you buy is a subclass that states the part facts
     as plain class attributes: `part`, `maker` and `catalog`. It may state
-    `cores` too, in the same forms as the keyword. If a declaration of
-    such a class writes `cores=` as well, the build reports `cable-cores`
-    and keeps the class's cores. The BOM prints the part facts on the
+    `cores` and `colors` too, in the same forms as the keywords. If a
+    declaration of such a class writes `cores=` as well, the build reports
+    `cable-cores` and keeps the class's cores. For `colors=` it is
+    `cable-colors`. The BOM prints the part facts on the
     cable's line. It may state `gauge`, the size of each core, such as
     `gauge = "18 AWG"`. The wire list prints it, and the check of a fuse or
     a breaker reads it. A mistake in the class is a `part-class` finding at
@@ -555,6 +565,7 @@ class Cable(Places):
     maker: ClassVar[str | None] = None
     catalog: ClassVar[str | None] = None
     cores: ClassVar[int | Sequence[int | str] | None] = None
+    colors: ClassVar[Sequence[str] | None] = None
     gauge: ClassVar[str | None] = None
     # The size that `gauge` states, read at the class statement.
     _gauge: ClassVar[Gauge | None] = None
@@ -580,6 +591,9 @@ class Cable(Places):
         _note_part(cls)
         cls._gauge = read_class_gauge(cls)
         check_facts(cls, CABLE_FACTS)
+        if cls.colors is not None and not _is_color_list(cls.colors):
+            label, hint = _no_color_list(cls.colors, "colors = ")
+            raise _in_body(cls, "colors", label, hint)
 
     def __init__(
         self,
@@ -588,6 +602,7 @@ class Cable(Places):
         /,
         *,
         cores: int | Sequence[int | str] | None = None,
+        colors: Sequence[str] | None = None,
         ends: tuple[Any, ...] = (),
         shield: Location | None = None,
     ) -> None:
@@ -631,6 +646,8 @@ class Cable(Places):
             _report_mistake(type(self), err)
             self._dead = True
             return
+        # The color of each core as the drawing writes it, by how a row names the core.
+        self._colors = self._read_colors(project, colors, pins)
         for other in project.cables:
             if other.tag == tag:
                 project.report(
@@ -656,7 +673,10 @@ class Cable(Places):
             links=(),
             drawn_as=None,
             where=self.where,
-            conductors={name: color_of_marking(pin.text) for name, pin in pins.items()},
+            conductors={
+                name: color_of_marking(self._colors.get(name, pin.text))
+                for name, pin in pins.items()
+            },
             gauge=type(self)._gauge,
         )
 
@@ -814,6 +834,79 @@ class Cable(Places):
             self._colon_mark(project, core, at)
         return {} if self._is_link() else pins
 
+    def _read_colors(
+        self, project: RecordedProject, given: object, pins: Mapping[str, Pin]
+    ) -> dict[str, str]:
+        """Return the color that the class or `colors=` states for each core of *pins*.
+
+        Each mistake is a warning, because a color changes no wire. Text that
+        is no color still prints, but the core then has no color in the wire
+        list. A core whose marking is another color keeps the color of its marking.
+        """
+        cls = type(self)
+
+        def wrong(label: str, hint: str, token: str = "", code: str = "cable-colors") -> None:
+            if cls.colors is None:
+                spot = site(self.where, label, token or "colors=")
+                project.report(code, spot, hint=hint, level="warning")
+                return
+            err = _in_body(cls, "colors", label, hint, token, code=code)
+            err.level = "warning"
+            project.report_part(err)
+
+        if cls.colors is not None and given is not None:
+            project.report(
+                "cable-colors",
+                site(self.where, f"{cls.__name__} states its colors", "colors="),
+                hint="remove colors=",
+                level="warning",
+            )
+        colors = given if cls.colors is None else cls.colors
+        if colors is None or spoiled(colors):
+            return {}
+        if not _is_color_list(colors):
+            wrong(*_no_color_list(colors, "colors="))
+            return {}
+        if self._is_link():
+            wrong(
+                "colors for a link between two ports",
+                "remove colors=. The cores of a link have no names, so no page prints them",
+            )
+            return {}
+        cores = self._cores
+        if cores is None:
+            hint = (
+                f"add cores={len(colors)}, or write the colors in cores= when the cores have no "
+                "other marking"
+            )
+            wrong(f"{count(len(colors), 'color')} for a cable with no cores=", hint)
+            return {}
+        total = 0 if not pins else cores if isinstance(cores, int) else len(cores)
+        if not total or len(pins) != total:
+            # A finding reports the cores.
+            return {}
+        if len(colors) != total:
+            wrong(
+                f"{count(len(colors), 'color')} for {count(total, 'core')}",
+                "state one color for each core, in the order of the cores",
+            )
+            return {}
+        found: dict[str, str] = {}
+        for (key, pin), text in zip(pins.items(), colors, strict=True):
+            read, marked = read_color(text), color_of_marking(pin.text)
+            if marked is not None and read != marked:
+                wrong(
+                    f"the core {pin.text} is {marked} by its marking, and not {text}",
+                    f'write "{pin.text}" as the color of that core',
+                )
+                continue
+            if isinstance(read, NoColor):
+                wrong(
+                    read.problem, read.hint(), json.dumps(text, ensure_ascii=False), "color-unknown"
+                )
+            found[key] = text.strip()
+        return found
+
     def _is_link(self) -> bool:
         return self.ends is not None and not isinstance(self.ends[0], Location)
 
@@ -843,6 +936,19 @@ class Cable(Places):
         # A cable that a finding left out has no tag.
         tag = vars(self).get("tag")
         return f"Cable({'' if tag is None else json.dumps(tag, ensure_ascii=False)})"
+
+
+def _is_color_list(value: object) -> TypeGuard[Sequence[str]]:
+    """Say whether *value* is a list of texts. A text or an empty list is not one."""
+    return is_marking_list(value) and all(
+        isinstance(each, str) and bool(each.strip()) for each in value
+    )
+
+
+def _no_color_list(value: object, key: str) -> tuple[str, str]:
+    """Return what a finding says of *value*, which is no list of colors, and its hint. *key* starts the example."""
+    label = f"{shown(value)} is not a list of colors"
+    return label, f'list one color for each core, such as {key}["BK", "WH"]'
 
 
 def _ends(cable: Cable, ends: object) -> tuple[Location, Location] | tuple[Element, Element] | None:

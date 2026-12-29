@@ -228,6 +228,12 @@ class Spans:
             return found
         cables = {cable.tag: cable for cable in self.built.cables}
         looks = self.looks
+        # Every core has the colors of its cable, and each capsule is made from a core.
+        colored = {i: self._colors(cables, found.glyphs[i]) for run in runs for i in run}
+        glyphs = (
+            replace(g, colors=colored[i]) if i in colored else g for i, g in enumerate(found.glyphs)
+        )
+        found = replace(found, glyphs=tuple(glyphs))
         spares, noted = self._spares(cables)
         positions = self._positions()
 
@@ -264,6 +270,13 @@ class Spans:
             if noted.get(key):
                 found = _capsule_notes(found, key, looks[key], noted[key])
         return found
+
+    @staticmethod
+    def _colors(cables: dict[str, BuiltCable], core: Glyph) -> tuple[tuple[str, str], ...]:
+        """Return the color that each core of the cable of *core* prints after its marking (`Glyph.colors`)."""
+        cable = cables.get(core.device or "") if core.cable is None else None
+        printed = [] if cable is None else [cable.printed(each) for each in cable.cores]
+        return tuple((words[0], words[1]) for words in printed if len(words) > 1)
 
     def _looks(self) -> dict[_Cable, tuple[str, str | None]]:
         """Return the symbol and the description of the capsule of each cable, by the cable's tag and the class of a pre-made cable."""

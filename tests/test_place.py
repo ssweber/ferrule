@@ -21,6 +21,7 @@ from dataclasses import replace
 from itertools import combinations, pairwise
 from typing import Any, cast, get_args
 
+import page_drawings
 import pytest
 import test_shapes as shapes
 from crossed import cross
@@ -33,7 +34,7 @@ from ways import directed, reading
 import ferrule
 from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
-from ferrule.flow import LEVEL, UPRIGHT, Flow
+from ferrule.flow import FOOT, LEVEL, UPRIGHT, Flow
 from ferrule.grid.cells import (
     CUT_KINDS,
     NAME_KINDS,
@@ -631,7 +632,10 @@ def test_a_level_sheet_and_an_upright_sheet_hold_the_same_texts(tumbler) -> None
         # The gaps between the lines differ, because the texts reach other lines.
         bare = [Track(track.kind) for track in level.grid.tracks]
         assert [Track(track.kind) for track in upright.grid.tracks] == bare
-        assert replace(level.grid, tracks=()) == replace(upright.grid, tracks=())
+        # The foot of the page decides where a return ends, and it goes with the flow (`ways.directed`).
+        # R3 returns on a core and not on the rail of its block. So the grids have one foot here.
+        same = sheet_of(tumbler, number, style=replace(STYLE, foot=FOOT[UPRIGHT]))
+        assert replace(same.grid, tracks=()) == replace(upright.grid, tracks=())
         assert words(level) == words(upright)
 
 
@@ -900,15 +904,18 @@ def lines_of(found: Placed, glyph: int, name: str) -> list[str]:
     ]
 
 
-def test_a_description_stays_on_one_line_when_the_room_beside_its_glyph_is_free(tumbler) -> None:
+def test_a_description_stays_on_one_line_when_the_room_beside_its_glyph_is_free() -> None:
     """With the sizes of the style with no look, sheet 8 has room for each description on one line.
 
-    The test draws no box around a location, because the side of a box takes
-    some of that room.
-    The presets print a description at 7 pt, where this style prints it at
-    6.5 pt, and R3's description then wraps onto two lines.
+    That is so without the capsules of cbl1, which take the room beside TS2
+    and R3. The test draws no box around a location, because the side of a
+    box takes some of that room. The presets print a description at 7 pt,
+    where this style prints it at 6.5 pt, and R3's description then wraps
+    onto two lines.
     """
     style = Style()
+    source = page_drawings.tumbler_without_cores()
+    tumbler = ferrule.build(ferrule.record(TUMBLER, source=source))
     found = sheet_of(replace(tumbler, panels=()), 8, style=style)
     for index, glyph in enumerate(found.grid.glyphs):
         if glyph.description and glyph.kind != "source":

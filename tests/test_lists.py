@@ -75,17 +75,17 @@ def test_tumbler_terminal_list_holds_the_wires_of_the_strip_tables(tumbler: Buil
         ("TB1", main, "6", "L3", "C1:5L3"),
         ("TB1", main, "6", "L3", "L3"),
         ("TB2", main, "1", "24vdc", "24vdc"),
-        ("TB2", main, "1", "24vdc", "FU1:1L1"),
+        ("TB2", main, "1", "24vdc", "cbl1:1"),
         ("TB2", main, "2", "24vdc", "LS4:BN"),
         ("TB2", main, "2", "24vdc", "PLC1:V1"),
         ("TB2", main, "3", "24vdc", "R5-8:16"),
-        ("TB2", main, "3", "24vdc", "TB5:1"),
+        ("TB2", main, "3", "24vdc", "cbl2:1"),
         ("TB2", main, "4", "24vdc", "PLC1:V2"),
         ("TB2", main, "4", "24vdc", "R4:11"),
         ("TB2", main, "5", "24vdc", "C1:53"),
         ("TB2", main, "6", "24vdc", "C2:53"),
         ("TB2", main, "7", "0vdc", "0vdc"),
-        ("TB2", main, "7", "0vdc", "TB5:2"),
+        ("TB2", main, "7", "0vdc", "cbl2:2"),
         ("TB2", main, "8", "0vdc", "LS4:BU"),
         ("TB2", main, "8", "0vdc", "PLC1:C0"),
         ("TB2", main, "9", "0vdc", "PLC1:C1"),
@@ -94,7 +94,7 @@ def test_tumbler_terminal_list_holds_the_wires_of_the_strip_tables(tumbler: Buil
         ("TB3", main, "1", "24vac-A", "24vac-A"),
         ("TB3", main, "2", "24vac-A", "R5-8:15"),
         ("TB3", main, "3", "24vac-B", "24vac-B"),
-        ("TB3", main, "3", "24vac-B", "R3:A2"),
+        ("TB3", main, "3", "24vac-B", "cbl1:2"),
         ("TB3", main, "4", "24vac-B", "C1:A2"),
         ("TB3", main, "5", "24vac-B", "C2:A2"),
         ("TB3", main, "6", "24vac-B", "R4:A2"),
@@ -107,19 +107,19 @@ def test_tumbler_terminal_list_holds_the_wires_of_the_strip_tables(tumbler: Buil
         ("TB4", main, "3", "25", "MTR2:2"),
         ("TB4", main, "3", "25", "TS1:1"),
         ("TB4", main, "4", "26", "TS1:2"),
-        ("TB4", main, "4", "26", "TS2:1"),
+        ("TB4", main, "4", "26", "cbl1:5"),
         # Sheet 7: 24vdc on TB5-1 and 16 on TB5-4. The ground blocks, and AS1's 0 V on TB5-3, are as
         # in the box (README).
         ("TB5", hmi, "PE1", "PE", "HMI1:GND"),
-        ("TB5", hmi, "PE1", "PE", "PE"),
+        ("TB5", hmi, "PE1", "PE", "cbl2:4"),
         ("TB5", hmi, "PE2", "", "spare"),
         ("TB5", hmi, "1", "24vdc", "HMI1:+"),
-        ("TB5", hmi, "1", "24vdc", "TB2:3"),
+        ("TB5", hmi, "1", "24vdc", "cbl2:1"),
         ("TB5", hmi, "2", "0vdc", "HMI1:-"),
-        ("TB5", hmi, "2", "0vdc", "TB2:7"),
+        ("TB5", hmi, "2", "0vdc", "cbl2:2"),
         ("TB5", hmi, "3", "0vdc", "AS1:A2"),
         ("TB5", hmi, "4", "16", "AS1:A1"),
-        ("TB5", hmi, "4", "16", "R5-8:12"),
+        ("TB5", hmi, "4", "16", "cbl2:3"),
     ]
     # README, "Terminals": the terminals of one wire are a bank with a jumper.
     bars = {row[0] + ":" + row[2]: row[5] for row in terminal_list(tumbler) if row[5]}
@@ -563,10 +563,10 @@ def test_tumbler_field_list_of_the_hmi_panel(tumbler: BuiltProject) -> None:
     # Sheet 7, with the wires of the box of the 480 V machine. PE is mounted in the main panel.
     dc = "C1, C2, PLC1, PWS1, R4, R8", "Rotate, Blower, PLC, SailRelay"
     assert [r for r in field_list(tumbler) if r[0] == "HMIPanel"] == [
-        ("HMIPanel", "TB5:1", "24vdc", "", "TB2:3", "MainPanel", *dc),
-        ("HMIPanel", "TB5:2", "0vdc", "", "TB2:7", "MainPanel", "PLC1, PWS1, R5", "PLC"),
-        ("HMIPanel", "TB5:4", "16", "", "R5-8:12", "MainPanel", "R8", ""),
-        ("HMIPanel", "TB5:PE1", "PE", "", "PE", "MainPanel", "", ""),
+        ("HMIPanel", "TB5:1", "24vdc", "cbl2:1", "TB2:3", "MainPanel", *dc),
+        ("HMIPanel", "TB5:2", "0vdc", "cbl2:2", "TB2:7", "MainPanel", "PLC1, PWS1, R5", "PLC"),
+        ("HMIPanel", "TB5:4", "16", "cbl2:3", "R5-8:12", "MainPanel", "R8", ""),
+        ("HMIPanel", "TB5:PE1", "PE", "cbl2:4", "PE", "MainPanel", "", ""),
     ]
 
 
@@ -790,6 +790,7 @@ def test_tumbler_wires_keep_their_sheet_and_a_declared_wire_gets_the_page_that_d
         ("PE", "PLC1:GRD"): "4",
         ("TB2:9", "R5-8:1"): "4",
         ("TB2:8", "LS4:BU"): "4",
+        ("cbl1:2", "R3:A2"): "8",
     }
 
 

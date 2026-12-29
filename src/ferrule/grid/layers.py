@@ -406,8 +406,11 @@ def _whole_bank(glyph: Glyph, screws: Screws) -> bool:
 
 
 def _screw(glyph: Glyph) -> str:
-    """Return the marking of the terminal or the core *glyph*."""
-    return ", ".join(w for w, _ in glyph.pins if w)
+    """Return the marking of the terminal or the core *glyph*, with the color of a core that has one."""
+    colors = dict(glyph.colors)
+    return ", ".join(
+        " ".join((w, *([colors[w]] if w in colors else []))) for w, _ in glyph.pins if w
+    )
 
 
 def _tagged(entry: Entry, tag: bool) -> Entry | None:
@@ -514,18 +517,17 @@ def _capsule(index: int, glyph: Glyph) -> list[Entry]:
 
     The tag, the description and the notes on the spare cores
     (`Glyph.notes`) stand over the capsule. Each core prints
-    its marking, such as its color, by its slash, and so does each spare,
-    which prints "spare" at the end of its stub.
+    its marking, and its color when the cable states one, inside the
+    capsule. A spare prints "spare" at the end of its stub too.
     """
     found = [Entry("labels", AtSlot(index, "cable"), glyph.text)]
     if glyph.description:
         found.append(Entry("labels", AtSlot(index, "description"), glyph.description))
     found += [Entry("labels", AtSlot(index, "description"), note) for note in glyph.notes]
     cores = glyph.lines - len(glyph.spares)
-    markings = [w or e for w, e in glyph.pins[:cores]]
-    for line, marking in enumerate((*markings, *glyph.spares)):
-        if marking:
-            found.append(Entry("pins", AtSlot(index, "pin", None, line), marking))
+    for line, words in enumerate(glyph.printed):
+        if words:
+            found.append(Entry("pins", AtSlot(index, "pin", None, line), " ".join(words)))
     for line in range(cores, glyph.lines):
         found.append(Entry("pins", AtSlot(index, "pin", "spare", line), "spare"))
     return found

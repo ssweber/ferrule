@@ -240,9 +240,9 @@ class Sheet(_Block):
     """`with Sheet("PLC"):` groups power blocks onto one drawing sheet.
 
     A sheet is layout only and never changes a connection. `show=` lists what
-    the sheet draws besides its rows: a strip as a table of its terminals,
-    the figure of a block, and the box of a device that no row draws. It
-    accepts a cable too, and the sheet draws nothing for it.
+    the sheet draws besides its rows: a strip as a table of its terminals, a
+    cable with a line for each of its cores, the figure of a block, and the
+    box of a device that no row draws.
     `number=` overrides the number the build gives the sheet.
     """
 
@@ -295,7 +295,11 @@ class Sheet(_Block):
                 leave_out(project, [item])
                 continue
             if isinstance(item, Strip | Cable):
-                show.append(item)
+                if any(each is item for each in show):
+                    at = arg.at or self.where
+                    _listed_twice(project, item.tag, written_code(item, arg), at, arg)
+                else:
+                    show.append(item)
             elif isinstance(item, Device):
                 if _show_block(project, show, item._rec, None, self.where, arg):
                     show.append(item._rec)
@@ -362,6 +366,15 @@ def _relay_of(item: Ref) -> Relay | None:
     return item.device._rec.relay_at(item.part)
 
 
+def _listed_twice(project: RecordedProject, name: str, code: Code, at: Where, arg: Written) -> None:
+    """Report an item that one `show=` lists again. The sheet draws it once."""
+    project.report(
+        "show-item",
+        site(at, f"{name} is listed twice", arg.text or name),
+        hint=Hint("list ", code, " once"),
+    )
+
+
 def _show_block(
     project: RecordedProject,
     show: list[Strip | Cable | DeviceRec | ShownGroup],
@@ -389,11 +402,7 @@ def _show_block(
         return isinstance(item, ShownGroup) and item.rec is rec and item.group == group
 
     if any(same(item) for item in show):
-        project.report(
-            "show-item",
-            site(at, f"{name} is listed twice", token),
-            hint=Hint("list ", code, " once"),
-        )
+        _listed_twice(project, name, code, at, arg)
         return False
     for other in project.sheets:
         if any(same(item) for item in other.show):

@@ -126,10 +126,10 @@ TUMBLER_SHEETS = [
                 "power(TB2.P)",
                 [
                     [
-                        'wire(FU1("20"))',
+                        'wire(cbl1[1], FU1("20"))',
                         [
-                            ['wire(LS1("1"))', ["sense(PLC1.x[1])"]],
-                            ['wire(LS2("2"))', ["sense(PLC1.x[2])"]],
+                            ['wire(LS1("1"), cbl1[3])', ["sense(PLC1.x[1])"]],
+                            ['wire(LS2("2"), cbl1[4])', ["sense(PLC1.x[2])"]],
                         ],
                     ],
                     ['wire(R4.contact("3"))', ["sense(PLC1.x[3])"]],
@@ -166,10 +166,10 @@ TUMBLER_SHEETS = [
         "HMI",
         [],
         [
-            ["power(TB2.P, ret=TB5[2])", [["wire(TB5[1])", ["load(HMI1)"]]]],
-            ["power(HORN, ret=TB5[3])", [["wire(TB5[4])", ["load(AS1)"]]]],
-            ["power(TB2.N)", ["feed(TB5[2])"]],
-            ["power(PE)", [["wire(TB5.PE1)", ["feed(HMI1.earth)"]]]],
+            ["power(TB2.P, ret=TB5[2])", [["wire(cbl2[1], TB5[1])", ["load(HMI1)"]]]],
+            ["power(HORN, ret=TB5[3])", [["wire(cbl2[3], TB5[4])", ["load(AS1)"]]]],
+            ["power(TB2.N)", [["wire(cbl2[2])", ["feed(TB5[2])"]]]],
+            ["power(PE)", [["wire(cbl2[4], TB5.PE1)", ["feed(HMI1.earth)"]]]],
         ],
     ],
     [
@@ -185,7 +185,7 @@ TUMBLER_SHEETS = [
                         [
                             "load(R4.coil)",
                             [
-                                'wire(MTR2.speed("25"), TB4[3], ~TS1("26"), TB4[4], ~TS2)',
+                                'wire(MTR2.speed("25"), TB4[3], ~TS1("26"), TB4[4], cbl1[5], ~TS2)',
                                 ["load(R3.call)"],
                             ],
                         ],
@@ -193,6 +193,7 @@ TUMBLER_SHEETS = [
                 ],
             ],
             ['power(R3.valve("8"), ret=R3["A2"])', ["load(SV1)"]],
+            ["power(TB3.B)", ["feed(cbl1[2])"]],
         ],
     ],
     [9, "Cables", ["cbl1", "cbl2"], []],
@@ -219,13 +220,13 @@ def test_tumbler_lists_its_sheets_in_order_with_their_rows(built: BuiltProject) 
 
 def test_each_block_points_at_the_line_that_writes_it(built: BuiltProject) -> None:
     (control,) = [s for s in built.sheets if s.title == "Control"]
-    assert control.line == 188
-    assert [b.line for b in control.blocks] == [189, 194]
+    assert control.line == 187
+    assert [b.line for b in control.blocks] == [188, 193]
     first = control.blocks[0]
-    assert [b.line for b in first.body] == [190, 191, 192]
+    assert [b.line for b in first.body] == [189, 190, 191]
     row = first.body[0]
     assert isinstance(row, BuiltRow)
-    assert [b.line for b in row.body] == [190]
+    assert [b.line for b in row.body] == [189]
     assert Path(control.file).resolve() == TUMBLER.resolve()
 
 
@@ -380,17 +381,17 @@ def test_pin_entries_are_listed_with_their_targets(built: BuiltProject) -> None:
         ]
 
     assert pins("PLC1") == [
-        ('("C1", "C2", "C0")', ("C1", "C2", "C0"), "TB2.N", False, 105),
-        ('("V1", "V2")', ("V1", "V2"), "TB2.P", False, 105),
-        ('"0V"', ("0V",), 'PWS1.neg("0vdc")', False, 105),
-        ('"24vdc"', ("24vdc",), 'PWS1.pos("24vdc")', False, 105),
-        ("Earth", ("GRD",), "PE", False, 105),
+        ('("C1", "C2", "C0")', ("C1", "C2", "C0"), "TB2.N", False, 109),
+        ('("V1", "V2")', ("V1", "V2"), "TB2.P", False, 109),
+        ('"0V"', ("0V",), 'PWS1.neg("0vdc")', False, 109),
+        ('"24vdc"', ("24vdc",), 'PWS1.pos("24vdc")', False, 109),
+        ("Earth", ("GRD",), "PE", False, 109),
     ]
     assert pins("R5-8") == [
-        ('"1..4"', ("1", "2", "3", "4"), "TB2.N", True, 113),
-        ('("15", "14", "13")', ("15", "14", "13"), "TB3[2]", True, 114),
+        ('"1..4"', ("1", "2", "3", "4"), "TB2.N", True, 117),
+        ('("15", "14", "13")', ("15", "14", "13"), "TB3[2]", True, 118),
     ]
-    assert pins("LS4") == [("Return", ("BU",), "TB2.N", False, 130)]
+    assert pins("LS4") == [("Return", ("BU",), "TB2.N", False, 134)]
     assert pins("LS1") == []
 
 
@@ -400,7 +401,7 @@ def test_cables_are_listed_with_their_ends_and_cores(built: BuiltProject) -> Non
         ("cbl2", None, False, ("MainPanel", "HMIPanel"), ("1", "2", "3", "4"), None),
         ("eth1", "Cat6 patch", True, ("PLC1.ethernet", "HMI1.ethernet"), (), None),
     ]
-    assert [c.line for c in built.cables] == [146, 147, 148]
+    assert [c.line for c in built.cables] == [87, 88, 147]
 
 
 def test_the_built_project_round_trips_through_json(built: BuiltProject) -> None:
@@ -484,11 +485,11 @@ def render_data(built: BuiltProject) -> dict[str, Any]:
 
 def test_reordering_declarations_gives_the_same_result(tmp_path: Path) -> None:
     lines = TUMBLER.read_text(encoding="utf-8").splitlines(keepends=True)
-    assert lines[117] == "with MACH:\n"
-    assert lines[136] == "with HMIP:\n"
+    assert lines[121] == "with MACH:\n"
+    assert lines[140] == "with HMIP:\n"
     # Declare the HMI panel before the machine. The two blocks swap places, so the rows
     # keep their lines.
-    swapped = "".join(lines[:117] + lines[136:142] + lines[117:136] + lines[142:])
+    swapped = "".join(lines[:121] + lines[140:146] + lines[121:140] + lines[146:])
     path = tmp_path / "tumbler.py"
     # The order of the .pin()s may change which terminal of a bank a wire gets, until the lock
     # holds it. So both builds read the lock of the first one.
@@ -887,7 +888,7 @@ def pins(built: BuiltProject, ref: BuiltItem | BuiltPower | BuiltRow | BuiltEnd)
 
 def test_each_part_in_a_row_lists_its_pins_and_their_points(built: BuiltProject) -> None:
     # Control: with wire(R5("13"), ~OL1.trip("17")): load(C1)
-    row = find_row(built, 190)
+    row = find_row(built, line("with wire(R5("))
     contact, trip = row.items
     assert pins(built, contact) == [[("R5-8:13", "24vac-A"), ("R5-8:9", "13")]]
     # The NC side of the trip contact is 95-96 (README). Its NO side, 97-98, is spare.
@@ -899,10 +900,10 @@ def test_each_part_in_a_row_lists_its_pins_and_their_points(built: BuiltProject)
     (dc,) = [s for s in built.sheets if s.title == "DC & TB Blocks"]
     assert pins(built, dc.blocks[0].sources[0]) == [[("PWS1:+", "24vdc")]]
     # A terminal that a row names lists the terminal.
-    terminal = find_row(built, 208).items[0]
+    terminal = find_row(built, line("with wire(TB4[1], LS3")).items[0]
     assert pins(built, terminal) == [[("TB4:1", "15")]]
     # Each line of a three-pole part lists its own pole.
-    assert pins(built, find_row(built, 156).items[0]) == [
+    assert pins(built, find_row(built, line("with wire(C1, OL1(")).items[0]) == [
         [("C1:1L1", "L1"), ("C1:2T1", None)],
         [("C1:3L2", "L2"), ("C1:4T2", None)],
         [("C1:5L3", "L3"), ("C1:6T3", None)],
@@ -1157,6 +1158,50 @@ def test_a_block_listed_twice_in_one_show_is_reported(tmp_path: Path) -> None:
 
 
 # The names in the file differ from the tags, so a hint must repeat what the file writes.
+NAMED = SHOWN.replace(
+    "L2, L3 = ",
+    '    psu = PowerSupply("PWS9")\n    tb = Strip("TB-2")\n    strips = [Strip("TB3")]\n'
+    '    plc = C0_10DD2E_D("PLC1", "PLC")\n'
+    'cbl = Cable("CBL1", cores=2, ends=(MAIN, Location("Field")))\nL2, L3 = ',
+).replace("import *", "import *\nfrom ferrule.hardware.automationdirect import *", 1)
+
+
+@pytest.mark.parametrize(
+    ("listed", "tag", "hint", "show"),
+    [
+        ("tb, psu, tb", "TB-2", "list tb once", ("TB-2", "PWS9")),
+        ("cbl, cbl, cbl", "CBL1", "list cbl once", ("CBL1",)),
+        ("strips[0], strips[0]", "TB3", "list strips[0] once", ("TB3",)),
+        ("tb, cbl", "", "", ("TB-2", "CBL1")),
+    ],
+)
+def test_a_strip_or_a_cable_listed_twice_in_one_show_is_reported_and_drawn_once(
+    tmp_path: Path, listed: str, tag: str, hint: str, show: tuple[str, ...]
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(NAMED.format(b="", c=f", show=[{listed}]"), encoding="utf-8")
+    project = ferrule.record(path)
+    again = listed.count(",") + 1 - len(show)
+    assert [(f.code, f.message, f.hint) for f in project.findings] == [
+        ("show-item", f"{tag} is listed twice", hint)
+    ] * again
+    # The caret stands under the item that the list has again.
+    line = path.read_text("utf-8").splitlines()[project.sheets[-1].where.line - 1]
+    for each in project.findings:
+        (frame,) = each.frames
+        assert frame.token == hint.split()[1] and frame.token in line
+    assert ferrule.build(project).sheets[-1].show == show
+
+
+def test_two_sheets_may_show_one_strip_and_one_cable(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    show = ", show=[tb, cbl]"
+    path.write_text(NAMED.format(b=show, c=show), encoding="utf-8")
+    project = ferrule.record(path)
+    assert project.findings == []
+    assert [s.show for s in ferrule.build(project).sheets[-2:]] == [("TB-2", "CBL1")] * 2
+
+
 @pytest.mark.parametrize(
     ("item", "text"),
     [
@@ -1171,16 +1216,9 @@ def test_a_block_listed_twice_in_one_show_is_reported(tmp_path: Path) -> None:
 def test_one_item_in_show_with_no_list_is_reported_and_shown(
     tmp_path: Path, item: str, text: str, gap: str
 ) -> None:
-    drawing = SHOWN.replace(
-        "L2, L3 = ",
-        '    psu = PowerSupply("PWS9")\n    tb = Strip("TB-2")\n    strips = [Strip("TB3")]\n'
-        '    plc = C0_10DD2E_D("PLC1", "PLC")\n'
-        'cbl = Cable("CBL1", cores=2, ends=(MAIN, Location("Field")))\nL2, L3 = ',
-    ).replace("import *", "import *\nfrom ferrule.hardware.automationdirect import *", 1)
-
     def shown(name: str, written: str) -> tuple[Any, list[list[str]]]:
         path = tmp_path / f"{name}.py"
-        path.write_text(drawing.format(b="", c=f",{gap} show={written}"), encoding="utf-8")
+        path.write_text(NAMED.format(b="", c=f",{gap} show={written}"), encoding="utf-8")
         project = ferrule.record(path)
         return project.findings, [[x.tag for x in s.show] for s in project.sheets]
 

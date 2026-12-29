@@ -305,6 +305,8 @@ class Glyph:
     adds for it. `parts` holds the core of each line that a row wires,
     then the marking of each spare. A capsule can hold spares only, under
     the rows that it stands beside. `spares` is empty on every other glyph.
+    `colors` holds (core, color) for each core of the cable that prints a color
+    after its marking, such as ("1", "BK"). A core drawn alone has it too.
 
     `plugs` holds a count for each pin of a part that goes through molded
     plugs, as (pin, line, count): "in" or "out" of a line, or the pin
@@ -375,6 +377,17 @@ class Glyph:
     loop: int | None = None
     output: PinId | None = None
     cites: tuple[NodeId, ...] = ()
+    colors: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def printed(self) -> tuple[tuple[str, ...], ...]:
+        """What the core on each line prints: its marking, and its color when it has one. An empty line prints nothing."""
+        colors = dict(self.colors)
+        wired = [first or last for first, last in self.pins[: self.lines - len(self.spares)]]
+        return tuple(
+            () if core is None else (core, colors[core]) if core in colors else (core,)
+            for core in (*wired, *self.spares)
+        )
 
 
 @dataclass(frozen=True)

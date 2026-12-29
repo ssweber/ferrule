@@ -816,7 +816,8 @@ def test_each_wire_of_tumbler_and_the_pump_lists_each_sheet_that_draws_it(tumble
         assert sheet_faults(built, sheets) == []
     wires = {str(wire.id): wire.sheets for wire in tumbler.wires}
     assert wires["R5-8:11>TB4:1"] == (6, 8)
-    assert wires["R5-8:12>TB5:4"] == (6, 7)
+    assert wires["R5-8:12>cbl2:3"] == (6, 7)
+    assert wires["cbl2:3>TB5:4"] == (7,)
     assert wires["TB2:9>R5-8:1"] == (4,)
     assert wires["T1:24v-3>24vac-B"] == (2,)
     # The check of each page asks for each wire that lists its sheet: `problems()`.

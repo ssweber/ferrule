@@ -55,7 +55,8 @@ Where things stand on a page:
   upright page they are one band, each centered under the first line of its
   row, along the foot of the room (`ferrule.grid.comments`).
 
-The tables of the strips in a `show=` (`ferrule.striptable`) come last, so
+The tables of the strips in a `show=` (`ferrule.striptable`) and the drawings of its
+cables (`ferrule.cablesheet`) come last, in the order of the `show=`, so
 they move nothing on the other pages. They start on the page of a sheet that
 has no rows, left of its figures. A sheet with rows gets a page of its own
 for them, after the pages of its rows.
@@ -74,7 +75,7 @@ that ferrule does not draw yet, and for the wires that no sheet asks for
 and no page draws (`ferrule.grid.mismatch`), a
 `page-crowded` warning for each place where the placement found a text
 or a symbol with no room of its own and for each figure that does not fit
-on its page, one for each strip whose table is too wide for a page, an `earth-not-drawn` warning for
+on its page, one for each strip and each cable of a `show=` that is too wide for a page, an `earth-not-drawn` warning for
 each earth `.pin()` of a device whose symbols have no earth pin and for
 each ground wire on a pin of a supply that no row and no figure draws, a `show-item`
 warning for each device in a `show=` that has no figure on the sheet, a
@@ -97,13 +98,15 @@ from dataclasses import dataclass, field, replace
 from itertools import combinations
 from typing import NamedTuple, TypeAlias
 
-from ferrule import figures, fonts, principles, striptable, symbols, xref
+from ferrule import cableends, cablesheet, figures, fonts, principles, striptable, symbols, xref
 from ferrule.built import (
+    BuiltCable,
     BuiltEnd,
     BuiltPower,
     BuiltProject,
     BuiltRailRef,
     BuiltRow,
+    BuiltStrip,
     bonded_outputs,
     not_clean,
     part_refs,
@@ -140,9 +143,10 @@ from ferrule.grid.refs import (
 )
 from ferrule.grid.sheet import composed, edges, measure
 from ferrule.grid.symbol import stubs
-from ferrule.ids import BankId, NodeId, PinId, TerminalId
+from ferrule.ids import BankId, CoreId, NodeId, PinId, TerminalId
 from ferrule.rows import CLEAR
 from ferrule.scene import Box, Group, Item, Scene, Text
+from ferrule.shown import Shown, laid
 from ferrule.style import STYLE, Style
 
 # How many times `package()` cuts the sheets before it gives up. Each pass after the first
@@ -790,34 +794,41 @@ def _refer(
 def _tables(
     built: BuiltProject, pages: tuple[Page, ...], style: Style
 ) -> tuple[tuple[Page, ...], list[Finding]]:
-    """Return *pages* with a table of each strip that a `show=` lists, and a warning for each one that is too wide.
+    """Return *pages* with a table of each strip and a drawing of each cable that a `show=` lists.
 
+    One that is too wide for a page gets a warning.
     The references of the tables add line numbers to the borders of the
     pages that they name. Nothing else on those pages changes.
     """
-    strips = {strip.tag: strip for strip in built.strips}
+    # A strip and a cable with one tag are a finding. The sheet then draws the strip.
+    known: dict[str, BuiltStrip | BuiltCable] = {
+        each.tag: each for each in (*built.cables, *built.strips)
+    }
     shown = {
-        s.number: [strips[t] for t in dict.fromkeys(s.show) if t in strips] for s in built.sheets
+        s.number: [known[t] for t in dict.fromkeys(s.show) if t in known] for s in built.sheets
     }
     if not any(shown.values()):
         return pages, []
     ends = Ends(built)
     # The border numbers each line that a reference names. So a bank that has no row of its own in
     # a table gets no reference, although its name stands at the head of a rail.
-    listed = {
+    every = [each for found in shown.values() for each in found]
+    rowed = {
         node
-        for found in shown.values()
-        for strip in found
-        for node in striptable.rowed(strip, ends)
+        for each in every
+        if isinstance(each, BuiltStrip)
+        for node in striptable.rowed(each, ends)
     }
+    # Each core with a wire has a row in the drawing of its cable.
+    cables = {each.tag for each in every if isinstance(each, BuiltCable)}
     seen: set[xref.Spot] = set()
     drawn: dict[NodeId, str] = {
         node: " ".join(dict.fromkeys(xref.cite(spot, style, seen) for spot in spots))
         for node, spots in _terminal_spots(pages, ends).items()
-        if node in listed
+        if node in rowed or (isinstance(node, CoreId) and ends.end(node).tag in cables)
     }
     for node in {end for wire in built.wires for end in (wire.start, wire.end)}:
-        if isinstance(node, TerminalId | BankId):
+        if isinstance(node, TerminalId | BankId | CoreId):
             drawn.setdefault(node, xref.NOT_DRAWN)
     cited = {xref.cite(spot, style): spot.sheet for spot in seen}
     lines: dict[str, set[int]] = {}
@@ -831,6 +842,27 @@ def _tables(
         x, y = frame.inner.x + gap, frame.inner.y + gap
         return Box(x, y, frame.inner.w - 2 * gap - taken, frame.title.y - gap - y)
 
+    at = cableends.cable_ends(ends)
+
+    def items(listed: list[BuiltStrip | BuiltCable]) -> list[striptable.Table | cablesheet.Drawn]:
+        """Return what a sheet draws for each of *listed*. The cables are in line when that fits on a page."""
+        wide = room(None).w
+        cables = {
+            each.tag: cablesheet.cable(each, ends, at, drawn, style)
+            for each in listed
+            if isinstance(each, BuiltCable)
+        }
+        fit = [each for each in cables.values() if each.width <= wide]
+        lined = cablesheet.aligned(fit)
+        if all(each.width <= wide for each in lined):
+            cables |= {each.cable.tag: each for each in lined}
+        return [
+            striptable.table(each, ends, drawn, wide, style)
+            if isinstance(each, BuiltStrip)
+            else cables[each.tag]
+            for each in listed
+        ]
+
     out: list[Page] = []
     findings: list[Finding] = []
     # Two sheets with one number are a finding, and `package()` draws only the last of them.
@@ -843,18 +875,22 @@ def _tables(
         out += own
         if not shown[sheet.number]:
             continue
-        tables: list[striptable.Table] = []
-        for strip in shown[sheet.number]:
-            table = striptable.table(strip, ends, drawn, room(None).w, style)
+        tables: list[Shown] = []
+        listed = shown[sheet.number]
+        for each, table in zip(listed, items(listed), strict=True):
             if table.width > room(None).w:
-                table = striptable.too_wide(table)
-                hint = edges(style)[0].hint("give the strip fewer levels or shorter names")
+                if isinstance(table, striptable.Table):
+                    what, table = "table", striptable.too_wide(table)
+                    how = "give the strip fewer levels or shorter names"
+                else:
+                    what, table = "drawing", cablesheet.too_wide(table)
+                    how = "give the ends of the cable shorter names"
                 findings.append(
                     finding(
                         "page-crowded",
                         Where(sheet.file, sheet.line),
-                        problem=f"the table of {strip.tag} is too wide for the sheet",
-                        hint=f"{hint}. The page prints only the name of the strip",
+                        problem=f"the {what} of {each.tag} is too wide for the sheet",
+                        hint=f"{edges(style)[0].hint(how)}. The page prints only the name",
                         level="warning",
                     )
                 )
@@ -866,7 +902,7 @@ def _tables(
             before = len(own)
         else:
             first, before = out.pop(), 0
-        for k, placed in enumerate(striptable.laid(tables, room(first), room(None), style)):
+        for k, placed in enumerate(laid(tables, room(first), room(None), style)):
             n = before + k
             grid = first.placed.grid
             label = f"{sheet.number}.{n}" if n else str(sheet.number)
@@ -879,9 +915,9 @@ def _tables(
 
 
 def _terminal_spots(pages: tuple[Page, ...], ends: Ends) -> dict[NodeId, list[xref.Spot]]:
-    """Return the places where *pages* draw each terminal, in the order of the pages.
+    """Return the places where *pages* draw each terminal and each core, in the order of the pages.
 
-    They are the symbols of the terminal, and the names at the end of a
+    They are the symbols of the terminal or the core, and the names at the end of a
     line that stand for it, such as the head of the rail of
     `power(TB1[1])`. The name of a rail that comes from another page of its
     sheet stands for no terminal, so it is not one of them. When a terminal
@@ -910,7 +946,9 @@ def _terminal_spots(pages: tuple[Page, ...], ends: Ends) -> dict[NodeId, list[xr
                     spot = figures.spot(grid.label, terminal)
                     figured.setdefault(other_end(wire, pin), []).append(spot)
     found = figured | inked
-    return {node: at for node, at in found.items() if isinstance(node, TerminalId | BankId)}
+    return {
+        node: at for node, at in found.items() if isinstance(node, TerminalId | BankId | CoreId)
+    }
 
 
 _FEWER = "move some of the rows, or of the devices in `show=`, to another sheet"

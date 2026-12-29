@@ -234,6 +234,28 @@ def long_cable(count: int) -> str:
     )
 
 
+def tumbler_without_cores() -> str:
+    """Return Tumbler with no core in a row, so that its rows are shorter and no capsule stands in them."""
+    text = (Path(__file__).parent.parent / "examples/tumbler/tumbler.py").read_text(
+        encoding="utf-8"
+    )
+    for row, bare in (
+        ("cbl1[1], ", ""),
+        (", cbl1[3]", ""),
+        (", cbl1[4]", ""),
+        (", cbl1[5]", ""),
+        (".pin(Return, cbl1[2])", ""),
+        ("    with power(TB3.B):                                   feed(cbl1[2])\n", "\n"),
+        ("cbl2[1], ", ""),
+        ("cbl2[3], ", ""),
+        ("cbl2[4], ", ""),
+        ("with power(TB2.N), wire(cbl2[2]):", "with power(TB2.N):"),
+    ):
+        assert text.count(row) == 1, row
+        text = text.replace(row, bare)
+    return text
+
+
 def tumbler_guards(count: int) -> str:
     """Return Tumbler with a block of *count* more guard rows on sheet 4, so that it breaks."""
     text = (Path(__file__).parent.parent / "examples/tumbler/tumbler.py").read_text(
@@ -255,7 +277,7 @@ def tumbler_guards(count: int) -> str:
     )
     horn = "    with power(DC_24V, ret=DC_0V):\n        with wire(CR10.contact, CR11.contact): load(AS9)\n"
     for marker, added in (
-        ("# Cables span", declared),
+        ("eth1 = Cable(", declared),
         ('with Sheet("PLC - Therm Card"):', guards + "\n"),
         ('with Sheet("HMI"):', horn + "\n"),
     ):

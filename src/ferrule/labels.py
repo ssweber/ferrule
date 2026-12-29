@@ -48,7 +48,6 @@ from ferrule.drawing import (
     SlotName,
     Stub,
     StubName,
-    core_slash,
     slash,
     stub_end,
     stub_pin,
@@ -113,6 +112,32 @@ class CardGaps:
 
 
 @dataclass(frozen=True)
+class CoreTexts:
+    """The text of each core in the capsule of a cable, and the room that the texts take.
+
+    `texts` holds a text for each core, such as "BN" or "1 BK". `places` holds the x, the baseline
+    and the anchor of each. They count from where the middle of the capsule is on the line of the
+    core. `angle` turns the texts.
+
+    `half` is how far the texts reach along the lines, to each side of the middle of the capsule.
+    `before` holds how far each text reaches across the lines before its line, and `after` how far
+    it reaches past it. On an upright page, a long text reaches further than a short one.
+    """
+
+    texts: tuple[str, ...]
+    places: tuple[tuple[float, float, Anchor], ...]
+    angle: float
+    half: float
+    before: tuple[float, ...]
+    after: tuple[float, ...]
+
+    def text(self, n: int, x: float, y: float) -> Text:
+        """Return the text of core *n*, whose line crosses the middle of the capsule at (*x*, *y*)."""
+        dx, dy, anchor = self.places[n]
+        return Text(x + dx, y + dy, self.texts[n], "pin", anchor, self.angle)
+
+
+@dataclass(frozen=True)
 class Labels:
     """The places of the texts of one flow.
 
@@ -127,8 +152,9 @@ class Labels:
       stand over the symbol and under it.
     - `marking(along, across, style)` returns the x, the baseline and the
       anchor of the text of a slash whose middle is at (*along*, *across*).
-      It is the marking of a cable's core, or the mark of a wire (`mark`).
-      The text reads at `angle("pin", style)`.
+      It is the mark of a wire (`mark`). The text reads at `angle("pin", style)`.
+    - `core_gap(style)` returns how far the text of a core in a capsule stands
+      from its line (`cores`).
     - `lever(style)` returns where the word of a position stands beside the
       lever of a selector switch: on which side across the lines, and how
       far from its place along them.
@@ -161,6 +187,7 @@ class Labels:
     up: float
     stack_before: bool
     marking: Callable[[float, float, Style], tuple[float, float, Anchor]]
+    core_gap: Callable[[Style], float]
     lever: Callable[[Style], tuple[Way, float]]
     stub_gap: Callable[[float, float, Style], tuple[float, float]]
     box_gap: Callable[[Style], float]
@@ -209,8 +236,7 @@ class Labels:
     ) -> tuple[Line, Text]:
         """Return the slash across a wire at (*along*, *across*), and *text* beside it.
 
-        They stand as the slash and the marking of a cable's core do. With
-        *stub*, the wire is a stub, which runs across the lines of the page.
+        With *stub*, the wire is a stub, which runs across the lines of the page.
         The text then stands on the side of the stub that the names of the
         stub's pins are not on.
         """
@@ -225,6 +251,43 @@ class Labels:
             angle = self.angle("pin", style)
         drawn = slash(*self.flow.xy(along, across), *self.flow.xy(half, rise))
         return drawn, Text(x, y, text, "pin", anchor, angle)
+
+    def cores(self, printed: Sequence[tuple[str, ...]], style: Style) -> CoreTexts:
+        """Return the texts of the cores in a capsule. *printed* holds what each one prints (`BuiltCable.printed`).
+
+        Each text stands beside its line, on the side of the marking of a terminal, and in the
+        middle of the capsule. When the cores have a number and a color, the
+        texts that read along the lines are two columns. The numbers end at one place, and the
+        colors start at one place. The two columns together stand in the middle.
+        """
+        angle = self.angle("pin", style)
+        way: tuple[Way, Way] = (0, self.sides(style.labels).marking)
+        shifts = _columns(printed, style) if angle == self.up else [0.0] * len(printed)
+        # A text that reads from the bottom up runs back along its line.
+        back = -1 if angle else 1
+        texts = tuple(" ".join(each) for each in printed)
+        gap = (0, self.core_gap(style))
+        places = tuple(
+            _off(self.flow, (back * shift, 0), way, gap, "pin", style, angle) for shift in shifts
+        )
+        spans = [
+            self.flow.spans(fonts.ink(Text(x, y, text, "pin", anchor, angle), style))
+            if text
+            else (0.0,) * 4
+            for text, (x, y, anchor) in zip(texts, places, strict=True)
+        ]
+        starts, ends = [span[0] for span in spans], [span[1] for span in spans]
+        # The middle that `_off` gives a text is a third of its size over its baseline. The middle
+        # of the ink is a little off it, so a text that reads across the lines moves by the rest.
+        dx, dy = self.flow.xy(-(min(starts, default=0.0) + max(ends, default=0.0)) / 2, 0)
+        return CoreTexts(
+            texts,
+            tuple((x + dx, y + dy, anchor) for x, y, anchor in places),
+            angle,
+            (max(ends, default=0.0) - min(starts, default=0.0)) / 2,
+            tuple(max(0.0, -first) for _, _, first, _ in spans),
+            tuple(max(0.0, last) for _, _, _, last in spans),
+        )
 
     def slots(self, drawing: Drawing, style: Style) -> tuple[Slot, ...]:
         """Return the slot of each text that *drawing* prints when the sheet draws no stub."""
@@ -315,17 +378,15 @@ class Labels:
                 cores = [p for p in drawing.pins if p.name in ("in", "spare")]
                 spares = [p for p in cores if p.name == "spare"]
                 gap = (style.pin_gap, 0)
-                at = core_slash(drawing.width, style)
-                return [
-                    Slot(
-                        "pin",
-                        *self.marking(at, self.flow.across(p.x, p.y), style),
-                        None,
-                        p.line,
-                        angle=self.angle("pin", style),
+                held = self.cores(drawing.cores, style)
+                slots: list[Slot] = []
+                for p in cores:
+                    x, y = self.flow.xy(middle, self.flow.across(p.x, p.y))
+                    dx, dy, anchor = held.places[p.line]
+                    slots.append(
+                        Slot("pin", x + dx, y + dy, anchor, None, p.line, angle=held.angle)
                     )
-                    for p in cores
-                ] + [
+                return slots + [
                     self._slot("pin", self._at(p.x, p.y), (1, 0), gap, style, p.name, p.line)
                     for p in spares
                 ]
@@ -475,6 +536,29 @@ class Labels:
         if not angle and self.flow.xy(*way)[1] < 0:
             lift = max(0.0, style.pin_gap + _descent(FONTS[name], style) - self.flow.xy(*gap)[1])
         return Slot(name, x, y, anchor, pin, line, angle=angle, lift=lift)
+
+
+def _columns(printed: Sequence[tuple[str, ...]], style: Style) -> list[float]:
+    """Return how far the middle of the text of each core stands from the middle of the capsule.
+
+    When some core has a number and a color, a core with one text prints its color, such as GNYE.
+    So that text stands in the column of the colors.
+    """
+    if all(len(each) < 2 for each in printed):
+        return [0.0] * len(printed)
+
+    def wide(text: str) -> float:
+        return fonts.text_width(text, "pin", style)
+
+    numbers = max(wide(each[0]) for each in printed if len(each) > 1)
+    colors = max(wide(each[-1]) for each in printed if each)
+    space = fonts.space("pin", style)
+    start = (numbers + space - colors) / 2
+    # The start of the colors is `start` from the middle.
+    return [
+        start + (wide(each[-1]) - sum(wide(t) + space for t in each[:-1])) / 2 if each else 0.0
+        for each in printed
+    ]
 
 
 def _descent(role: Font, style: Style) -> float:
@@ -727,6 +811,7 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             up=0.0,
             stack_before=False,
             marking=over_line,
+            core_gap=lambda style: style.pin_gap + _descent("pin", style),
             lever=lambda style: (0, style.pin_gap),
             # The stub runs down, and the names stand left of it. They move down past the plugs.
             stub_gap=lambda half, reach, style: (style.line_clear, style.pin_gap + reach),
@@ -746,6 +831,8 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             up=_UP,
             stack_before=True,
             marking=_beside_line,
+            # A level text beside an upright line needs more room than the foot of a letter does.
+            core_gap=lambda style: style.pin_gap if style.types["pin"].along else style.text_gap,
             # The words of the first and the last position stand over and under the word past
             # the tip, so each needs the room of a descender. They end where the lever does,
             # so that a long word stays off the contact.

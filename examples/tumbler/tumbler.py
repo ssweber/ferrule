@@ -83,6 +83,10 @@ with MAIN:   # ── Incoming supply, mounted in the main panel ─────
     L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")   # lands on TB1
     PE = Rail.earth("PE")                            # protective earth: the main panel's ground bar
 
+# ── Cables, which span locations. The rows name their cores ─────────────
+cbl1 = Cable("cbl1", cores=9, colors=["BK"] * 8 + ["GN"], ends=(MAIN, MACH))   # 6 to 8 are empty. 9 is the ground (README.md)
+cbl2 = Cable("cbl2", cores=4, colors=["BK", "WH", "RD", "GN"], ends=(MAIN, HMIP))
+
 # ── Devices, by where they are mounted ─────────────────────────────────
 with MAIN:
     TB1  = Strip("TB1", L1=Bank(2), L2=Bank(2), L3=Bank(2))   # ferrule numbers TB1, TB2 and TB3. The PDF has other numbers (README.md).
@@ -120,8 +124,8 @@ with MACH:
     MTR2 = TumblerMotor("MTR2", "BlowerMotor", speed_switch="NO",     # closed at running speed
                         leads={"speed.in": "WHT/BRN", "speed.out": "BRN/WHT"}).pin(Earth, PE)
     R3   = IgnitionControl("R3", "Intermittent Burner Control",
-                           leads={"2": "White/Purple"})   # drawn as a relay: call-for-heat input
-                                                          # A1-A2, gas valve output 2
+                           leads={"2": "White/Purple"}).pin(Return, cbl1[2])   # drawn as a relay: call-for-heat
+                                                                               # input A1-A2, gas valve output 2
     FU1  = TumblerFuse("FU1")
     LS1  = TumblerLimitSwitch("LS1", "Door")         # NO, closed when the door is shut
     LS2  = TumblerLimitSwitch("LS2", "Lint")         # NO
@@ -140,11 +144,6 @@ with HMIP:
     TB5  = Strip("TB5", PE=Terminals(["PE1", "PE2"]),   # two ground blocks, which the PDF leaves out
                  V24=Terminals([1]), N=Bank([2, 3]), T16=Terminals([4]))   # 24vdc, 0vdc (jumpered), 16
 
-# Cables span locations, so they sit outside the blocks.
-# Core assignments (cbl1: +24V, 24vac-B, 1, 2, 26, -, -, -, PE; cbl2: +24V, 0V, 16, PE)
-# are derived and kept in ferrule.lock.
-cbl1 = Cable("cbl1", cores=9, ends=(MAIN, MACH))
-cbl2 = Cable("cbl2", cores=4, ends=(MAIN, HMIP))
 eth1 = Cable("eth1", "Cat6 patch", ends=(PLC1.ethernet, HMI1.ethernet))   # not drawn on the PDF
 
 
@@ -169,9 +168,9 @@ with Sheet("DC & TB Blocks", show=[TB1, TB2, TB3]):
 
 with Sheet("PLC"):
     with power(TB2.P):
-        with wire(FU1("20")):                            # one fuse, two field switches
-            with wire(LS1("1")):            sense(PLC1.x[1])
-            with wire(LS2("2")):            sense(PLC1.x[2])
+        with wire(cbl1[1], FU1("20")):                   # one fuse, two field switches
+            with wire(LS1("1"), cbl1[3]):   sense(PLC1.x[1])
+            with wire(LS2("2"), cbl1[4]):   sense(PLC1.x[2])
         with wire(R4.contact("3")):         sense(PLC1.x[3])    # airflow proven, via SailRelay
         with wire(LS4("4")):                sense(PLC1.x[4])
         with wire(C1.aux("5")):             sense(PLC1.x[5])    # RotateFB
@@ -196,23 +195,24 @@ with Sheet("Control"):
 
 with Sheet("HMI"):
     with power(TB2.P, ret=TB5[2]):
-        with wire(TB5.V24):                 load(HMI1)
+        with wire(cbl2[1], TB5.V24):        load(HMI1)
     with power(HORN, ret=TB5[3]):
-        with wire(TB5.T16):                 load(AS1)
-    with power(TB2.N):                      feed(TB5[2])
+        with wire(cbl2[3], TB5.T16):        load(AS1)
+    with power(TB2.N), wire(cbl2[2]):       feed(TB5[2])
     with power(PE):
-        with wire(TB5.PE1):                 feed(HMI1.earth)
+        with wire(cbl2[4], TB5.PE1):        feed(HMI1.earth)
 
 with Sheet("Burner Loop"):
     with power(CALL_HEAT, ret=TB3.B):
         with wire(TB4[1], LS3("24"), TB4[2]):            # airflow proven
             load(R4.coil)                                # SailRelay, read back on x3
-            with wire(MTR2.speed("25"), TB4[3], ~TS1("26"), TB4[4], ~TS2):   # at speed, cabinet limit, overheat
+            with wire(MTR2.speed("25"), TB4[3], ~TS1("26"), TB4[4], cbl1[5], ~TS2):   # at speed, cabinet limit, overheat
                 load(R3.call)                            # call for heat
 
     # One wire runs from R3 to the gas valve. Wire 7 on the PDF is a stand-in, not a real wire.
-    # The return of SV1 joins the one of R3 on the machine, and one wire goes to TB3.
+    # The return of SV1 joins the one of R3 on the machine, and one core goes to TB3.
     with power(R3.valve("8"), ret=R3["A2"]):             load(SV1)
+    with power(TB3.B):                                   feed(cbl1[2])
 
 with Sheet("Cables", show=[cbl1, cbl2]):
     ...
