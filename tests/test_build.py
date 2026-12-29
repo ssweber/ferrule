@@ -1536,7 +1536,7 @@ def test_a_row_with_a_line_for_each_jumpered_pole(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, SERIES.format(lines="L1, L2"), "panel.py")
     finding = found(built.findings, "line-count", path, 39)
     assert finding.message == "takes 1 line through its jumpers, and the row brings 2"
-    assert finding.hint == "start the row from 1 line"
+    assert finding.hint == "start the row from 1 line and write the other side in ret="
 
 
 LINKED = """\
