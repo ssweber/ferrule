@@ -124,7 +124,7 @@ from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
 from ferrule.frame import Frame, border, page_note, page_title, title_cells, title_overflow
 from ferrule.grid.boxed import boxed
-from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
+from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
 from ferrule.grid.joined import rows_joined
@@ -400,6 +400,10 @@ def _crossed(ends: Mapping[BuiltPointRef, tuple[NodeId, ...]], pages: Sequence[G
     The value also holds each `as` name that a line starts at on a page where
     the end of its row doesn't print the name. A name that ends at a rail
     doesn't count, because each page names its rails.
+
+    The names that the cut itself puts at a line don't count. Each one prints
+    the number of its wire, which can be the text of an `as` name too. It stands
+    for no pin, and the two sides of the cut refer to each other.
     """
     if len(pages) < 2:
         return frozenset()
@@ -420,7 +424,7 @@ def _crossed(ends: Mapping[BuiltPointRef, tuple[NodeId, ...]], pages: Sequence[G
                     drawn.setdefault(pin, set()).add(page.label)
             elif glyph.kind == "source":
                 texts += pins
-            elif glyph.kind in NAME_KINDS:
+            elif glyph.kind in NAME_KINDS - CUT_KINDS:
                 texts += [name for port in ports for name in port.names]
                 texts += [glyph.output] if glyph.output is not None else []
                 sides = {side for cell in cells for side in cell.sides}

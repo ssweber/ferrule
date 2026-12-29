@@ -25,7 +25,7 @@ from ferrule import xref
 from ferrule.built import BuiltProject
 from ferrule.grid import nets
 from ferrule.grid.boxed import boxed
-from ferrule.grid.cells import Grid
+from ferrule.grid.cells import CUT_KINDS, Grid
 from ferrule.grid.compose import grid
 from ferrule.grid.page import Package, package
 from ferrule.ids import PinId
@@ -563,3 +563,39 @@ def test_a_name_whose_two_ends_stand_on_one_page_prints_no_reference() -> None:
     )
     (page,) = drawn(rows, WAYS["us"]).pages
     assert [end.words for end in page_checks.line_ends(page) if end.text == "X"] == [(), ()]
+
+
+TOO_LONG = {"us": 17, "iec": 9, "iec-level": 17, "us-upright": 9}
+"""The number of breakers in a row that is a little too long for one page, for each style of `WAYS`."""
+
+AFTER_THE_BREAKERS = {
+    "two names inside": ("            with power(X, Z): load(T1)\n", ""),
+    "three names inside": ("            with power(X, Y, Z): load(M2)\n", ""),
+    "a second motor": ("            load(M2)\n", ""),
+    "two names in the next block": ("    with power(X, Z): load(T1)\n", "XZ"),
+    "three names in the next block": ("    with power(X, Y, Z): load(M2)\n", "XYZ"),
+}
+"""What stands after the load of a row of breakers, and the names in it that refer to the other page."""
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize(("after", "refer"), AFTER_THE_BREAKERS.values(), ids=AFTER_THE_BREAKERS)
+def test_a_cut_through_a_row_keeps_the_names_at_its_end(after: str, refer: str, way: str) -> None:
+    """The wires after the last breaker have the numbers X, Y and Z, and the `as` names are the same.
+
+    So the cut prints texts that read as the names, and stand for no pin.
+    """
+    breakers = ", ".join(f"CB{n}" for n in range(1, TOO_LONG[way] + 1))
+    rows = (
+        A
+        + "    with power(L1, L2, L3):\n"
+        + f'        with wire({breakers}("X,Y,Z")) as (X, Y, Z):\n'
+        + "            load(M1)\n"
+        + after
+        + ('T1.spare("X1", "X2")\n' if "T1" in after else "")
+    )
+    pages = drawn(rows, WAYS[way]).pages
+    assert len(pages) == 2
+    for page in pages:
+        assert any(glyph.kind in CUT_KINDS for glyph in page.placed.grid.glyphs)
+        assert [end.text for end in page_checks.line_ends(page) if end.words] == [*refer]
