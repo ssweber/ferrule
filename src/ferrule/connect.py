@@ -872,9 +872,12 @@ class _Collector:
         A row uses each pole of the side except the ones with both pins in
         `.spare()`. When every pole is spare, the row and the `.spare()`
         contradict each other. The row then uses them all, and
-        `spare-connected` reports their pins.
+        `spare-connected` reports their pins. A part that is no contact has
+        no `.no` side.
         """
         rec = el.device
+        if el.no and not part.contact:
+            return []
         every = self._poles(rec, part, el.nc)
         used = [
             pole for pole in every if any((id(rec), pin.name) not in self.spared for pin in pole)
@@ -1754,10 +1757,17 @@ class _Collector:
         return lines[0], named[0] if named else None
 
     def _fail(self, el: Element, part: Part | None, lines: list[_Line], count: int) -> list[_Line]:
-        """Mark the nodes around a part that could not be resolved, and return *count* dead lines."""
+        """Mark the nodes around a part that could not be resolved, and return *count* dead lines.
+
+        The other side of a contact is marked too, because a row can name the wrong side.
+        """
         self._unresolved(lines)
         if part is not None:
-            self._unresolved([self.out.pin(el.device, name) for name in part.pin_names])
+            pins = {*part.pin_names}
+            for pair in el.device.contact_pairs():
+                if el.part in {half.part for half in pair}:
+                    pins.update(*(half.pins for half in pair))
+            self._unresolved([self.out.pin(el.device, name) for name in sorted(pins)])
         return [None for _ in range(count)]
 
     def _mean(self, ep: Endpoint, el: Element, lines: list[_Line]) -> None:

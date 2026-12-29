@@ -1002,7 +1002,7 @@ NAMED_THROUGH = {
             (
                 "no-nc",
                 "no normally closed side",
-                "write M1.aux[2] for its normally open side, or use a contact with an NC side",
+                'write M1.aux[2]("7") for its normally open side, or use a contact with an NC side',
             ),
             ("unconnected-pin", "M1:A1 is unconnected", M1_A1),
             ("unknown-part", "AUX1 adds its parts to M1", "write M1.aux[2].nc"),

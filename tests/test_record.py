@@ -214,7 +214,13 @@ def test_unknown_part_is_a_finding() -> None:
 @pytest.mark.parametrize(
     ("line", "old", "new", "label", "hint"),
     [
-        (182, 'PLC1.y[1]("9")', 'PLC1.y[1][2]("9")', "PLC1.y[1] takes no index", "write PLC1.y[1]"),
+        (
+            182,
+            'PLC1.y[1]("9")',
+            'PLC1.y[1][2]("9")',
+            "PLC1.y[1] takes no index",
+            'write PLC1.y[1]("9")',
+        ),
         (210, "TB4[1], LS3", "TB4[1][2], LS3", "TB4[1] takes no index", "write TB4[1]"),
         (192, "load(C1)", "load(C1.coil[1])", "C1.coil takes no index", "write C1.coil"),
         # The hint keeps the wire numbers and the .nc that the row wrote.

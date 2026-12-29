@@ -136,7 +136,7 @@ with Sheet("Inputs"):
 
 `as` names the point at the end of the wire. `GUARD_CLOSED` is the wire between the guard switch and the PLC, and another row can start there, on this sheet or a later one.
 
-The limit switch has an NO and an NC side, and `guard.no` says which one the wires land on. A row says so, with `.no` or `.nc`, for each contact that has both sides, such as that of an ice cube relay or an overload.
+The limit switch has a normally open side and a normally closed side. `guard.no` is the normally open one. Write `.no` or `.nc` for each contact that has both sides, such as that of an ice cube relay or an overload.
 
 `guard.no("101")` gives the wire a number. Leave it out, and the build numbers the wire.
 
@@ -311,7 +311,7 @@ with Sheet("Blower"):
 
 A contact that closes in two positions has both words, joined with an underscore. List it as `contacts="HAND_AUTO"` and write `blower_mode.hand_auto`.
 
-Each contact has a second side, which is closed in every other position. `blower_mode.off_auto` is the other side of the HAND contact, so a row never writes `.nc` on a selector switch. A red NC block opens in the position that pushes it, so the one behind HAND is `off_auto`.
+Each contact in this list has a second side, which is closed in every other position. `blower_mode.off_auto` is the other side of the HAND contact, so a row never writes `.nc` on a selector switch. A red NC block opens in the position that pushes it, so the one behind HAND is `off_auto`.
 
 `spring="HAND"` says that the switch springs back from HAND.
 

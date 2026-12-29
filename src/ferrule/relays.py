@@ -47,7 +47,6 @@ from ferrule.device import (
     Ref,
     _and,
     _marks,
-    _moved_hint,
     leave_out,
     no_hint,
     relay_part,
@@ -161,10 +160,11 @@ class RelayRef(Ref):
     ) -> RelayRef:
         """Label the wire that leaves the relay's contact: `R5("17")`, or `R5("17", color="VIO")`."""
         numbers, stated = _marks(self, labels, color, gauge, kind)
-        return RelayRef(self.device, self.relay, numbers, self._side, stated)
+        copy = RelayRef(self.device, self.relay, numbers, self._side, stated)
+        return self._of(copy, called=True)
 
     def _with(self, side: SideWord) -> RelayRef:
-        return RelayRef(self.device, self.relay, self.labels, side, self.details)
+        return self._of(RelayRef(self.device, self.relay, self.labels, side, self.details))
 
     def _meant(self) -> Sequence[ContactSide]:
         return self.relay.contacts()
@@ -195,7 +195,7 @@ class RelayRef(Ref):
                 "unknown-part",
                 where(),
                 f"{self.text} has no part {name!r}",
-                _moved_hint(relay.code, name, self._side, relay.contacts(name)),
+                self._moved_hint(relay.code, name, relay.contacts(name)),
                 token=name,
             )
         same = [ref for ref in relay.refs if (ref.part or "").split("[")[0] == name]
@@ -215,12 +215,12 @@ class RelayRef(Ref):
             # With this note, `report_relays()` is sure to have a finding for it.
             rec.reads.append(RelaysRead(where(), len(rec.coils), explained=rec.mount_lost))
             return STAND_IN  # ty: ignore[invalid-explicit-return]
-        if name == "no" and self.plain:
+        if name == "no" and not self._side:
             raise UnknownName(
                 "unknown-part",
                 where(),
                 f"{relay.name} has no part {name!r}",
-                no_hint(relay.contacts(None), relay.name, relay_part(relay, "wire", False)),
+                no_hint(self, relay.contacts(None), relay.name, relay_part(relay, "wire", False)),
                 token=name,
             )
         if name in ("pin", "spare", "mount"):

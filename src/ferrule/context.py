@@ -12,17 +12,20 @@ from typing import TYPE_CHECKING
 from ferrule.findings import Where
 from ferrule.hints import Code
 from ferrule.names import (
-    marked_text,
-    number_of,
+    RowName,
+    Running,
+    read_call,
     receiver_text,
+    row_name,
+    running,
     span,
     with_part,
-    with_side,
-    without_side,
 )
+from ferrule.project import labels_code
 
 if TYPE_CHECKING:
-    from ferrule.project import RecordedProject, SideWord
+    from ferrule.device import Ref, RefList
+    from ferrule.project import RecordedProject
 
 _PACKAGE_DIR = os.path.normcase(os.path.dirname(os.path.abspath(__file__)))
 _active: ContextVar[RecordedProject | None] = ContextVar("ferrule_project", default=None)
@@ -90,59 +93,63 @@ def receiver(code: Code) -> Code:
     return Code(text) if text else code
 
 
-def written_side(code: Code, side: SideWord, *, plain: bool) -> Code:
-    """Return how the file writes *side* of the contact that the running `~`, `.no` or `.nc` is on.
+def respelled(
+    ref: Ref | RefList,
+    code: Code,
+    side: str = "",
+    *,
+    grow: bool = False,
+    part: tuple[str | None, str] | None = None,
+) -> Code:
+    """Return the expression that is running, as a row writes the contact that it means.
 
-    It is `relays[0].nc("7")` for `~relays[0]("7")`. *code* names the side
-    from its device, for when the source can't be read. *plain* is False
-    when the contact has a wire number or a side already. If the file then
-    writes a variable, only *code* shows what the variable has.
+    It is `relays[0].nc("7")` for `~relays[0]("7")`. The running part of the
+    expression is a dot, an index, a `~` or a `not` on *ref*. *side* is the
+    `.nc` or the `.no` that the row writes, or "". The wire number and the
+    details of *ref* come after it, with those of a call that follows.
+
+    With *grow*, the running dot or index names a part of *ref*, as the
+    `.aux[2]` of `C1.nc.aux[2]`. *part* replaces the part that *ref* names:
+    it is the name of that part, or None for a bare device, and the dot and
+    the name to write.
+
+    The hint uses the words of the file only where `row_name()` finds that
+    they name *ref*. Otherwise it uses *code*, the name of the contact from
+    its device, without a side and a wire number.
     """
-    frame = user_frame()
-    if frame is None or (text := receiver_text(current(), frame)) is None:
-        return code
-    if text.isidentifier() and not plain:
-        return code
-    # With what follows it: `LS1.nc("7")` for `LS1.nc.nc("7")`.
-    text = marked_text(current(), frame) or text
-    return Code(with_side(text, side) or code)
+    run, row = _running_on(ref)
+    name = None if row is None else row.name
+    if run is not None and grow:
+        name = None if name is None else name + run.own + run.index
+        code = Code(code, run.index)
+    if run is not None and row is not None and part is not None:
+        # A variable can have the name of the part, as in `panel.hand = mode.hand`.
+        own = part[0] is None or ref.named_at.end == (run.at.file, run.at.line, row.ends)
+        name = with_part(row.name, *part) if own else None
+    return Code(name or code, side, call_of(ref))
 
 
-def moved_side(code: Code, side: SideWord) -> Code:
-    """Return the running expression with its *side* in the right place.
+def call_of(ref: Ref | RefList) -> str:
+    """Return the call with the wire number and the details of *ref*, and of a call after the running part.
 
-    It is `C1.aux[2].nc` while the `.aux` of `C1.nc.aux[2]` runs. Return
-    *code* when the source can't be read.
+    It is `("5")` while the `.nc` of `mode.hand.nc("5")` runs.
     """
+    run, row = _running_on(ref)
+    own = read_call(labels_code(ref.labels, ref.details)) if row is None else row.call
+    after = None if run is None else run.after
+    if own is not None and after is not None:
+        return str(own.then(after))
+    return str(own or after or "")
+
+
+def _running_on(ref: Ref | RefList) -> tuple[Running | None, RowName | None]:
+    """Return what the file is running on *ref*, and the name that it writes for *ref*."""
     frame = user_frame()
-    text = None if frame is None else marked_text(current(), frame)
-    return Code((text and with_side(text, side)) or code)
-
-
-def other_part(code: Code, family: str | None, spot: str, *, plain: bool) -> Code:
-    """Return the expression that the running `~`, `.no` or `.nc` is in, with *spot* for its part.
-
-    It is `modes[0].off_auto("7")` for `modes[0].hand.nc("7")`. *family* and
-    *spot* are those of `with_part`, and *code* and *plain* those of `written_side`.
-    """
-    frame = user_frame()
-    if frame is None or (text := receiver_text(current(), frame)) is None:
-        return code
-    if text.isidentifier() and not plain:
-        return code
-    text = marked_text(current(), frame) or text
-    return Code(with_part(text, family, spot) or Code(code, number_of(text)))
-
-
-def without_no(code: Code) -> Code:
-    """Return the running expression without its `.no`, and with its wire number.
-
-    It is `LS("77")` while the `.no` of `LS.no("77")` runs. Return *code*
-    when the source can't be read.
-    """
-    frame = user_frame()
-    text = None if frame is None else marked_text(current(), frame)
-    return Code((text and without_side(text)) or code)
+    if frame is None or (run := running(current(), frame)) is None:
+        return None, None
+    labeled = bool(ref.labels or ref.details)
+    row = row_name(run.text, run.at, sided=bool(ref._side), labeled=labeled, called=ref.called_at)
+    return run, row
 
 
 def _skipped(frame: FrameType) -> bool:

@@ -142,7 +142,7 @@ def _one_header(ways: Sequence[tuple[PowerBlock | WireBlock, ...]]) -> Hint | No
     }
     for el in (el for *_, block in ways for el in elements(block)):
         words = str(el.words)
-        text = without_side(words) or words
+        text = without_side(words)
         # In `SW[0].contact[1]`, the device is `SW[0]`.
         device = re.split(r"(?<=\])|[.(]", text)[0]
         # A bare `K1` is the contact in a header, and the coil at an end.

@@ -13,9 +13,9 @@ import pytest
 from test_build import build_all, caret_text
 
 import ferrule
-from ferrule.findings import Finding
+from ferrule.findings import Finding, Where
 from ferrule.hardware.generic import Contactor, ControlRelay, Pushbutton
-from ferrule.names import with_side, without_side
+from ferrule.names import row_name, without_side
 
 HEAD = """\
 from ferrule import *
@@ -343,15 +343,28 @@ def test_a_reference_prints_the_spelling() -> None:
         ("~estop", "estop.nc"),
         ("not estop", "estop.nc"),
         ('~C1.aux["21..22"]("5")', 'C1.aux["21..22"].nc("5")'),
-        ('C1.nc("5").aux[2]', 'C1.aux[2].nc("5")'),
-        ('relay("R1").contact("5").nc', 'relay("R1").contact.nc("5")'),
+        ("C1.nc.aux[2]", "C1.aux[2].nc"),
+        ("panel['door'].nc", "panel['door'].nc"),
+        # A call that writes no wire number of this contact.
+        ('C1.nc("5").aux[2]', None),
+        ('relay("R1").contact("5").nc', None),
+        ('pick("5").nc("5")', None),
+        ("panel[next(names)].nc", None),
+        ("(stop := estop.nc)", None),
+        ("(a if b else c).nc", None),
+        ("[estop][0].nc", None),
         ("Or(LS1.no, LS2.no)", None),
         ("a and b", None),
         ("estop(", None),
     ],
 )
-def test_with_side(text: str, spelled: str | None) -> None:
-    assert with_side(text, "nc") == spelled
+def test_a_hint_writes_another_side_only_after_a_plain_name(text: str, spelled: str | None) -> None:
+    # A wire number that the contact has stands in a call at the end of the name.
+    call = text.find('("5")')
+    called = None if call < 0 else Where("panel.py", 1, 1, call + len('("5")'))
+    at = Where("panel.py", 1, 1, len(text))
+    row = row_name(text, at, sided=True, labeled=call >= 0, called=called)
+    assert (None if row is None else row.with_side(".nc")) == spelled
 
 
 @pytest.mark.parametrize(
@@ -362,9 +375,10 @@ def test_with_side(text: str, spelled: str | None) -> None:
         ('~estop.nc.nc("5")', 'estop("5")'),
         ('estop.no("5")', 'estop("5")'),
         ("~estop", "estop"),
-        ("estop", None),
-        ("nc", None),
+        ("estop", "estop"),
+        ("nc", "nc"),
+        ("Or(a.nc, b)", "Or(a.nc, b)"),
     ],
 )
-def test_without_side(text: str, plain: str | None) -> None:
+def test_without_side(text: str, plain: str) -> None:
     assert without_side(text) == plain

@@ -61,6 +61,11 @@ class Where:
     col: int = 0
     length: int = 0
 
+    @property
+    def end(self) -> tuple[str, int, int]:
+        """The file, the line and the column after the place."""
+        return self.file, self.line, self.col + self.length
+
     def holds(self, other: Where) -> bool:
         """Say whether *other* starts inside this place, on the same line."""
         same = (self.file, self.line) == (other.file, other.line)

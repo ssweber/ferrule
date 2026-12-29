@@ -263,6 +263,85 @@ def test_a_side_that_no_pin_call_wires_gives_no_finding(
     assert [pin for pin in said if pin.startswith(("LS9:", "FS1:"))] == open_pins
 
 
+@pytest.mark.parametrize(
+    ("declared", "row", "open_pins", "spares"),
+    [
+        # A row uses one side, and a wire on the other side needs its other end.
+        ('LS9.pin("13", P)', "LS9.nc", "LS9:14", ""),
+        ('LS9.pin("21", P)', "LS9.no", "LS9:22", ""),
+        ('LS9.pin("13", P).spare("14")', "LS9.nc", "", "LS9:14"),
+        ("", "LS9.nc", "", "LS9:13 LS9:14"),
+        ("", "LS9.no", "", "LS9:21 LS9:22"),
+        ('mode.pin("11", P)', "mode.hand", "SS1:12", "SS1:21 SS1:22 SS1:23 SS1:24"),
+        # The common is on both sides, so its wire is none of the other side.
+        ('FS1.pin("1", P)', "FS1.no", "", "FS1:2"),
+        ('FS1.pin("2", H1["X1"])', "FS1.no", "", ""),
+        # `.spare()` on one side of a contact that nothing uses covers the other side.
+        ('mode.spare("hand", "auto")', "start", "", "SS1:11 SS1:12 SS1:21 SS1:22"),
+        ('one.spare("on")', "start", "", "SS2:11 SS2:12 SS2:13 SS2:14"),
+        ('LS9.spare("13", "14")', "start", "", "LS9:21 LS9:22"),
+        ('LS9.spare("13")', "start", "LS9:14 LS9:21 LS9:22", "LS9:13"),
+        # A changeover contact with a wire on its common can use either side.
+        ('FS1.pin("1", P).spare("4")', "start", "FS1:2", "FS1:4"),
+        ('FS1.spare("4")', "start", "FS1:1 FS1:2", "FS1:4"),
+    ],
+)
+def test_a_side_needs_all_its_wires_when_it_has_one(
+    tmp_path: Path, declared: str, row: str, open_pins: str, spares: str
+) -> None:
+    _, built = build_all(tmp_path, f"{HEAD}{ROW.format(row)}{declared}\n")
+    tags = ("LS9:", "FS1:", "SS1:", "SS2:")
+    said = [f.message.split()[0] for f in built.findings if f.code == "unconnected-pin"]
+    assert sorted(pin for pin in said if pin.startswith(tags)) == open_pins.split()
+    left = {str(pin) for pin in built.spares}
+    assert left >= {*spares.split()}
+    assert not left & {*open_pins.split()}
+
+
+SOCKET = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", "N", volts="24vdc")
+with Location("Main"):
+    relay = ADC_782_2C_24D("CR1").pin(Return, N)
+    socket = ADC_782_2C_SKT("SK1")
+    relay.mount(socket)
+    H1 = PilotLight("LT1").pin(Return, N)
+with Sheet("S"):
+    with power(P):
+        load(relay)
+        load(H1)
+"""
+
+
+@pytest.mark.parametrize("on", ["relay", "socket"])
+@pytest.mark.parametrize(
+    ("pins", "open_pins"),
+    [
+        ('.pin("11", P).pin("14", H1["X1"])', []),
+        ('.pin("11", P).pin("12", H1["X1"])', []),
+        ('.pin("14", H1["X1"])', ["11"]),
+        ('.pin("11", P)', ["12", "14"]),
+    ],
+)
+def test_a_wire_on_the_socket_is_a_wire_on_the_relay(
+    tmp_path: Path, on: str, pins: str, open_pins: list[str]
+) -> None:
+    _, built = build_all(tmp_path, f"{SOCKET}{on}{pins}\n")
+    said = [f.message.split()[0] for f in built.findings if f.code == "unconnected-pin"]
+    assert sorted(pin.partition(":")[2] for pin in said) == open_pins
+
+
+def test_a_feed_on_the_wrong_side_is_one_finding(tmp_path: Path) -> None:
+    for fed, started in (("LS9.no", "LS9.nc"), ("mode.hand", "mode.off_auto")):
+        rows = f"        feed({fed})\n    with power({started}): load(H1)\n"
+        _, built = build_all(tmp_path, HEAD + rows)
+        said = [f for f in built.findings if f.message.startswith(("LS9", "SS1:"))]
+        assert said == [], fed
+        assert [f.code for f in built.findings].count("not-fed") == 1
+
+
 # ── the stock limit switch ──────────────────────────────────────────────
 
 

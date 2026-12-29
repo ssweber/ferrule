@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import replace
 from typing import Any, Literal, Self, assert_never
 
-from ferrule.context import _active, current, receiver, user_frame, where, written_side
+from ferrule.context import _active, current, receiver, respelled, user_frame, where
 from ferrule.declare import Cable, Rail
 from ferrule.device import (
     ROLES,
@@ -40,7 +40,7 @@ from ferrule.device import (
     default_part,
     family_hint,
     family_members,
-    has_closed,
+    has_its_side,
     is_point,
     leave_out,
     leave_out_lost,
@@ -69,11 +69,11 @@ from ferrule.names import (
     Written,
     call_args,
     call_keyword,
-    with_side,
+    is_marked,
+    row_name,
     with_target,
-    without_side,
 )
-from ferrule.parts import Core, Part, Pin, Source, Through, Window
+from ferrule.parts import Contact, Core, Part, Pin, Source, Through, Window
 from ferrule.project import (
     DECLARE_EARTH,
     EARTH,
@@ -1882,6 +1882,7 @@ def check_element(
             hint=lambda: Hint(
                 lead,
                 _tie(project, row, element)
+                or _side_fix(item, element)
                 or _role_fix(
                     part.role,
                     _plain(element)
@@ -1896,10 +1897,11 @@ def check_element(
         ):
             # The finding about a block explains why the device has no such contact.
             pass
-        elif element.nc and not part.contact:
+        elif (element.nc or element.no) and not part.contact:
+            state = "closed" if element.nc else "open"
             project.report_named(
-                "no-nc",
-                site(element.where, "not a contact, so it has no normally closed side"),
+                "no-nc" if element.nc else "no-no",
+                site(element.where, f"not a contact, so it has no normally {state} side"),
                 hint=lambda: _no_side_fix(element),
             )
         elif element.nc and not part.nc:
@@ -1912,7 +1914,7 @@ def check_element(
             project.report_named(
                 "no-no",
                 site(element.where, "normally closed only"),
-                hint=lambda: Hint("write ", _closed(element)),
+                hint=lambda: Hint("write ", _sided(element, ".nc")),
             )
         elif part.two_sided and not (element.nc or element.no):
             project.covered += [(rec, pin) for pin in part.pin_names]
@@ -1922,7 +1924,7 @@ def check_element(
                 site(
                     element.where, "a contact with an NO and an NC side, and the row names neither"
                 ),
-                hint=lambda: _both_sides(item, element),
+                hint=lambda: Hint("write ", spread(_side_codes(item, element), last=" or ")),
             )
     elif element.nc:
         # In a group, wire(CT1) would go around the other lines too.
@@ -1971,6 +1973,23 @@ def _tie(project: RecordedProject, row: Sequence[object], end: Element) -> Hint 
     return Hint("write ", Code(rec.code, f".pin({name}, ", minus, ")"), f", or {bank}")
 
 
+def _side_fix(item: object, element: Element) -> Hint | None:
+    """Return the hint for a two-sided contact that a load() or a sense() names with no side, or None."""
+    part = element.device.parts.get(element.part or "")
+    plain = not (element.nc or element.no) and isinstance(item, Ref | Device)
+    if not (plain and isinstance(part, Contact) and part.two_sided):
+        return None
+    no, nc = _side_codes(item, element)
+    return Hint(
+        "put one of its sides in a wire() header, ",
+        Code("with wire(", no, "): ..."),
+        " or ",
+        Code("with wire(", nc, "): ..."),
+        ", or end the row on it with ",
+        Code("feed(", no, ")"),
+    )
+
+
 def _minus_pin(element: Element) -> str | None:
     """Return the pin that *element* names when it is the minus output of a supply, else None."""
     part = element.device.parts.get(element.part or "")
@@ -1984,17 +2003,19 @@ def _window_in_wire(rec: DeviceRec) -> bool:
 
 
 def _no_side_fix(element: Element) -> Hint:
-    """Return the hint for `.nc` on *element*, a part that is no contact, such as a contactor's poles.
+    """Return the hint for a side on *element*, a part that is no contact, such as a contactor's poles.
 
-    It lists the NC contacts of the device too, because the row can mean one of them.
+    It lists the contacts of the device that have the side, because the row can mean one of them.
     """
     hint = Hint(_removed(element), _plain(element))
-    contacts = contact_names(element.device, nc=True)
-    return hint if contacts is None else Hint(hint, ", or name an NC contact: ", contacts)
+    call = labels_code(element.labels, element.details)
+    contacts = contact_names(element.device, nc=not element.no, call=call)
+    kind = "NO" if element.no else "NC"
+    return hint if contacts is None else Hint(hint, f", or name an {kind} contact: ", contacts)
 
 
-def _both_sides(item: Ref | Device, element: Element) -> Hint:
-    """Return the hint that names each side of the two-sided contact that *item* means.
+def _side_codes(item: Ref | Device, element: Element) -> list[Code]:
+    """Return the NO side and the NC side of the two-sided contact that *item* means, as a row writes them.
 
     The names are those of the row when each of them means this contact with
     its side. The name of a family, or of a device, can mean another contact
@@ -2002,24 +2023,19 @@ def _both_sides(item: Ref | Device, element: Element) -> Hint:
     """
     ref = item if isinstance(item, Ref) else Ref(item, None)
     call = labels_code(ref.labels, ref.details)
-    words = element.written or ""
-    # A name can stand for the contact and its wire number, and a side comes before the number.
-    known = bool(words) and not (call and words.isidentifier()) and not _on_block(element)
+    row = None if _on_block(element) else element.in_row
     codes: list[Code] = []
     for side in ("no", "nc"):
         meant = _element_of(ref._with(side), "wire", None, None)
-        same = (meant.device, meant.part) == (element.device, element.part)
-        code = Code(with_side(words, side) or "") if known else meant.code
-        if not same or not code:
+        if (meant.device, meant.part) != (element.device, element.part):
             break
-        codes.append(code)
+        codes.append(meant.code if row is None else Code(row.with_side(f".{side}")))
     else:
-        return Hint("write ", codes[0], " or ", codes[1])
+        return codes
     owner = element.device
     sides = [each for each in owner.contacts_in(None) if each.part == element.part]
     named = isinstance(ref, ContactRef) and ref.named is not None
-    names = [Code(each.by_number if named else each.code, call) for each in sides]
-    return Hint("write ", spread(names, last=" or "))
+    return [Code(each.by_number if named else each.code, call) for each in sides]
 
 
 def _open_only(element: Element) -> Hint:
@@ -2041,8 +2057,8 @@ def closed_hint(item: object) -> Callable[[], Words]:
             fix, _ = turned
             return lambda: fix
         side = ref._with("nc")
-        if has_closed(side) and _element_of(side, "wire", None, None).doubt is None:
-            fix = Hint("write ", written_side(side.code, "nc", plain=ref.plain))
+        if has_its_side(side) and _element_of(side, "wire", None, None).doubt is None:
+            fix = Hint("write ", respelled(ref, ref.plain_code, ".nc"))
         else:
             element = _element_of(side, "wire", None, f"not {receiver(ref.code)}")
             return lambda: _no_closed(element)
@@ -2075,7 +2091,10 @@ def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> N
         named = doubt.named
 
         def other_way() -> Hint:
-            codes = [s.by_number for s in sorted(doubt.sides, key=lambda s: s.nc != named.nc)]
+            call = labels_code(element.labels, element.details)
+            codes = [
+                Code(s.by_number, call) for s in sorted(doubt.sides, key=lambda s: s.nc != named.nc)
+            ]
             state = "open" if named.nc else "closed"
             return Hint("write ", codes[0], ", or ", codes[-1], f" for its normally {state} side")
 
@@ -2205,29 +2224,31 @@ def _on_block(element: Element) -> bool:
     return (element.via_device or element.device).named_on is not None
 
 
-def _plain(element: Element) -> Code:
-    """Return the part that *element* means as the row writes it, without the `.nc`.
+def _sided(element: Element, side: str) -> Code:
+    """Return the part that *element* means as the row writes it, with *side*: `.nc` or nothing.
 
     Rows name the part of a block on its host, whatever the row writes.
     """
     assert element.part is not None
-    if _on_block(element):
-        return element.device.part_code(element.part)
-    words = element.written or ""
-    if element.nc or element.no:
-        # A name can stand for the part and its side, as in `stop = PB1.contact.nc`.
-        words = without_side(words) or ""
-    return Code(words) if words else element.plain_code
+    row = element.in_row
+    if row is not None and not _on_block(element):
+        return Code(row.with_side(side))
+    on_host = element.device.part_code(element.part)
+    code = on_host if _on_block(element) else element.plain_code
+    return Code(code, side, labels_code(element.labels, element.details))
 
 
-def _closed(element: Element) -> Code:
-    """Return the NC side of the part that *element* means, as `_plain()` writes the part."""
-    words = None if _on_block(element) else with_side(element.written or "", "nc")
-    return Code(words) if words else Code(_plain(element), ".nc")
+def _plain(element: Element) -> Code:
+    """Return the part that *element* means as the row writes it, without a side."""
+    if _on_block(element) or element.nc or element.no:
+        return _sided(element, "")
+    return element.words
 
 
 def _mark(element: Element) -> str:
-    """Return what the file writes on *element* for its NC side: `.nc`, or `~` or `not` by mistake."""
+    """Return what the file writes on *element* for its side: `.nc`, `.no`, or `~` or `not` by mistake."""
+    if element.no:
+        return ".no"
     return next((mark for mark in ("~", "not") if (element.written or "").startswith(mark)), ".nc")
 
 
@@ -2486,9 +2507,12 @@ def written_code(item: Any, arg: Written) -> Code:
     """
     if not arg.text:
         return code_of(item)
+    if not isinstance(item, Rail | Point | TerminalRef | ScrewRef) or not is_marked(arg.text):
+        return Code(arg.text)
     # Without the `.nc` or the `~` that a finding reports on what is no contact.
-    plain = isinstance(item, Rail | Point | TerminalRef | ScrewRef) and without_side(arg.text)
-    return Code(plain or arg.text)
+    at = arg.at or Where("", 0)
+    row = row_name(arg.text, at, sided=True, labeled=False, called=None)
+    return code_of(item) if row is None else Code(row.name)
 
 
 def _text(item: Any) -> str:

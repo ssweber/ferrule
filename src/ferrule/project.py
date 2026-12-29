@@ -12,7 +12,7 @@ import json
 import os
 import re
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -61,7 +61,7 @@ if TYPE_CHECKING:
     from ferrule.device import Ref
     from ferrule.grammar import And, Or
     from ferrule.mount import Pair, Request
-    from ferrule.names import Asked
+    from ferrule.names import Asked, RowName
     from ferrule.positions import Turn
     from ferrule.quantities import Delay, Kind, Unusable, Value
     from ferrule.strips import Strip
@@ -297,6 +297,20 @@ class BusPower:
 
     host: DeviceRec | Unusable
     part: str
+
+
+@dataclass(frozen=True)
+class Half:
+    """One side of a contact with two: the part that has it, whether it is its NC side, and its pins."""
+
+    part: str
+    nc: bool
+    pins: frozenset[str]
+
+
+def _pins_of(poles: Iterable[tuple[Pin, Pin]]) -> frozenset[str]:
+    """Return the name of each pin of *poles*."""
+    return frozenset(pin.name for pole in poles for pin in pole)
 
 
 @dataclass(frozen=True, eq=False)
@@ -1165,6 +1179,25 @@ class DeviceRec:
             found += _sides_of(name, position, owner, key, part)
         return found
 
+    def contact_pairs(self) -> list[tuple[Half, Half]]:
+        """Return the two sides of each contact of this device that has two.
+
+        Each side of a selector switch's contact is a part of its own.
+        """
+        found: list[tuple[Half, Half]] = []
+        turned: dict[int | None, list[Half]] = {}
+        for name, part in self.parts.items():
+            if not isinstance(part, Contact):
+                continue
+            no, nc = (
+                Half(name, nc, _pins_of(part.nc if nc else part.poles)) for nc in (False, True)
+            )
+            if part.two_sided:
+                found.append((no, nc))
+            elif part.turn is not None:
+                turned.setdefault(part.position, []).append(no)
+        return found + [(halves[0], halves[1]) for halves in turned.values() if len(halves) == 2]
+
     def number(self, pin: Pin) -> str:
         """Return the number that *pin* prints: its label, or the socket's screw under it."""
         shown = self.pin_id(pin.name).pin
@@ -1189,9 +1222,9 @@ class Element:
     when the part is a block's. `screw` is the pin that
     the file names in brackets, as in `L1["X1"]`, or as `M1.earth`. `part`
     is then None, and `via` is the name with its brackets. `labels_at` is
-    where the call that wrote `labels` is, such as `PWS1.pos("24vdc")` on
-    the line that keeps it in a variable. It is None when the element has no
-    labels. `doubt` says which contacts the row names when its words fit no
+    where the call that wrote `labels` or `details` is, such as
+    `PWS1.pos("24vdc")` on the line that keeps it in a variable. It is None
+    when the element has none. `doubt` says which contacts the row names when its words fit no
     single one of them. `part` is then None.
     `details` is what `color=`, `gauge=` and `kind=` state in the same call as
     the labels.
@@ -1255,15 +1288,25 @@ class Element:
     def words(self) -> Code:
         """What the row writes, for a hint that replaces it. It is `code` when that can't be read.
 
-        It is `code` too when the row writes `~`, or `.nc` on what is no contact.
+        It is `code` too when the row writes a side that the element doesn't have.
         """
         # The names module imports this one.
-        from ferrule.names import without_side
+        from ferrule.names import is_marked
 
-        misused = not (self.nc or self.no) and without_side(self.written or "")
-        if not self.written or self.written.startswith("~") or misused:
-            return self.code
-        return Code(self.written)
+        if (row := self.in_row) is not None:
+            return Code(row.with_side(".nc" if self.nc else ".no" if self.no else ""))
+        return self.code if not self.written or is_marked(self.written) else Code(self.written)
+
+    @property
+    def in_row(self) -> RowName | None:
+        """How the row names the element, for a hint that writes another side of it (`row_name()`)."""
+        from ferrule.names import row_name
+
+        labeled = bool(self.labels or self.details)
+        sided = self.nc or self.no
+        return row_name(
+            self.written, self.where, sided=sided, labeled=labeled, called=self.labels_at
+        )
 
     @property
     def _in_relay(self) -> bool:

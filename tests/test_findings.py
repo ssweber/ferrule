@@ -67,7 +67,7 @@ TUMBLER_EDITS = [
         'power(TB3.A, ret=R3["A2"]), wire(R3.valve("8"))',
         'power(R3.valve("8"))',
     ),
-    ("wrong-verb", 192, 192, "load(C1)", "load(R4.contact)", "wire(R4.contact)"),
+    ("wrong-verb", 192, 192, "load(C1)", "load(R4.contact)", "wire(R4.contact.no)"),
     ("wrong-verb", 217, 217, "load(SV1)", "load(R3.valve)", "power(R3.valve)"),
     ("wrong-verb", 173, 173, "sense(PLC1.x[1])", "sense(R4.coil)", "load(R4.coil)"),
     ("wrong-verb", 173, 173, "sense(PLC1.x[1])", "feed(PLC1.x[1])", "sense(PLC1.x[1])"),
