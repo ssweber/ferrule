@@ -839,14 +839,16 @@ class _Resolver:
         A side is in use when a wire, a `.pin()` or a port is on a pin of its
         own, or on what that pin is mounted on or joined to. Then all its
         pins need a wire. A common that both sides share is no pin of their
-        own. When neither side has a wire on such a pin, the side that a row
-        names is in use. When nothing is on the contact at all, it is the
-        side whose pins `.spare()` names.
+        own, and neither is a pin that the device joins to the other side.
+        When neither side has a wire on such a pin, the side that a row
+        names is in use. When nothing is on a contact of a selector switch,
+        `.spare("hand")` covers its other side too, because the declaration
+        doesn't list that side. On any other contact, `.spare()` on one side
+        says that the other one is in use, so its open pins stay a finding.
         """
         col = self.col
-        inside = ("mount", "join")
-        uf = UnionFind(self.joined, [c for c in standing if c.kind in inside])
-        wired = {uf.find(n) for c in standing if c.kind not in inside for n in (c.a, c.b)}
+        uf = UnionFind(self.joined, [c for c in standing if c.kind in _TIES])
+        wired = {uf.find(n) for c in standing if c.kind not in _TIES for n in (c.a, c.b)}
         wired |= {uf.find(n) for n in col.ports}
         feeds = {id(el) for el in col.feeds}
         rows = [el for el in (*col.uses, *col.starts) if id(el) not in feeds]
@@ -856,9 +858,14 @@ class _Resolver:
         for rec in self.project.devices:
             for pair in rec.contact_pairs():
                 pins = [{col.pin(rec, name) for name in half.pins} for half in pair]
-                own = [pins[0] - pins[1], pins[1] - pins[0]]
+                roots = [{uf.find(n) for n in side} for side in pins]
+                own = [
+                    {n for n in side if uf.find(n) not in other}
+                    for side, other in zip(pins, reversed(roots), strict=True)
+                ]
                 names = [(id(rec), half.part, half.nc) for half in pair]
-                bare = not any(uf.find(n) in wired for n in pins[0] | pins[1])
+                turned = pair[0].part != pair[1].part
+                bare = turned and not any(uf.find(n) in wired for n in pins[0] | pins[1])
                 # `power()` says which side of a changeover contact is used, and `feed()` can
                 # name either one, because it lands on the common.
                 for used in (

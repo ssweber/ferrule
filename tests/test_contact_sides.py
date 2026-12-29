@@ -276,10 +276,13 @@ def test_a_side_that_no_pin_call_wires_gives_no_finding(
         # The common is on both sides, so its wire is none of the other side.
         ('FS1.pin("1", P)', "FS1.no", "", "FS1:2"),
         ('FS1.pin("2", H1["X1"])', "FS1.no", "", ""),
-        # `.spare()` on one side of a contact that nothing uses covers the other side.
+        # `.spare()` on one side of a contact that nothing uses covers the other side of a
+        # selector switch only. On a limit switch, the author meant to use the other side.
         ('mode.spare("hand", "auto")', "start", "", "SS1:11 SS1:12 SS1:21 SS1:22"),
         ('one.spare("on")', "start", "", "SS2:11 SS2:12 SS2:13 SS2:14"),
-        ('LS9.spare("13", "14")', "start", "", "LS9:21 LS9:22"),
+        ('LS9.spare("13", "14")', "start", "LS9:21 LS9:22", "LS9:13 LS9:14"),
+        ('LS9.spare("21", "22")', "start", "LS9:13 LS9:14", "LS9:21 LS9:22"),
+        ('FS1.spare("1", "2")', "start", "FS1:4", "FS1:1 FS1:2"),
         ('LS9.spare("13")', "start", "LS9:14 LS9:21 LS9:22", "LS9:13"),
         # A changeover contact with a wire on its common can use either side.
         ('FS1.pin("1", P).spare("4")', "start", "FS1:2", "FS1:4"),
@@ -349,6 +352,29 @@ def test_a_switch_of_your_own_with_one_side_keeps_its_plain_name(tmp_path: Path)
     said, built = found(tmp_path, ROW.format('LS7("3")'))
     assert said == []
     assert {str(w.end) for w in built.wires} >= {"LS7:13"}
+
+
+@pytest.mark.parametrize("side", ["no", "nc"])
+@pytest.mark.parametrize("tie", ["Joins", "Jumper"])
+def test_a_pin_that_the_device_joins_to_the_other_side_is_a_common(
+    tmp_path: Path, tie: str, side: str
+) -> None:
+    text = f"""from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import *
+from ferrule.parts import Contact, {tie}
+class Micro(Device):
+    contact = Contact(no=("13", "14"), nc=("21", "22"), symbol="limit_switch")
+    com = {tie}("13", "21")
+P, N = Rail.supply("P", "N", volts="24vdc")
+with Location("Main"):
+    LS1, R1 = Micro("LS1"), ControlRelay("R1").spare("contact")
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(LS1.{side}): load(R1)
+"""
+    _, built = build_all(tmp_path, text)
+    assert [f.message for f in built.findings if f.level != "info"] == []
 
 
 @pytest.mark.parametrize("way", ["us", "iec"])

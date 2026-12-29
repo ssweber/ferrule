@@ -446,9 +446,11 @@ def row_name(
     name, call, marked, ends, call_ends = found
     if marked != sided or (call is not None) != labeled:
         return None
-    if call is not None and (
-        called is None or called.end != (at.file, at.line, at.col + call_ends)
-    ):
+    # A place covers the first line of its code only. So a call that goes on over more lines
+    # ends, as *at* does, at the end of that line.
+    over = len(text or "") > at.length
+    end = at.end if over else (at.file, at.line, at.col + call_ends)
+    if call is not None and (called is None or called.end != end):
         return None
     return RowName(name, call, at.col + ends)
 
@@ -493,14 +495,13 @@ def _contact_name(text: str) -> tuple[str, Call | None, bool, int, int] | None:
     """Return the name of the contact that *text* writes, its last call, and if it has a mark.
 
     A mark is `.nc`, `.no`, `~` or `not`. The last two items are the columns
-    in *text* where the name and the call end. Return None when *text* is
-    anything but a name with dots, indexes, marks and one call after them.
+    in *text* where the name and the call end. The second one means nothing
+    when the call ends on a later line. Return None when *text* is anything
+    but a name on one line, with dots, indexes, marks and one call after them.
     """
     try:
         node = ast.parse(text, mode="eval").body
     except SyntaxError:
-        return None
-    if "\n" in text:
         return None
     after: list[str] = []
     call: ast.Call | None = None
@@ -525,6 +526,8 @@ def _contact_name(text: str) -> tuple[str, Call | None, bool, int, int] | None:
             case _:
                 return None
         node = on
+    if (top or node).end_lineno != 1:
+        return None
     ends = [
         0 if each is None else len(text.encode()[: each.end_col_offset].decode())
         for each in (top or node, call)

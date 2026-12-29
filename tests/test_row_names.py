@@ -200,3 +200,16 @@ def test_the_name_of_a_variable_is_never_part_of_a_contact(tmp_path: Path) -> No
     # The variable has the name of the contact, and another object holds it.
     said, _ = built_with(tmp_path, "panel.hand.nc")
     assert said == [("side-spelling", "write mode.off_auto")]
+
+
+def test_a_call_over_several_lines_keeps_the_name_of_the_row(tmp_path: Path) -> None:
+    item = "doors['door'](\n            '5',\n            color='VIO',\n        )"
+    said, _ = built_with(tmp_path, item)
+    ((code, hint),) = said
+    assert code == "contact-side"
+    typed = codes_of(hint)
+    assert [each.split("(")[0] for each in typed] == ["doors['door'].no", "doors['door'].nc"]
+    for each, right in zip(typed, ("door.no", "door.nc"), strict=True):
+        again, wires = built_with(tmp_path, each)
+        assert again == []
+        assert wires == built_with(tmp_path, f'{right}("5", color="VIO")')[1] != set()
