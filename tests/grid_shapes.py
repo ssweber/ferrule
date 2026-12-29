@@ -620,8 +620,8 @@ def leftover(*sheets: str, numbers: Sequence[int] = (), extra: str = "") -> str:
     """Return a drawing of a card on a ZIPLink cable, with a row for each point of each of *sheets*.
 
     Each of *sheets* lists the points that its rows use, such as "X1 Y2". A `.pin()`
-    puts the commons C0, C1 and C2 on N, and no row uses them. *numbers* holds the number of each sheet, or nothing for 2, 3 and so
-    on. *extra* is more text at the end of the file.
+    puts the commons C0, C1 and C2 on N, and no row uses them. *numbers* holds the number of
+    each sheet, or nothing for 2, 3 and so on. *extra* is more text at the end of the file.
     """
     rows = [(k, point) for k, points in enumerate(sheets) for point in points.split()]
     used = {point for _, point in rows}

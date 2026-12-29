@@ -989,7 +989,7 @@ class BuiltFreePins:
     `tag` and `type` name the cable, as `BuiltCord` does. `sheet` is the
     number of the sheet whose rows draw the nearest pin of the cable, in
     the order of `BuiltCord.cores`. So a cable with rows on several sheets
-    can have one of these for each.
+    can have one `BuiltFreePins` for each sheet.
 
     The sheet that draws a free pin is not the same fact as the sheets whose
     rows draw a wire at its terminal (`BuiltWire.sheets`). One can hold
@@ -1004,12 +1004,12 @@ class BuiltFreePins:
 
 @dataclass(frozen=True)
 class BuiltSpareCores:
-    """The spare cores of one cable that have no note, and the one sheet that draws them.
+    """The spare cores of one cable that have no note, and the sheet that draws them.
 
     `tag` is the tag of the cable. No wire of the build ends at any of
     `cores`. `shown` is True when a `show=` lists the cable. `sheet` is
-    then the lowest number of a sheet with that `show=`, and only the drawing of
-    the cable has the cores. Otherwise `sheet` is the first sheet whose
+    then the lowest number of a sheet with that `show=`, and only the drawings of
+    the cable have the cores. Otherwise `sheet` is the first sheet whose
     rows draw a core of the cable, and the cores stand by those rows.
     """
 

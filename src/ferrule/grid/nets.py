@@ -143,8 +143,9 @@ sheet asks its pages for each of these:
   sheet that the build puts the core on (`BuiltSpareCores`, `_spares`). A
   second line there is "twice", and a line on any other sheet is "unplaced".
   When a `show=` lists the cable, or when the style draws no spares, a line
-  on any sheet is "unplaced". A core with a note asks for no line. One can
-  stand by the note (`Glyph.notes`), and a second one is "twice".
+  on any sheet is "unplaced". The check asks for no line for a core with a
+  note. The page may draw one line for it beside the note (`Glyph.notes`), and
+  a second line is "twice".
 - The name of the bank that a block starts at, such as "TB / P", when a row
   leaves the rail of the bank (`users`). The name of a full bank
   lists only the rail, so the check doesn't ask for it.
