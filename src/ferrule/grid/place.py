@@ -267,7 +267,7 @@ from ferrule.grid.placed import (
     slot_of,
     wires,
 )
-from ferrule.grid.symbol import name_mark, over_text, roomy, spread, symbol
+from ferrule.grid.symbol import full_lines, name_mark, over_text, roomy, spread, symbol
 from ferrule.labels import labels_of
 from ferrule.scene import TOUCH, Box, Line, Polyline, Rect, Shape, Text
 from ferrule.scene import Anchor as TextAnchor
@@ -893,7 +893,8 @@ class _Placer:
         them. So do the name beside a stub and the name at its end. The box
         of a PLC card is as long as `Labels.card_length` says, and
         `Labels.card_gaps` says how far it reaches past its first line and
-        its last.
+        its last. The last line of a span is the last one that is not empty
+        (`full_lines`), because the box ends there.
         """
         st, sym = self.st, self.syms[index]
         # Where each name starts and ends along the rows, and then across them.
@@ -925,6 +926,7 @@ class _Placer:
                 longest[at.pin] = max(longest.get(at.pin, 0.0), long)
         half, width = st.sizes.box_half_height, st.sizes.width
         ys = self._ys(index)
+        foot = max(full_lines(self.grid.glyphs[index]), default=len(ys) - 1)
         if sym.names == "card":
             pad = self.labels.card_gaps(st).ends
             first, last, address = (longest.get(pin, 0.0) for pin in ("in", "out", None))
@@ -937,7 +939,7 @@ class _Placer:
         for line, spans in inside.items():
             if line == 0:
                 half = max(half, pad - min(c0 for _, _, c0, _ in spans))
-            if line == len(ys) - 1:
+            if line == foot:
                 half = max(half, pad + max(c1 for _, _, _, c1 in spans) - ys[line])
         if (stub, half, width) == (st.earth_stub, st.sizes.box_half_height, st.sizes.width):
             return st

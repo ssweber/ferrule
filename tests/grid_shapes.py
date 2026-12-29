@@ -15,7 +15,15 @@ errors in each. The grid must still compose and check clean.
 
 Each drawing of `OVERLAPS` draws one level step with two lines. Each step is one link, which
 carries each wire once, so each checks clean.
+
+`LEFTOVERS` holds drawings of a card on a ZIPLink cable, whose rows are on one, two or three sheets.
+Each has the pins that no row uses, by the sheet that draws them. `SPARED` holds drawings of a
+cable with spare cores, and `tests/test_leftovers.py` reads both.
 """
+
+from __future__ import annotations
+
+from collections.abc import Sequence
 
 SHORTS = {
     "a short on two poles of a breaker, Hypothesis run n3_1_3": """\
@@ -600,3 +608,145 @@ ORACLE = {
     "twenty-one loads from a bank, cut onto a second page": 'from ferrule.hardware.automationdirect import *\nfrom ferrule import *\nfrom ferrule.hardware.generic import *\nMAIN = Location("Main")\nP, N1, N2 = Rail.supply("P", "N1", "N2")\nwith MAIN:\n    TB = Strip("TB", P=Bank(80), N=Bank(4))\n    TB2 = Strip("TB2", T=Terminals(8))\n    PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n    R1 = ControlRelay("R1").spare("contact")\n    R2 = ControlRelay("R2").spare("contact")\n    R3 = ControlRelay("R3").spare("contact")\n    R4 = ControlRelay("R4").spare("contact")\n    R5 = ControlRelay("R5").spare("contact")\n    R6 = ControlRelay("R6").spare("contact")\n    R7 = ControlRelay("R7").spare("contact")\n    R8 = ControlRelay("R8").spare("contact")\n    R9 = ControlRelay("R9").spare("contact")\n    R10 = ControlRelay("R10").spare("contact")\n    R11 = ControlRelay("R11").spare("contact")\n    R12 = ControlRelay("R12").spare("contact")\n    R13 = ControlRelay("R13").spare("contact")\n    R14 = ControlRelay("R14").spare("contact")\n    R15 = ControlRelay("R15").spare("contact")\n    R16 = ControlRelay("R16").spare("contact")\n    R17 = ControlRelay("R17").spare("contact")\n    R18 = ControlRelay("R18").spare("contact")\n    R19 = ControlRelay("R19").spare("contact")\n    R20 = ControlRelay("R20").spare("contact")\n    R21 = ControlRelay("R21").spare("contact")\nwith Sheet("S"):\n    with power(P): feed(TB.P)\n    with power(TB.P, ret=N1):\n        load(R1)\n        load(R2)\n        load(R3)\n        load(R4)\n        load(R5)\n        load(R6)\n        load(R7)\n        load(R8)\n        load(R9)\n        load(R10)\n        load(R11)\n        load(R12)\n        load(R13)\n        load(R14)\n        load(R15)\n        load(R16)\n        load(R17)\n        load(R18)\n        load(R19)\n        load(R20)\n        load(R21)\n',
 }
 """Drawings that the checks of the stamps (`tests/stamps.py`) got wrong, found by review."""
+
+
+# ── Leftover pins and spare cores ─────────────────────────────────────
+
+# The places on the I/O connector of PLC1, a C0-10DD2E-D. Place 11 is empty.
+_PLACES = "C1 X1 X2 X3 X4 C2 X5 X6 X7 X8 - V1 Y1 Y2 Y3 Y4 V2 Y5 Y6 C0".split()
+
+
+def leftover(*sheets: str, numbers: Sequence[int] = (), extra: str = "") -> str:
+    """Return a drawing of a card on a ZIPLink cable, with a row for each point of each of *sheets*.
+
+    Each of *sheets* lists the points that its rows use, such as "X1 Y2". A `.pin()`
+    puts the commons C0, C1 and C2 on N, and no row uses them. *numbers* holds the number of each sheet, or nothing for 2, 3 and so
+    on. *extra* is more text at the end of the file.
+    """
+    rows = [(k, point) for k, points in enumerate(sheets) for point in points.split()]
+    used = {point for _, point in rows}
+    used |= {"V1" if int(p[1]) < 5 else "V2" for p in used if p[0] == "Y"}
+    free = [
+        pin
+        for pin in (*_PLACES[:10], *_PLACES[11:], "24vdc", "0V", "ETH")
+        if pin[0] != "C" and pin not in used
+    ]
+    text = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+
+P, N = Rail.supply("P", "N", volts="24vdc")
+PE = Rail.earth("PE")
+PANEL, FIELD = Location("Panel"), Location("Field")
+with PANEL:
+    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).pin({"C1": N, "C2": N, "C0": N})
+    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])
+"""
+    for i, (_, point) in enumerate(rows):
+        kind = 'LimitSwitch("S{i}")' if point[0] == "X" else 'ControlRelay("S{i}").spare("contact")'
+        text += f"    S{i} = {kind.format(i=i)}\n"
+    text += f"PLC1.spare({', '.join(map(repr, free))})\n"
+    for k in range(len(sheets)):
+        number = f", number={numbers[k]}" if numbers else ""
+        text += f'with Sheet("Sheet {k}"{number}):\n    with power(P, ret=N):\n'
+        for i, (on, point) in enumerate(rows):
+            if on == k and point[0] == "X":
+                text += f"        with wire(S{i}): sense(PLC1.x[{point[1]}])\n"
+            elif on == k:
+                text += f"        with wire(PLC1.y[{point[1]}]): load(S{i})\n"
+    return text + extra
+
+
+def _left(drawn: str) -> str:
+    """Return the places on the connector without those of *drawn*, in order."""
+    return " ".join(pin for pin in _PLACES if pin not in drawn.split())
+
+
+# Each drawing with the places that no row uses, by the number of the sheet that draws them.
+LEFTOVERS: dict[str, tuple[str, dict[int, str]]] = {
+    "one sheet": (leftover("X3 Y2"), {2: _left("X3 V1 Y2")}),
+    "one sheet, with no row on an output": (leftover("X3"), {2: _left("X3")}),
+    "one sheet, with no row on an input": (leftover("Y5"), {2: _left("V2 Y5")}),
+    "the inputs and the outputs on two sheets": (
+        leftover("X1 X2 X3 X4 X5 X6", "Y1 Y2 Y3 Y4"),
+        {2: "C1 C2 X7 X8", 3: "- V2 Y5 Y6 C0"},
+    ),
+    "the outputs before the inputs": (
+        leftover("Y1 Y2 Y3 Y4", "X1 X2 X3 X4 X5 X6"),
+        {3: "C1 C2 X7 X8", 2: "- V2 Y5 Y6 C0"},
+    ),
+    # C2 is as far from X4 as from X5, and X2 as far from X1 as from X3.
+    "a tie, with the earlier pin on the first sheet": (
+        leftover("X1 X4", "X3 X5"),
+        {2: "C1 X2 C2", 3: _left("C1 X1 X2 X3 X4 C2 X5")},
+    ),
+    "a tie, with the earlier pin on the second sheet": (
+        leftover("X3 X5", "X1 X4"),
+        {3: "C1 X2 C2", 2: _left("C1 X1 X2 X3 X4 C2 X5")},
+    ),
+    "a point near each end of the connector": (
+        leftover("Y6", "X1"),
+        {3: "C1 X2 X3 X4 C2 X5 X6 X7", 2: "X8 - V1 Y1 Y2 Y3 Y4 Y5 C0"},
+    ),
+    "an input on two sheets": (
+        leftover("Y1", "X1 X8", "X1"),
+        {3: "C1 X2 X3 X4 C2 X5 X6 X7 -", 2: "Y2 Y3 Y4 V2 Y5 Y6 C0"},
+    ),
+    "three sheets": (
+        leftover("X2", "X7", "Y3"),
+        {2: "C1 X1 X3 X4 C2", 3: "X5 X6 X8", 4: "- Y1 Y2 Y4 V2 Y5 Y6 C0"},
+    ),
+    "three sheets, each with both kinds": (
+        leftover("X2 Y1", "X7 Y4", "X4 Y6"),
+        {2: "C1 X1 X3 - Y2", 3: "X6 X8 Y3", 4: "C2 X5 Y5 C0"},
+    ),
+}
+
+# Two rows on cores of a cable of six. A `show=` can list the cable, and `.spare()` can give a
+# core a note.
+_CABLE = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N = Rail.supply("P", "N", volts="24vdc")
+PANEL, FIELD = Location("Panel"), Location("Field")
+with PANEL:
+    TB1 = Strip("TB1", T=Terminals(8, wires=4))
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+with FIELD:
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+W1 = Cable("W1", cores=6, ends=(PANEL, FIELD)){note}
+with Sheet("Rows"{rows}):
+    with power(P, ret=N):
+{first}{second}{last}
+"""
+_ONE = "        with wire(TB1[1], W1[1], LS1, W1[2]): load(R1)\n"
+_TWO = "        with wire(TB1[2], W1[3], LS2, W1[4]): load(R2)\n"
+_AGAIN = '    pass\nwith Sheet("More"):\n    with power(P, ret=N):\n'
+_NOTE = '.spare(6, note="cut")'
+_SHOW = 'with Sheet("Cables", show=[W1]): ...'
+
+
+def _cable(rows: str = "", second: str = _TWO, note: str = "", last: str = "") -> str:
+    return _CABLE.format(rows=rows, first=_ONE, second=second, note=note, last=last)
+
+
+# Each drawing with the number of the sheet that draws the spare cores of W1, whether that is the
+# drawing of the cable, and the cores.
+SPARED: dict[str, tuple[str, int, bool, str]] = {
+    "a cable that no show= lists": (_cable(), 2, False, "5 6"),
+    "a cable that no show= lists, on two sheets": (_cable(second=_AGAIN + _TWO), 2, False, "5 6"),
+    "a cable that no show= lists, with a note": (_cable(note=_NOTE), 2, False, "5"),
+    "a cable that a later sheet lists": (_cable(last=_SHOW), 3, True, "5 6"),
+    "a cable that a later sheet lists, on two sheets": (
+        _cable(second=_AGAIN + _TWO, last=_SHOW),
+        4,
+        True,
+        "5 6",
+    ),
+    "a cable that the sheet of its rows lists": (_cable(rows=", show=[W1]"), 2, True, "5 6"),
+    "a cable that a later sheet lists, with a note": (_cable(note=_NOTE, last=_SHOW), 3, True, "5"),
+}

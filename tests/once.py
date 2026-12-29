@@ -549,6 +549,31 @@ def _rowed(built: BuiltProject) -> dict[PinId, int]:
     }
 
 
+def free_sheets(built: BuiltProject) -> dict[PinId, int]:
+    """Return the sheet that must draw each pin of a ZIPLink cable that no row draws, by the pin.
+
+    The search starts at the pin and goes one step at a time to both sides,
+    in the order of the cable's pins. It stops at the first pin that a row
+    draws, and looks at the earlier side first. A pin that rows of several
+    sheets draw counts for the lowest number.
+    """
+    tied, cards = _ties(built), drawn_cords(built).keys()
+    rows = sorted((sheet.number, row_pins(built, sheet) & cards) for sheet in built.sheets)
+    found: dict[PinId, int] = {}
+    for cores in _cores(built).values():
+        on = [[n for n, pins in rows if tied.get(core, set()) & pins] for core in cores]
+        for at, core in enumerate(cores):
+            if on[at] or not any(on):
+                continue
+            found[core] = next(
+                on[k][0]
+                for step in range(1, len(cores))
+                for k in (at - step, at + step)
+                if 0 <= k < len(cores) and on[k]
+            )
+    return found
+
+
 def tied_pins(built: BuiltProject) -> frozenset[NodeId]:
     """Return each pin of a ZIPLink cable that no row draws, and the pins tied to it.
 
@@ -625,8 +650,8 @@ def premade_rules(
     - A ZIPLink cable is plugged in at both ends. When the pages draw a
       pin of the cable, or a pin of the card that is in it, they draw each
       pin that the cable's class lists. A pin that no row draws stands once
-      on all the pages. A pin that rows draw stands on each sheet with such
-      a row.
+      on all the pages, on the sheet that `free_sheets` gives. A pin that rows
+      draw stands on each sheet with such a row.
     - The line of a pin that no row draws runs to the module terminal and
       to the card's pin that the build ties it to. When a wire of the build
       ends at the terminal, the line goes on from it to a name of the
@@ -702,10 +727,13 @@ def premade_rules(
                         f" {sorted(map(str, ends))}, and the build ties it to"
                         f" {sorted(map(str, tied.get(core, ())))}"
                     )
+    near = free_sheets(built)
     for key, cores in sorted(cables.items()):
         for core in cores if key in shown else ():
             if core not in rowed and seen[core] != 1:
                 out.append(f"the pages draw the free pin {core} {seen[core]} times")
+            elif core not in rowed and sheets[core] != {str(near[core])}:
+                out.append(f"the free pin {core} is on sheet {sheets[core]}, not on {near[core]}")
             elif core in rowed and len(sheets[core]) != rowed[core]:
                 out.append(
                     f"the pages of {len(sheets[core])} sheets draw the pin {core}, and the rows"
@@ -1086,12 +1114,15 @@ def spares_once(pages: Sequence[Grid], built: BuiltProject, draw_spares: bool = 
 
     When the pages draw a core of a cable, they draw each of its spare
     cores once, on the first sheet that draws a core of the cable. They
-    draw none when *draw_spares* is False.
+    draw none when *draw_spares* is False, and none of a cable that a
+    `show=` lists. Only the drawing of that cable has them
+    (`ferrule.cablesheet`), and `tests/test_leftovers.py` reads it.
 
-    That sheet prints a line for each note, once, with every core that has
-    the note, whatever *draw_spares* is. A core with a note draws no stub,
-    unless its stub is in the capsule that prints the notes and holds no
-    core of a row.
+    The first sheet that draws a core of the cable prints a line for each
+    note, once, with every core that has the note. It prints the line
+    whatever *draw_spares* is, and also when a `show=` lists the cable. A
+    core with a note draws no stub, unless its stub is in the capsule that
+    prints the notes and holds no core of a row.
     """
     noted = _noted_cores(built)
     lines: defaultdict[str, list[tuple[str, str]]] = defaultdict(list)
@@ -1128,7 +1159,7 @@ def spares_once(pages: Sequence[Grid], built: BuiltProject, draw_spares: bool = 
     for tag, cores in sorted(spare.items()):
         if tag not in first:
             continue
-        if not draw_spares:
+        if not draw_spares or any(tag in sheet.show for sheet in built.sheets):
             out += [f"the pages draw the spare {c} of {tag}" for c in cores if drawn[tag, c]]
             continue
         for core in cores:

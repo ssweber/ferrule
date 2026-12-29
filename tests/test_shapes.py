@@ -1119,8 +1119,8 @@ SHAPES = {
 }
 
 
-# Drawings of several sheets. One sheet draws what stands once for a whole cable or device:
-# the free pins of a ZIPLink cable, the spares of a field cable and the note of a cordset.
+# Drawings of several sheets. One sheet draws each thing that stands once for a cable or a device:
+# a free pin of a ZIPLink cable, the spares of a field cable and the note of a cordset.
 # A wire at a free pin's terminal does not say which sheet that is.
 _FIRST = (
     '    with power(P, ret=N1):\n        with wire(LS1): sense(PLC1.x[1])\n    PLC1.pin("C1", N1)\n'

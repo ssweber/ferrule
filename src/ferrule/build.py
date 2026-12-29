@@ -73,11 +73,13 @@ from ferrule.built import (
     BuiltProject,
     BuiltProtection,
     BuiltRail,
+    BuiltSpareCores,
     BuiltStripTerminal,
     BuiltSupply,
     BuiltTerminal,
     BuiltWire,
     drawn_cords,
+    first_sheets,
     place_order,
     row_pins,
 )
@@ -92,7 +94,7 @@ from ferrule.cords import Mounted, chain, land
 from ferrule.data import nfpa_colors, with_tolerances
 from ferrule.feeders import interlocks
 from ferrule.findings import Where
-from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
+from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 from ferrule.lock import lock_path, read_lock, text_after
 from ferrule.model import Model, ModelWire
 from ferrule.motors import motors
@@ -468,7 +470,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
         ],
     )
     built = replace(built, wires=[*built.wires, *_bars(built)])
-    return replace(built, free_pins=_free_pins(built))
+    return replace(built, free_pins=_free_pins(built), spare_cores=_spare_cores(built))
 
 
 def _free_pins(built: BuiltProject) -> list[BuiltFreePins]:
@@ -482,10 +484,17 @@ def _free_pins(built: BuiltProject) -> list[BuiltFreePins]:
     on 2026-12-18: "we need to show them WIRED to the click, not not
     connected. They are connected."
 
-    The first sheet whose rows draw a pin of the cable draws all of its
-    free pins. So each pin of a drawn cable is on a page. A cable that no
-    row draws a pin of is left out, because no sheet draws the cable. The
-    build reports the card with `block-sheet` until a `show=` places it.
+    Each free pin stands on one sheet: the one whose rows draw the nearest
+    pin of the same cable. The distance counts in the order of the cable's
+    pins (`BuiltCord.cores`). That is the order of the places on the
+    connector of the card, with each empty place. Of two pins at the same
+    distance, the earlier one counts. A pin that two sheets draw counts for
+    the lower number. A row that names only the module's terminal, such as
+    `ZL1.X2`, draws no pin of the cable.
+
+    A cable that no row draws a pin of is left out, because no sheet draws
+    the cable. The build reports the card with `block-sheet` until a
+    `show=` places it.
     """
     cords = drawn_cords(built)
     if not cords:
@@ -498,13 +507,12 @@ def _free_pins(built: BuiltProject) -> list[BuiltFreePins]:
         assert isinstance(each.lands, (PinId, TerminalId))
         for cord in each.cords:
             hosts.setdefault((cord.tag, cord.type), set()).add(each.lands.tag)
-    first: dict[tuple[str, str], int] = {}
-    drawn: set[NodeId] = set()
+    # The lowest number of the sheets whose rows draw each core.
+    drawn: dict[NodeId, int] = {}
     for sheet in sorted(built.sheets, key=lambda s: s.number):
         for pin in row_pins(built, sheet) & cords.keys():
             for cord in cords[pin].cords:
-                first.setdefault((cord.tag, cord.type), sheet.number)
-                drawn.add(cord.pin)
+                drawn.setdefault(cord.pin, sheet.number)
     tied: dict[NodeId, list[NodeId]] = {}
     for a, b in built.ties:
         tied.setdefault(a, []).append(b)
@@ -539,11 +547,39 @@ def _free_pins(built: BuiltProject) -> list[BuiltFreePins]:
         )
 
     found: list[BuiltFreePins] = []
-    for (tag, kind), number in sorted(first.items()):
-        cores = [PinId(tag, marking) for marking in every[tag, kind].cores]
-        pins = tuple(free(core, hosts[tag, kind]) for core in cores if core not in drawn)
-        if pins:
-            found.append(BuiltFreePins(tag, kind, number, pins))
+    for (tag, kind), cord in sorted(every.items()):
+        cores = [PinId(tag, marking) for marking in cord.cores]
+        used = [(rank, drawn[core]) for rank, core in enumerate(cores) if core in drawn]
+        near: dict[int, list[BuiltFreePin]] = {}
+        for rank, core in enumerate(cores) if used else ():
+            if core not in drawn:
+                _, number = min(used, key=lambda pin: (abs(pin[0] - rank), pin[0]))
+                near.setdefault(number, []).append(free(core, hosts[tag, kind]))
+        found += [BuiltFreePins(tag, kind, at, tuple(pins)) for at, pins in sorted(near.items())]
+    return found
+
+
+def _spare_cores(built: BuiltProject) -> list[BuiltSpareCores]:
+    """Return the spare cores of each cable of *built* that have no note, with the one sheet that draws them.
+
+    When a `show=` lists the cable, only the drawing of the cable has them.
+    Otherwise they stand on the first sheet whose rows draw a core of the
+    cable (`first_sheets`). A cable that neither draws is left out.
+
+    A core with a note is no spare core here. The first sheet whose rows
+    draw the cable prints its note, also when a `show=` lists the cable.
+    """
+    used = {end for wire in built.wires for end in (wire.start, wire.end)}
+    noted = {CoreId(note.tag, core) for note in built.notes for core in note.cores}
+    first = first_sheets(built)
+    sheets = sorted(built.sheets, key=lambda s: s.number, reverse=True)
+    shown = {tag: sheet.number for sheet in sheets for tag in sheet.show}
+    found: list[BuiltSpareCores] = []
+    for cable in built.cables:
+        cores = tuple(c for c in cable.cores if CoreId(cable.tag, c) not in used | noted)
+        number = shown.get(cable.tag, first.get(cable.tag))
+        if cores and number is not None:
+            found.append(BuiltSpareCores(cable.tag, number, cable.tag in shown, cores))
     return found
 
 

@@ -316,7 +316,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     for sheet in built.sheets:
         if sheet.blocks:
             final = [page.placed.grid for page in pages if page.number == sheet.number]
-            findings += mismatches(built, sheet, final, undrawn)
+            findings += mismatches(built, sheet, final, undrawn, style.draw_spares)
     findings += _crowded(built, pages)
     earths = _earths(built, list(grids.values()), style)
     findings += [warning for _, warning in earths]

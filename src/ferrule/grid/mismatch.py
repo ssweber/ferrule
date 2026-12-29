@@ -112,6 +112,7 @@ def mismatches(
     sheet: BuiltSheet,
     pages: Sequence[Grid],
     undrawn: Mapping[WireId, Set[NodeId]] | None = None,
+    draw_spares: bool = True,
 ) -> list[Finding]:
     """Return the findings of *sheet* when its *pages* do not match the wires of *built*.
 
@@ -120,15 +121,17 @@ def mismatches(
     (`_ground_wires`), and one info for the wires that no page draws.
     *pages* holds the final pages of the sheet, in order. *undrawn* is
     `undrawn_ends()` of the package, or None when the pages draw every wire.
+    *draw_spares* says whether the pages draw the spare cores of cables that
+    have no note (`Style.draw_spares`).
     The list is empty when *built* has an error.
     """
     if any(f.level == "error" for f in built.findings):
         return []
-    faults = [fault for fault in check_pages(pages, built, sheet) if _told(fault)]
+    faults = [fault for fault in check_pages(pages, built, sheet, draw_spares) if _told(fault)]
     left = _left_out(built, sheet, faults, undrawn or {})
     if faults and (gone := left | _numbered(built)):
         without = replace(built, wires=tuple(w for w in built.wires if w.id not in gone))
-        still = {_key(fault) for fault in check_pages(pages, without, sheet)}
+        still = {_key(fault) for fault in check_pages(pages, without, sheet, draw_spares)}
         faults = [fault for fault in faults if _key(fault) in still]
     grounds = _ground_wires(built)
     grounded = grounds.keys() & (left | {fault.wire for fault in faults})
@@ -235,10 +238,12 @@ def _told(fault: Fault) -> bool:
 
     A "twice" fault with no wire is a row that draws a terminal again where it
     can share the symbol of another row. Its page still draws each wire right.
+    A "twice" fault with no pin is a spare core or a free pin of a cable, which
+    stands on the page twice, and the user is told of it.
     """
     if fault.kind in ("repeated", "unlisted"):
         return False
-    return fault.kind != "twice" or fault.wire is not None
+    return fault.kind != "twice" or fault.wire is not None or not fault.ends
 
 
 def _warning(
@@ -399,12 +404,16 @@ class _Words:
                 return f"the reference at {fault.text} is wrong or missing"
             case "misnamed":
                 return f"the line{at} is drawn for the wrong wire, or for none"
+            case "unplaced" if not ends:
+                return f"{fault.text} is drawn on the wrong sheet"
             case "unplaced":
                 return f"{ends[0]} is drawn as a terminal, but no wire of this sheet ends at it"
             case "strayed" if fault.wire is not None:
                 return f"{_wire(self.wires[fault.wire])} is drawn at another terminal of the same jumper bar"
             case "twice" if fault.wire is not None:
                 return f"{ends[0]} is drawn more than once for {_wire(self.wires[fault.wire])}"
+            case "twice" if not ends:
+                return f"{fault.text} is drawn more than once"
             case "misjoined":
                 return f"the line to {ends[0]} does not run to that pin alone"
             case "misplaced" if fault.wire is not None:

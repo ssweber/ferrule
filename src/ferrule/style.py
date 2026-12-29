@@ -865,8 +865,8 @@ class Style:
     pitch: Pitch = field(default_factory=Pitch)
 
     # Whether the pages draw the spare conductors that have no note: a stub for each spare
-    # core of a field cable, and a line such as "WH spare" under a sensor with a cordset.
-    # `draw_spares` in ferrule.toml sets it.
+    # core of a field cable that no `show=` lists, and a line such as "WH spare" under a sensor
+    # with a cordset. `draw_spares` in ferrule.toml sets it.
     draw_spares: bool = True
 
     # Whether the pages draw a contact list by each coil. "auto" draws a list for each coil

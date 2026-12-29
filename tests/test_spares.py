@@ -176,7 +176,7 @@ def checked(built: BuiltProject, preset: str, draw_spares: bool) -> Package:
     assert premade_rules(grids, built, draw_spares) == []
     for sheet in built.sheets:
         drawn = [page.placed.grid for page in found.pages if page.number == sheet.number]
-        assert check_pages(drawn, built, sheet) == []
+        assert check_pages(drawn, built, sheet, draw_spares) == []
     return found
 
 

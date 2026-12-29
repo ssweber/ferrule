@@ -69,7 +69,8 @@ arrow that the sheet draws as one page. Each fault is one of these:
   where a line comes from one, that the other page does not answer. The
   rules for the two follow the list of what a sheet asks for.
 - "unplaced": a terminal symbol for a terminal that the build did not
-  place on the sheet.
+  place on the sheet. So is a spare core or a free pin of a cable that the
+  build puts on another sheet.
 - "unlisted": a port claims a wire that its list of drawn ends omits.
 - "repeated": a wire that the sheet draws twice. Two cells bring it in, or
   one line leaves two symbols of a terminal or a core. Two device pins that
@@ -87,7 +88,8 @@ arrow that the sheet draws as one page. Each fault is one of these:
   One line comes to its earth pin, and a stub there is a line too.
 - "misplaced": a wire that passes through the window of a sensor and runs
   outside its loops, or a wire inside a loop that does not pass there.
-- "twice": a second symbol for one terminal on the sheet. A block that
+- "twice": a second symbol for one terminal on the sheet, or a second line
+  for one spare core or one free pin of a cable. A block that
   starts at a bank can have a symbol of its own for the terminal. The rules
   for terminal symbols follow the rules for a page cut.
 
@@ -129,12 +131,20 @@ sheet asks its pages for each of these:
 - A cell for each core of the ZIPLink cable of a card's pin that a row of
   the sheet names (`drawn_cords`, `row_pins`, `_cores_undrawn`). A
   cordset draws no core.
-- A cell for each free pin of such a cable, and for the module terminal
-  and the card's pin that it is tied to, on the sheet that draws free
-  pins (`BuiltFreePins`). A free pin with a wire at its terminal needs a
+- One cell for each free pin of such a cable, and a cell for the module
+  terminal and the card's pin that it is tied to, on the sheet that the
+  build puts the pin on (`BuiltFreePins`). A second cell of the pin there is
+  "twice", and a cell of it on any other sheet is "unplaced"
+  (`_cores_again`). A free pin with a wire at its terminal needs a
   name of its point on its net too. When only the free pin draws the
   wire, a name on the net lists the wire's far end, such as "LS2 14 / 3"
   (`Screws.lands`).
+- One line for each spare core of a field cable that has no note, on the
+  sheet that the build puts the core on (`BuiltSpareCores`, `_spares`). A
+  second line there is "twice", and a line on any other sheet is "unplaced".
+  When a `show=` lists the cable, or when the style draws no spares, a line
+  on any sheet is "unplaced". A core with a note asks for no line. One can
+  stand by the note (`Glyph.notes`), and a second one is "twice".
 - The name of the bank that a block starts at, such as "TB / P", when a row
   leaves the rail of the bank (`users`). The name of a full bank
   lists only the rail, so the check doesn't ask for it.
@@ -733,19 +743,25 @@ def _named(grid: Grid, net: Net) -> set[NodeId]:
     return found
 
 
-def check(grid: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[Fault]:
+def check(
+    grid: Grid, built: BuiltProject, sheet: BuiltSheet, draw_spares: bool = True
+) -> list[Fault]:
     """Return what the page of *grid* draws wrong, against what *built* puts on *sheet*.
 
     *grid* is the whole sheet. `check_pages()` checks a sheet of several
     pages.
     """
-    return check_pages((grid,), built, sheet)
+    return check_pages((grid,), built, sheet, draw_spares)
 
 
-def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[Fault]:
+def check_pages(
+    pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet, draw_spares: bool = True
+) -> list[Fault]:
     """Return what *pages* draw wrong, against what *built* puts on *sheet*.
 
-    *pages* holds every page of the sheet, in order.
+    *pages* holds every page of the sheet, in order. *draw_spares* says
+    whether the pages draw the spare cores that have no note
+    (`Style.draw_spares`).
     """
     crossed: Crossed = frozenset().union(*(page.crossed for page in pages))
     built = with_crossed(built, sheet.number, crossed)
@@ -798,6 +814,8 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         for pin in sorted((asked.named | asked.led.keys()) - in_rows)
     ]
     found += _cores_undrawn(pages, every, whole, built, sheet, asked.named)
+    found += _cores_again(pages, every, built, sheet, asked.named)
+    found += _spares(pages, built, sheet, draw_spares)
     # A load that draws its output doesn't draw the start of the block that leaves the output.
     begins = {
         p.pin
@@ -1274,6 +1292,88 @@ def _cores_undrawn(
                     continue
                 if (each.core, far) not in listed:
                     found.append(Fault("undrawn", f"{far} in the name at {each.terminal}"))
+    return found
+
+
+def _cores_again(
+    pages: Sequence[Grid],
+    every: Sequence[tuple[int, tuple[int, int], Cell]],
+    built: BuiltProject,
+    sheet: BuiltSheet,
+    named: set[NodeId],
+) -> list[Fault]:
+    """Return a fault for each free pin of a pre-made cable that *pages* draw again or on the wrong sheet.
+
+    *named* holds the pins that the sheet names. Each core under one of
+    these is no free pin here, and two rows can draw it.
+    """
+    rowed = {
+        (cord.tag, cord.type, cord.pin)
+        for pin, cords in drawn_cords(built).items()
+        if pin in named
+        for cord in cords.cords
+    }
+    own = {
+        (cable.tag, cable.type, each.core)
+        for cable in built.free_pins
+        if cable.sheet == sheet.number
+        for each in cable.pins
+    }
+    places: dict[tuple[str, str, NodeId], list[tuple[int, tuple[int, int]]]] = {}
+    for k, at, cell in every:
+        if cell.glyph is None or cell.w is None or cell.w.pin is None:
+            continue
+        glyph = pages[k].glyphs[cell.glyph]
+        if glyph.device is not None and glyph.cable is not None:
+            key = (glyph.device, glyph.cable, cell.w.pin)
+            if key not in rowed:
+                places.setdefault(key, []).append((k, at))
+    found: list[Fault] = []
+    for (tag, kind, pin), drawn in sorted(places.items()):
+        text = f"the free pin {pin} of {tag}'s {kind}"
+        k, at = drawn[-1]
+        if (tag, kind, pin) not in own:
+            found.append(Fault("unplaced", text, at, pages[k].label))
+        elif len(drawn) > 1:
+            found.append(Fault("twice", text, at, pages[k].label))
+    return found
+
+
+def _spares(
+    pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet, draw_spares: bool
+) -> list[Fault]:
+    """Return a fault for each spare core of a field cable that *pages* do not draw as the build puts it.
+
+    The module docstring states the rule. A spare core has no pin, so its
+    marking in `Glyph.spares` says which core a line is.
+    """
+    places: dict[tuple[str, str], list[tuple[int, tuple[int, int]]]] = {}
+    for k, page in enumerate(pages):
+        for index, glyph in enumerate(page.glyphs):
+            if glyph.device is None or glyph.cable is not None:
+                continue
+            lines = cells_of(glyph)[glyph.lines - len(glyph.spares) :]
+            for core, at in zip(glyph.spares, lines, strict=True):
+                if at in page.cells and page.cells[at].glyph == index:
+                    places.setdefault((glyph.device, core), []).append((k, at))
+    own = {
+        (each.tag, core)
+        for each in built.spare_cores
+        if draw_spares and not each.shown and each.sheet == sheet.number
+        for core in each.cores
+    }
+    noted = {(note.tag, core) for note in built.notes for core in note.cores}
+    found = [
+        Fault("undrawn", f"the spare core {core} of {tag}")
+        for tag, core in sorted(own - places.keys())
+    ]
+    for (tag, core), drawn in sorted(places.items()):
+        text = f"the spare core {core} of {tag}"
+        k, at = drawn[-1]
+        if (tag, core) not in own | noted:
+            found.append(Fault("unplaced", text, at, pages[k].label))
+        elif len(drawn) > 1:
+            found.append(Fault("twice", text, at, pages[k].label))
     return found
 
 

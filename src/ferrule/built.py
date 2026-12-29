@@ -984,11 +984,14 @@ class BuiltFreePin:
 
 @dataclass(frozen=True)
 class BuiltFreePins:
-    """The free pins of one ZIPLink cable, and the one sheet that draws them all.
+    """The free pins of one ZIPLink cable that one sheet draws.
 
     `tag` and `type` name the cable, as `BuiltCord` does. `sheet` is the
-    number of the first sheet whose rows draw a pin of the cable. The
-    sheet that draws a free pin is not the same fact as the sheets whose
+    number of the sheet whose rows draw the nearest pin of the cable, in
+    the order of `BuiltCord.cores`. So a cable with rows on several sheets
+    can have one of these for each.
+
+    The sheet that draws a free pin is not the same fact as the sheets whose
     rows draw a wire at its terminal (`BuiltWire.sheets`). One can hold
     without the other.
     """
@@ -997,6 +1000,23 @@ class BuiltFreePins:
     type: str
     sheet: int
     pins: tuple[BuiltFreePin, ...]
+
+
+@dataclass(frozen=True)
+class BuiltSpareCores:
+    """The spare cores of one cable that have no note, and the one sheet that draws them.
+
+    `tag` is the tag of the cable. No wire of the build ends at any of
+    `cores`. `shown` is True when a `show=` lists the cable. `sheet` is
+    then the lowest number of a sheet with that `show=`, and only the drawing of
+    the cable has the cores. Otherwise `sheet` is the first sheet whose
+    rows draw a core of the cable, and the cores stand by those rows.
+    """
+
+    tag: str
+    sheet: int
+    shown: bool
+    cores: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -1544,6 +1564,7 @@ class BuiltProject:
     nicknames: dict[str, str] = field(default_factory=dict)
     ties: list[tuple[NodeId, NodeId]] = field(default_factory=list)
     free_pins: list[BuiltFreePins] = field(default_factory=list)
+    spare_cores: list[BuiltSpareCores] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
     channel_names: dict[str, dict[str, str]] = field(default_factory=dict)
     panels: tuple[str, ...] = ()
@@ -1734,10 +1755,10 @@ def first_sheets(built: BuiltProject) -> dict[str, int]:
     """Return the number of the first sheet whose rows draw a part of each device or a core of each cable, by the tag.
 
     That sheet draws what a page draws once for the whole device or cable:
-    the spare cores of a field cable, and the note of a cordset's spare
-    leads. A core that a block starts from is left
-    out, because the page draws it as the block's heading and not as a
-    core that spares can stand under.
+    the spare cores of a field cable that no `show=` lists, the notes of a
+    field cable, and the note of a cordset's spare leads. A core that a
+    block starts from is left out, because the page draws it as the block's
+    heading and not as a core that spares can stand under.
     """
     switched = odd_returns(built)
     first: dict[str, int] = {}

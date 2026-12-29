@@ -589,11 +589,12 @@ def holes(built: BuiltProject, sample: int | None = None) -> tuple[list[Hole], l
         # A fault already on the sheet cannot tell us that a glyph is missing.
         before = set(check(found, built, sheet))
         for index, glyph in enumerate(found.glyphs):
+            noted = {c for note in built.notes if note.tag == glyph.device for c in note.cores}
             if chosen is not None and (sheet.number, index) not in chosen:
                 continue
-            if glyph.spares and not parts_of(glyph):
-                # A capsule of spare cores only joins nothing, so the check cannot miss it.
-                # `spares_once()` asks that each spare be drawn once.
+            if glyph.spares and not parts_of(glyph) and noted.issuperset(glyph.spares):
+                # The check asks for no line of a core with a note. `spares_once()` asks for the
+                # text of the note.
                 continue
             fewer = without(found, index)
             if fresh(check(fewer, built, sheet), before):

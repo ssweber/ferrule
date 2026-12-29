@@ -697,19 +697,22 @@ def test_a_row_with_a_mistake_draws_its_pin_once() -> None:
     assert premade_faults(found, built) == []
 
 
-def test_the_first_sheet_that_draws_a_core_draws_the_free_pins(tmp_path: Path) -> None:
+def test_a_sheet_draws_a_free_pin_only_with_a_core_of_the_cable(tmp_path: Path) -> None:
     """A sheet that draws only a terminal of the module draws no pin of the cable.
 
     A pin that the rows of two sheets draw, such as the common V1, stands
-    on both, because the wire to it runs on both.
+    on both, because the wire to it runs on both. Each free pin goes to the
+    sheet of the nearest pin: P1-1 to P1-11 to the sheet of P1-12, and
+    P1-15 to P1-20 to the sheet of P1-14. `tests/test_leftovers.py` tests
+    that rule.
     """
     text = PANEL + WIRED["a sheet with a terminal only, then a sheet with cores"]
     first, second = grids_of(build_text(tmp_path, text, "panel.py")[1])
     assert (cores_on(first), len(cores_on(second))) == ([], 20)
     text = PANEL + WIRED["a common that rows of two sheets share"]
     first, second = grids_of(build_text(tmp_path, text, "two.py")[1])
-    assert len(cores_on(first)) == 19
-    assert cores_on(second) == ["P1-12", "P1-14"]
+    assert cores_on(first) == ["P1-12", "P1-13", *(f"P1-{n}" for n in range(1, 12))]
+    assert cores_on(second) == ["P1-12", "P1-14", *(f"P1-{n}" for n in range(15, 21))]
 
 
 def test_a_pinned_position_prints_the_point_that_it_is_wired_to(tmp_path: Path) -> None:

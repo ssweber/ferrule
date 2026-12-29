@@ -76,6 +76,15 @@ def _terminals(glyph: Glyph) -> symbols.Terminals:
     return tuple(found)
 
 
+def full_lines(glyph: Glyph) -> list[int]:
+    """Return the lines of the span *glyph* that have a part or a pin, in order.
+
+    The other lines are empty. The box of the span ends at the last of
+    these lines (`spread`).
+    """
+    return [k for k, part in enumerate(glyph.parts) if part or any(glyph.pins[k])]
+
+
 def spread(glyph: Glyph, ys: tuple[float, ...], style: Style) -> symbols.Symbol:
     """Return the box of the span *glyph* in *style*, with its lines at *ys* across the lines (`symbols.spread`).
 
@@ -86,7 +95,7 @@ def spread(glyph: Glyph, ys: tuple[float, ...], style: Style) -> symbols.Symbol:
     assert glyph.symbol is not None
     # An empty line of the span stands on the last line before it that is not empty. So a capsule
     # draws nothing for it, and a box that a page cut splits ends at its last pin.
-    full = [k for k, part in enumerate(glyph.parts) if part or any(glyph.pins[k])]
+    full = full_lines(glyph)
     ys = tuple(ys[max((k for k in full if k <= line), default=line)] for line in range(len(ys)))
     return symbols.spread(
         glyph.symbol,

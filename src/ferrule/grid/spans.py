@@ -55,7 +55,7 @@ from ferrule.grid.cells import (
     renumbered,
 )
 from ferrule.grid.screws import Screws, pin_name
-from ferrule.ids import CoreId, NodeId, PinId
+from ferrule.ids import NodeId, PinId
 
 Carries = Callable[[str, int], frozenset[str]]
 """A function that says which stubs a symbol has a pin for.
@@ -216,10 +216,11 @@ class Spans:
         prints none of its notes. The cores of a run that starts at the second
         or a later line of a row are lone cores too.
         The first sheet whose rows draw a core of the cable draws its
-        spares, on tracks of their own (`_spared`), and prints its notes
-        over the cable's first capsule (`_capsule_notes`). A ZIPLink cable has no
-        spares: the first sheet whose rows draw a pin of it draws each of its
-        free pins joined (`_connected`). A shielded cable's
+        spares, on tracks of their own (`_spared`), when no `show=` lists the
+        cable. That sheet also prints the cable's notes over the cable's
+        first capsule (`_capsule_notes`). A ZIPLink cable has no spares: each
+        sheet that the build puts free pins of it on (`BuiltFreePins`) draws
+        them joined (`_connected`). A shielded cable's
         capsule is dashed. The capsule prints the cable's description, or
         its part when the cable has none.
         """
@@ -327,26 +328,22 @@ class Spans:
     ) -> tuple[dict[_Cable, tuple[str, ...]], dict[_Cable, tuple[BuiltNote, ...]]]:
         """Return the spare cores that this sheet draws of each cable, and the notes that it prints.
 
-        A spare core is a core that no wire of the build ends at. The
-        first sheet whose rows draw a core of the cable draws the spares
-        and prints the notes. A core with a note is in the second value
-        only, so it draws no stub.
+        The build says which sheet draws the spares
+        (`BuiltProject.spare_cores`). The rows draw none of a cable that a
+        `show=` lists. The first sheet whose rows draw a core of the cable
+        prints its notes, also when a `show=` lists the cable. A core with
+        a note is in the second value only, so it draws no stub.
         """
-        used: dict[str, set[str]] = {}
-        for wire in self.built.wires:
-            for end in (wire.start, wire.end):
-                if isinstance(end, CoreId) and end.tag in cables:
-                    used.setdefault(end.tag, set()).add(end.core)
-        spares: dict[_Cable, tuple[str, ...]] = {}
-        noted: dict[_Cable, tuple[BuiltNote, ...]] = {}
-        for tag, cable in cables.items():
-            if self.first.get(tag) != self.sheet.number:
-                continue
-            taken = used.get(tag, set())
-            noted[tag, None] = tuple(note for note in self.built.notes if note.tag == tag)
-            taken = taken | {core for note in noted[tag, None] for core in note.cores}
-            if self.draw_spares:
-                spares[tag, None] = tuple(core for core in cable.cores if core not in taken)
+        spares: dict[_Cable, tuple[str, ...]] = {
+            (each.tag, None): each.cores
+            for each in self.built.spare_cores
+            if self.draw_spares and not each.shown and each.sheet == self.sheet.number
+        }
+        noted: dict[_Cable, tuple[BuiltNote, ...]] = {
+            (tag, None): tuple(note for note in self.built.notes if note.tag == tag)
+            for tag in cables
+            if self.first.get(tag) == self.sheet.number
+        }
         return spares, noted
 
     def _positions(self) -> dict[_Cable, tuple[BuiltFreePin, ...]]:

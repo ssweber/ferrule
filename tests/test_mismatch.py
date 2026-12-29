@@ -84,8 +84,8 @@ def _checks(monkeypatch: pytest.MonkeyPatch, change: Callable[[Grid], Grid]) -> 
     not take a glyph away.
     """
 
-    def changed(built, sheet, pages, undrawn) -> list[Finding]:
-        return mismatches(built, sheet, [change(each) for each in pages], undrawn)
+    def changed(built, sheet, pages, undrawn, draw_spares) -> list[Finding]:
+        return mismatches(built, sheet, [change(each) for each in pages], undrawn, draw_spares)
 
     monkeypatch.setattr(page, "mismatches", changed)
 
