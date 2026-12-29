@@ -85,7 +85,7 @@ with power(P, ret=SR1.s21):
     with wire(LC1.contact[1]): sense(SR1.s52)
     with wire(LC1.contact[2]):
         sense(SR1.s12)
-        with wire(PB2, ~K1.aux[1], ~K1.aux[2]): sense(SR1.reset)
+        with wire(PB2, K1.aux[1].nc, K1.aux[2].nc): sense(SR1.reset)
 with power(SR1.s21): sense(SR1.s22)
 """,
         spare=', "S11"',
@@ -94,7 +94,7 @@ with power(SR1.s21): sense(SR1.s22)
     "Rockwell: single channel e-stop, automatic reset": drawing(
         ES1_ONE,
         """
-with power(SR1.s11), wire(~ES1):
+with power(SR1.s11), wire(ES1.nc):
     sense(SR1.s52)
     sense(SR1.s12)
     sense(SR1.reset)
@@ -107,10 +107,10 @@ with power(SR1.s21): sense(SR1.s22)
         """
 with power(SR1.s11):
     sense(SR1.s52)
-    with wire(~ES1.contact[1]):
+    with wire(ES1.contact[1].nc):
         sense(SR1.s12)
-        with wire(PB2, ~K1.aux[1], ~K1.aux[2]): sense(SR1.reset)
-with power(SR1.s21), wire(~ES1.contact[2]): sense(SR1.s22)
+        with wire(PB2, K1.aux[1].nc, K1.aux[2].nc): sense(SR1.reset)
+with power(SR1.s21), wire(ES1.contact[2].nc): sense(SR1.s22)
 """,
         relay=WITH_RESET,
     ),
@@ -121,7 +121,7 @@ with power(SR1.s11):
     sense(SR1.s52)
     with wire(LS1):
         sense(SR1.s12)
-        with wire(~K1.aux[1], ~K1.aux[2]): sense(SR1.reset)
+        with wire(K1.aux[1].nc, K1.aux[2].nc): sense(SR1.reset)
 with power(SR1.s21), wire(LS2): sense(SR1.s22)
 """,
         relay=WITH_RESET,
@@ -129,7 +129,7 @@ with power(SR1.s21), wire(LS2): sense(SR1.s22)
     "Pilz: single-channel": drawing(
         ES1_ONE,
         """
-with power(SR1.s11), wire(~ES1):
+with power(SR1.s11), wire(ES1.nc):
     sense(SR1.s12)
     sense(SR1.s52)
 with power(SR1.s21): sense(SR1.s22)
@@ -139,8 +139,8 @@ with power(SR1.s21): sense(SR1.s22)
         ES1,
         """
 with power(SR1.s11):
-    with wire(~ES1.contact[1]): sense(SR1.s12)
-    with wire(~ES1.contact[2]): sense(SR1.s52)
+    with wire(ES1.contact[1].nc): sense(SR1.s12)
+    with wire(ES1.contact[2].nc): sense(SR1.s52)
 with power(SR1.s21): sense(SR1.s22)
 """,
     ),
@@ -149,8 +149,8 @@ with power(SR1.s21): sense(SR1.s22)
         """
 with power(SR1.s11):
     sense(SR1.s52)
-    with wire(~ES1.contact[1]): sense(SR1.s12)
-with power(SR1.s21), wire(~ES1.contact[2]): sense(SR1.s22)
+    with wire(ES1.contact[1].nc): sense(SR1.s12)
+with power(SR1.s21), wire(ES1.contact[2].nc): sense(SR1.s22)
 """,
     ),
 }
@@ -160,22 +160,22 @@ QUIET = {
     "two e-stops in series": drawing(
         ES1 + ES2,
         """
-with power(SR1.s11), wire(~ES1.contact[1], ~ES2.contact[1]): sense(SR1.s12)
-with power(SR1.s21), wire(~ES1.contact[2], ~ES2.contact[2]): sense(SR1.s22)
+with power(SR1.s11), wire(ES1.contact[1].nc, ES2.contact[1].nc): sense(SR1.s12)
+with power(SR1.s21), wire(ES1.contact[2].nc, ES2.contact[2].nc): sense(SR1.s22)
 """,
     ),
     "an e-stop and a gate switch in series, in another order in each channel": drawing(
         ES1 + GS1,
         """
-with power(SR1.s11), wire(~ES1.contact[1], ~GS1.contact[1]): sense(SR1.s12)
-with power(SR1.s21), wire(~GS1.contact[2], ~ES1.contact[2]): sense(SR1.s22)
+with power(SR1.s11), wire(ES1.contact[1].nc, GS1.contact[1].nc): sense(SR1.s12)
+with power(SR1.s21), wire(GS1.contact[2].nc, ES1.contact[2].nc): sense(SR1.s22)
 """,
     ),
     "an e-stop in both channels and two switches on one gate": drawing(
         ES1 + LS1 + LS2,
         """
-with power(SR1.s11), wire(~ES1.contact[1], LS1): sense(SR1.s12)
-with power(SR1.s21), wire(~ES1.contact[2], LS2): sense(SR1.s22)
+with power(SR1.s11), wire(ES1.contact[1].nc, LS1): sense(SR1.s12)
+with power(SR1.s21), wire(ES1.contact[2].nc, LS2): sense(SR1.s22)
 """,
     ),
     # The build can't tell which of LS1 and LS3 is on the gate of LS2.
@@ -189,15 +189,15 @@ with power(SR1.s21), wire(LS2): sense(SR1.s22)
     "contact blocks on the e-stop": drawing(
         '    ES1 = EStop("ES1").mount([ECX1030(), ECX1030()])\n',
         """
-with power(SR1.s11), wire(~ES1.contact[1]): sense(SR1.s12)
-with power(SR1.s21), wire(~ES1.contact[2]): sense(SR1.s22)
+with power(SR1.s11), wire(ES1.contact[1].nc): sense(SR1.s12)
+with power(SR1.s21), wire(ES1.contact[2].nc): sense(SR1.s22)
 """,
     ),
     "terminals and a cable": drawing(
         ES1,
         """
-with power(SR1.s11), wire(TB1[1], CBL1[1], ~ES1.contact[1], CBL1[2], TB1[2]): sense(SR1.s12)
-with power(SR1.s21), wire(TB1[3], CBL1[3], ~ES1.contact[2], CBL1[4], TB1[4]): sense(SR1.s22)
+with power(SR1.s11), wire(TB1[1], CBL1[1], ES1.contact[1].nc, CBL1[2], TB1[2]): sense(SR1.s12)
+with power(SR1.s21), wire(TB1[3], CBL1[3], ES1.contact[2].nc, CBL1[4], TB1[4]): sense(SR1.s22)
 """,
         head='with MAIN: TB1 = Strip("TB1", T=Terminals(4))\n'
         'CBL1 = Cable("CBL1", cores=4, ends=(MAIN, FIELD))\n',
@@ -213,29 +213,29 @@ with power(SR1.s21): sense(SR1.s22)
         ES1,
         """
 with power(P): sense(SR1.s52)
-with power(P), wire(~ES1.contact[1]): sense(SR1.s12)
-with power(P), wire(~ES1.contact[2]): sense(SR1.s22)
+with power(P), wire(ES1.contact[1].nc): sense(SR1.s12)
+with power(P), wire(ES1.contact[2].nc): sense(SR1.s22)
 """,
         spare=', "S11", "S21"',
     ),
     "a spare channel": drawing(
         ES1,
-        "with power(SR1.s11), wire(~ES1.contact[1], ~ES1.contact[2]): sense(SR1.s12)",
+        "with power(SR1.s11), wire(ES1.contact[1].nc, ES1.contact[2].nc): sense(SR1.s12)",
         spare=', "S21", "S22", "S52"',
     ),
     "a spare relay": drawing("", "", spare=', "S11", "S12", "S21", "S22", "S52"'),
     "a fuse in one channel": drawing(
         ES1 + '    FU1 = Fuse("FU1")\n',
         """
-with power(SR1.s11), wire(FU1, ~ES1.contact[1]): sense(SR1.s12)
-with power(SR1.s21), wire(~ES1.contact[2]): sense(SR1.s22)
+with power(SR1.s11), wire(FU1, ES1.contact[1].nc): sense(SR1.s12)
+with power(SR1.s21), wire(ES1.contact[2].nc): sense(SR1.s22)
 """,
     ),
     "a key that bypasses the gate switch in one channel": drawing(
         GS1 + KS1,
         """
-with power(SR1.s11), wire(Or(~GS1.contact[1], KS1)): sense(SR1.s12)
-with power(SR1.s21), wire(~GS1.contact[2]): sense(SR1.s22)
+with power(SR1.s11), wire(Or(GS1.contact[1].nc, KS1)): sense(SR1.s12)
+with power(SR1.s21), wire(GS1.contact[2].nc): sense(SR1.s22)
 """,
     ),
     "the contacts of two other relays": drawing(
@@ -250,11 +250,11 @@ with power(SR1.s21), wire(CR2): sense(SR1.s22)
         '    ES1 = EStop("ES1", contacts="NC NC NC NC")\n',
         """
 with power(P, ret=N): load(SR2)
-with power(SR1.s11), wire(~ES1.contact[1]): sense(SR1.s12)
-with power(SR1.s21), wire(~ES1.contact[2]): sense(SR1.s22)
+with power(SR1.s11), wire(ES1.contact[1].nc): sense(SR1.s12)
+with power(SR1.s21), wire(ES1.contact[2].nc): sense(SR1.s22)
 with power(SR2.s11): sense(SR2.s52)
-with power(SR2.s11), wire(~ES1.contact[3]): sense(SR2.s12)
-with power(SR2.s21), wire(~ES1.contact[4]): sense(SR2.s22)
+with power(SR2.s11), wire(ES1.contact[3].nc): sense(SR2.s12)
+with power(SR2.s21), wire(ES1.contact[4].nc): sense(SR2.s22)
 """,
         head=f"with MAIN: {RELAY.format(spare='').replace('SR1', 'SR2')}\n",
     ),
@@ -306,15 +306,15 @@ WARNED: dict[str, tuple[str, list[Said]]] = {
             """
 with power(SR1.s11):
     sense(SR1.s52)
-    with wire(~ES1.contact[1]): sense(SR1.s12)
+    with wire(ES1.contact[1].nc): sense(SR1.s12)
 with power(SR1.s21): sense(SR1.s22)
 """,
         ),
         [
             (
                 only("S12", "S52", "S22"),
-                ["~ES1.contact[1]", "SR1.s22"],
-                "put ~ES1.contact[2] in series with SR1.s22",
+                ["ES1.contact[1].nc", "SR1.s22"],
+                "put ES1.contact[2].nc in series with SR1.s22",
             )
         ],
     ),
@@ -322,15 +322,15 @@ with power(SR1.s21): sense(SR1.s22)
         drawing(
             ES1_SPARE,
             """
-with power(SR1.s11), wire(~ES1.contact[1]): sense(SR1.s12)
+with power(SR1.s11), wire(ES1.contact[1].nc): sense(SR1.s12)
 with power(SR1.s21): sense(SR1.s22)
 """,
         ),
         [
             (
                 only("S12", "S52", "S22"),
-                ["~ES1.contact[1]", "SR1.s22"],
-                "take ~ES1.contact[2] out of .spare(), and put it in series with SR1.s22",
+                ["ES1.contact[1].nc", "SR1.s22"],
+                "take ES1.contact[2].nc out of .spare(), and put it in series with SR1.s22",
             )
         ],
     ),
@@ -339,13 +339,13 @@ with power(SR1.s21): sense(SR1.s22)
             ES1_ONE,
             """
 with power(SR1.s11): sense(SR1.s12)
-with power(SR1.s21), wire(~ES1): sense(SR1.s22)
+with power(SR1.s21), wire(ES1.nc): sense(SR1.s22)
 """,
         ),
         [
             (
                 only("S22", "S12"),
-                ["~ES1", "SR1.s12"],
+                ["ES1.nc", "SR1.s12"],
                 way("NC", "ES1", "an e-stop", "SR1.s12"),
             )
         ],
@@ -354,15 +354,15 @@ with power(SR1.s21), wire(~ES1): sense(SR1.s22)
         drawing(
             '    ES1 = EStop("ES1", contacts="NC NC NC NC").spare("contact[4]")\n',
             """
-with power(SR1.s11), wire(~ES1.contact[1], ~ES1.contact[2]): sense(SR1.s12)
+with power(SR1.s11), wire(ES1.contact[1].nc, ES1.contact[2].nc): sense(SR1.s12)
 with power(SR1.s21): sense(SR1.s22)
 """,
         ),
         [
             (
                 only("S12", "S52", "S22"),
-                ["~ES1.contact[1]", "SR1.s22"],
-                "put ~ES1.contact[3] in series with SR1.s22",
+                ["ES1.contact[1].nc", "SR1.s22"],
+                "put ES1.contact[3].nc in series with SR1.s22",
             )
         ],
     ),
@@ -370,15 +370,15 @@ with power(SR1.s21): sense(SR1.s22)
         drawing(
             ES1,
             """
-with power(SR1.s11), wire(~ES1.contact[1], ~ES1.contact[2]): sense(SR1.s12)
+with power(SR1.s11), wire(ES1.contact[1].nc, ES1.contact[2].nc): sense(SR1.s12)
 with power(SR1.s21): sense(SR1.s22)
 """,
         ),
         [
             (
                 only("S12", "S52", "S22"),
-                ["~ES1.contact[1]", "SR1.s22"],
-                "move ~ES1.contact[2], so that it is in series with SR1.s22",
+                ["ES1.contact[1].nc", "SR1.s22"],
+                "move ES1.contact[2].nc, so that it is in series with SR1.s22",
             )
         ],
     ),
@@ -388,15 +388,15 @@ with power(SR1.s21): sense(SR1.s22)
             """
 with power(SR1.s11):
     sense(SR1.s12)
-    with wire(~ES1.contact[1]): sense(SR1.s52)
-with power(SR1.s21), wire(~ES1.contact[2]): sense(SR1.s22)
+    with wire(ES1.contact[1].nc): sense(SR1.s52)
+with power(SR1.s21), wire(ES1.contact[2].nc): sense(SR1.s22)
 """,
         ),
         [
             (
                 only("S52", "S12"),
-                ["~ES1.contact[1]", "SR1.s12"],
-                "move ~ES1.contact[2], so that it is in series with SR1.s12",
+                ["ES1.contact[1].nc", "SR1.s12"],
+                "move ES1.contact[2].nc, so that it is in series with SR1.s12",
             )
         ],
     ),
@@ -404,15 +404,15 @@ with power(SR1.s21), wire(~ES1.contact[2]): sense(SR1.s22)
         drawing(
             ES1 + CR1.replace("\n", '.spare("contact")\n'),
             """
-with power(SR1.s11), wire(~ES1.contact[1]): sense(SR1.s12)
+with power(SR1.s11), wire(ES1.contact[1].nc): sense(SR1.s12)
 with power(SR1.s21): sense(SR1.s22)
-with power(P, ret=N), wire(~ES1.contact[2]): load(CR1)
+with power(P, ret=N), wire(ES1.contact[2].nc): load(CR1)
 """,
         ),
         [
             (
                 only("S12", "S52", "S22"),
-                ["~ES1.contact[1]", "SR1.s22"],
+                ["ES1.contact[1].nc", "SR1.s22"],
                 way("NC", "ES1", "an e-stop", "SR1.s22"),
             )
         ],
@@ -421,8 +421,8 @@ with power(P, ret=N), wire(~ES1.contact[2]): load(CR1)
         drawing(
             GS1_SPARE + ES1,
             """
-with power(P), wire(~GS1.contact[1]):
-    with wire(~ES1.contact[1]): sense(SR1.s12)
+with power(P), wire(GS1.contact[1].nc):
+    with wire(ES1.contact[1].nc): sense(SR1.s12)
     sense(SR1.s22)
 """,
             spare=', "S11", "S21", "S52"',
@@ -430,8 +430,8 @@ with power(P), wire(~GS1.contact[1]):
         [
             (
                 only("S12", "S22"),
-                ["~ES1.contact[1]", "SR1.s22"],
-                "put ~ES1.contact[2] in series with SR1.s22",
+                ["ES1.contact[1].nc", "SR1.s22"],
+                "put ES1.contact[2].nc in series with SR1.s22",
             )
         ],
     ),
@@ -439,15 +439,15 @@ with power(P), wire(~GS1.contact[1]):
         drawing(
             ES1_SPARE + GS1,
             """
-with power(SR1.s11), wire(~ES1.contact[1], ~GS1.contact[1]): sense(SR1.s12)
-with power(SR1.s21), wire(~GS1.contact[2]): sense(SR1.s22)
+with power(SR1.s11), wire(ES1.contact[1].nc, GS1.contact[1].nc): sense(SR1.s12)
+with power(SR1.s21), wire(GS1.contact[2].nc): sense(SR1.s22)
 """,
         ),
         [
             (
                 only("S12", "S52", "S22"),
-                ["~ES1.contact[1]", "SR1.s22"],
-                "take ~ES1.contact[2] out of .spare(), and put it in series with SR1.s22",
+                ["ES1.contact[1].nc", "SR1.s22"],
+                "take ES1.contact[2].nc out of .spare(), and put it in series with SR1.s22",
             )
         ],
     ),
@@ -455,19 +455,19 @@ with power(SR1.s21), wire(~GS1.contact[2]): sense(SR1.s22)
         drawing(
             ES1_ONE + ES1_ONE.replace("ES1", "ES2"),
             """
-with power(SR1.s11), wire(~ES1): sense(SR1.s12)
-with power(SR1.s21), wire(~ES2): sense(SR1.s22)
+with power(SR1.s11), wire(ES1.nc): sense(SR1.s12)
+with power(SR1.s21), wire(ES2.nc): sense(SR1.s22)
 """,
         ),
         [
             (
                 only("S12", "S52", "S22"),
-                ["~ES1", "SR1.s22"],
+                ["ES1.nc", "SR1.s22"],
                 way("NC", "ES1", "an e-stop", "SR1.s22"),
             ),
             (
                 only("S22", "S12", tag="ES2"),
-                ["~ES2", "SR1.s12"],
+                ["ES2.nc", "SR1.s12"],
                 way("NC", "ES2", "an e-stop", "SR1.s12"),
             ),
         ],
@@ -476,14 +476,14 @@ with power(SR1.s21), wire(~ES2): sense(SR1.s22)
         drawing(
             ES1_ONE + LS1 + LS2,
             """
-with power(SR1.s11), wire(~ES1, LS1): sense(SR1.s12)
+with power(SR1.s11), wire(ES1.nc, LS1): sense(SR1.s12)
 with power(SR1.s21), wire(LS2): sense(SR1.s22)
 """,
         ),
         [
             (
                 only("S12", "S52", "S22"),
-                ["~ES1", "SR1.s22"],
+                ["ES1.nc", "SR1.s22"],
                 way("NC", "ES1", "an e-stop", "SR1.s22"),
             )
         ],
@@ -493,7 +493,7 @@ with power(SR1.s21), wire(LS2): sense(SR1.s22)
             ES1,
             """
 with power(P):
-    with wire(~ES1.contact[1]): sense(SR1.s12)
+    with wire(ES1.contact[1].nc): sense(SR1.s12)
     sense(SR1.s52)
 with power(SR1.s21): sense(SR1.s22)
 """,
@@ -502,8 +502,8 @@ with power(SR1.s21): sense(SR1.s22)
         [
             (
                 only("S12", "S52", "S22"),
-                ["~ES1.contact[1]", "SR1.s52"],
-                "put ~ES1.contact[2] in series with SR1.s52",
+                ["ES1.contact[1].nc", "SR1.s52"],
+                "put ES1.contact[2].nc in series with SR1.s52",
             )
         ],
     ),
@@ -511,15 +511,15 @@ with power(SR1.s21): sense(SR1.s22)
         drawing(
             ES1 + CR1,
             """
-with power(P, ret=N), wire(~ES1.contact[2]): load(CR1)
-with power(SR1.s11), wire(~ES1.contact[1]): sense(SR1.s12)
+with power(P, ret=N), wire(ES1.contact[2].nc): load(CR1)
+with power(SR1.s11), wire(ES1.contact[1].nc): sense(SR1.s12)
 with power(SR1.s21), wire(CR1): sense(SR1.s22)
 """,
         ),
         [
             (
                 only("S12", "S52", "S22"),
-                ["~ES1.contact[1]", "SR1.s22"],
+                ["ES1.contact[1].nc", "SR1.s22"],
                 way("NC", "ES1", "an e-stop", "SR1.s22"),
             ),
             (
@@ -535,18 +535,18 @@ with power(SR1.s21), wire(CR1): sense(SR1.s22)
         drawing(
             ES1 + GS1_SPARE + PB2 + PB3,
             """
-with power(SR1.s11), wire(~ES1.contact[1]):
+with power(SR1.s11), wire(ES1.contact[1].nc):
     sense(SR1.s12)
     with wire(Or(PB2, PB3)): sense(SR1.reset)
-with power(SR1.s21), wire(~ES1.contact[2], ~GS1.contact[1]): sense(SR1.s22)
+with power(SR1.s21), wire(ES1.contact[2].nc, GS1.contact[1].nc): sense(SR1.s22)
 """,
             relay=WITH_RESET,
         ),
         [
             (
                 only("S22", "S12", tag="GS1"),
-                ["~GS1.contact[1]", "SR1.s12"],
-                "take ~GS1.contact[2] out of .spare(), and put it in series with SR1.s12",
+                ["GS1.contact[1].nc", "SR1.s12"],
+                "take GS1.contact[2].nc out of .spare(), and put it in series with SR1.s12",
             )
         ],
     ),
@@ -554,17 +554,17 @@ with power(SR1.s21), wire(~ES1.contact[2], ~GS1.contact[1]): sense(SR1.s22)
         drawing(
             ES1 + PB2 + K1,
             """
-with power(SR1.s11), wire(~ES1.contact[1]):
+with power(SR1.s11), wire(ES1.contact[1].nc):
     sense(SR1.s12)
-    with wire(Or(PB2, ~K1.aux[1])): sense(SR1.reset)
-with power(SR1.s21), wire(~ES1.contact[2], ~K1.aux[2]): sense(SR1.s22)
+    with wire(Or(PB2, K1.aux[1].nc)): sense(SR1.reset)
+with power(SR1.s21), wire(ES1.contact[2].nc, K1.aux[2].nc): sense(SR1.s22)
 """,
             relay=WITH_RESET,
         ),
         [
             (
                 only("S22", "S12", tag="K1"),
-                ["~K1.aux[2]", "SR1.s12"],
+                ["K1.aux[2].nc", "SR1.s12"],
                 way("NC", "K1", "a contactor", "SR1.s12"),
             )
         ],
@@ -573,17 +573,17 @@ with power(SR1.s21), wire(~ES1.contact[2], ~K1.aux[2]): sense(SR1.s22)
         drawing(
             ES1 + PB2 + K1 + '    FU1 = Fuse("FU1")\n',
             """
-with power(SR1.s11), wire(~ES1.contact[1]):
+with power(SR1.s11), wire(ES1.contact[1].nc):
     with wire(FU1): sense(SR1.s12)
-    with wire(Or(PB2, ~K1.aux[1])): sense(SR1.reset)
-with power(SR1.s21), wire(~ES1.contact[2], ~K1.aux[2]): sense(SR1.s22)
+    with wire(Or(PB2, K1.aux[1].nc)): sense(SR1.reset)
+with power(SR1.s21), wire(ES1.contact[2].nc, K1.aux[2].nc): sense(SR1.s22)
 """,
             relay=WITH_RESET,
         ),
         [
             (
                 only("S22", "S12", tag="K1"),
-                ["~K1.aux[2]", "SR1.s12"],
+                ["K1.aux[2].nc", "SR1.s12"],
                 way("NC", "K1", "a contactor", "SR1.s12"),
             )
         ],
@@ -592,8 +592,8 @@ with power(SR1.s21), wire(~ES1.contact[2], ~K1.aux[2]): sense(SR1.s22)
         drawing(
             GS1 + LS1 + KS1,
             """
-with power(SR1.s11), wire(Or(~GS1.contact[1], KS1)): sense(SR1.s12)
-with power(SR1.s21), wire(~GS1.contact[2], LS1): sense(SR1.s22)
+with power(SR1.s11), wire(Or(GS1.contact[1].nc, KS1)): sense(SR1.s12)
+with power(SR1.s21), wire(GS1.contact[2].nc, LS1): sense(SR1.s22)
 """,
         ),
         [
@@ -609,8 +609,8 @@ with power(SR1.s21), wire(~GS1.contact[2], LS1): sense(SR1.s22)
             ES1,
             """
 with power(SR1.s11):
-    with wire(~ES1.contact[1]): sense(SR1.s12)
-    with wire(~ES1.contact[2]): sense(SR1.s22)
+    with wire(ES1.contact[1].nc): sense(SR1.s12)
+    with wire(ES1.contact[2].nc): sense(SR1.s22)
 """,
             spare=', "S21"',
         ),
@@ -620,7 +620,7 @@ with power(SR1.s11):
         drawing(
             ES1_ONE,
             """
-with power(SR1.s11), wire(~ES1):
+with power(SR1.s11), wire(ES1.nc):
     sense(SR1.s12)
     sense(SR1.s22)
     sense(SR1.s52)
@@ -633,8 +633,8 @@ with power(SR1.s11), wire(~ES1):
         drawing(
             ES1,
             """
-with power(SR1.s21), wire(~ES1.contact[1]): sense(SR1.s12)
-with power(SR1.s11), wire(~ES1.contact[2]): sense(SR1.s22)
+with power(SR1.s21), wire(ES1.contact[1].nc): sense(SR1.s12)
+with power(SR1.s11), wire(ES1.contact[2].nc): sense(SR1.s22)
 """,
         ),
         [S21_FEEDS_S12, S11_FEEDS_S22],
@@ -644,10 +644,10 @@ with power(SR1.s11), wire(~ES1.contact[2]): sense(SR1.s22)
         drawing(
             ES1,
             """
-with power(SR1.s11), wire(~ES1.contact[1]):
+with power(SR1.s11), wire(ES1.contact[1].nc):
     sense(SR1.s12)
     sense(SR1.s22)
-with power(SR1.s21), wire(~ES1.contact[2]): sense(SR1.s22)
+with power(SR1.s21), wire(ES1.contact[2].nc): sense(SR1.s22)
 """,
         ),
         [S21_FEEDS_S12, S11_FEEDS_S22],
@@ -656,9 +656,9 @@ with power(SR1.s21), wire(~ES1.contact[2]): sense(SR1.s22)
         drawing(
             '    ES1 = EStop("ES1", contacts="NC NC NC")\n',
             """
-with power(SR1.s11), wire(~ES1.contact[1]): sense(SR1.s12)
-with power(SR1.s11), wire(~ES1.contact[2]): sense(SR1.s22)
-with power(SR1.s21), wire(~ES1.contact[3]): sense(SR1.s22)
+with power(SR1.s11), wire(ES1.contact[1].nc): sense(SR1.s12)
+with power(SR1.s11), wire(ES1.contact[2].nc): sense(SR1.s22)
+with power(SR1.s21), wire(ES1.contact[3].nc): sense(SR1.s22)
 """,
         ),
         [S11_FEEDS_S22],
@@ -667,8 +667,8 @@ with power(SR1.s21), wire(~ES1.contact[3]): sense(SR1.s22)
         drawing(
             ES1,
             """
-with power(P), wire(~ES1.contact[1]): sense(SR1.s12)
-with power(SR1.s11), wire(~ES1.contact[2]): sense(SR1.s22)
+with power(P), wire(ES1.contact[1].nc): sense(SR1.s12)
+with power(SR1.s11), wire(ES1.contact[2].nc): sense(SR1.s22)
 """,
             spare=', "S21"',
         ),
@@ -697,7 +697,7 @@ def test_a_mistake_in_one_channel_warns(tmp_path: Path, text: str, expected: lis
     ("contacts", "used", "hint"),
     [
         ("HAND AUTO", "SS1.hand", way("NO", "SS1", "a selector switch", "SR1.s22")),
-        ("HAND AUTO", "~SS1.hand", way("NC", "SS1", "a selector switch", "SR1.s22")),
+        ("HAND AUTO", "SS1.hand.nc", way("NC", "SS1", "a selector switch", "SR1.s22")),
         ("AUTO HAND HAND", "SS1.hand[2]", "put SS1.hand[3] in series with SR1.s22"),
     ],
 )
@@ -706,8 +706,8 @@ def test_the_hint_names_a_selector_contact_that_closes_in_the_same_positions(
 ) -> None:
     switch = f'    SS1 = Selector("SS1", positions="HAND OFF AUTO", contacts="{contacts}")\n'
     rows = f"""
-with power(SR1.s11), wire(~ES1.contact[1], {used}): sense(SR1.s12)
-with power(SR1.s21), wire(~ES1.contact[2]): sense(SR1.s22)
+with power(SR1.s11), wire(ES1.contact[1].nc, {used}): sense(SR1.s12)
+with power(SR1.s21), wire(ES1.contact[2].nc): sense(SR1.s22)
 """
     _, built = build_all(tmp_path, drawing(ES1 + switch, rows))
     assert [f.hint for f in built.findings if f.code == "one-channel"] == [hint]
@@ -752,10 +752,10 @@ TWO_NO = '    R1 = ControlRelay("R1", contacts="NO NO")\n'
         ),
         (
             '    R1 = MyStop("R1")\n',
-            "~R1",
+            "R1.nc",
             "an e-stop",
             '    R1 = EStop("R1", contacts="NC NC")\n',
-            "~R1.contact[1] ~R1.contact[2]",
+            "R1.contact[1].nc R1.contact[2].nc",
         ),
     ],
     ids=["a module", "a relay", "a switch", "a sensor", "an e-stop"],
@@ -776,7 +776,7 @@ def test_the_hint_names_a_device_with_two_contacts(
     one = drawing(declared, rows(declared, used, ""), head=FIXED)
     _, built = build_all(tmp_path, one)
     (found,) = [f for f in built.findings if f.code == "one-channel"]
-    kind = "NC" if used.startswith("~") else "NO"
+    kind = "NC" if used.endswith(".nc") else "NO"
     assert found.hint == way(kind, "R1", other, "SR1.s22")
     # A drawing with the device that the hint names has no finding.
     first, second = pair.split()
@@ -785,7 +785,7 @@ def test_the_hint_names_a_device_with_two_contacts(
 
 
 BLOCK = 'ContactBlock(contacts="NC")'
-OPERATOR = ("~ES1", "~ES1.contact[1]", "~ES1.contact[2]")
+OPERATOR = ("ES1.nc", "ES1.contact[1].nc", "ES1.contact[2].nc")
 
 
 @pytest.mark.parametrize(
@@ -817,7 +817,7 @@ OPERATOR = ("~ES1", "~ES1.contact[1]", "~ES1.contact[2]")
             'OneAux("ES1").spare("coil", "poles")',
             "a contactor",
             'OneAux("ES1").mount(AuxBlock(aux="NC")).spare("coil", "poles")',
-            ("~ES1.aux", '~ES1.aux["11..12"]', '~ES1.aux["51..52"]'),
+            ("ES1.aux.nc", 'ES1.aux["11..12"].nc', 'ES1.aux["51..52"].nc'),
         ),
     ],
     ids=[
@@ -886,7 +886,7 @@ def codes(folder: Path, text: str) -> list[str]:
 
 
 ONE_JUMPERED = """
-with power(SR1.s11), wire(~ES1): sense(SR1.s12)
+with power(SR1.s11), wire(ES1.nc): sense(SR1.s12)
 with power(SR1.s21): sense(SR1.s22)
 """
 
@@ -937,8 +937,8 @@ def test_two_test_outputs_that_meet_at_an_input_get_one_warning(
 ) -> None:
     """The reset input is in no channel, so `wrong-test-output` says nothing about it."""
     rows = (
-        f"with power(SR1.s11), wire(~ES1.contact[1]): sense(SR1.{pin})\n"
-        f"with power(SR1.s21), wire(~ES1.contact[2]): sense(SR1.{pin})\n"
+        f"with power(SR1.s11), wire(ES1.contact[1].nc): sense(SR1.{pin})\n"
+        f"with power(SR1.s21), wire(ES1.contact[2].nc): sense(SR1.{pin})\n"
     )
     found = codes(tmp_path, drawing(ES1, rows))
     assert [code for code in found if code in ("supplies-meet", "wrong-test-output")] == expected
@@ -965,12 +965,12 @@ def test_labels_rename_the_pins_and_keep_the_channels(tmp_path: Path) -> None:
 def test_one_output_can_feed_both_channels_of_a_type_that_states_it(tmp_path: Path) -> None:
     rows = """
 with power(SR1.s11):
-    with wire(~ES1.contact[1]): sense(SR1.s12)
-    with wire(~ES1.contact[2]): sense(SR1.s22)
+    with wire(ES1.contact[1].nc): sense(SR1.s12)
+    with wire(ES1.contact[2].nc): sense(SR1.s22)
 """
     assert codes(tmp_path, own(TWO_OUTPUTS, ES1, rows, '"Y2"')) == ["wrong-test-output"]
     assert codes(tmp_path, own(ONE_OUTPUT, ES1, rows, '"Y2"')) == []
-    one = rows.replace("with wire(~ES1.contact[2]): ", "")
+    one = rows.replace("with wire(ES1.contact[2].nc): ", "")
     assert codes(tmp_path, own(ONE_OUTPUT, ES1_SPARE, one, '"Y2"')) == ["one-channel"]
 
 
@@ -991,7 +991,7 @@ class Relay(Device):
 def test_an_option_can_leave_out_a_channel(tmp_path: Path) -> None:
     one = drawing(
         ES1_ONE,
-        "with power(SR1.s11), wire(~ES1): sense(SR1.s12)",
+        "with power(SR1.s11), wire(ES1.nc): sense(SR1.s12)",
         relay='SR1 = Relay("SR1")',
         head=OPTION,
     )
@@ -1035,7 +1035,7 @@ def test_channels_that_the_type_cannot_have_are_a_finding(
 
 def test_the_order_of_the_rows_changes_no_warning(tmp_path: Path) -> None:
     rows = [
-        "with power(SR1.s11), wire(~ES1.contact[1], ~GS1.contact[1]): sense(SR1.s12)\n",
+        "with power(SR1.s11), wire(ES1.contact[1].nc, GS1.contact[1].nc): sense(SR1.s12)\n",
         "with power(SR1.s21): sense(SR1.s22)\n",
     ]
     said = []
@@ -1049,10 +1049,10 @@ def test_the_order_of_the_rows_changes_no_warning(tmp_path: Path) -> None:
 def test_a_contact_after_the_input_is_not_in_the_channel(tmp_path: Path) -> None:
     # The second contact of the e-stop is in the reset circuit. It doesn't open S21 to S22.
     rows = """
-with power(SR1.s11), wire(~ES1.contact[1]): sense(SR1.s12)
-with power(SR1.s21), wire(~GS1.contact[1]):
+with power(SR1.s11), wire(ES1.contact[1].nc): sense(SR1.s12)
+with power(SR1.s21), wire(GS1.contact[1].nc):
     sense(SR1.s22)
-    with wire(~ES1.contact[2]): sense(SR1.reset)
+    with wire(ES1.contact[2].nc): sense(SR1.reset)
 """
     text = drawing(ES1 + GS1_SPARE, rows, relay=WITH_RESET)
     assert codes(tmp_path, text) == ["one-channel", "one-channel"]
@@ -1060,8 +1060,8 @@ with power(SR1.s21), wire(~GS1.contact[1]):
 
 def test_one_contact_in_the_rows_of_both_channels_is_one_error(tmp_path: Path) -> None:
     rows = """
-with power(SR1.s11), wire(~ES1): sense(SR1.s12)
-with power(SR1.s21), wire(~ES1): sense(SR1.s22)
+with power(SR1.s11), wire(ES1.nc): sense(SR1.s12)
+with power(SR1.s21), wire(ES1.nc): sense(SR1.s22)
 """
     assert codes(tmp_path, drawing(ES1_ONE, rows)) == ["contact-twice"]
 

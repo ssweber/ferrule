@@ -133,7 +133,7 @@ with MACH:
     LS3  = TumblerLimitSwitch("LS3", "Sail",         # NO sail switch, closed by airflow
                               leads={"in": "ORG/BRN", "out": "WHT/ORG"})
     LS4  = Sensor("LS4", "Rotate").pin(Return, TB2.N)  # NO 3-wire PNP prox; the PDF omits the 0V lead
-    TS1  = TumblerTempSwitch("TS1", "CabinetLimit",  # high limits, closed when cool: ~ in rows
+    TS1  = TumblerTempSwitch("TS1", "CabinetLimit",  # high limits, closed when cool: .nc in rows
                              leads={"in": "VLT", "out": "VLT"})
     TS2  = TumblerTempSwitch("TS2", "Burner Loop Overheat", leads={"out": "Purple"})
     SV1  = GasValve("SV1")
@@ -189,8 +189,8 @@ with Sheet("PLC - Therm Card"):
 
 with Sheet("Control"):
     with power(TB3.A, ret=TB3.B):
-        with wire(R5("13"), ~OL1.trip("17")):    load(C1)
-        with wire(R6("14"), ~OL2.trip("18")):    load(C2)
+        with wire(R5("13"), OL1.trip.nc("17")):  load(C1)
+        with wire(R6("14"), OL2.trip.nc("18")):  load(C2)
         with wire(R7("15")) as CALL_HEAT:        ...   # continues on Burner Loop
 
     with power(TB2.P):
@@ -209,7 +209,7 @@ with Sheet("Burner Loop"):
     with power(CALL_HEAT, ret=TB3.B):
         with wire(TB4[1], LS3("24"), TB4[2]):            # airflow proven
             load(R4.coil)                                # SailRelay, read back on x3
-            with wire(MTR2.speed("25"), TB4[3], ~TS1("26"), TB4[4], cbl1[5], ~TS2):   # at speed, cabinet limit, overheat
+            with wire(MTR2.speed("25"), TB4[3], TS1.nc("26"), TB4[4], cbl1[5], TS2.nc):   # at speed, cabinet limit, overheat
                 load(R3.call)                            # call for heat
 
     # One wire runs from R3 to the gas valve. Wire 7 on the PDF is a stand-in, not a real wire.

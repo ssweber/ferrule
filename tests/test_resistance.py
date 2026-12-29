@@ -229,13 +229,13 @@ AROUND = {
         'CR1 = ControlRelay("CR1", contacts="NO NC").spare("coil")',
         "with power(P), wire(F1) as X: ...\n"
         "with power(X, ret=N), wire(Or(CR1.contact[1], BESIDE)): load(SV1)\n"
-        "with power(X, ret=N), wire(~CR1.contact[2]): load(SV2)",
+        "with power(X, ret=N), wire(CR1.contact[2].nc): load(SV2)",
         [],
     ),
     "the trip contact of an overload": (
         'OL1 = Overload("OL1").spare("97", "98", "2T1", "4T2", "6T3")\n'
         'K1 = Contactor("K1").mount(OL1).spare("1L1", "3L2", "5L3")',
-        "with power(P, ret=N), wire(Or(~OL1.trip, BESIDE)): load(K1)",
+        "with power(P, ret=N), wire(Or(OL1.trip.nc, BESIDE)): load(K1)",
         [],
     ),
 }
@@ -342,7 +342,7 @@ SV2 = SolenoidValve("SV2", volts="24vdc", ma=600)
     rows = """\
 with power(M), wire(CD1.a) as B1: ...
 with power(M), wire(CD1.b) as B2: ...
-with power(DC, ret=B1), wire(~CR1.contact[2]): load(SV1)
+with power(DC, ret=B1), wire(CR1.contact[2].nc): load(SV1)
 with power(DC, ret=B2), wire(CR1.contact[1]): load(SV2)
 """
     if part:

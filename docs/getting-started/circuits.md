@@ -57,9 +57,9 @@ with Sheet("Gate motor"):
     with power(gate_overload.poles):                   load(gate_motor)
 
 with Sheet("Gate control"):
-    with power(DC_24V, ret=DC_0V), wire(~stop_button, ~gate_overload.trip):
-        with wire(Or(open_button, open_starter.aux), ~close_starter.aux):   load(open_starter)
-        with wire(Or(close_button, close_starter.aux), ~open_starter.aux):  load(close_starter)
+    with power(DC_24V, ret=DC_0V), wire(stop_button.nc, gate_overload.trip.nc):
+        with wire(Or(open_button, open_starter.aux), close_starter.aux.nc):   load(open_starter)
+        with wire(Or(close_button, close_starter.aux), open_starter.aux.nc):  load(close_starter)
 ```
 
 ![The Gate motor sheet, with two contactors that feed one overload relay and the motor after it](../images/circuits-reversing.svg)
@@ -89,11 +89,11 @@ with Sheet("Emergency stop"):
         with wire(safety.out2):                        load(contactor_2)
     with power(safety.s11):
         sense(safety.s52)
-        with wire(~estop.contact[1]):
+        with wire(estop.contact[1].nc):
             sense(safety.s12)
-            with wire(reset, ~contactor_1.aux, ~contactor_2.aux):  sense(safety.reset)
+            with wire(reset, contactor_1.aux.nc, contactor_2.aux.nc):  sense(safety.reset)
     with power(safety.s21):
-        with wire(~estop.contact[2]):                  sense(safety.s22)
+        with wire(estop.contact[2].nc):                sense(safety.s22)
 ```
 
 ![The Emergency stop sheet, with the relay and the coils of its two contactors, then the first channel with the reset branch, then the second channel](../images/circuits-estop.svg)
@@ -123,7 +123,7 @@ with machine:
 
 with Sheet("Fill"):
     with power(DC_24V, ret=DC_0V):
-        with wire(~tank_full):                         load(fill_valve)
+        with wire(tank_full.nc):                       load(fill_valve)
         load(fan)
 ```
 

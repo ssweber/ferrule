@@ -1248,7 +1248,7 @@ with Sheet("S"):
     with power(P, ret=N1): load(K1.coil)
     with power(P): feed(K1.contact)
     with power(K1.contact, ret=N1): load(R1)
-    with power(~K1.contact, ret=N1): load(R2)
+    with power(K1.contact.nc, ret=N1): load(R2)
 """
 
 

@@ -68,7 +68,7 @@ with MAIN:
 with Sheet("Control"):
     with power(L1, ret=N):
         with wire(FU1("1")):
-            with wire(TB1[1], Or(LS1("2"), LS2), ~TS1("3")):   load(CR1.coil)
+            with wire(TB1[1], Or(LS1("2"), LS2), TS1.nc("3")):   load(CR1.coil)
             with wire(CR1.contact("4"), TB1[2]):               load(AS1)
 """
 

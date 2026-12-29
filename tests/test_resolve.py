@@ -439,7 +439,7 @@ ORDERS = {
     .replace('wire(C1, OL1("1,2"))', 'wire(C1("1,2,3"), OL1)'),
     "trip contact in no row": tumbler(
         (103, '"OL1", "RotateTOR")', '"OL1", "RotateTOR").spare("95", "96")'),
-        (192, ', ~OL1.trip("17")', ""),
+        (192, ', OL1.trip.nc("17")', ""),
     ),
     "joined pins": tumbler(
         (116, AI2, '.pin("Common-1", DC_0V).spare("tc[2]", "tc[3]", "tc[4]", "Common-2")')
@@ -1283,7 +1283,7 @@ def test_a_device_view_is_read_only(tmp_path: Path) -> None:
     assert views["OL1"].host is c1
     assert [(use.part, use.written) for use in views["OL1"].uses] == [
         ("poles", 'OL1("L4,L5,L6")'),
-        ("trip", '~OL1.trip("17")'),
+        ("trip", 'OL1.trip.nc("17")'),
     ]
     # Mounting makes the point between C1's 2T1 and OL1's 1L1, and it has no number.
     point = c1.points["2T1"]

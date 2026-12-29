@@ -177,7 +177,7 @@ SHEETS = {
         B + '    with power(LS2["13"], ret=N), wire(LS3): load(R2)\n',
     ),
     "a block from a trip in the return of a load": (
-        A + "    with power(L), wire(LS1): load(LT1)\nLT1.pin(Return, And(~OL1.trip, N))\n",
+        A + "    with power(L), wire(LS1): load(LT1)\nLT1.pin(Return, And(OL1.trip.nc, N))\n",
         B + '    with power(OL1["95"], ret=N), wire(LS3): load(R2)\n',
     ),
     "a return to a contact in the return of a load": (

@@ -65,7 +65,7 @@ with Sheet("One"):
     with power(P, ret=N):
         load(R1)
         with wire(R1.contact[1]): load(R2)
-        with wire(~R1.contact[2]): load(R3)
+        with wire(R1.contact[2].nc): load(R3)
 """,
     "a long list by each of three coils in a row": """
 with Location("Main"):
@@ -87,7 +87,7 @@ with Sheet("One"):
     with power(P, ret=N):
         load(TR1)
         with wire(TR1.timed): load(R2)
-        with wire(~TR1.contact): load(R3)
+        with wire(TR1.contact.nc): load(R3)
 """,
     "more coils than one page holds": """
 with Location("Main"):
@@ -474,7 +474,7 @@ def test_the_contact_of_a_block_with_a_tag_of_its_own_names_its_row(way: str) ->
     M1 = Contactor("M1", aux="NO NO NO NO NO").mount(AuxBlock("AUX1", aux="NO NC"))
     M1.spare("poles")
 """
-    rows = "        load(M1)\n        with wire(~M1.aux[6]): load(H1)\n"
+    rows = "        load(M1)\n        with wire(M1.aux[6].nc): load(H1)\n"
     built, style = build(SOCKETS + parts + ROWS + rows), WAYS[way]
     assert [f.code for f in built.errors] == ["label-clash"]
     pages = package(built, style)

@@ -126,7 +126,7 @@ def test_each_wire_that_bypasses_gets_one_error(tmp_path: Path, more: str) -> No
 
 
 @pytest.mark.parametrize(
-    "branch", ["And(C1, LS3, TB[3])", "And(K2['14'], LS3, TB[3])", "And(~LS4, S1, TB[3])"]
+    "branch", ["And(C1, LS3, TB[3])", "And(K2['14'], LS3, TB[3])", "And(LS4.nc, S1, TB[3])"]
 )
 def test_a_wire_beside_a_branch_that_the_build_drops_keeps_its_error(
     tmp_path: Path, branch: str

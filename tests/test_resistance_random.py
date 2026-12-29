@@ -84,7 +84,7 @@ def circuit(pick: Random, supply: str) -> tuple[list[str], list[Row]]:
     lines, back, states = SUPPLIES[supply]
     declared: list[str] = []
     contacts = [f"LS{n}" for n in range(1, 7)]
-    turns = ["CR1.contact[1]", "~CR1.contact[2]", "CR1.contact[3]", "~CR1.contact[4]"]
+    turns = ["CR1.contact[1]", "CR1.contact[2].nc", "CR1.contact[3]", "CR1.contact[4].nc"]
     pick.shuffle(turns)
 
     def item(kinds: str) -> str:

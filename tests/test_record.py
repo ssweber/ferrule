@@ -133,10 +133,10 @@ def test_tumbler_burner_loop_rows(tumbler: ferrule.RecordedProject) -> None:
     assert [(e.text, e.part, e.labels) for e in elements(inner)] == [
         ("MTR2.speed", "speed", ("25",)),
         ("TB4[3]", "[3]", ()),
-        ("~TS1", "contact", ("26",)),
+        ("TS1.nc", "contact", ("26",)),
         ("TB4[4]", "[4]", ()),
         ("cbl1[5]", "[5]", ()),
-        ("~TS2", "contact", ()),
+        ("TS2.nc", "contact", ()),
     ]
     call = child(inner, 0, Endpoint).element
     assert isinstance(call, Element)
@@ -217,7 +217,7 @@ def test_unknown_part_is_a_finding() -> None:
         (182, 'PLC1.y[1]("9")', 'PLC1.y[1][2]("9")', "PLC1.y[1] takes no index", "write PLC1.y[1]"),
         (210, "TB4[1], LS3", "TB4[1][2], LS3", "TB4[1] takes no index", "write TB4[1]"),
         (192, "load(C1)", "load(C1.coil[1])", "C1.coil takes no index", "write C1.coil"),
-        # The hint keeps the wire numbers and the ~ that the row wrote.
+        # The hint keeps the wire numbers and the .nc that the row wrote.
         (
             182,
             'PLC1.y[1]("9")',
@@ -226,7 +226,7 @@ def test_unknown_part_is_a_finding() -> None:
             'write PLC1.y[1]("9")',
         ),
         (210, 'LS3("24")', 'LS3("24")[1]', "LS3 takes no index", 'write LS3("24")'),
-        (212, '~TS1("26")', '(~TS1("26"))[1]', "~TS1 takes no index", 'write ~TS1("26")'),
+        (212, 'TS1.nc("26")', '(TS1.nc("26"))[1]', "TS1.nc takes no index", 'write TS1.nc("26")'),
     ],
 )
 def test_an_index_on_a_part_with_none_is_a_finding(
@@ -251,11 +251,11 @@ def test_several_indexes_on_a_family_raise(index: str) -> None:
     [
         ('PLC1.y("9")[1]', "wire number on PLC1.y", 'write PLC1.y[1]("9")'),
         ('PLC1.y("9", "10")[1]', "wire number on PLC1.y", 'write PLC1.y[1]("9,10")'),
-        ("(~PLC1.y)[1]", "~ on PLC1.y", "write ~PLC1.y[1]"),
-        ('(~PLC1.y)("9")[1]', "~ and wire number on PLC1.y", 'write ~PLC1.y[1]("9")'),
+        ("PLC1.y.nc[1]", ".nc on PLC1.y", "write PLC1.y[1].nc"),
+        ('PLC1.y.nc("9")[1]', ".nc and wire number on PLC1.y", 'write PLC1.y[1].nc("9")'),
     ],
 )
-def test_a_wire_number_or_a_tilde_on_a_family_is_a_finding(row: str, label: str, hint: str) -> None:
+def test_a_wire_number_or_nc_on_a_family_is_a_finding(row: str, label: str, hint: str) -> None:
     # Each one belongs on one part. Without the finding, the index would drop it.
     finding = refused(ferrule.record(TUMBLER, source=edit(182, 'PLC1.y[1]("9")', row)))
     assert (finding.code, finding.where.line) == ("unknown-part", 182)

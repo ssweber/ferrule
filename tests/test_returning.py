@@ -558,7 +558,7 @@ class Circuit:
                 rows.append(f'{tag}.pin({{"1": {a}, "2": {b}}})')
             else:
                 fed.add(end)
-                part = f"~{tag}" if tag[0] == "B" else tag
+                part = f"{tag}.nc" if tag[0] == "B" else tag
                 rows += [f"with power({start}):", f"    with wire({part}): feed({end})"]
         if self.card is not None:
             devices.append('CD1 = Card("CD1")')

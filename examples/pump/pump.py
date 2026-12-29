@@ -52,5 +52,5 @@ with Sheet("PLC inputs", show=[plc]):
 
 with Sheet("Pump control"):
     with power(DC_24V, ret=DC_0V):
-        with wire(plc.y[1]):                        load(pump_relay)
-        with wire(pump_relay, ~pump_overload.trip): load(pump_starter)
+        with wire(plc.y[1]):                          load(pump_relay)
+        with wire(pump_relay, pump_overload.trip.nc): load(pump_starter)

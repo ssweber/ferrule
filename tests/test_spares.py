@@ -505,13 +505,13 @@ NO_TRIP = "OL1.poles is in a row, and OL1.trip is in none. A trip of OL1 would s
     ("trip", "more", "row", "expected"),
     [
         ("", "", "load(C1)", [("contacts-unused", NO_TRIP)]),
-        ("", "", "with wire(~OL1.trip): load(C1)", []),
+        ("", "", "with wire(OL1.trip.nc): load(C1)", []),
         ('.spare("trip")', "", "load(C1)", []),
         (
             "",
             ".mount(OL1)",
             "load(C1)",
-            [("guard-not-in-series", "~OL1.trip is not in series with C1.coil")],
+            [("guard-not-in-series", "OL1.trip.nc is not in series with C1.coil")],
         ),
     ],
     ids=["forgotten", "in a row", "marked spare", "mounted on its contactor"],
@@ -641,7 +641,7 @@ HOOKED_UP: dict[str, tuple[str, str, str, list[str]]] = {
     "an overload with its NC side used": (
         OVERLOAD_ALONE,
         "Q1, OL1",
-        "with wire(~OL1.trip): load(H1)",
+        "with wire(OL1.trip.nc): load(H1)",
         [],
     ),
     "a contactor with no contact used": (

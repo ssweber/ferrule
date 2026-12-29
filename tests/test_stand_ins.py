@@ -182,7 +182,7 @@ def test_a_name_bound_to_a_left_out_wire_starts_nothing(tmp_path: Path) -> None:
 def test_a_stand_in_takes_a_call_an_index_and_a_tilde_with_no_second_finding(
     tmp_path: Path,
 ) -> None:
-    body = ROWS.replace("wire(R1.contact):", 'wire(~R1.contakt.more[3]("5")):  # here')
+    body = ROWS.replace("wire(R1.contact):", 'wire(R1.contakt.more[3].nc("5")):  # here')
     path, findings = build(tmp_path, body)
     assert sorted((f.code, f.where.line) for f in findings) == sorted(
         [("unknown-part", line_of(path, "# here")), ("wrong-verb", line_of(path, "# other"))]

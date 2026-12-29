@@ -108,7 +108,7 @@ SWITCHED = panel(
     "    with wire(LS1): load(R1)\n"
     "    load(R2)\n"
     "with power(N1):\n"
-    "    with wire(~TS1) as R1_RET: ...",
+    "    with wire(TS1.nc) as R1_RET: ...",
     "R1.pin(Return, R1_RET)\n",
 )
 
@@ -300,7 +300,7 @@ def test_ret_on_a_point_of_several_lines_is_a_finding(tmp_path: Path) -> None:
 # ret= names a point that `as` gave the end of a wire.
 NAMED = panel(
     f"{TS1}\n{R1}",
-    "with power(N1):\n    with wire(~TS1) as RET: ...\nwith power(P, ret=RET):\n    load(R1)",
+    "with power(N1):\n    with wire(TS1.nc) as RET: ...\nwith power(P, ret=RET):\n    load(R1)",
 )
 
 
@@ -458,7 +458,9 @@ def disagrees(pin: str, kept: str, ret: str) -> tuple[str, str]:
 
 
 TS2 = 'TS2 = TempSwitch("TS2")'
-TWO_POINTS = "with power(N1):\n    with wire(~TS1) as RET1: ...\n    with wire(~TS2) as RET2: ...\n"
+TWO_POINTS = (
+    "with power(N1):\n    with wire(TS1.nc) as RET1: ...\n    with wire(TS2.nc) as RET2: ...\n"
+)
 TWO_PARTS = panel(
     f"{TS1}\n{TS2}\n{R1}\n{R2}",
     TWO_POINTS + "with power(P, ret=RET1): load(R1); load(R2)\n"
@@ -562,7 +564,7 @@ def test_two_pins_that_disagree_are_reported_before_ret(tmp_path: Path) -> None:
 # Three ret= points, one of them an `as` point.
 THREE_POINTS = panel(
     f"{TS1}\n{R1}",
-    "with power(N1):\n    with wire(~TS1) as RET2: ...\n"
+    "with power(N1):\n    with wire(TS1.nc) as RET2: ...\n"
     "with power(P, ret=N1): load(R1)\n"
     "with power(P, ret=RET2): load(R1)\n"
     "with power(P, ret=N2): load(R1)",
@@ -585,25 +587,25 @@ def test_three_ret_points(tmp_path: Path) -> None:
 # A row or a `.pin()` to an `as` point, on a pin that is tied to the Return pin, places it.
 BY_JUMPER = typed(
     f'{TS1}\n{R1}.pin(Return, P)\nK = Jmp("K")',
-    "with power(N2):\n    with wire(~TS1, K.contact): load(R1)\nwith power(P, ret=N1): load(K)",
+    "with power(N2):\n    with wire(TS1.nc, K.contact): load(R1)\nwith power(P, ret=N1): load(K)",
 )
 BY_JUMPER_SAME = BY_JUMPER.replace("power(N2)", "power(N1)")
 # TOP plugs into MID, so MID's spare pin is declared after the stack.
 BY_STACK = typed(
     f'{TS1}\n{R1}.pin(Return, P)\nMID = Mid("MID")\nTOP = Top("TOP")\n'
     'C1 = Carrier("C1").mount(MID, TOP)',
-    "with power(N2):\n    with wire(~TS1, TOP.mon): load(R1)\nwith power(P, ret=N1): load(C1)",
+    "with power(N2):\n    with wire(TS1.nc, TOP.mon): load(R1)\nwith power(P, ret=N1): load(C1)",
     'MID.spare("1")\n',
 )
 BY_JOINS = typed(
     f'{TS1}\n{R1}.pin(Return, P)\nK = Joined("K")',
-    "with power(N1):\n    with wire(~TS1, K.com): load(R1)\nwith power(P, ret=N1): load(K)",
+    "with power(N1):\n    with wire(TS1.nc, K.com): load(R1)\nwith power(P, ret=N1): load(K)",
 )
 BY_JOINS_DIRECT = typed(
     f'{R1}.pin(Return, P)\nK = Joined("K")',
     "with power(N1):\n    with wire(K.com): load(R1)\nwith power(P, ret=N1): load(K)",
 )
-AS_RET = "with power(N1):\n    with wire(~TS1) as RET: ...\n"
+AS_RET = "with power(N1):\n    with wire(TS1.nc) as RET: ...\n"
 AS_STACK = typed(
     f'{TS1}\nMID = Mid("MID")\nTOP = Top("TOP").spare("3")\nC1 = Carrier("C1").mount(MID, TOP)',
     AS_RET + "with power(P, ret=N1): load(C1)",
@@ -892,7 +894,7 @@ BOTH_SWITCHED = typed(
 BOTH_PINNED = BOTH + "K.pin(Return, N2)\n"
 BOTH_STARTS = typed(
     f'{TS1}\nK = Both("K")\n{R1}.pin(Return, N2)',
-    "with power(P, ret=N1): load(K)\nwith power(K.neg):\n    with wire(~TS1): load(R1)",
+    "with power(P, ret=N1): load(K)\nwith power(K.neg):\n    with wire(TS1.nc): load(R1)",
 )
 BOTH_ITSELF = typed(f'K = Both("K")\n{R1}', "with power(P, ret=K.neg): load(K); load(R1)")
 
@@ -991,7 +993,7 @@ NAME_WITH_NO_WIRE = panel(
     'PE = Rail.earth("PE")\n'
     'PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).spare("input", "pos").pin(Earth, PE)\n'
     f'DC_0V = PWS1.neg("0vdc")\n{TS1}\n{R1}',
-    "with power(N1):\n    with wire(~TS1) as RET: ...\nwith power(P, ret=DC_0V): load(R1)",
+    "with power(N1):\n    with wire(TS1.nc) as RET: ...\nwith power(P, ret=DC_0V): load(R1)",
     "R1.pin(Return, RET)\n",
 )
 PIN_ON_MOUNT = typed(
@@ -1135,7 +1137,7 @@ with MAIN:
     K1 = Relay("K1")
     LT1 = Lamp("LT1")
 with MAIN:
-    LT1.pin("X2", And(~K1, N))
+    LT1.pin("X2", And(K1.nc, N))
 with Sheet("S"):
     with power(P, ret=N):
         with wire(LS1): load(K1)
@@ -1159,12 +1161,12 @@ def test_an_odd_return_runs_through_its_contacts(tmp_path: Path) -> None:
 
 
 def test_an_and_with_no_point_is_no_return(tmp_path: Path) -> None:
-    project = record_text(tmp_path, ODD.replace("And(~K1, N)", "And(~K1)"))
+    project = record_text(tmp_path, ODD.replace("And(K1.nc, N)", "And(K1.nc)"))
     finding = found(project.findings, "pin-target", tmp_path / "panel.py", 17)
     assert finding.message == "an And with no point after its contacts"
     assert finding.hint == (
         "end the And at the point that its contacts switch the pin to, "
-        'such as .pin("X2", And(~K1, DC_0V))'
+        'such as .pin("X2", And(K1.nc, DC_0V))'
     )
 
 
@@ -1178,7 +1180,7 @@ def test_a_point_after_the_contacts_of_a_header_is_a_finding(tmp_path: Path) -> 
 
 def test_a_point_between_the_contacts_of_a_header_keeps_the_header_hint(tmp_path: Path) -> None:
     # The And reports its points when a wire() header reads it, with the header's fix.
-    text = ODD.replace("with wire(LS1)", "with wire(And(LS1, N, ~K1))")
+    text = ODD.replace("with wire(LS1)", "with wire(And(LS1, N, K1.nc))")
     project = record_text(tmp_path, text)
     finding = found(project.findings, "point-in-header", tmp_path / "panel.py", 20)
     assert finding.message == "a rail, not a device"
@@ -1221,19 +1223,19 @@ with Sheet("S"):
 
 OR = (
     "an Or in the contacts of a switched return",
-    'list the contacts in series, such as .pin("X2", And(~K1, ~K2, DC_0V)). '
+    'list the contacts in series, such as .pin("X2", And(K1.nc, K2.nc, DC_0V)). '
     "Draw contacts in parallel in a row of their own",
 )
 BETWEEN = (
     "a rail between the contacts of a switched return",
-    'keep one point, after the last contact, such as .pin("X2", And(~K1, DC_0V))',
+    'keep one point, after the last contact, such as .pin("X2", And(K1.nc, DC_0V))',
 )
 WRONG_ODD = {
-    "an Or": ('LT1.pin("X2", And(Or(~K1, ~K2), N))', OR),
-    "an Or in a nested And": ('LT1.pin("X2", And(~K1, And(~K2, Or(~K3, ~K4)), N))', OR),
-    "a point between the contacts": ('LT1.pin("X2", And(~K1, N, ~K2, N))', BETWEEN),
-    "a point after a nested And": ('LT1.pin("X2", And(~K1, And(~K2, N)))', BETWEEN),
-    "a point in a nested And": ('LT1.pin("X2", And(~K1, And(~K2, N, ~K3), N))', BETWEEN),
+    "an Or": ('LT1.pin("X2", And(Or(K1.nc, K2.nc), N))', OR),
+    "an Or in a nested And": ('LT1.pin("X2", And(K1.nc, And(K2.nc, Or(K3.nc, K4.nc)), N))', OR),
+    "a point between the contacts": ('LT1.pin("X2", And(K1.nc, N, K2.nc, N))', BETWEEN),
+    "a point after a nested And": ('LT1.pin("X2", And(K1.nc, And(K2.nc, N)))', BETWEEN),
+    "a point in a nested And": ('LT1.pin("X2", And(K1.nc, And(K2.nc, N, K3.nc), N))', BETWEEN),
 }
 
 
@@ -1253,7 +1255,7 @@ def test_a_switched_return_that_is_not_contacts_in_series_is_one_finding(
 
 
 def test_a_switched_return_with_a_jumper_is_a_finding(tmp_path: Path) -> None:
-    text = odd('LT1.pin("X2", And(~K1, N), jumpered=True)')
+    text = odd('LT1.pin("X2", And(K1.nc, N), jumpered=True)')
     built = ferrule.build(record_text(tmp_path, text))
     finding = found(built.findings, "pin-target", tmp_path / "panel.py", 19)
     assert finding.message == "jumpered=True on a switched return"
@@ -1262,12 +1264,12 @@ def test_a_switched_return_with_a_jumper_is_a_finding(tmp_path: Path) -> None:
 
 
 def test_a_switched_pin_that_is_not_a_return_is_a_finding(tmp_path: Path) -> None:
-    text = odd('LT1.pin("X1", And(~K1, N))')
+    text = odd('LT1.pin("X1", And(K1.nc, N))')
     built = ferrule.build(record_text(tmp_path, text))
     finding = found(built.findings, "pin-target", tmp_path / "panel.py", 19)
     assert finding.message == ("LT1:X1 is not a Return pin, and contacts in .pin() switch a return")
     assert finding.hint == (
-        "write the contacts in a row to switch any other pin, such as with wire(~K1): load(LT1)"
+        "write the contacts in a row to switch any other pin, such as with wire(K1.nc): load(LT1)"
     )
     assert ends(built, "K1:21") == []
 

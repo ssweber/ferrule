@@ -60,7 +60,7 @@ with Location("Panel"):
 with Sheet("Control"):
     with power(L, ret=N):
         with wire(stop.nc, Or(start, run.contact[1])):  load(run)
-        with wire(run.contact[2]):                    load(light)
+        with wire(run.contact[2]):                      load(light)
 """
 
 # Windows opens a device for a name such as CON.py. A drawing with the name of a Python module

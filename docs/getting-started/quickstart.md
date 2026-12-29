@@ -69,10 +69,10 @@ with Sheet("Power"):
 
 with Sheet("Control"):
     with power(DC_24V, ret=DC_0V):
-        with wire(~stop, Or(start, pump_starter.aux), ~pump_overload.trip):  load(pump_starter)
+        with wire(stop.nc, Or(start, pump_starter.aux), pump_overload.trip.nc):  load(pump_starter)
 ```
 
-Declare each device once, with its tag. Then read each row left to right, like the schematic. In the last one, 24 V goes through the stop button, then the start button or the seal-in contact, then the overload's trip contact, to the starter's coil. `~` means a normally closed contact. `ret=` names where the other side of the coil goes.
+Declare each device once, with its tag. Then read each row left to right, like the schematic. In the last one, 24 V goes through the stop button, then the start button or the seal-in contact, then the overload's trip contact, to the starter's coil. `.nc` picks a normally closed contact. `ret=` names where the other side of the coil goes.
 
 ## Check it
 

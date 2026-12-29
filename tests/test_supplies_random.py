@@ -26,9 +26,9 @@ MOVERS: dict[str, list[list[str]]] = {
     **{f"LS{n}": [[], [f"LS{n}"]] for n in range(1, 9)},
     "S1": [["S1.hand"], ["S1.auto"]],
     "S2": [["S2.hand[1]", "S2.hand[2]"], ["S2.auto"]],
-    "K1": [["~K1.contact[2]"], ["K1.contact[1]", "K1.contact[3]", "K1.contact[4]"]],
-    "K2": [["~K2.contact[2]", "~K2.contact[3]"], ["K2.contact[1]"]],
-    "K3": [["~K3.contact[2]", "~K3.contact[3]"], ["K3.contact[1]"]],
+    "K1": [["K1.contact[2].nc"], ["K1.contact[1]", "K1.contact[3]", "K1.contact[4]"]],
+    "K2": [["K2.contact[2].nc", "K2.contact[3].nc"], ["K2.contact[1]"]],
+    "K3": [["K3.contact[2].nc", "K3.contact[3].nc"], ["K3.contact[1]"]],
 }
 # How a row ends at each place, and the name of the place in a finding.
 ENDS = {

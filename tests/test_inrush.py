@@ -330,7 +330,7 @@ def test_a_winding_with_a_center_tap_names_its_output(tmp_path: Path) -> None:
     [
         pytest.param(
             'M1 = Big("M1", contacts="NC")\nM2 = Big("M2", contacts="NC")',
-            "with wire(~M2): load(M1)\nwith wire(~M1): load(M2)",
+            "with wire(M2.nc): load(M1)\nwith wire(M1.nc): load(M2)",
             ("220 VA", "M1", "400 VA"),
             id="a reversing pair",
         ),
@@ -344,11 +344,11 @@ KD = Coil("KD", contacts="NC")
 KT = OnDelay("KT", on_delay="5 s")
 """,
             """
-with wire(~PB1, Or(PB2, KM)):
+with wire(PB1.nc, Or(PB2, KM)):
     load(KM)
     load(KT)
-    with wire(~KT, ~KD): load(KS)
-    with wire(KT, ~KS): load(KD)
+    with wire(KT.nc, KD.nc): load(KS)
+    with wire(KT, KS.nc): load(KD)
 """,
             ("219 VA", "KS", "356 VA"),
             id="a star-delta start",
@@ -364,7 +364,7 @@ LT1 = Lamp("LT1", va=40)
 with wire(PB2):
     load(K1)
     load(KT)
-with wire(~KT.contact): load(LT1)
+with wire(KT.contact.nc): load(LT1)
 """,
             ("245 VA", "K1", "246 VA"),
             id="a lamp on an off-delay timer",
@@ -379,7 +379,7 @@ K2 = Big("K2")
             """
 with wire(PB2): load(KT)
 with wire(KT.timed): load(K1)
-with wire(~KT.contact): load(K2)
+with wire(KT.contact.nc): load(K2)
 """,
             ("212 VA", "K2", "281 VA"),
             id="a fan that runs on",

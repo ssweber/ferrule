@@ -55,7 +55,7 @@ class Side:
 
 def _relay(tag: str) -> tuple[Side, Side]:
     no = tuple(f"{tag}.contact[{i}]" for i in (1, 2, 3, 4))
-    nc = tuple(f"~{tag}.contact[{i}]" for i in (5, 6, 7, 8))
+    nc = tuple(f"{tag}.contact[{i}].nc" for i in (5, 6, 7, 8))
     return Side(tag, frozenset({1}), no), Side(tag, frozenset({0}), nc)
 
 
@@ -219,7 +219,7 @@ def test_with_too_many_positions_all_loads_add_up(relays: int, amps: float) -> N
     )
     text += 'with Sheet("S"):\n    with power(P):\n        with wire(F1) as X: ...\n'
     text += "    with power(X, ret=M):\n" + "".join(
-        f"        with wire(A{n}.contact): load(H{n})\n        with wire(~A{n}.contact): load(G{n})\n"
+        f"        with wire(A{n}.contact): load(H{n})\n        with wire(A{n}.contact.nc): load(G{n})\n"
         for n in range(1, relays + 1)
     )
     assert currents(build(text), "fuse") == [pytest.approx(amps)] * 2

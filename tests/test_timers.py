@@ -118,19 +118,19 @@ def test_a_text_that_is_no_time_says_what_to_write(given: object, message: str, 
     ("declaration", "contact", "pins"),
     [
         (TIMER.format(', off_delay="30 s"'), "TR1", ("15", "18")),
-        (TIMER.format(', off_delay="30 s"'), "~TR1", ("15", "16")),
+        (TIMER.format(', off_delay="30 s"'), "TR1.nc", ("15", "16")),
         (TIMER.format(', on_delay="30 s"'), "TR1.timed", ("15", "18")),
         (TIMER.format(', on_delay="30 s", timed="NO"'), "TR1", ("17", "18")),
-        (TIMER.format(', on_delay="30 s", timed="DPDT"'), "~TR1.timed[2]", ("25", "26")),
+        (TIMER.format(', on_delay="30 s", timed="DPDT"'), "TR1.timed[2].nc", ("25", "26")),
         (TIMER.format(', on_delay="30 s", timed="DPDT"'), 'TR1.timed["25..28"]', ("25", "28")),
         (TIMER.format(', on_delay="30 s", contacts="SPDT"'), "TR1.timed", ("15", "18")),
-        (TIMER.format(', on_delay="30 s", contacts="SPDT"'), "~TR1.contact", ("21", "22")),
+        (TIMER.format(', on_delay="30 s", contacts="SPDT"'), "TR1.contact.nc", ("21", "22")),
         (TIMER.format(', on_delay="30 s", timed={"8..6": "NO", "8..5": "NC"}'), "TR1", ("8", "6")),
         # The numbers of Schneider's LADT and LADR (`TimerBlock`).
         (BLOCK.format("", 'on_delay="5 s"'), "M1.timed", ("67", "68")),
-        (BLOCK.format("", 'on_delay="5 s"'), "~M1.timed", ("55", "56")),
+        (BLOCK.format("", 'on_delay="5 s"'), "M1.timed.nc", ("55", "56")),
         (BLOCK.format("", 'off_delay="5 s"'), "M1.timed", ("57", "58")),
-        (BLOCK.format("", 'off_delay="5 s"'), "~M1.timed", ("65", "66")),
+        (BLOCK.format("", 'off_delay="5 s"'), "M1.timed.nc", ("65", "66")),
         (BLOCK.format("", 'off_delay="5 s", timed="NO"'), "M1.timed", ("57", "58")),
         (BLOCK.format(', aux="NO"', 'on_delay="5 s"'), "M1.aux", ("13", "14")),
         (BLOCK.format(', aux="NO"', 'on_delay="5 s"'), "M1.timed", ("67", "68")),
@@ -262,15 +262,15 @@ def test_a_delay_beside_the_one_that_the_class_fixes(tmp_path: Path, line: str, 
     [
         ("TimerBlock()", "M1.timed"),
         ('TimerBlock(on_delay="soon")', "M1.timed"),
-        ('TimerBlock(on_delay="soon")', "~M1.timed"),
+        ('TimerBlock(on_delay="soon")', "M1.timed.nc"),
         ('TimerBlock(on_delay="soon")', 'M1.timed["67..68"]'),
         # The mistake leaves out the whole `.mount()` call.
-        ('TimerBlock(on_delay="soon"), AuxBlock(aux="NC")', "~M1.aux"),
-        ('AuxBlock(aux="NOPE")', "~M1.aux"),
+        ('TimerBlock(on_delay="soon"), AuxBlock(aux="NC")', "M1.aux.nc"),
+        ('AuxBlock(aux="NOPE")', "M1.aux.nc"),
         ('AuxBlock(aux="NOPE")', "M1.aux[5]"),
         # The second block has no socket, so its contacts are on no device.
         ('AuxBlock(aux="NO"), TimerBlock(on_delay="5 s")', "M1.timed"),
-        ('TimerBlock(on_delay="5 s"), AuxBlock(aux="NC")', "~M1.aux"),
+        ('TimerBlock(on_delay="5 s"), AuxBlock(aux="NC")', "M1.aux.nc"),
         ('TimerBlock(on_delay="5 s"), TimerBlock(off_delay="5 s")', 'M1.timed["57..58"]'),
     ],
 )
@@ -351,14 +351,14 @@ def test_a_mistake_of_a_block_hides_no_other_name(tmp_path: Path) -> None:
 def test_a_position_beyond_the_list_lists_the_contacts(tmp_path: Path) -> None:
     found, _ = refused(tmp_path, TIMER.format(', on_delay="1 s"'), "TR1.timed[2]")
     assert found.code == "unknown-part"
-    assert "TR1.timed is 15..18 and ~TR1.timed is 15..16" in str(found.hint)
+    assert "TR1.timed is 15..18 and TR1.timed.nc is 15..16" in str(found.hint)
 
 
 @pytest.mark.parametrize(
     ("contact", "names"),
     [
         ("TR1", "TR1.timed is 15..18 and TR1.contact is 21..24"),
-        ("~TR1", "~TR1.timed is 15..16 and ~TR1.contact is 21..22"),
+        ("TR1.nc", "TR1.timed.nc is 15..16 and TR1.contact.nc is 21..22"),
     ],
 )
 def test_the_plain_name_of_a_timer_with_both_kinds_lists_them(
@@ -417,7 +417,7 @@ def test_the_plain_name_counts_the_contacts_of_every_list(tmp_path: Path, delaye
     # The only contact of its side is the one that the name means, whatever its list.
     for given, contact, name in (
         ('a="NC", b="NO"', "Q1", "slow"),
-        ('a="NO", b="NC"', "~Q1", "slow"),
+        ('a="NO", b="NC"', "Q1.nc", "slow"),
         ('b="NO"', "Q1", "slow"),
     ):
         built = plain(given, contact)
@@ -439,9 +439,9 @@ def test_a_contact_that_no_list_has_is_an_instant_one(tmp_path: Path) -> None:
     [
         ("NO", "M1", "line-count", "name a contact that takes 1: M1.aux or M1.timed"),
         (None, "M1", "line-count", "name a contact that takes 1: M1.timed"),
-        ("NO", "~M1", "no-nc", "name an NC contact: ~M1.timed"),
-        ("NO NC", "~M1", "no-nc", "name an NC contact: ~M1.aux or ~M1.timed"),
-        (None, "~M1", "no-nc", "name an NC contact: ~M1.timed"),
+        ("NO", "M1.nc", "no-nc", "name an NC contact: M1.timed.nc"),
+        ("NO NC", "M1.nc", "no-nc", "name an NC contact: M1.aux.nc or M1.timed.nc"),
+        (None, "M1.nc", "no-nc", "name an NC contact: M1.timed.nc"),
         (
             "NO NO",
             "M1",
@@ -462,7 +462,7 @@ def test_the_plain_name_of_a_contactor_is_its_poles(
 def test_an_instant_name_leads_to_the_timed_one(tmp_path: Path) -> None:
     found, marked = refused(tmp_path, TIMER.format(', on_delay="1 s"'), "TR1.contact")
     assert (found.code, marked) == ("unknown-part", "contact")
-    assert "TR1.timed or ~TR1.timed" in str(found.hint)
+    assert "TR1.timed or TR1.timed.nc" in str(found.hint)
 
 
 def test_a_timed_name_with_no_block_leads_to_the_block(tmp_path: Path) -> None:
@@ -559,12 +559,12 @@ ROWS = {
         with wire(LS1): load(CR1)
         with wire(CR1.contact[1]): load(TR1)
         with wire(TR1): load(M1)
-        with wire(~TR1): load(PL3)
+        with wire(TR1.nc): load(PL3)
         with wire(CR1.contact[2]): load(TR2)
         with wire(TR2.timed): load(M2)
         with wire(TR2.contact): load(M3)
         with wire(M2.timed): load(PL1)
-        with wire(~M2.timed): load(PL2)
+        with wire(M2.timed.nc): load(PL2)
 """,
     "timed contacts in series": """\
         with wire(LS1): load(CR1)
@@ -572,17 +572,17 @@ ROWS = {
             load(TR1)
             load(TR2)
         with wire(TR1, TR2.timed): load(M2)
-        with wire(~M2.timed): load(M3)
-        with wire(M2.timed, ~M3.timed, TR2.contact): load(PL1)
+        with wire(M2.timed.nc): load(M3)
+        with wire(M2.timed, M3.timed.nc, TR2.contact): load(PL1)
 """,
     "timed contacts in parallel": """\
         with wire(LS1): load(CR1)
         with wire(Or(CR1.contact[1], TR1)): load(TR1)
-        with wire(Or(~TR1, And(CR1.contact[2], TR2.timed), ~TR2.contact)):
+        with wire(Or(TR1.nc, And(CR1.contact[2], TR2.timed), TR2.contact.nc)):
             load(TR2)
             load(M2)
         with wire(Or(M2.timed, M1.aux)): load(M1)
-        with wire(Or(~M2.timed, M3.timed), LS1): load(M3)
+        with wire(Or(M2.timed.nc, M3.timed), LS1): load(M3)
 """,
 }
 

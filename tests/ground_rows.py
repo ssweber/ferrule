@@ -171,7 +171,7 @@ PATHS = {name: header for name, (header, _) in THROUGH.items()}
 
 def pump(phases: str, path: str) -> str:
     """Return a pump whose phases go through *phases*, with a ground row through *path* under them."""
-    trip = ", wire(~OL1.trip)" if "OL1" in phases else ""
+    trip = ", wire(OL1.trip.nc)" if "OL1" in phases else ""
     strip = '; X2 = Strip("X2", G=Terminals([1, 2, 3]))' if "X2" in phases else ""
     return (
         drawing(

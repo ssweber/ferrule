@@ -303,29 +303,29 @@ NAMED = [
     (THREE, "C1.aux[1]", ("13", "14")),
     (THREE, "C1.aux[2]", ("23", "24")),
     (THREE, 'C1.aux["23..24"]', ("23", "24")),
-    (THREE, "~C1.aux[3]", ("31", "32")),
-    (THREE, '~C1.aux["31..32"]', ("31", "32")),
-    (THREE, "~C1.aux", ("31", "32")),
+    (THREE, "C1.aux[3].nc", ("31", "32")),
+    (THREE, 'C1.aux["31..32"].nc', ("31", "32")),
+    (THREE, "C1.aux.nc", ("31", "32")),
     (THROWS, "C1.contact[1]", ("11", "14")),
-    (THROWS, "~C1.contact[1]", ("11", "12")),
+    (THROWS, "C1.contact[1].nc", ("11", "12")),
     (THROWS, 'C1.contact["21..24"]', ("21", "24")),
-    (THROWS, '~C1.contact["21..22"]', ("21", "22")),
+    (THROWS, 'C1.contact["21..22"].nc', ("21", "22")),
     (THROWS, "C1.contact[3]", ("33", "34")),
     (ONE_THROW, "C1", ("11", "14")),
-    (ONE_THROW, "~C1", ("11", "12")),
-    (ONE_THROW, "~C1.contact[1]", ("11", "12")),
+    (ONE_THROW, "C1.nc", ("11", "12")),
+    (ONE_THROW, "C1.contact[1].nc", ("11", "12")),
     (declared("Contactor", '"NO"'), "C1.aux", ("13", "14")),
     (declared("Contactor", '"NO"'), "C1.aux[1]", ("13", "14")),
     (declared("Pushbutton", '"NC NO"'), "C1", ("23", "24")),
-    (declared("Pushbutton", '"NC NO"'), "~C1", ("11", "12")),
+    (declared("Pushbutton", '"NC NO"'), "C1.nc", ("11", "12")),
     (declared("Pushbutton", '"NC NO"'), 'C1.contact["23..24"]', ("23", "24")),
-    (declared("EStop", '"NC NO"'), "~C1", ("11", "12")),
+    (declared("EStop", '"NC NO"'), "C1.nc", ("11", "12")),
     (FRONT, "C1.aux[1]", ("13", "14")),
     (FRONT, "C1.aux[5]", ("53", "54")),
     (FRONT, 'C1.aux["53..54"]', ("53", "54")),
-    (FRONT, "~C1.aux", ("61", "62")),
+    (FRONT, "C1.aux.nc", ("61", "62")),
     (FRONT_ALONE, "C1.aux", ("53", "54")),
-    (FRONT_ALONE, "~C1.aux[6]", ("61", "62")),
+    (FRONT_ALONE, "C1.aux[6].nc", ("61", "62")),
     (FRONT_ALONE.replace("NO NC", "NO"), "C1.aux[5]", ("53", "54")),
 ]
 
@@ -341,7 +341,7 @@ def test_a_row_names_a_contact_by_position_by_numbers_or_as_the_only_one(
 
 THREE_NAMES = (
     "name one by its position or its numbers: "
-    "C1.aux[1] is 13..14, C1.aux[2] is 23..24 and ~C1.aux[3] is 31..32"
+    "C1.aux[1] is 13..14, C1.aux[2] is 23..24 and C1.aux[3].nc is 31..32"
 )
 DOUBTS = [
     (
@@ -376,7 +376,7 @@ DOUBTS = [
     ),
     (
         declared("Contactor", '"NO NO"'),
-        "~C1.aux",
+        "C1.aux.nc",
         "no-nc",
         "C1.aux has no NC contact",
         "name one by its position or its numbers: C1.aux[1] is 13..14 and C1.aux[2] is 23..24",
@@ -385,23 +385,23 @@ DOUBTS = [
         THROWS,
         'C1.contact["11..12"]',
         "no-no",
-        "11..12 is normally closed, and the row has no ~",
-        'write ~C1.contact["11..12"], or C1.contact["11..14"] for its normally open side',
+        "11..12 is normally closed, and the row has no .nc",
+        'write C1.contact["11..12"].nc, or C1.contact["11..14"] for its normally open side',
     ),
     (
         THROWS,
-        '~C1.contact["11..14"]',
+        'C1.contact["11..14"].nc',
         "no-nc",
-        "11..14 is normally open, and the row has a ~",
-        'write C1.contact["11..14"], or ~C1.contact["11..12"] for its normally closed side',
+        "11..14 is normally open, and the row has .nc",
+        'write C1.contact["11..14"], or C1.contact["11..12"].nc for its normally closed side',
     ),
     (
         declared("EStop", '"NC NC"'),
-        "~C1",
+        "C1.nc",
         "bare-family",
         "C1 names 2 NC contacts",
         "name one by its position or its numbers: "
-        "~C1.contact[1] is 11..12 and ~C1.contact[2] is 21..22",
+        "C1.contact[1].nc is 11..12 and C1.contact[2].nc is 21..22",
     ),
     (
         FRONT,
@@ -409,7 +409,7 @@ DOUBTS = [
         "unknown-part",
         "C1 has no part aux[2]",
         "name one by its position or its numbers: "
-        "C1.aux[1] is 13..14, C1.aux[5] is 53..54 and ~C1.aux[6] is 61..62",
+        "C1.aux[1] is 13..14, C1.aux[5] is 53..54 and C1.aux[6].nc is 61..62",
     ),
 ]
 
@@ -553,7 +553,7 @@ BESIDE = 'C1 = Own("C1", aux="NC NO").spare("coil", "poles"{})'
 @pytest.mark.parametrize(
     ("contact", "pins", "spare"),
     [
-        ("~C1.aux", ("11", "12"), ("aux[2]", "aux[3]")),
+        ("C1.aux.nc", ("11", "12"), ("aux[2]", "aux[3]")),
         ("C1.aux[2]", ("23", "24"), ("aux[1]", "83..84")),
         ("C1.aux[3]", ("83", "84"), ("aux[1..2]",)),
         ('C1.aux["83..84"]', ("83", "84"), ("aux[1]", "aux[2]")),
@@ -726,9 +726,9 @@ def check_every_name(tmp_path: Path, declaration: str, family: str, contacts: _L
     for _, ends, _ in contacts:
         names[f'["{"..".join(ends)}"]'] = [c for c in contacts if c[1] == ends]
     for index, meant in names.items():
-        mark = "~" if meant and all(word == "NC" for *_, word in meant) else ""
+        mark = ".nc" if meant and all(word == "NC" for *_, word in meant) else ""
         path = tmp_path / "panel.py"
-        path.write_text(drawing(declaration, f"{mark}C1.{family}{index}"), encoding="utf-8")
+        path.write_text(drawing(declaration, f"C1.{family}{index}{mark}"), encoding="utf-8")
         built = ferrule.build(ferrule.record(path))
         found = [
             f
@@ -802,21 +802,21 @@ def test_each_contact_of_a_button_and_its_blocks_answers_to_its_own_names(
 
 def test_an_unwired_contact_is_named_by_either_name(tmp_path: Path) -> None:
     for name in ("aux[2]", "23..24"):
-        text = drawing(THREE + f'.spare("aux[1]", "{name}")', "~C1.aux")
+        text = drawing(THREE + f'.spare("aux[1]", "{name}")', "C1.aux.nc")
         _, built = build_all(tmp_path, text)
         assert built.findings == []
 
 
 def test_the_sheet_keeps_the_name_that_the_row_wrote(tmp_path: Path) -> None:
     for device in (THREE, FRONT, FRONT_ALONE):
-        _, built = build_all(tmp_path, drawing(device, '~C1.aux("7")'))
+        _, built = build_all(tmp_path, drawing(device, 'C1.aux.nc("7")'))
         (power,) = built.sheets[0].blocks
         assert isinstance(power, BuiltPower)
         (row,) = power.body
         assert isinstance(row, BuiltRow)
         (item,) = row.items
         assert isinstance(item, BuiltPartRef)
-        assert (item.text, item.labels) == ("~C1.aux", ("7",))
+        assert (item.text, item.labels) == ("C1.aux.nc", ("7",))
 
 
 # ── the types that list contacts ────────────────────────────────────────
@@ -855,7 +855,7 @@ def test_the_generic_socket_warns_about_the_contacts_that_have_no_screw(
     tmp_path: Path, words: str, pins: str, missing: str, stray: str
 ) -> None:
     relay = f'C1 = ControlRelay("C1", contacts="{words}").mount(RelaySocket()).spare("coil")'
-    _, built = build_all(tmp_path, drawing(relay, "~C1.contact[1]"))
+    _, built = build_all(tmp_path, drawing(relay, "C1.contact[1].nc"))
     # The relay keeps its own numbers.
     assert through(built) == ("11", "12")
     found = the_finding(built)
@@ -872,7 +872,7 @@ def test_the_generic_socket_warns_about_the_contacts_that_have_no_screw(
     )
     # The hint is code that works.
     classes = f"from ferrule.parts import Attach\nclass Socket(RelaySocket):\n    {face}\n"
-    text = drawing(relay.replace("RelaySocket", "Socket"), "~C1.contact[1]", classes)
+    text = drawing(relay.replace("RelaySocket", "Socket"), "C1.contact[1].nc", classes)
     _, built = build_all(tmp_path, text)
     assert through(built) == ("11", "12")
     assert {f.code for f in built.findings} <= {"unconnected-pin"}
@@ -904,9 +904,9 @@ def test_a_relay_lands_on_the_screws_with_its_labels_in_any_order(
 ) -> None:
     for contact, ends in (
         ("C1", ("11", "14")),
-        ("~C1", ("11", "12")),
+        ("C1.nc", ("11", "12")),
         ('C1.contact["11..14"]', ("11", "14")),
-        ('~C1.contact["11..12"]', ("11", "12")),
+        ('C1.contact["11..12"].nc', ("11", "12")),
     ):
         _, built = build_all(tmp_path, drawing(SPDT_RELAY, contact, socket(pins)))
         assert through(built) == ends
@@ -922,9 +922,9 @@ def test_a_relay_with_two_changeovers_lands_on_its_labels(
     classes = socket(tuple(f"A1 A2 {second} {first}".split()))
     for contact, ends in (
         ("C1.contact[1]", ("11", "14")),
-        ("~C1.contact[1]", ("11", "12")),
+        ("C1.contact[1].nc", ("11", "12")),
         ("C1.contact[2]", ("21", "24")),
-        ("~C1.contact[2]", ("21", "22")),
+        ("C1.contact[2].nc", ("21", "22")),
     ):
         _, built = build_all(tmp_path, drawing(relay, contact, classes))
         assert through(built) == ends
@@ -1039,7 +1039,7 @@ def test_each_pin_lands_on_the_screw_that_prints_its_label(
 
 
 def test_a_relay_whose_coil_is_renamed_puts_its_contact_on_its_screws(tmp_path: Path) -> None:
-    for contact, ends in (("C1", ("9", "5")), ("~C1", ("9", "1"))):
+    for contact, ends in (("C1", ("9", "5")), ("C1.nc", ("9", "1"))):
         _, built = plugged(tmp_path, "coil renamed", socket(("13", "14", "9", "5", "1")), contact)
         assert through(built) == ends
 
@@ -1101,7 +1101,7 @@ def test_a_changeover_on_screws_with_other_labels_asks_for_the_numbers(
 
 def test_the_order_in_numbers_decides_which_screw_takes_a_pin(tmp_path: Path) -> None:
     text = socket(("K1", "K2", "COM", "NO", "NC"), ', numbers=("A1", "A2", "11", "14", "12")')
-    for contact, ends in (("C1", ("COM", "NO")), ("~C1", ("COM", "NC"))):
+    for contact, ends in (("C1", ("COM", "NO")), ("C1.nc", ("COM", "NC"))):
         _, built = plugged(tmp_path, "SPDT", text, contact)
         assert through(built) == ends
         assert "mount-misfit" not in {f.code for f in built.findings}
@@ -1452,7 +1452,7 @@ def test_a_contact_in_the_body_takes_the_place_of_an_inherited_list(tmp_path: Pa
 @pytest.mark.parametrize(("kind", "name"), [("Contactor", "aux"), ("Pushbutton", "contact")])
 def test_a_contact_that_no_list_gives_says_to_add_one(tmp_path: Path, kind: str, name: str) -> None:
     path = tmp_path / "panel.py"
-    path.write_text(drawing(f'C1 = {kind}("C1")', f"~C1.{name}"), encoding="utf-8")
+    path.write_text(drawing(f'C1 = {kind}("C1")', f"C1.{name}.nc"), encoding="utf-8")
     found = refused(ferrule.record(path))
     assert found.message == f"{kind} has no part '{name}'"
     option = "aux" if kind == "Contactor" else "contacts"
@@ -1536,9 +1536,9 @@ OTHER_CONTACTS = {
         "starter.contact[2]",
     ),
     "an NC contact": (
-        ('Contactor("M1", aux="NC NC")', "~starter.aux[1]", *STARTER),
-        "use ~starter.aux[2] here, or end ",
-        "~starter.aux[2]",
+        ('Contactor("M1", aux="NC NC")', "starter.aux[1].nc", *STARTER),
+        "use starter.aux[2].nc here, or end ",
+        "starter.aux[2].nc",
     ),
     "a selector contact that closes in the same position": (
         (

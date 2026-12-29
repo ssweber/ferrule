@@ -122,7 +122,7 @@ PARTS = {
     "a part": ("", 'LS1.contact("7", {})'),
     "a normally closed contact": (
         'with MAIN: R9 = ControlRelay("R9", contacts="DPDT")\n',
-        '~R9.contact[1]("7", {})',
+        'R9.contact[1].nc("7", {})',
     ),
     "a contact by its position": (
         'with MAIN: R9 = ControlRelay("R9", contacts="DPDT")\n',
@@ -1183,7 +1183,7 @@ def test_code_that_ferrule_writes_has_each_detail_as_the_file_states_it() -> Non
 
 def test_a_hint_writes_the_dict_that_the_row_writes(tmp_path: Path) -> None:
     # LS1 has no normally closed side.
-    built = oven(tmp_path, 'LS1("22", **OVEN)', '~LS1("22", **OVEN)')
+    built = oven(tmp_path, 'LS1("22", **OVEN)', 'LS1.nc("22", **OVEN)')
     (error,) = [f for f in built.findings if f.code == "no-nc"]
     assert error.hint.startswith('write LS1("22", **OVEN) for its normally open side')
 

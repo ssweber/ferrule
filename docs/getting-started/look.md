@@ -16,8 +16,8 @@ with Location("Panel"):
 with Sheet("Control"):
     with power(L, ret=N):
         comment("Runs until Stop")
-        with wire(~stop, Or(start, run.contact[1])):  load(run)
-        with wire(run.contact[2]):                    load(lamp)
+        with wire(stop.nc, Or(start, run.contact[1])):  load(run)
+        with wire(run.contact[2]):                      load(lamp)
 ```
 
 ## The paper

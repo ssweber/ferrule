@@ -241,7 +241,7 @@ PAIRS: dict[str, Pair] = {
         "never closed together",
         RELAYS,
         ("L1", "K1.contact[1]"),
-        ("L2", "~K1.contact[2]"),
+        ("L2", "K1.contact[2].nc"),
     ),
     # The type of the switch doesn't say what moves its contacts, so they may close together.
     "two lines, a drum switch": (
@@ -400,7 +400,7 @@ PAIRS: dict[str, Pair] = {
         "never closed together",
         RELAYS,
         ("P", "K1.contact[1]"),
-        ("P2", "~K1.contact[2]"),
+        ("P2", "K1.contact[2].nc"),
     ),
     "two loop transmitters": ("two loops", LOOPS, ("P", "LT1"), ("P", "LT2")),
 }
@@ -820,7 +820,7 @@ def test_a_line_through_any_part_that_meets_another_line_has_one_answer(
             parts.setdefault(family, (part_name, part))
     found, expected = {}, {}
     for part_name, part in parts.values():
-        for sign, poles in [side for side in (("", part.poles), ("~", part.nc)) if side[1]]:
+        for nc, poles in [side for side in (("", part.poles), (".nc", part.nc)) if side[1]]:
             state = "a short while contacts are closed"
             if f"{name}.{part_name}" in CLOSED:
                 state = "a short"
@@ -832,13 +832,13 @@ def test_a_line_through_any_part_that_meets_another_line_has_one_answer(
                 state = "two loops"
             lines = ", ".join(["L1", "L3", "L3"][: len(poles)])
             ends = ", ".join(["X", "Y", "Z"][: len(poles)])
-            way = f"with power({lines}), wire({sign}{rec.part_text(part_name)}) as ({ends},): ...\n"
+            way = f"with power({lines}), wire({rec.part_text(part_name)}{nc}) as ({ends},): ...\n"
             power = power_to(recs, part)
             for place in ("a coil", "a terminal"):
                 one, two, after = ROWS[place]
                 sheet = f"{way}with power(X): {one}\nwith power(L2): {two}\n{to_load(after)}"
                 r1 = 'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'
-                key = f"{sign}{part_name} at {place}"
+                key = f"{part_name}{nc} at {place}"
                 found[key] = answer(build(tmp_path, r1 + devices + power, sheet))
                 expected[key] = STATES[state][place in AT_TERMINAL]
     assert found == expected

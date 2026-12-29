@@ -81,11 +81,11 @@ def said(built: BuiltProject) -> list[tuple[str, str]]:
 
 TYPES = {
     "speed_switch": ('X = SpeedSwitch("X1")', "wire(X)", False),
-    "anti-plugging": ('X = AntiPluggingSwitch("X1")', "wire(~X)", True),
+    "anti-plugging": ('X = AntiPluggingSwitch("X1")', "wire(X.nc)", True),
     "foot_switch": ('X = FootSwitch("X1")', "wire(X)", False),
     "foot_switch nc": (
         'X = FootSwitch("X1", contacts="NO NC").spare("13", "14")',
-        "wire(~X)",
+        "wire(X.nc)",
         True,
     ),
     "maintained": ('X = MaintainedPushbutton("X1", contacts="NO")', "wire(X)", False),

@@ -183,7 +183,7 @@ STACK = TYPES + (
     'with Sheet("S"):\n'
     "    with power(DC_24V):\n"
     "        with wire(PB1.block[1]): load(R1)\n"
-    "        with wire(~PB1.block[2]): load(R2)\n"
+    "        with wire(PB1.block[2].nc): load(R2)\n"
     "        with wire(PB1.block[3]): load(R3)\n"
 )
 
@@ -218,7 +218,7 @@ ONE_BLOCK = bare('PB1 = Operator("PB1").mount(NOBlock("B1"))', "PB1")
     [
         ('PB1 = Operator("PB1").mount(NOBlock("B1"))', "PB1", "PB1:13"),
         ('PB1 = Operator("PB1").mount(NOBlock("B1"))', "PB1.block", "PB1:13"),
-        ('PB1 = Operator("PB1").mount(NCBlock("B1"))', "~PB1", "PB1:21"),
+        ('PB1 = Operator("PB1").mount(NCBlock("B1"))', "PB1.nc", "PB1:21"),
         ('H1 = Selector("H1").mount(NOBlock("B1")).spare("13", "14")', "H1", "H1:1"),
     ],
     ids=["one block, bare", "one block, named", "one NC block, bare", "own part beside a block"],
@@ -407,7 +407,7 @@ def test_a_block_whose_contact_no_row_uses(tmp_path: Path) -> None:
     [
         ("AUX1", "write M1.aux[2]", ["unknown-part"]),
         # AUX1's contact has no NC side, and the recorder says so too.
-        ('~AUX1("7")', "write ~M1.aux[2]", ["no-nc", "unknown-part"]),
+        ('AUX1.nc("7")', "write M1.aux[2].nc", ["no-nc", "unknown-part"]),
     ],
 )
 def test_a_block_named_bare_in_a_row(tmp_path: Path, row: str, hint: str, codes: list[str]) -> None:
@@ -815,7 +815,7 @@ CHAIN = TYPES + (
     '    PB1 = Operator("PB1").mount(B2)\n'
     'with Sheet("S"):\n'
     "    with power(DC_24V):\n"
-    "        with wire(~PB1.block[1]): load(R1)\n"
+    "        with wire(PB1.block[1].nc): load(R1)\n"
     "        with wire(PB1.block[2]): load(R2)\n"
 )
 
@@ -845,7 +845,7 @@ def test_a_declaration_on_a_block_inside_a_block_stays_on_it(tmp_path: Path) -> 
 
 
 UNROWED = CHAIN.replace(
-    "        with wire(~PB1.block[1]): load(R1)\n        with wire(PB1.block[2]): load(R2)\n",
+    "        with wire(PB1.block[1].nc): load(R1)\n        with wire(PB1.block[2]): load(R2)\n",
     "        load(R1)\n        load(R2)\n",
 )
 
@@ -885,7 +885,7 @@ def test_a_row_names_a_block_inside_a_block_on_the_bottom_of_the_stack(tmp_path:
 
 # Rows name B2's parts, and B3's through B2, before PB1 takes B2 and its stack.
 CHAIN_EARLY = (
-    CHAIN.replace("~PB1.block[1]", "~B2.block[1]")
+    CHAIN.replace("PB1.block[1].nc", "B2.block[1].nc")
     .replace("wire(PB1.block[2])", "wire(B2.block[2])")
     .replace('    PB1 = Operator("PB1").mount(B2)\n', "")
     + 'with MAIN:\n    PB1 = Operator("PB1").mount(B2)\n'
@@ -915,7 +915,7 @@ def host_after_rows(text: str, hosts: tuple[str, ...]) -> str:
 
 
 PB1 = '    PB1 = Operator("PB1").mount(B2)\n'
-THROUGH_B2 = CHAIN.replace("~PB1.block[1]", "~B2.block[1]").replace(
+THROUGH_B2 = CHAIN.replace("PB1.block[1].nc", "B2.block[1].nc").replace(
     "wire(PB1.block[2])", "wire(B2.block[2])"
 )
 AUX_HOST = MOTOR.format(
@@ -955,8 +955,8 @@ NAMED_THROUGH = {
         THROUGH_B2,
         (PB1,),
         [
+            ("unknown-part", "B2 adds its parts to PB1", "write PB1.block[1].nc"),
             ("unknown-part", "B2 adds its parts to PB1", "write PB1.block[2]"),
-            ("unknown-part", "B2 adds its parts to PB1", "write ~PB1.block[1]"),
         ],
     ),
     # B2.block means its only NO contact, the second one.
@@ -964,8 +964,8 @@ NAMED_THROUGH = {
         THROUGH_B2.replace("wire(B2.block[2])", "wire(B2.block)"),
         (PB1,),
         [
+            ("unknown-part", "B2 adds its parts to PB1", "write PB1.block[1].nc"),
             ("unknown-part", "B2 adds its parts to PB1", "write PB1.block[2]"),
-            ("unknown-part", "B2 adds its parts to PB1", "write ~PB1.block[1]"),
         ],
     ),
     "a part of a lone block": (
@@ -995,8 +995,8 @@ NAMED_THROUGH = {
             ("unconnected-pin", "M1:A1 is unconnected", M1_A1),
         ],
     ),
-    "~ on a lone block": (
-        AUX_ROWS.replace('M1.aux[2]("7")', '~AUX1("7")'),
+    ".nc on a lone block": (
+        AUX_ROWS.replace('M1.aux[2]("7")', 'AUX1.nc("7")'),
         (AUX_HOST,),
         [
             (
@@ -1005,7 +1005,7 @@ NAMED_THROUGH = {
                 "write M1.aux[2] for its normally open side, or use a contact with an NC side",
             ),
             ("unconnected-pin", "M1:A1 is unconnected", M1_A1),
-            ("unknown-part", "AUX1 adds its parts to M1", "write ~M1.aux[2]"),
+            ("unknown-part", "AUX1 adds its parts to M1", "write M1.aux[2].nc"),
         ],
     ),
     "a part of a block in the wrong verb": (
@@ -1013,8 +1013,8 @@ NAMED_THROUGH = {
         (PB1,),
         [
             ("unconnected-pin", "R2:A1 is unconnected", R1_A1.replace("R1", "R2")),
+            ("unknown-part", "B2 adds its parts to PB1", "write PB1.block[1].nc"),
             ("unknown-part", "B2 adds its parts to PB1", "write PB1.block[2]"),
-            ("unknown-part", "B2 adds its parts to PB1", "write ~PB1.block[1]"),
             (
                 "wrong-verb",
                 "a Through part, and load() takes only a Load or a Transform",
@@ -1097,19 +1097,19 @@ GUARDED = TYPES + (
 
 
 def test_a_guard_on_a_blocks_contact_in_series_with_the_coil(tmp_path: Path) -> None:
-    text = GUARDED + "        with wire(~M1.aux[2]): load(M1)\n"
+    text = GUARDED + "        with wire(M1.aux[2].nc): load(M1)\n"
     _, built = build_text(tmp_path, text, "panel.py")
     assert built.findings == []
 
 
 def test_a_guard_on_a_blocks_contact_beside_the_coil(tmp_path: Path) -> None:
     text = GUARDED.replace("with MAIN:\n", "with MAIN:\n" + RELAY.format(n=1)) + (
-        "        with wire(~M1.aux[2]): load(R1)\n        load(M1)\n"
+        "        with wire(M1.aux[2].nc): load(R1)\n        load(M1)\n"
     )
     path, built = build_text(tmp_path, text, "panel.py")
     assert [f.code for f in built.findings] == ["guard-not-in-series"]
-    finding = found(built.findings, "guard-not-in-series", path, line_of(text, "wire(~M1"))
-    assert finding.message == "~M1.aux[2] is not in series with M1.coil"
+    finding = found(built.findings, "guard-not-in-series", path, line_of(text, "wire(M1.aux[2].nc"))
+    assert finding.message == "M1.aux[2].nc is not in series with M1.coil"
 
 
 def test_a_guard_names_the_hosts_part_as_rows_do(tmp_path: Path) -> None:
@@ -1123,12 +1123,12 @@ def test_a_guard_names_the_hosts_part_as_rows_do(tmp_path: Path) -> None:
         + 'with Sheet("S"):\n'
         "    with power(DC_24V):\n"
         "        with wire(M1.aux[1]): load(R1)\n"
-        "        with wire(~M1.aux[2]): load(R2)\n"
+        "        with wire(M1.aux[2].nc): load(R2)\n"
         "        load(M1)\n"
     )
     _, built = build_text(tmp_path, text, "panel.py")
     messages = [f.message for f in built.findings if f.code == "guard-not-in-series"]
-    assert messages == ["~M1.aux[2] is not in series with M1.aux[1]"]
+    assert messages == ["M1.aux[2].nc is not in series with M1.aux[1]"]
 
 
 # ── contacts that a coil switches, on blocks ───────────────────────────
@@ -1312,7 +1312,7 @@ FIT_TYPES = TYPES.replace(
 OVERLOADED = (
     '    OL1 = Overload("OL1")\n    C1 = Contactor("C1").mount(OL1)\n    MTR1 = Pump("MTR1")\n'
 )
-TRIP = "    with power(DC_24V, ret=DC_0V):\n        with wire(~OL1.trip): load(C1)\n"
+TRIP = "    with power(DC_24V, ret=DC_0V):\n        with wire(OL1.trip.nc): load(C1)\n"
 
 # Drawings with no mistake: a fitted part carries the current, or a pin is spare.
 GOOD_FITS = {
@@ -1337,7 +1337,7 @@ GOOD_FITS = {
     "socket, NC side": (
         '    X1 = Socket("X1")\n    K1 = SocketRelay("K1").mount(X1)\n' + RELAY.format(n=1),
         "    with power(DC_24V, ret=DC_0V): load(K1)\n"
-        "    with power(DC_24V):\n        with wire(~K1.contact): load(R1)\n",
+        "    with power(DC_24V):\n        with wire(K1.contact.nc): load(R1)\n",
     ),
     "LED module on a coil whose return is wired": (
         '    LED1 = LedModule("LED1")\n    C1 = Contactor("C1").mount(LED1).spare("poles")\n',

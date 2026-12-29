@@ -83,8 +83,8 @@ AT_THE_COIL = panel(
 OR_POINTS = panel(
     f"{TB}\n{LS1}\n{LS2}\n{TS1}\nTS2 = TempSwitch('TS2')\n{R1N}",
     "with power(P):\n    with wire(LS1, TB[1]) as A: ...\n    with wire(LS2, TB[2]) as B: ...\n"
-    "with power(A):\n    with wire(~TS1, TB[3]) as C: ...\n"
-    "with power(C):\n    with wire(Or(And(B, ~TS2), C)): load(R1)",
+    "with power(A):\n    with wire(TS1.nc, TB[3]) as C: ...\n"
+    "with power(C):\n    with wire(Or(And(B, TS2.nc), C)): load(R1)",
 )
 # A row goes through TB[1] and LS1 to an Or, and then to M1's coil. The branches use a start
 # switch and M1's own contact, which are wired through terminals.
@@ -370,8 +370,8 @@ def test_two_starters_on_one_terminal(tmp_path: Path, name: str, rail: str, flip
     rows = ""
     for n, start, branches in ((1, "P", first), (2, rail, second)):
         ors = ", ".join(branches[::-1] if flip else branches)
-        rows += f"with power({start}):\n    with wire(~STOP{n}, Or({ors})): load(M{n})\n"
-    text = panel("\n".join(devices), rows + more).replace("~STOP", "STOP")
+        rows += f"with power({start}):\n    with wire(STOP{n}, Or({ors})): load(M{n})\n"
+    text = panel("\n".join(devices), rows + more)
     _, built = build_text(tmp_path, text, "panel.py")
     if rail == "N2":
         assert [f.code for f in built.findings] == ["supplies-meet"]
@@ -582,9 +582,9 @@ FORM_C = (
 ) + panel(
     f'{TB}\n{LS1}\n{LS2}\nCR1 = FormC("CR1").pin(Return, N1)\n{R1N}\n{R2N}',
     "with power(P):\n    load(CR1.coil)\n    with wire(LS1): feed(TB[1])\n"
-    "    with wire({other}): feed(~CR1.contact)\n"
+    "    with wire({other}): feed(CR1.contact.nc)\n"
     "with power(TB[1]): feed(CR1.contact)\n"
-    "with power(CR1.contact): load(R1)\nwith power(~CR1.contact): load(R2)",
+    "with power(CR1.contact): load(R1)\nwith power(CR1.contact.nc): load(R2)",
 ).replace(
     "MAIN = ",
     "@dataclass(kw_only=True)\nclass FormC(Device):\n"

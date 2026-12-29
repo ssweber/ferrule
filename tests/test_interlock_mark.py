@@ -55,8 +55,8 @@ with Sheet("Power"):
     with power(L3, L2, L1), wire(MR): load(MTR1)
 with Sheet("Control"):
     with power(P, ret=N):
-        with wire(SS1.forward, ~MR.aux): load(MF)
-        with wire(SS1.reverse, ~MF.aux): load(MR)
+        with wire(SS1.forward, MR.aux.nc): load(MF)
+        with wire(SS1.reverse, MF.aux.nc): load(MR)
 """
 
 # The same rows, with types that a user writes for the contactors and for the interlock.

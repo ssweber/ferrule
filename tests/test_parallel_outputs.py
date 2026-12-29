@@ -99,13 +99,13 @@ PAIRS = {
     "a selector switch before the sensors": ("S1.hand, PX1", "S1.auto, PX2", PX + SELECTOR, NONE),
     "a relay after the sensors": (
         "PX1, K1.contact[1]",
-        "PX2, ~K1.contact[2]",
+        "PX2, K1.contact[2].nc",
         PX + RELAY,
         NONE,
     ),
     "a relay before the sensors": (
         "K1.contact[1], PX1",
-        "~K1.contact[2], PX2",
+        "K1.contact[2].nc, PX2",
         PX + RELAY,
         NONE,
     ),
@@ -279,10 +279,10 @@ ONE_BY_ONE = {
     ),
     "the two NC contacts of one e-stop": (
         R1 + PX + 'ES1 = EStop("ES1", contacts="NC NC")\n',
-        rows("~ES1.contact[1], PX1", "~ES1.contact[2], PX2"),
+        rows("ES1.contact[1].nc, PX1", "ES1.contact[2].nc, PX2"),
         [
-            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while ~ES1.contact[1] "
-            "and ~ES1.contact[2] are closed. ES1 closes these contacts at the same time."
+            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while ES1.contact[1].nc "
+            "and ES1.contact[2].nc are closed. ES1 closes these contacts at the same time."
         ],
     ),
     "two terminals that a row joins": (

@@ -87,7 +87,7 @@ SAFETY = 'SR1 = SafetyRelay("SR1")\nPB3 = Pushbutton("PB3", contacts="NO")\n'
 CHANNELS = (
     "with power(SR1.s11):\n"
     "    sense(SR1.s52)\n"
-    "    with wire(~OL1.trip):\n"
+    "    with wire(OL1.trip.nc):\n"
     "        sense(SR1.s12)\n"
     "        with wire(PB3): sense(SR1.reset)\n"
     "with power(SR1.s21): sense(SR1.s22)\n"
@@ -132,8 +132,8 @@ SOFT_ROWS = (
     + "with power(A, B, C), wire(KB): feed(OL1.poles)\n"
     + "with power(OL1.poles): load(M1)\n"
 )
-UP = "with wire(PB1, ~MD.aux, ~OL1.trip): load(MU)"
-DOWN = "with wire(PB2, ~MU.aux): load(MD)"
+UP = "with wire(PB1, MD.aux.nc, OL1.trip.nc): load(MU)"
+DOWN = "with wire(PB2, MU.aux.nc): load(MD)"
 ONE_RUNG = drawing(STARTER, REVERSING, rungs(UP, DOWN))
 
 
@@ -141,10 +141,10 @@ def test_a_trip_in_the_rung_of_one_contactor_leaves_the_other_one_on(tmp_path: P
     (finding,) = warned(build(tmp_path, ONE_RUNG))
     assert finding.level == "warning"
     assert finding.message == (
-        "~OL1.trip is not in series with MD.coil. A trip of OL1 would not stop MD."
+        "OL1.trip.nc is not in series with MD.coil. A trip of OL1 would not stop MD."
     )
     assert finding.hint == (
-        "move ~OL1.trip to a place that MD.coil and MU.coil share: ahead of their rows, "
+        "move OL1.trip.nc to a place that MD.coil and MU.coil share: ahead of their rows, "
         "or in their common return"
     )
     assert [frame.where.line for frame in finding.frames] == [
@@ -158,7 +158,7 @@ FAULTS = {
     "the trip in no rung": (
         STARTER.replace('Overload("OL1")', 'Overload("OL1").spare("trip")'),
         REVERSING,
-        rungs(UP.replace(", ~OL1.trip", ""), DOWN),
+        rungs(UP.replace(", OL1.trip.nc", ""), DOWN),
         ["MD", "MU"],
     ),
     "the overload on no contactor": (
@@ -171,7 +171,7 @@ FAULTS = {
         STARTER,
         REVERSING,
         rungs(
-            "with wire(Or(And(PB1, ~OL1.trip), MU.aux), ~MD.aux): load(MU)",
+            "with wire(Or(And(PB1, OL1.trip.nc), MU.aux), MD.aux.nc): load(MU)",
             DOWN,
         ),
         ["MD", "MU"],
@@ -180,8 +180,8 @@ FAULTS = {
         STARTER + CR1.replace("NO NO", "NO"),
         REVERSING,
         rungs(
-            "with wire(~OL1.trip): load(CR1)",
-            "with wire(PB1, CR1, ~MD.aux): load(MU)",
+            "with wire(OL1.trip.nc): load(CR1)",
+            "with wire(PB1, CR1, MD.aux.nc): load(MU)",
             DOWN,
         ),
         ["MD"],
@@ -199,8 +199,8 @@ FAULTS = {
         STARTER + PLC,
         REVERSING,
         rungs(
-            "with wire(PLC1.y1, ~MD.aux, ~OL1.trip): load(MU)",
-            "with wire(PLC1.y2, ~MU.aux): load(MD)",
+            "with wire(PLC1.y1, MD.aux.nc, OL1.trip.nc): load(MU)",
+            "with wire(PLC1.y2, MU.aux.nc): load(MD)",
             "with wire(MU.aux): sense(PLC1.x1)",
         ),
         ["MD"],
@@ -209,8 +209,8 @@ FAULTS = {
         STARTER + PLC.replace("\n", '.spare("Y2")\n'),
         REVERSING,
         rungs(
-            "with wire(~OL1.trip): sense(PLC1.x1)",
-            "with wire(PLC1.y1, ~MD.aux): load(MU)",
+            "with wire(OL1.trip.nc): sense(PLC1.x1)",
+            "with wire(PLC1.y1, MD.aux.nc): load(MU)",
             DOWN,
         ),
         ["MD"],
@@ -222,9 +222,9 @@ FAULTS = {
         + "VFD1.spare('RA', 'RC')\nPLC1.spare('X1')\n",
         REVERSING + DRIVE_ROWS,
         rungs(
-            "with wire(~OL1.trip): sense(VFD1.run)",
-            "with wire(PLC1.y1, ~MD.aux): load(MU)",
-            "with wire(PLC1.y2, ~MU.aux): load(MD)",
+            "with wire(OL1.trip.nc): sense(VFD1.run)",
+            "with wire(PLC1.y1, MD.aux.nc): load(MU)",
+            "with wire(PLC1.y2, MU.aux.nc): load(MD)",
         ),
         ["MD", "MU"],
     ),
@@ -235,12 +235,12 @@ FAULTS = {
         + CR1.replace("NO NO", "NO NC")
         + CR2.replace("NO NO", "NO NC"),
         REVERSING,
-        CHANNELS.replace("~OL1.trip", "~PB4").replace("wire(PB3)", "wire(PB3, ~CR1, ~CR2)")
+        CHANNELS.replace("OL1.trip.nc", "PB4.nc").replace("wire(PB3)", "wire(PB3, CR1.nc, CR2.nc)")
         + rungs(
-            "with wire(SR1.out1, ~OL1.trip): load(CR1)",
+            "with wire(SR1.out1, OL1.trip.nc): load(CR1)",
             "with wire(SR1.out2): load(CR2)",
-            "with wire(PB1, CR1, ~MD.aux): load(MU)",
-            "with wire(PB2, CR2, ~MU.aux): load(MD)",
+            "with wire(PB1, CR1, MD.aux.nc): load(MU)",
+            "with wire(PB2, CR2, MU.aux.nc): load(MD)",
         ),
         ["MD"],
     ),
@@ -248,21 +248,21 @@ FAULTS = {
         STARTER + PLC + CR1.replace("NO NO", "NO NC") + CR2.replace("NO NO", "NO"),
         REVERSING,
         rungs(
-            "with wire(PLC1.y1, ~OL1.trip): load(CR1)",
-            "with wire(CR1, ~MD.aux): load(MU)",
-            "with wire(PB2, ~CR1): load(CR2)",
+            "with wire(PLC1.y1, OL1.trip.nc): load(CR1)",
+            "with wire(CR1, MD.aux.nc): load(MU)",
+            "with wire(PB2, CR1.nc): load(CR2)",
             "with wire(CR2): sense(PLC1.x1)",
-            "with wire(PLC1.y2, ~MU.aux): load(MD)",
+            "with wire(PLC1.y2, MU.aux.nc): load(MD)",
         ),
         ["MD"],
     ),
     "the reset of a safety relay": (
         STARTER + SAFETY + 'PB4 = Pushbutton("PB4", contacts="NC")\n',
         REVERSING,
-        CHANNELS.replace("~OL1.trip", "~PB4").replace("wire(PB3)", "wire(PB3, ~OL1.trip)")
+        CHANNELS.replace("OL1.trip.nc", "PB4.nc").replace("wire(PB3)", "wire(PB3, OL1.trip.nc)")
         + rungs(
-            "with wire(PB1, SR1.out1, ~MD.aux): load(MU)",
-            "with wire(PB2, SR1.out2, ~MU.aux): load(MD)",
+            "with wire(PB1, SR1.out1, MD.aux.nc): load(MU)",
+            "with wire(PB2, SR1.out2, MU.aux.nc): load(MD)",
         ),
         ["MD", "MU"],
     ),
@@ -289,19 +289,19 @@ def test_the_warning_names_each_contactor_that_stays_on(tmp_path: Path, case: st
     assert set(messages) == {messages[0]}
     coils = " or ".join(f"{tag}.coil" for tag in left)
     assert messages[0] == (
-        f"~OL1.trip is not in series with {coils}. A trip of OL1 would not stop {' or '.join(left)}."
+        f"OL1.trip.nc is not in series with {coils}. A trip of OL1 would not stop {' or '.join(left)}."
     )
 
 
 BOTH = rungs(
-    "with wire(~OL1.trip):",
-    "    with wire(Or(PB1, MU.aux), ~MD.aux): load(MU)",
-    "    with wire(Or(PB2, MD.aux), ~MU.aux): load(MD)",
+    "with wire(OL1.trip.nc):",
+    "    with wire(Or(PB1, MU.aux), MD.aux.nc): load(MU)",
+    "    with wire(Or(PB2, MD.aux), MU.aux.nc): load(MD)",
 )
-NO_TRIP = (UP.replace(", ~OL1.trip", ""), DOWN)
+NO_TRIP = (UP.replace(", OL1.trip.nc", ""), DOWN)
 OUTPUTS = (
-    "with wire(PLC1.y1, ~MD.aux): load(MU)",
-    "with wire(PLC1.y2, ~MU.aux): load(MD)",
+    "with wire(PLC1.y1, MD.aux.nc): load(MU)",
+    "with wire(PLC1.y2, MU.aux.nc): load(MD)",
 )
 # No contactor feeds the motor through OL1 once it has tripped.
 RIGHT = {
@@ -309,31 +309,31 @@ RIGHT = {
     "a trip contact in each rung": (
         STARTER.replace("Overload(", "TwoTrips("),
         REVERSING,
-        rungs(UP, DOWN.replace("): load", ", ~OL1.trip2): load")),
+        rungs(UP, DOWN.replace("): load", ", OL1.trip2.nc): load")),
     ),
     "in the return of both coils": (
         STARTER,
         REVERSING,
-        "with power(N), wire(~OL1.trip) as BACK: ...\n"
+        "with power(N), wire(OL1.trip.nc) as BACK: ...\n"
         + rungs(*NO_TRIP).replace("ret=N", "ret=BACK"),
     ),
     "a master relay": (
         STARTER + CR1,
         REVERSING,
         rungs(
-            "with wire(~OL1.trip): load(CR1)",
-            "with wire(PB1, CR1.contact[1], ~MD.aux): load(MU)",
-            "with wire(PB2, CR1.contact[2], ~MU.aux): load(MD)",
+            "with wire(OL1.trip.nc): load(CR1)",
+            "with wire(PB1, CR1.contact[1], MD.aux.nc): load(MU)",
+            "with wire(PB2, CR1.contact[2], MU.aux.nc): load(MD)",
         ),
     ),
     "a relay that drops a master relay": (
         STARTER + CR1 + CR2.replace("NO NO", "NO"),
         REVERSING,
         rungs(
-            "with wire(~OL1.trip): load(CR2)",
+            "with wire(OL1.trip.nc): load(CR2)",
             "with wire(CR2): load(CR1)",
-            "with wire(PB1, CR1.contact[1], ~MD.aux): load(MU)",
-            "with wire(PB2, CR1.contact[2], ~MU.aux): load(MD)",
+            "with wire(PB1, CR1.contact[1], MD.aux.nc): load(MU)",
+            "with wire(PB2, CR1.contact[2], MU.aux.nc): load(MD)",
         ),
     ),
     "a safety relay": (
@@ -341,29 +341,29 @@ RIGHT = {
         REVERSING,
         CHANNELS
         + rungs(
-            "with wire(SR1.out1, PB1, ~MD.aux): load(MU)",
-            "with wire(SR1.out2, PB2, ~MU.aux): load(MD)",
+            "with wire(SR1.out1, PB1, MD.aux.nc): load(MU)",
+            "with wire(SR1.out2, PB2, MU.aux.nc): load(MD)",
         ),
     ),
     "a main contactor ahead of the pair": (
         STARTER + 'MM = Contactor("MM")\n',
         REVERSING.replace("wire(CB1)", "wire(CB1, MM)"),
-        rungs("with wire(~OL1.trip): load(MM)", *NO_TRIP),
+        rungs("with wire(OL1.trip.nc): load(MM)", *NO_TRIP),
     ),
     "a main contactor behind the overload": (
         STARTER + 'MM = Contactor("MM")\n',
         REVERSING.replace("power(OL1.poles):", "power(OL1.poles), wire(MM):"),
-        rungs("with wire(~OL1.trip): load(MM)", *NO_TRIP),
+        rungs("with wire(OL1.trip.nc): load(MM)", *NO_TRIP),
     ),
     "a PLC input": (
         STARTER + PLC,
         REVERSING,
-        rungs("with wire(~OL1.trip): sense(PLC1.x1)", *OUTPUTS),
+        rungs("with wire(OL1.trip.nc): sense(PLC1.x1)", *OUTPUTS),
     ),
     "a PLC that states no groups": (
         STARTER + PLC.replace("Grouped", "Bare"),
         REVERSING,
-        rungs("with wire(~OL1.trip): sense(PLC1.x1)", *OUTPUTS),
+        rungs("with wire(OL1.trip.nc): sense(PLC1.x1)", *OUTPUTS),
     ),
     "an NO trip contact at a PLC input": (
         STARTER + PLC,
@@ -374,7 +374,7 @@ RIGHT = {
         STARTER + PLC + CR1.replace("NO NO", "NO"),
         REVERSING,
         rungs(
-            "with wire(~OL1.trip): load(CR1)",
+            "with wire(OL1.trip.nc): load(CR1)",
             "with wire(CR1): sense(PLC1.x1)",
             *OUTPUTS,
         ),
@@ -383,8 +383,8 @@ RIGHT = {
         STARTER + PLC + CR1.replace("NO NO", "NC"),
         REVERSING,
         rungs(
-            "with wire(~OL1.trip): load(CR1)",
-            "with wire(~CR1): sense(PLC1.x1)",
+            "with wire(OL1.trip.nc): load(CR1)",
+            "with wire(CR1.nc): sense(PLC1.x1)",
             *OUTPUTS,
         ),
     ),
@@ -392,10 +392,10 @@ RIGHT = {
         STARTER + PLC + CR1.replace("NO NO", "NO NO NC") + CR2.replace("NO NO", "NO NC"),
         REVERSING,
         rungs(
-            "with wire(PLC1.y1, ~CR2, ~OL1.trip): load(CR1)",
-            "with wire(PLC1.y2, ~CR1): load(CR2)",
-            "with wire(CR1.contact[1], ~MD.aux): load(MU)",
-            "with wire(CR2, ~MU.aux): load(MD)",
+            "with wire(PLC1.y1, CR2.nc, OL1.trip.nc): load(CR1)",
+            "with wire(PLC1.y2, CR1.nc): load(CR2)",
+            "with wire(CR1.contact[1], MD.aux.nc): load(MU)",
+            "with wire(CR2, MU.aux.nc): load(MD)",
             "with wire(CR1.contact[2]): sense(PLC1.x1)",
         ),
     ),
@@ -413,7 +413,7 @@ RIGHT = {
         SOFT_ROWS,
         rungs(
             "load(SS1)",
-            "with wire(PB1, ~OL1.trip): sense(SS1.start)",
+            "with wire(PB1, OL1.trip.nc): sense(SS1.start)",
             "with wire(SS1.run): load(KB)",
         ),
     ),
@@ -421,7 +421,7 @@ RIGHT = {
         BYPASSED.replace("KB", "KM") + DRIVE,
         LINES + DRIVE_ROWS + "with power(A, B, C), wire(KM, OL1): load(M1)\n",
         rungs(
-            "with wire(~OL1.trip): sense(VFD1.run)",
+            "with wire(OL1.trip.nc): sense(VFD1.run)",
             "with wire(VFD1.ok): load(KM)",
         ),
     ),
@@ -438,9 +438,9 @@ RIGHT = {
         REVERSING,
         rungs(
             "load(TR1)",
-            "with wire(~OL1.trip): sense(TR1.start)",
-            "with wire(PB1, TR1.timed[1], ~MD.aux): load(MU)",
-            "with wire(PB2, TR1.timed[2], ~MU.aux): load(MD)",
+            "with wire(OL1.trip.nc): sense(TR1.start)",
+            "with wire(PB1, TR1.timed[1], MD.aux.nc): load(MU)",
+            "with wire(PB2, TR1.timed[2], MU.aux.nc): load(MD)",
         ),
     ),
 }
@@ -471,19 +471,19 @@ WYE_DELTA = (
     [
         (
             rungs(
-                "with wire(PB1, ~OL1.trip):",
+                "with wire(PB1, OL1.trip.nc):",
                 "    load(KM)",
-                "    with wire(~KS.aux): load(KD)",
-                "    with wire(~KD.aux): load(KS)",
+                "    with wire(KS.aux.nc): load(KD)",
+                "    with wire(KD.aux.nc): load(KS)",
             ),
             [],
         ),
         (
             rungs(
                 "with wire(PB1):",
-                "    with wire(~OL1.trip): load(KM)",
-                "    with wire(~KS.aux): load(KD)",
-                "    with wire(~KD.aux): load(KS)",
+                "    with wire(OL1.trip.nc): load(KM)",
+                "    with wire(KS.aux.nc): load(KD)",
+                "    with wire(KD.aux.nc): load(KS)",
             ),
             [],
         ),
@@ -491,11 +491,11 @@ WYE_DELTA = (
             rungs(
                 "with wire(PB1):",
                 "    load(KM)",
-                "    with wire(~OL1.trip):",
-                "        with wire(~KS.aux): load(KD)",
-                "        with wire(~KD.aux): load(KS)",
+                "    with wire(OL1.trip.nc):",
+                "        with wire(KS.aux.nc): load(KD)",
+                "        with wire(KD.aux.nc): load(KS)",
             ),
-            ["~OL1.trip is not in series with KM.coil"],
+            ["OL1.trip.nc is not in series with KM.coil"],
         ),
     ],
     ids=["in the common line", "the main contactor only", "not the main contactor"],
@@ -524,12 +524,12 @@ TWO_MOTORS = (
 @pytest.mark.parametrize(
     ("row", "left"),
     [
-        ("with wire(PB1, ~OL1.trip, ~OL2.trip): load(KM)", []),
+        ("with wire(PB1, OL1.trip.nc, OL2.trip.nc): load(KM)", []),
         (
-            "with wire(PB1, Or(~OL1.trip, ~OL2.trip)): load(KM)",
+            "with wire(PB1, Or(OL1.trip.nc, OL2.trip.nc)): load(KM)",
             [
-                "~OL1.trip is not in series with KM.coil",
-                "~OL2.trip is not in series with KM.coil. A trip of OL2 would not stop KM.",
+                "OL1.trip.nc is not in series with KM.coil",
+                "OL2.trip.nc is not in series with KM.coil. A trip of OL2 would not stop KM.",
             ],
         ),
     ],
@@ -554,7 +554,7 @@ STARTED = (
     rungs(
         "with wire(PB1): load(MM)",
         "load(SS1)",
-        "with wire(PB2, ~OL1.trip): sense(SS1.start)",
+        "with wire(PB2, OL1.trip.nc): sense(SS1.start)",
     ),
 )
 DRIVEN = (
@@ -571,7 +571,7 @@ DRIVEN = (
     rungs(
         "with wire(PB1): load(K1)",
         "with wire(PB2): load(K2)",
-        "with wire(~OL1.trip): sense(VFD1.run)",
+        "with wire(OL1.trip.nc): sense(VFD1.run)",
     ),
 )
 
@@ -584,7 +584,7 @@ def test_the_build_cannot_tell_what_stops_a_drive(
 
 
 def test_the_trip_in_the_return_of_one_coil(tmp_path: Path) -> None:
-    control = "with power(N), wire(~OL1.trip) as BACK: ...\n" + rungs(NO_TRIP[0]).replace(
+    control = "with power(N), wire(OL1.trip.nc) as BACK: ...\n" + rungs(NO_TRIP[0]).replace(
         "ret=N", "ret=BACK"
     )
     (finding,) = warned(build(tmp_path, drawing(STARTER, REVERSING, control + rungs(DOWN))))
@@ -596,13 +596,13 @@ def test_the_hint_puts_an_nc_side_that_no_row_uses(tmp_path: Path) -> None:
     lamp = 'PL1 = PilotLight("PL1")\n'
     control = rungs(*NO_TRIP, "with wire(OL1.trip): load(PL1)")
     (finding,) = warned(build(tmp_path, drawing(STARTER + lamp, REVERSING, control)))
-    assert finding.hint.startswith("put ~OL1.trip in a place that MD.coil and MU.coil share")
+    assert finding.hint.startswith("put OL1.trip.nc in a place that MD.coil and MU.coil share")
 
 
 def test_the_hint_for_one_contactor_gives_the_row(tmp_path: Path) -> None:
-    text = drawing(*TWO_MOTORS, rungs("with wire(PB1, Or(~OL1.trip, ~OL2.trip)): load(KM)"))
+    text = drawing(*TWO_MOTORS, rungs("with wire(PB1, Or(OL1.trip.nc, OL2.trip.nc)): load(KM)"))
     assert sorted(f.hint for f in warned(build(tmp_path, text))) == [
-        f"put ~{ol}.trip in series with KM.coil: with wire(..., ~{ol}.trip): load(KM.coil)"
+        f"put {ol}.trip.nc in series with KM.coil: with wire(..., {ol}.trip.nc): load(KM.coil)"
         for ol in ("OL1", "OL2")
     ]
 
@@ -623,5 +623,5 @@ def test_a_contactor_with_two_coils_is_named_once(tmp_path: Path) -> None:
     # The devices have other ids in each build, and the order of the coils stays.
     messages = {warned(build(tmp_path, text))[0].message for _ in range(6)}
     assert messages == {
-        "~OL1.trip is not in series with RV1.fwd or RV1.rev. A trip of OL1 would not stop RV1."
+        "OL1.trip.nc is not in series with RV1.fwd or RV1.rev. A trip of OL1 would not stop RV1."
     }

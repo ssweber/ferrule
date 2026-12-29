@@ -516,8 +516,8 @@ def test_a_relay_and_a_contactor_that_lock_each_other_out_are_clean(tmp_path: Pa
     devices = ('Contactor("F", aux="NC")', 'ControlRelay("CR1", contacts="NO NC")')
     supply = 'P, N = Rail.supply("P", neutral="N", volts="24vdc")\n'
     text = HEAD.replace("PE = Rail", f"{supply}PE = Rail") + RELAY.format(*devices)
-    text += "    with power(P, ret=N), wire(~F.aux): load(CR1)\n"
-    text += "    with power(P, ret=N), wire(~CR1.contact[2]): load(F)\n"
+    text += "    with power(P, ret=N), wire(F.aux.nc): load(CR1)\n"
+    text += "    with power(P, ret=N), wire(CR1.contact[2].nc): load(F)\n"
     text += 'CR1.pin("13", L3).pin("14", TB[1])\n'
     assert answers(build_text(tmp_path, text, "panel.py")[1]) == []
 

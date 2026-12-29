@@ -215,7 +215,7 @@ STACKS = {
 STACK_ROWS = (
     'with Sheet("S"):\n'
     "    with power(DC_24V):\n"
-    "        with wire(PB1.block[1], ~PB1.block[2], PB1.block[3]): load(R1)\n"
+    "        with wire(PB1.block[1], PB1.block[2].nc, PB1.block[3]): load(R1)\n"
 )
 
 

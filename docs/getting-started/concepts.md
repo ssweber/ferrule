@@ -228,7 +228,7 @@ with Sheet("Outputs"):
 
 A relay is a coil and a contact, drawn apart. The bare name is the part that fits the place: `load(stop_relay)` is the coil, and `wire(stop_relay)` is the contact. Write the part's name when you mean another one, such as `pump_starter.aux` in the quickstart, or when there are several, such as `plc.y[1]`.
 
-`~` picks the normally closed contact. It is not "not". The stop button in the quickstart is `~stop` because the button has a normally closed contact.
+`.nc` picks the normally closed contact. The plain name of a contact is the normally open one. The stop button in the quickstart is `stop.nc` because the button has a normally closed contact.
 
 Contacts in series are separated by commas. Contacts in parallel go in `Or(...)`. When two contacts switch one coil or input, write one row with an `Or`, not two rows.
 
@@ -248,14 +248,14 @@ with Sheet("Fan"):
     with power(DC_24V, ret=DC_0V):
         with wire(fan.aux[1]):                    load(running)
         with wire(fan.aux["23..24"]):             load(cooling)
-        with wire(~fan.aux):                      load(stopped)
+        with wire(fan.aux.nc):                    load(stopped)
 ```
 
 ![The Fan sheet, with the contactor's coil in the first row and one of its three contacts in each of the others](../images/concepts-fan.svg)
 
 `aux=` lists the contacts of a contactor in physical order. ferrule numbers them by position, so these are 13-14, 23-24 and 31-32. A relay and a button list theirs in `contacts=`. `NO` and `NC` are single contacts, `SPDT` is one changeover contact, and `DPDT` is two.
 
-A row names a contact by its position, `fan.aux[1]`, or by its printed numbers, `fan.aux["23..24"]`. Leave the brackets out for the only contact of its kind, as `~fan.aux` does. On a changeover contact, `~` picks the normally closed side.
+A row names a contact by its position, `fan.aux[1]`, or by its printed numbers, `fan.aux["23..24"]`. Leave the brackets out for the only contact of its kind, as `fan.aux.nc` does. On a changeover contact, `.nc` picks the normally closed side.
 
 An `AuxBlock` on the front of a contactor lists its contacts the same way: `.mount(AuxBlock(aux="NO NC"))`. Its positions start at 5, so `aux[5]` is 53-54 and `aux[6]` is 61-62.
 
@@ -282,7 +282,7 @@ with Sheet("Exhaust"):
 
 A row names a timer as it names a relay. The declaration states the delay once. With `on_delay=`, the contact waits after the coil turns on. With `off_delay=`, it waits after the coil turns off. The time has a unit, `ms`, `s`, `min` or `h`, and it can be the range of a dial, such as `"0-30 s"`.
 
-A `TimerBlock` puts timed contacts on the front of a contactor. A row names them `exhaust.timed` and `~exhaust.timed`.
+A `TimerBlock` puts timed contacts on the front of a contactor. A row names them `exhaust.timed` and `exhaust.timed.nc`.
 
 A timer can also have contacts that don't wait, which it lists in `contacts=`. The plain name could then mean either kind, so write `run_on.timed` or `run_on.contact`.
 
@@ -300,7 +300,7 @@ with panel:
 with Sheet("Blower"):
     with power(DC_24V, ret=DC_0V):
         with wire(Or(blower_mode.hand, And(blower_mode.auto, door))):  load(blower)
-        with wire(~blower_mode.hand):                                  load(not_in_hand)
+        with wire(blower_mode.hand.nc):                                load(not_in_hand)
 ```
 
 ![The Blower sheet, with a contact of the selector switch in each of three branches](../images/concepts-blower.svg)
@@ -309,7 +309,7 @@ with Sheet("Blower"):
 
 A contact that closes in two positions has both words, joined with an underscore. List it as `contacts="HAND_AUTO"` and write `blower_mode.hand_auto`.
 
-`~blower_mode.hand` is closed in every position but HAND, so the drawing prints OFF AUTO under it.
+`blower_mode.hand.nc` is closed in every position but HAND, so the drawing prints OFF AUTO under it.
 
 `spring="HAND"` says that the switch springs back from HAND.
 
@@ -488,7 +488,7 @@ M1  Contactor
   poles   1L1-2T1, 3L2-4T2, 5L3-6T3      wire(fan)
   aux[1]  13-14                      NO  fan.aux[1]
   aux[2]  23-24                      NO  fan.aux[2]
-  aux[3]  31-32                      NC  ~fan.aux[3]
+  aux[3]  31-32                      NC  fan.aux[3].nc
 ```
 
 `print()` lists what you can name on a device: the part, its pins as printed on the device, and what to write in a row. The contacts of an `AuxBlock` that you mounted before the `print()` are in the list too. `print(TB1)` lists the banks and the terminals of a strip in the same way.

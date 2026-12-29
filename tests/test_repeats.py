@@ -157,7 +157,7 @@ NOT_LOST = {
     "the same color for one pin": LS1.format('{"13": "RED", "in": "RED"}'),
     "keys that are other objects each time": (
         'with MAIN: CR1 = ControlRelay("CR1", contacts="NO NO").spare()\n'
-        'D = {CR1.contact[1]: "a", CR1.contact[1]: "b", ~CR1.contact[1]: 1, ~CR1.contact[1]: 2,\n'
+        'D = {CR1.contact[1]: "a", CR1.contact[1]: "b", CR1.contact[1].nc: 1, CR1.contact[1].nc: 2,\n'
         '     CR1["13"]: 1, CR1["13"]: 2, CR1.coil: 1, CR1.coil: 2, (lambda: 1): 1, (lambda: 1): 2}\n'
         "assert len(D) > 5\n"
     ),

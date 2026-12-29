@@ -101,10 +101,10 @@ THREE = "TB[1, 2, 3]"
 ALL_THREE = [meet(f"TB:{n}", f"G{n}", f"L{n}") for n in (1, 2, 3)]
 PP2 = meet("TB:1", "P", "P2")
 HJ = meet("TB:1", "H", "J")
-CHANGEOVER = onto("TB[1]", "P: K1.contact[1]", "P2: ~K1.contact[2]")
+CHANGEOVER = onto("TB[1]", "P: K1.contact[1]", "P2: K1.contact[2].nc")
 STAGES = ", ".join(f"Or(LS{n}, LS{n + 1})" for n in (1, 3, 5, 7))
 LAMP = (
-    "with power(TB[1], ret={0}), wire(~PB1.contact[2]): load(H1)\n"
+    "with power(TB[1], ret={0}), wire(PB1.contact[2].nc): load(H1)\n"
     "with power({1}, ret={0}), wire(PB1.contact[1]): load(H1)\n"
 )
 
@@ -386,8 +386,8 @@ ANYWHERE: dict[str, tuple[str, list[tuple[str, str]]]] = {
     ),
     **{
         f"two changeovers into {name}": (
-            onto(one, "P: K1.contact[1]", "P2: ~K1.contact[2]")
-            + onto(two, "P: K2.contact[1]", "P2: ~K2.contact[2]")
+            onto(one, "P: K1.contact[1]", "P2: K1.contact[2].nc")
+            + onto(two, "P: K2.contact[1]", "P2: K2.contact[2].nc")
             + f"with power({one}){parts[0]}: {end}\nwith power({two}){parts[1]}: {end}\n",
             [(meet(at, "P", "P2"), hint)],
         )
@@ -598,8 +598,8 @@ def test_a_supply_through_a_part_to_a_terminal_of_0v(tmp_path: Path, part: str) 
 MAINS, GENERATOR = "L1, L2, L3", "G1, G2, G3"
 LOAD = "with power({0}), wire({1}): load(M1)\nwith power({2}), wire({3}): load(M1)\n"
 BY_NC = (
-    "with power(P), wire(LS5, ~C6.aux[2]): load(C5)\n"
-    "with power(P), wire(LS6, ~C5.aux[2]): load(C6)\n"
+    "with power(P), wire(LS5, C6.aux[2].nc): load(C5)\n"
+    "with power(P), wire(LS6, C5.aux[2].nc): load(C6)\n"
 )
 G1_L1 = [meet("M1:T1", "G1", "L1")]
 # The rows of two contactors, and the messages. MI1 is a mechanical interlock on C3 and C4.
@@ -612,7 +612,7 @@ INTERLOCKED: dict[str, tuple[str, list[str]]] = {
     ),
     "aux contacts at a terminal": (onto("TB[1]", "P: C3.aux[1], LS1", "P2: C4.aux[1]"), []),
     # C4 is off when C3 is on, so its NC contact is closed.
-    "an aux contact and an NC one": (onto("TB[1]", "P: C3.aux[1]", "P2: ~C4.aux[2]"), [PP2]),
+    "an aux contact and an NC one": (onto("TB[1]", "P: C3.aux[1]", "P2: C4.aux[2].nc"), [PP2]),
     # The contact of the timer stays closed for 5 s after C3 drops out.
     "a contact with an off delay": (onto("TB[1]", "P: C3.timed", "P2: C4.aux[1]"), [PP2]),
     "a third supply": (
@@ -647,7 +647,7 @@ BESIDE_A_THROW = {
     ),
     "two sensors on one relay": (
         onto("TB[1]", "P: PX1, K1.contact[1]", "P: PX2, K1.contact[3]"),
-        "P2: ~K1.contact[2]",
+        "P2: K1.contact[2].nc",
     ),
 }
 
@@ -695,7 +695,7 @@ def test_starters_that_may_meet_get_no_finding_about_supplies(tmp_path: Path, na
 
 # A contact behind the terminal of two starters that can close by itself.
 BEHIND = {
-    "a line, on the terminal": LAMP.format("L2", "L1").replace("~PB1.contact[2]", "LS1"),
+    "a line, on the terminal": LAMP.format("L2", "L1").replace("PB1.contact[2].nc", "LS1"),
     "a line, on the load side of a contactor": (
         "with power(C1['2T1'], ret=L2): load(H1)\nwith power(L1, ret=L2), wire(LS3): load(H1)\n"
     ),

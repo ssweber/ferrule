@@ -140,7 +140,7 @@ def test_a_row_picks_the_nc_side_and_one_of_several_contacts() -> None:
         'pair = TwoRelays("K1-2", relays="K1 K2").spare("coil[1]", "ch[1]", "ch[2]")\n'
         'K1, K2 = pair.relays\nL2 = PilotLight("L2")',
         "load(K2)",
-        "with wire(~K2.ch[1]): load(L1)",
+        "with wire(K2.ch[1].nc): load(L1)",
         "with wire(K2.ch[2]): load(L2)",
         before=OWN,
     )
@@ -153,7 +153,7 @@ def test_a_row_picks_the_nc_side_and_one_of_several_contacts() -> None:
     ("contact", "screw"),
     [
         ('K2.ch[2]("13", color="VIO")', "44"),
-        ('~K2.ch[1]("13", color="VIO")', "32"),
+        ('K2.ch[1].nc("13", color="VIO")', "32"),
     ],
 )
 def test_a_color_on_one_of_several_contacts_is_in_the_wire_list(contact: str, screw: str) -> None:
@@ -210,7 +210,7 @@ def test_the_nc_side_of_a_relay_takes_a_number_and_a_color() -> None:
     text = drawing(
         'pair = TwoRelays("K1-2", relays="K1 K2").spare("coil[1]", "ch[1]")\nK1, K2 = pair.relays',
         "load(K2)",
-        'with wire(~K2("13", color="VIO")): load(L1)',
+        'with wire(K2.nc("13", color="VIO")): load(L1)',
         before=own.replace("(1, 2, 3, 4)", "(1, 2)"),
     )
     assert findings(text) == []
@@ -900,12 +900,12 @@ def test_feed_takes_the_contact_of_a_relay_and_not_its_name() -> None:
     ("contact", "hint"),
     [
         (
-            '~K2.ch["31..34"]',
-            'write K2.ch["31..34"], or ~K2.ch["31..32"] for its normally closed side',
+            'K2.ch["31..34"].nc',
+            'write K2.ch["31..34"], or K2.ch["31..32"].nc for its normally closed side',
         ),
         (
             'K2.ch["41..42"]',
-            'write ~K2.ch["41..42"], or K2.ch["41..44"] for its normally open side',
+            'write K2.ch["41..42"].nc, or K2.ch["41..44"] for its normally open side',
         ),
         ('K2.ch["34..31"]', 'write K2.ch["31..34"]'),
     ],
@@ -969,11 +969,7 @@ def test_the_only_relay_of_a_module_can_have_its_tag() -> None:
     ("written", "label", "hint"),
     [
         ("R5.nope", "R5 has no part 'nope'", "use R5.coil or R5.ch"),
-        (
-            "R5.nc",
-            "R5 has no part 'nc'",
-            "R5 has no normally closed side; use a contact with an NC side",
-        ),
+        ("R5.no", "R5 has no part 'no'", "write R5 for the normally open contact"),
         (
             'R5.pin("5", P)',
             "R5 is a relay of R5-8, and .pin() is for the module",

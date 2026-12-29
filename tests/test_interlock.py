@@ -86,8 +86,8 @@ HOST = '    {tag} = SideContactor("{tag}").mount({fitted}).pin(Return, DC_0V).sp
 
 
 def pair(
-    row1: str = "LS1, ~C2.aux",
-    row2: str = "LS2, ~C1.aux",
+    row1: str = "LS1, C2.aux.nc",
+    row2: str = "LS2, C1.aux.nc",
     *,
     interlock: str = "HelperInterlock",
     fitted1: str = "MI1",
@@ -133,7 +133,7 @@ TWO_PLACES = pair().replace(
 )
 ONE_KIND_TWICE = pair(interlock="OddInterlock")
 ON_A_BLOCK = pair(
-    row1="LS1, ~C2.block",
+    row1="LS1, C2.block.nc",
     fitted2="MI1, NC2",
     spare2='"poles", "aux"',
     extra='    NC2 = FrontNC("NC2")\n',
@@ -220,7 +220,7 @@ def test_the_rule_reads_the_default_load_only(tmp_path: Path, interlock: str) ->
 
 
 def test_an_nc_contact_on_a_block_counts_as_its_hosts(tmp_path: Path) -> None:
-    # NC2 fits C2's front socket, so ~C2.block is C2's own NC contact in C1's coil circuit.
+    # NC2 fits C2's front socket, so C2.block.nc is C2's own NC contact in C1's coil circuit.
     _, built = build_text(tmp_path, ON_A_BLOCK, "panel.py")
     assert built.findings == []
 
@@ -386,7 +386,9 @@ def host(tag: str, fitted: str, spare: str = '"poles", "aux"', more: str = "") -
 
 
 ROWS = "        with wire(LS1): load(C1)\n        with wire(LS2): load(C2)\n"
-CROSS = "        with wire(LS1, ~C2.block): load(C1)\n        with wire(LS2, ~C1.block): load(C2)\n"
+CROSS = (
+    "        with wire(LS1, C2.block.nc): load(C1)\n        with wire(LS2, C1.block.nc): load(C2)\n"
+)
 TWO = {"C1": host("C1", "NC1"), "C2": host("C2", "NC1")}
 C3_LINE = '    C3 = SideContactor("C3").mount(MI1).spare()\n'
 PERMUTED = {
@@ -411,8 +413,8 @@ PERMUTED = {
             "PB1": '    PB1 = Operator("PB1").mount(B2)\n',
             "PB2": '    PB2 = Operator("PB2").mount(B3)\n',
         },
-        "        with wire(LS1, ~PB1.block[1], ~PB1.block[2]): load(C1)\n"
-        "        with wire(LS2, ~PB2.block): load(C2)\n",
+        "        with wire(LS1, PB1.block[1].nc, PB1.block[2].nc): load(C1)\n"
+        "        with wire(LS2, PB2.block.nc): load(C2)\n",
     ),
 }
 

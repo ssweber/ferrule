@@ -199,7 +199,7 @@ TWO_FEEDS = (
     "with power(P):\n    with wire(LS1): feed(D1.a)\n    with wire(LS2): feed(D1.b)\n"
     "with power(D1.a): load(R1)\nwith power(D1.b): load(R2)"
 )
-AS_RET = "with power(N1):\n    with wire(~TS1) as RET: ...\n"
+AS_RET = "with power(N1):\n    with wire(TS1.nc) as RET: ...\n"
 
 # ── two Joins that share a pin ──────────────────────────────────────────
 

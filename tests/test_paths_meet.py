@@ -40,7 +40,7 @@ def text(rows: str, more: str = "") -> str:
 def stopped(first: str, second: str, at: str = "TB1[4]", to: str = "TB1[4]") -> str:
     """Return the rows of a starter: *first* lands on *at* and *second* on *to*, after STOP."""
     return (
-        "with power(P):\n    with wire(TB1[1], ~STOP):\n"
+        "with power(P):\n    with wire(TB1[1], STOP.nc):\n"
         f"        with wire({first}): feed({at})\n        with wire({second}): feed({to})\n"
     )
 
@@ -82,7 +82,7 @@ def or_starter(*branches: str, rows: str = "", more: str = "") -> str:
     Each line of *rows* that starts with eight spaces is a row from STOP.
     """
     return text(
-        "with power(P, ret=N1):\n    with wire(TB1[1], ~STOP):\n"
+        "with power(P, ret=N1):\n    with wire(TB1[1], STOP.nc):\n"
         f"        with wire(Or({', '.join(branches)})): load(M1)\n{rows}",
         more,
     )
@@ -97,7 +97,7 @@ def lamp_test(branch: str) -> str:
         f'{TB1}\nM1 = Contactor("M1").spare("poles")\nSTOP = TempSwitch("STOP")\n'
         'START, START2, TEST = LimitSwitch("START"), LimitSwitch("START2"), LimitSwitch("TEST")\n'
         'H1 = Horn("H1")',
-        "with power(P, ret=N1):\n    with wire(TB1[1], ~STOP, TB1[2]) as S2:\n"
+        "with power(P, ret=N1):\n    with wire(TB1[1], STOP.nc, TB1[2]) as S2:\n"
         "        with wire(Or(And(START, TB1[4]), And(START2, TB1[4]))) as RUN: load(M1)\n"
         f"with power(S2, ret=N1):\n    with wire(Or({branch}, RUN)): load(H1)",
     )
@@ -111,7 +111,7 @@ HOLD_5 = "And(TB1[3], M1.aux, TB1[5])"
 JUMPER_4_5 = "with power(TB1[4]): feed(TB1[5])\n"
 EXAMPLE = text(stopped("START", HOLD) + LOAD)
 NAMED = text(
-    LOAD + "with power(P):\n    with wire(TB1[1], ~STOP) as W3: ...\n"
+    LOAD + "with power(P):\n    with wire(TB1[1], STOP.nc) as W3: ...\n"
     f"with power(W3):\n    with wire({HOLD}): feed(TB1[4])\n"
     "with power(W3):\n    with wire(START): feed(TB1[4])"
 )
@@ -124,7 +124,7 @@ THREE = text(
     f"{LS1}\n{LS2}\n{LS3}\n{R1}",
 )
 SKIPS = text(
-    "with power(P):\n    with wire(TB1[1], ~STOP, START): feed(TB1[4])\n"
+    "with power(P):\n    with wire(TB1[1], STOP.nc, START): feed(TB1[4])\n"
     f"    with wire({HOLD}): feed(TB1[4])\n{LOAD}"
 )
 BANK = text(stopped("START", HOLD, "TB1.A", "TB1.A") + LOAD.replace("[4]", ".A"))
@@ -142,7 +142,7 @@ MEET = {
     ),
     "skips the stop button": (
         SKIPS,
-        ["2 paths from P lead to TB1:4: TB1:1, ~STOP, START / TB1:3, M1.aux"],
+        ["2 paths from P lead to TB1:4: TB1:1, STOP.nc, START / TB1:3, M1.aux"],
     ),
     "a bank": (BANK, ["2 paths from STOP:12 lead to TB1:A: START / TB1:3, M1.aux"]),
     "a comb": (COMB, ["2 paths from STOP:12 lead to TB1:A and TB1:B: START / TB1:3, M1.aux"]),
@@ -188,7 +188,7 @@ class FormC(Device):
 MAIN = """
 COMMON = (
     "with power(P):\n    load(CR1.coil)\n    with wire(LS1) as X: ...\n"
-    "with power(X):\n    with wire(CR1.contact): feed(TB1[4])\n    with wire(~CR1.contact): load(R2)\n"
+    "with power(X):\n    with wire(CR1.contact): feed(TB1[4])\n    with wire(CR1.contact.nc): load(R2)\n"
     "with power(P):\n    with wire(LS2): feed(TB1[4])"
 )
 TO_R1 = "2 paths from P lead to TB1:4: LS1 / LS2"
@@ -196,10 +196,10 @@ MEET |= {
     "a terminal at the end of an Or": (
         text(
             "with power(P):\n    with wire(Or(And(START, TB1[2]), M1.aux)): feed(TB1[4])\n"
-            f"    with wire(LS1, ~STOP): feed(TB1[4])\n{LOAD}",
+            f"    with wire(LS1, STOP.nc): feed(TB1[4])\n{LOAD}",
             LS1,
         ),
-        ["3 paths from P lead to TB1:4: LS1, ~STOP / M1.aux / START, TB1:2"],
+        ["3 paths from P lead to TB1:4: LS1, STOP.nc / M1.aux / START, TB1:2"],
     ),
     "a terminal before the coil": (
         two(LS3, f"    with wire(LS3, TB1[7]): load(R1)\n{FEED_R1}"),
@@ -380,7 +380,7 @@ PAST_A_PART = {
     ),
     # Each of the two places alone has no fault. Together they short LS1.
     "together": text(
-        "with power(P):\n    with wire(~STOP) as W: ...\n"
+        "with power(P):\n    with wire(STOP.nc) as W: ...\n"
         "with power(W):\n    with wire(START) as X: feed(TB1[4])\n"
         "    with wire(M1.aux) as Y: feed(TB1[4])\n"
         "with power(X):\n    with wire(LS1): feed(TB1[5])\n"
@@ -563,8 +563,8 @@ def test_rows_that_stand_are_one_circuit_farther_along(tmp_path: Path) -> None:
     # The two paths lead to TB[1], so the two rows on CR1's common bring one point.
     drawing = FORM_C.format(other="LS2")
     drawing = drawing.replace(
-        "with wire(LS2): feed(~CR1.contact)",
-        "with wire(LS2) as Y:\n            feed(TB[1])\n            feed(~CR1.contact)",
+        "with wire(LS2): feed(CR1.contact.nc)",
+        "with wire(LS2) as Y:\n            feed(TB[1])\n            feed(CR1.contact.nc)",
     )
     drawing = drawing.replace("T=Terminals(4)", "T=Terminals(4, wires=4)")
     _, built = build_text(tmp_path, drawing, "panel.py")
@@ -632,7 +632,7 @@ ONE_OR = {
     # Neither branch ends at a part, so the Or leaves from TB1[4], and X is TB1[4]. The last row
     # is a jumper row from TB1[4] to TB1[5].
     "a jumper row from the end of an Or that leaves from a terminal": text(
-        "with power(P, ret=N1):\n    with wire(TB1[1], ~STOP):\n"
+        "with power(P, ret=N1):\n    with wire(TB1[1], STOP.nc):\n"
         f"        with wire(Or({START_4}, {HOLD_5})) as X: load(M1)\n"
         "with power(X): feed(TB1[5])\n"
     ),

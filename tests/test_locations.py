@@ -75,7 +75,7 @@ with Location("Conveyor drive end"):
     PX1 = Sensor("PX1", "Part in place").pin("BU", N)
 with Sheet("Control"):
     with power(P, ret=N):
-        with wire(~PB1, Or(PB2, R1), TB1.T, LS1, LS2): load(R1)
+        with wire(PB1.nc, Or(PB2, R1), TB1.T, LS1, LS2): load(R1)
         with wire(PX1): load(R2)
         with wire(LS3): load(R3)
         with wire(R3): load(PL1)
@@ -428,11 +428,11 @@ with Location("Field"):
     R1, R3 = [PilotLight(f"R{n}", color="green") for n in (1, 3)]
 with Sheet("One"):
     with power(P, ret=N):
-        with wire(Or(S7, ~S8)): load(R1)
-        with wire(R2, S11, ~S12, S13): load(R3)
+        with wire(Or(S7, S8.nc)): load(R1)
+        with wire(R2, S11, S12.nc, S13): load(R3)
         comment("Runs the pump when the guard door is closed and the tank is not empty.")
         with wire(R2, S14, S15, S16, S17): load(R4)
-        with wire(~S22): load(R6)
+        with wire(S22.nc): load(R6)
 """)
     found = package(built, replace(WAYS["iec"], comments="start"))
     (page,) = found.pages

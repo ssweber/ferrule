@@ -195,7 +195,7 @@ PASSED = {
         "with power(L1, L2, L3), wire(CB3) as (A, B, C):\n    with wire(FWD<<, CT2>>): load(M1)\n"
         "with power(C, B, A):\n    with wire(REV<<, CT2>>): load(M1)\n"
         "with power(P, ret=N):\n"
-        "    with wire(~REV.aux): load(FWD)\n    with wire(~FWD.aux): load(REV)"
+        "    with wire(REV.aux.nc): load(FWD)\n    with wire(FWD.aux.nc): load(REV)"
     ),
     "three loads after a full screw": (
         "with power(P, ret=N), wire(CB1<<, CT1>>):\n    load(LT1)\n    load(LT2)\n    load(LT3)"

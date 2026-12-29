@@ -59,7 +59,7 @@ def test_push_to_test_keeps_both_contacts_and_lamp_under_one_tag(tmp_path: Path)
     text = drawing(
         '    PL1 = Pushbutton("PL1", contacts="NO NC", lamp=True, color="red")\n'
         '    CR1 = ControlRelay("CR1").spare("contact")\n',
-        "        with wire(PL1): load(PL1.lamp)\n        with wire(~PL1.contact[2]): load(CR1)\n",
+        "        with wire(PL1): load(PL1.lamp)\n        with wire(PL1.contact[2].nc): load(CR1)\n",
     )
     _, built = build_all(tmp_path, text)
     assert problems(built) == []

@@ -96,7 +96,7 @@ DRAWINGS: dict[str, tuple[str, set[tuple[str, str]]]] = {
             f'K1 = Contactor("K1").mount(OL1){LAST_TWO}\n{LAMP}',
             "    with power(P, ret=N):\n"
             "        with wire(K1, OL1): load(H1)\n"
-            "        with wire(~OL1.trip): load(K1)\n",
+            "        with wire(OL1.trip.nc): load(K1)\n",
         ),
         {
             ("P", "K1:1L1"),
@@ -293,7 +293,7 @@ class Changeover(Device):
     )
 """
     text = one_pole('Changeover("K1").spare("14", "21", "22", "24")').replace(
-        "wire(K1)", "wire(~K1)"
+        "wire(K1)", "wire(K1.nc)"
     )
     _, built = build_text(tmp_path, text.replace("P, N =", f"{relay}P, N ="), "panel.py")
     assert not built.errors

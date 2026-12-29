@@ -75,10 +75,10 @@ STOP = """\
 with Sheet("Stop"):
     with power(SR1.s11):
         sense(SR1.s52)
-        with wire(~ES1.contact[1]("12"), TB1[2]):
+        with wire(ES1.contact[1].nc("12"), TB1[2]):
             sense(SR1.s12)
             with wire(PB1("34")): sense(SR1.reset)
-    with power(SR1.s21), wire(~ES1.contact[2]("22")): sense(SR1.s22)
+    with power(SR1.s21), wire(ES1.contact[2].nc("22")): sense(SR1.s22)
     with power(DC_24V, ret=DC_0V), wire(SR1.out1("40")): load(R6)
 """
 

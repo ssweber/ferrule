@@ -54,7 +54,7 @@ ICE_CUBE = (
     + "    with power(DC_24V, ret=DC_0V):\n"
     + "        with wire(CR1.contact[1]): load(CR2)\n"
     + "    with power(DC_24V, ret=DC_0V):\n"
-    + "        with wire(~CR1.contact[2]): load(H1)\n"
+    + "        with wire(CR1.contact[2].nc): load(H1)\n"
 )
 
 RELAY = (
@@ -200,7 +200,7 @@ def timer(faces: str, device: str, contact: str) -> str:
         (
             'relay = Attach("A1", "A2", "21", "22", "24", "15", "16", "18", kind="relay")',
             'TimerRelay("TR1", on_delay="5 s", contacts="SPDT").mount(Socket(), Suppressor())',
-            "~TR1.contact",
+            "TR1.contact.nc",
             ("21", "22"),
         ),
         (
@@ -907,7 +907,7 @@ READS = {
     "a contact": ('"NO"', "XS1.contact", "coil", "\n        with wire(part): load(H1)"),
     "an NC contact": (
         '{"13..14": "NC"}',
-        "~XS1.contact",
+        "XS1.contact.nc",
         "coil",
         "\n        with wire(part): load(H1)",
     ),
@@ -999,7 +999,7 @@ def test_a_named_relay_in_two_modules_is_one_finding_in_any_order(
         "load(K1); load(K2)\n        with wire(K1): load(H1)\n        with wire(K2): load(H2)",
         "load(K1.coil); load(K3.coil)\n        with wire(K1.ch): load(H1)\n"
         "        with wire(K2.ch): load(H2)",
-        "load(K1)\n        with wire(K1.ch[1], ~K1.ch): load(H1)\n        load(K2.nope)",
+        "load(K1)\n        with wire(K1.ch[1], K1.ch.nc): load(H1)\n        load(K2.nope)",
         "load(m.coil[1]); load(m.coil[2]); load(m.coil[3])\n"
         "        with wire(m.ch[1]): load(H1)\n        with wire(m.ch[2]): load(H2)",
         "load(m.coil[2]); load(m.coil[7])\n        with wire(m.ch[2]): load(H2)",

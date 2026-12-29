@@ -37,14 +37,14 @@ with Location("Panel"):
     PL1, PL2, PL3 = (PilotLight(f"PL{i}") for i in range(1, 4))
 with Sheet("Control"):
     with power(L, ret=N), wire(CB1):
-        with wire(~S[0], ~S[1], ~S[2], ~S[3]):
+        with wire(S[0].nc, S[1].nc, S[2].nc, S[3].nc):
             with wire(Or(A, CR1.contact[1])):
                 load(CR1)
                 load(TR1)
             with wire(CR1.contact[2]):
                 comment("Horn sounds first")
                 with wire(TR1): load(M1)
-                with wire(~TR1): load(PL1)
+                with wire(TR1.nc): load(PL1)
         with wire(M1.aux): load(PL3)
         with wire(Or(C, D)): load(PL2)
 """
@@ -68,9 +68,9 @@ with Location("Pendant") as pendant:
     LS1 = LimitSwitch("LS1")
 W1 = Cable("W1", "Pendant", cores=8, ends=(panel, pendant))
 with Sheet("Control"):
-    with power(L, ret=N), wire(FU1, TB1[1], W1[1], ~PB1):
-        with wire(PB2, ~PB3, W1[2], TB1[2], ~LS1, ~MD.aux, ~OL1.trip): load(MU)
-        with wire(PB3, ~PB2, W1[3], TB1[3], ~MU.aux): load(MD)
+    with power(L, ret=N), wire(FU1, TB1[1], W1[1], PB1.nc):
+        with wire(PB2, PB3.nc, W1[2], TB1[2], LS1.nc, MD.aux.nc, OL1.trip.nc): load(MU)
+        with wire(PB3, PB2.nc, W1[3], TB1[3], MU.aux.nc): load(MD)
 """
 
 DRAWINGS = {"lanes": LANES, "cable": CABLE, **{name: SHAPES[name] for name in LONG_ROWS}}

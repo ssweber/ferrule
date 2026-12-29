@@ -47,11 +47,11 @@ with Sheet("Controls"):
         with wire(start): sense(starter.start)
     with power(safety.s11):
         sense(safety.s52)
-        with wire(~stop.contact[1]):
+        with wire(stop.contact[1].nc):
             sense(safety.s12)
-            with wire(reset, ~k1.aux, ~k2.aux): sense(safety.reset)
+            with wire(reset, k1.aux.nc, k2.aux.nc): sense(safety.reset)
     with power(safety.s21):
-        with wire(~stop.contact[2]): sense(safety.s22)
+        with wire(stop.contact[2].nc): sense(safety.s22)
     with power(L1, ret=L2):
         with wire(ssr): load(horn)
 """
@@ -121,9 +121,9 @@ with Sheet("Controls"):
         load(starter)
         load(safety)
         with wire(starter.run): load(h1)
-        with wire(~monitor): load(h2)
+        with wire(monitor.nc): load(h2)
         with wire(safety.out3): load(h3)
-        with wire(~safety.aux): load(h4)
+        with wire(safety.aux.nc): load(h4)
 """
 
 

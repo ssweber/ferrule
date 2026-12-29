@@ -293,7 +293,7 @@ def test_a_row_takes_each_name_and_lands_on_its_pins(
             name, port = line.code.split(".")
             assert texts == [f"{tags[name]}.{port}", "OTHER.ethernet"]
             continue
-        name = re.sub(r"^(?:\w+\()?~?", "", line.code)
+        name = re.sub(r"^\w+\(", "", line.code)
         name = re.split(r"[.\[)]", name)[0]
         assert name.startswith("my_") == (names == "other names"), line
         (device,) = [d for d in built.devices if d.tag == tags[name]]
@@ -331,9 +331,9 @@ def test_a_contactor_with_a_block(tmp_path: Path) -> None:
         "  coil    A1-A2                          load(C1)\n"
         "  poles   1L1-2T1, 3L2-4T2, 5L3-6T3      wire(C1)\n"
         "  aux[1]  13-14                      NO  C1.aux[1]\n"
-        "  aux[2]  21-22                      NC  ~C1.aux[2]\n"
+        "  aux[2]  21-22                      NC  C1.aux[2].nc\n"
         "  aux[5]  53-54                      NO  C1.aux[5]\n"
-        "  aux[6]  61-62                      NC  ~C1.aux[6]\n"
+        "  aux[6]  61-62                      NC  C1.aux[6].nc\n"
     )
 
 
@@ -366,9 +366,9 @@ def test_a_relay_with_changeover_contacts_in_a_socket(tmp_path: Path) -> None:
         "CR1  ADC_782_2C_24D\n"
         "  coil        A1-A2                  load(CR1)\n"
         "  contact[1]  11-14  changeover, NO  CR1.contact[1]\n"
-        "              11-12  changeover, NC  ~CR1.contact[1]\n"
+        "              11-12  changeover, NC  CR1.contact[1].nc\n"
         "  contact[2]  41-44  changeover, NO  CR1.contact[2]\n"
-        "              41-42  changeover, NC  ~CR1.contact[2]\n"
+        "              41-42  changeover, NC  CR1.contact[2].nc\n"
         "  suppressor  A1-A2                  load(CR1.suppressor)\n"
     )
 
@@ -378,7 +378,7 @@ def test_the_code_has_the_name_in_the_file_and_the_first_line_has_the_tag(tmp_pa
         "MTR1  Contactor\n"
         "  coil   A1-A2                          load(pump)\n"
         "  poles  1L1-2T1, 3L2-4T2, 5L3-6T3      wire(pump)\n"
-        "  aux    11-12                      NC  ~pump.aux\n"
+        "  aux    11-12                      NC  pump.aux.nc\n"
     )
     assert printed(tmp_path, 'main = Strip("TB-1", P=Bank(2), T=Terminals(9))') == (
         "TB-1  Strip\n"
@@ -699,7 +699,7 @@ FAULTY = panel(
 ) + (
     'with Sheet("S"):\n'
     "    with power(L1, ret=N):\n"
-    "        with wire(~PB1, C1.aux): load(C1)\n"
+    "        with wire(PB1.nc, C1.aux): load(C1)\n"
     "    with power(L1): feed(TB1.P)\n"
     "    with power(TB1.P, ret=N):\n"
     "        with wire(C1.aux[1]): load(C2)\n"

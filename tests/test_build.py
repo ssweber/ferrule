@@ -173,8 +173,8 @@ CHECKS = [
     (
         "guard-not-in-series",
         192,
-        [(192, '~OL1.trip("17")', 'OL1.trip("17")')],
-        "put ~OL1.trip in series with C1.coil",
+        [(192, 'OL1.trip.nc("17")', 'OL1.trip("17")')],
+        "put OL1.trip.nc in series with C1.coil",
     ),
     (
         "symmetric-fed",
@@ -1480,7 +1480,7 @@ with Sheet("S"):
     with power(L1, L2, L3):
         with wire(C1, OL1): load(MTR1)
     with power(L1):
-        with wire(~OL1.trip): load(C1)
+        with wire(OL1.trip.nc): load(C1)
 """
 
 
@@ -1616,7 +1616,7 @@ with MAIN:
 with Sheet("S"):
     with power(P): load(K)
     with power(N1):
-        with wire(~TS1{through}) as RET: ...
+        with wire(TS1.nc{through}) as RET: ...
     with power(RET): load(R1)
 {after}"""
 
@@ -1708,20 +1708,20 @@ def test_a_trip_contact_in_no_row_is_not_in_series(tmp_path: Path) -> None:
         tmp_path,
         tumbler(
             (103, '"OL1", "RotateTOR")', '"OL1", "RotateTOR").spare("95", "96")'),
-            (192, ', ~OL1.trip("17")', ""),
+            (192, ', OL1.trip.nc("17")', ""),
         ),
     )
     finding = found(built.findings, "guard-not-in-series", path, 103)
     assert finding.level == "warning"
-    assert finding.message == "~OL1.trip is not in series with C1.coil"
+    assert finding.message == "OL1.trip.nc is not in series with C1.coil"
     assert caret_text(finding) == 'TK26E_005("OL1", "RotateTOR")'
     assert finding.hint == (
-        "put ~OL1.trip in series with C1.coil: with wire(..., ~OL1.trip): load(C1.coil)"
+        "put OL1.trip.nc in series with C1.coil: with wire(..., OL1.trip.nc): load(C1.coil)"
     )
 
 
 def test_a_trip_contact_on_its_no_side_is_not_in_series(tmp_path: Path) -> None:
-    path, built = build_text(tmp_path, tumbler((192, '~OL1.trip("17")', 'OL1.trip("17")')))
+    path, built = build_text(tmp_path, tumbler((192, 'OL1.trip.nc("17")', 'OL1.trip("17")')))
     assert [f.code for f in built.errors] == []
     finding = found(built.findings, "guard-not-in-series", path, 192)
     assert finding.level == "warning"
@@ -1744,7 +1744,7 @@ BYPASS = (
     + """\
 with Sheet("S"):
     with power(L1):
-        with wire(LS1, Or(~OL1.trip, LS2)): load(C1)
+        with wire(LS1, Or(OL1.trip.nc, LS2)): load(C1)
 """
 )
 RETURN_SIDE = (
@@ -1755,7 +1755,7 @@ with Sheet("S1"):
         with wire(LS1): load(C1)
 with Sheet("S2"):
     with power(N):
-        with wire(~OL1.trip) as C1_RET: ...
+        with wire(OL1.trip.nc) as C1_RET: ...
     C1.pin(Return, C1_RET)
 """
 )
@@ -1764,8 +1764,8 @@ with Sheet("S2"):
 def test_a_contact_in_parallel_with_the_trip_contact_bypasses_it(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, BYPASS, "panel.py")
     finding = found(built.findings, "guard-not-in-series", path, 12)
-    assert finding.message == "~OL1.trip is not in series with C1.coil"
-    assert caret_text(finding) == "~OL1.trip"
+    assert finding.message == "OL1.trip.nc is not in series with C1.coil"
+    assert caret_text(finding) == "OL1.trip.nc"
 
 
 def test_a_trip_contact_on_the_return_side_on_another_sheet_is_in_series(tmp_path: Path) -> None:
@@ -1791,8 +1791,8 @@ def test_a_guard_names_a_pin_of_the_host_the_way_pin_reads_a_name(tmp_path: Path
     )
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "guard-not-in-series", path, 21)
-    assert finding.message == "~OL1.trip is not in series with A1 of C1"
-    assert finding.hint == "put ~OL1.trip in series with A1 of C1"
+    assert finding.message == "OL1.trip.nc is not in series with A1 of C1"
+    assert finding.hint == "put OL1.trip.nc in series with A1 of C1"
 
 
 # ── a coil whose contacts are never used ────────────────────────────────
@@ -1845,7 +1845,7 @@ with Sheet("S"):
 # Each way that a row uses CR3's contact, or a declaration names it: (decl, rows).
 READ = {
     "plain name": ("", "        with wire(LS2, CR3.contact): load(R1)\n"),
-    "~": ("", "        with wire(LS2, ~CR3.contact): load(R1)\n"),
+    ".nc": ("", "        with wire(LS2, CR3.contact.nc): load(R1)\n"),
     "bare name": ("", "        with wire(LS2, CR3): load(R1)\n"),
     "Or": ("", "        with wire(Or(LS2, CR3.contact)): load(R1)\n"),
     "named point": (
@@ -1896,8 +1896,8 @@ def test_a_contact_used_or_marked_spare_gets_no_warning(
 
 
 def test_a_contact_that_another_finding_covers_is_not_reported_again(tmp_path: Path) -> None:
-    # CR3's contact has no NC side, so the recorder reports the row's ~ as no-nc.
-    text = UNREAD.format(decl="", rows="        with wire(LS2, ~CR3.contact): load(R1)\n")
+    # CR3's contact has no NC side, so the recorder reports the row's .nc as no-nc.
+    text = UNREAD.format(decl="", rows="        with wire(LS2, CR3.contact.nc): load(R1)\n")
     path = tmp_path / "panel.py"
     path.write_text(text.replace('FormC("CR3")', 'ControlRelay("CR3")'), encoding="utf-8")
     built = ferrule.build(ferrule.record(path))

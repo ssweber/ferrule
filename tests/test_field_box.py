@@ -147,7 +147,7 @@ with Sheet("Infeed sensors"):
     with power(P, N): feed((TB1[1], TB1[2]))
     with power(TB1[1], ret=TB1[2]):
         with wire(PX1, TB1[3]): sense(PLC1.x[1])
-        with wire(~PX1.contact[2], TB1[4]): sense(PLC1.x[2])
+        with wire(PX1.contact[2].nc, TB1[4]): sense(PLC1.x[2])
         with wire(PX2, TB1[5]): sense(PLC1.x[3])
 """
 
@@ -459,14 +459,14 @@ def test_a_four_wire_sensor_on_a_port_with_one_signal_is_told_the_port_lacks_its
     )
     text = (
         text.replace('"0V", "X5"', '"0V"')
-        + "        with wire(~PX1.contact[2], TB1[7]): sense(PLC1.x[5])\n"
+        + "        with wire(PX1.contact[2].nc, TB1[7]): sense(PLC1.x[5])\n"
     )
     _, built = build_all(tmp_path, text)
     (found,) = [f for f in built.findings if f.level == "error"]
     assert found.code == "cordset-pin"
     assert found.message == "PX1:WH needs pin 2, and its port on BOX1 has none"
     assert found.hint.startswith("plug PX1 into a port that carries pin 2")
-    assert found.frames[0].where.line == line_of(text, "wire(~PX1.contact[2]")
+    assert found.frames[0].where.line == line_of(text, "wire(PX1.contact[2].nc")
 
 
 # A cable with a plug at each end, between a card's socket and a module's socket (#206 review).

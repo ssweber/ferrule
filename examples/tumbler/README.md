@@ -93,7 +93,7 @@ The terminals of one wire are a bank with a jumper. On TB4, each terminal stands
 ## Transcription caveats
 
 - LS1–LS3 are NO limit switches (LS3 is the sail switch); LS4 is a NO 3-wire prox.
-- TS1 and TS2 are high limits in the call-for-heat string: closed when cool, written `~TS1`, `~TS2`.
+- TS1 and TS2 are high limits in the call-for-heat string: closed when cool, written `TS1.nc`, `TS2.nc`.
 - R3 is an intermittent burner (ignition) control, not a relay. A call for heat goes in, and power for the gas valve comes out. The PDF draws it as a relay. Its other terminals are omitted, as on the PDF.
 - TH1 is type J (not on the drawing).
 - Each row names the cores that sheet 9 gives it. The colors of the cores are those of sheet 9. In the box of the 480 V machine, the wires of cbl2 at TB5 have the same colors.

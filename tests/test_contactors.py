@@ -25,7 +25,7 @@ POWER = FORWARD + REVERSE
 RUN = "with power(OL1.poles): load(MTR1)\n"
 DIRECT = (POWER + RUN).replace(RUN, "").replace("feed(OL1.poles)", "load(MTR1)")
 COILS = "with power(P, ret=N1):\n    with wire(LS1): load(C1)\n    with wire(LS2): load(C2)\n"
-CROSSED = COILS.replace("LS1", "LS1, ~C2.aux").replace("LS2", "LS2, ~C1.aux")
+CROSSED = COILS.replace("LS1", "LS1, C2.aux.nc").replace("LS2", "LS2, C1.aux.nc")
 NOT_BOTH = "Make sure that they cannot be on at the same time."
 
 
@@ -399,7 +399,7 @@ def test_a_disconnect_may_bypass_contactors(tmp_path: Path, two: bool, step: int
 
 # A lamp that is on with the motor, and with the button.
 LAMP_ROWS = (
-    "with power({0}, ret=L2), wire(~PB1.contact[2]): load(H1)\n"
+    "with power({0}, ret=L2), wire(PB1.contact[2].nc): load(H1)\n"
     "with power(L1, ret=L2), wire(PB1.contact[1]): load(H1)\n"
 )
 LAMP = 'H1 = PilotLight("H1")\nPB1 = Pushbutton("PB1", contacts="NO NC")\n'
@@ -518,20 +518,20 @@ def test_load_with_contacts_is_clean(tmp_path: Path) -> None:
 
 
 def test_one_missing_contact_is_the_only_one_named(tmp_path: Path) -> None:
-    rows = POWER + RUN + COILS.replace("LS1", "LS1, ~C2.aux")
+    rows = POWER + RUN + COILS.replace("LS1", "LS1, C2.aux.nc")
     built = build(tmp_path, drawing(rows, options=AUX))
     finding = next(f for f in built.findings if f.code == "contactors-both-on")
     assert finding.hint == "put an NC contact of C1 in series with the coil of C2"
 
 
 def test_a_contact_beside_the_coil_circuit_does_not_count(tmp_path: Path) -> None:
-    rows = POWER + RUN + CROSSED.replace("LS1, ~C2.aux", "Or(LS1, ~C2.aux)")
+    rows = POWER + RUN + CROSSED.replace("LS1, C2.aux.nc", "Or(LS1, C2.aux.nc)")
     assert warned(build(tmp_path, drawing(rows, options=AUX))) == [PAIR]
 
 
 def test_a_coil_with_no_power_still_warns(tmp_path: Path) -> None:
     # C2's coil is spare, so only C1's circuit exists.
-    rows = POWER + RUN + "with power(P, ret=N1):\n    with wire(LS1, ~C2.aux): load(C1)\n"
+    rows = POWER + RUN + "with power(P, ret=N1):\n    with wire(LS1, C2.aux.nc): load(C1)\n"
     text = drawing(rows, options=AUX) + 'C1.spare("aux")\nC2.spare("coil")\n'
     built = build(tmp_path, text)
     assert built.errors == []

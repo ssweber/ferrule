@@ -100,7 +100,7 @@ _ODD = (
     'with Location("Main"):\n'
     '    TB = Strip("TB", N=Bank(4))\n'
     '    LS1 = LimitSwitch("LS1")\n    K1 = Relay("K1")\n    LT1 = Lamp("LT1")\n'
-    '    LT1.pin("X2", And(~K1, TB.N))\n'
+    '    LT1.pin("X2", And(K1.nc, TB.N))\n'
     'with Sheet("S"):\n'
     "    with power(N): feed(TB.N)\n"
     "    with power(P, ret=TB.N):\n        with wire(LS1): load(K1)\n"

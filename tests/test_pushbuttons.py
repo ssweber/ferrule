@@ -58,7 +58,7 @@ SEAL_IN = drawing(
     '    PB1 = Pushbutton("PB1", "Start", contacts="NO")\n'
     '    PB2 = Pushbutton("PB2", "Stop", contacts="NC", color="red")\n'
     '    ES1 = EStop("ES1", "E-stop", contacts="NC NC").spare("contact[2]")\n',
-    "        with wire(~ES1.contact[1], ~PB2, Or(PB1, C1.aux)): load(C1)\n",
+    "        with wire(ES1.contact[1].nc, PB2.nc, Or(PB1, C1.aux)): load(C1)\n",
 )
 
 
@@ -85,7 +85,7 @@ def test_a_start_stop_seal_in_row_wires_the_generic_buttons(tmp_path: Path) -> N
 def test_an_estop_has_one_nc_contact_by_default_and_draws_the_mushroom(tmp_path: Path) -> None:
     text = drawing(
         '    R1 = ControlRelay("R1").spare("contact")\n    ES1 = EStop("ES1")\n',
-        "        with wire(~ES1): load(R1)\n",
+        "        with wire(ES1.nc): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
     assert problems(built) == []
@@ -97,7 +97,7 @@ STACK = drawing(
     '    R1 = ControlRelay("R1").spare("contact")\n'
     '    R2 = ControlRelay("R2").spare("contact")\n'
     '    PB1 = Pushbutton("PB1", "Start").mount([ECX1040(), ECX1030()])\n',
-    "        with wire(PB1.contact[1]): load(R1)\n        with wire(~PB1.contact[2]): load(R2)\n",
+    "        with wire(PB1.contact[1]): load(R1)\n        with wire(PB1.contact[2].nc): load(R2)\n",
 )
 
 
@@ -156,7 +156,7 @@ def test_a_block_on_an_estop_replaces_its_default_contact_and_draws_the_mushroom
 ) -> None:
     text = drawing(
         '    R1 = ControlRelay("R1").spare("contact")\n    ES1 = EStop("ES1").mount(ECX1030())\n',
-        "        with wire(~ES1): load(R1)\n",
+        "        with wire(ES1.nc): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
     assert problems(built) == []
@@ -179,7 +179,7 @@ def test_a_row_names_the_first_contact_alike_whether_a_block_brings_it_or_not(
 ) -> None:
     text = drawing(
         f'    R1 = ControlRelay("R1").spare("contact")\n    ES1 = {declared}\n',
-        "        with wire(~ES1.contact[1]): load(R1)\n",
+        "        with wire(ES1.contact[1].nc): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
     assert problems(built) == []
@@ -190,7 +190,7 @@ def test_a_row_names_the_first_contact_alike_whether_a_block_brings_it_or_not(
 def test_a_bare_family_of_one_contact_names_the_one_part(tmp_path: Path, declared: str) -> None:
     text = drawing(
         f'    R1 = ControlRelay("R1").spare("contact")\n    ES1 = {declared}\n',
-        "        with wire(~ES1.contact): load(R1)\n",
+        "        with wire(ES1.contact.nc): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
     assert problems(built) == []
@@ -202,7 +202,7 @@ def test_a_momentary_mushroom_is_a_pushbutton_that_draws_the_mushroom(tmp_path: 
     # not latch, so it is no e-stop.
     text = drawing(
         '    R1 = ControlRelay("R1").spare("contact")\n    PB1 = GCX3221_24("PB1").spare("lamp")\n',
-        "        with wire(~PB1): load(R1)\n",
+        "        with wire(PB1.nc): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
     assert problems(built) == []
@@ -220,7 +220,7 @@ def test_contacts_that_the_declaration_writes_count_and_the_blocks_number_on(
     text = drawing(
         '    R1 = ControlRelay("R1").spare("contact")\n'
         '    PB1 = Pushbutton("PB1", contacts="NO").mount(ECX1030())\n',
-        "        with wire(PB1.contact[1], ~PB1.contact[2]): load(R1)\n",
+        "        with wire(PB1.contact[1], PB1.contact[2].nc): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
     assert problems(built) == []
@@ -238,7 +238,7 @@ def test_a_part_class_that_fixes_contacts_keeps_them_and_an_extra_block_numbers_
         '    R1 = ControlRelay("R1").spare("contact")\n'
         '    R2 = ControlRelay("R2").spare("contact")\n'
         '    ES1 = GCX3226_24("ES1").mount(ECX1040()).spare("lamp")\n',
-        "        with wire(~ES1.contact[1]): load(R1)\n"
+        "        with wire(ES1.contact[1].nc): load(R1)\n"
         "        with wire(ES1.contact[2]): load(R2)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -265,7 +265,7 @@ def test_a_subclass_that_restates_the_family_draws_its_contacts_and_blocks_alike
         '    ES1 = MyStop("ES1", contacts="NC").mount(ECX1030())\n'
         'with Sheet("S"):\n'
         "    with power(L1, ret=N):\n"
-        "        with wire(~ES1.contact[1], ~ES1.contact[2]): load(R1)\n"
+        "        with wire(ES1.contact[1].nc, ES1.contact[2].nc): load(R1)\n"
     )
     _, built = build_all(tmp_path, text)
     assert problems(built) == []

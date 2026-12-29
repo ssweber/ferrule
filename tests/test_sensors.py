@@ -92,7 +92,7 @@ def test_the_transmitters_and_the_rtd_have_their_pins(tmp_path: Path) -> None:
 ROWS = "with power(P, ret=N1):\n    with wire({row}): load(R1)"
 
 
-@pytest.mark.parametrize(("contacts", "row"), [("NO", "PX1"), ("NC", "~PX1")])
+@pytest.mark.parametrize(("contacts", "row"), [("NO", "PX1"), ("NC", "PX1.nc")])
 def test_a_row_writes_the_side_that_the_output_has(tmp_path: Path, contacts: str, row: str) -> None:
     text = panel(f'PX1 = Sensor("PX1", contacts="{contacts}")\n{R1}', ROWS.format(row=row))
     _, built = build_text(tmp_path, text, "panel.py")
@@ -104,7 +104,7 @@ def test_a_row_writes_the_side_that_the_output_has(tmp_path: Path, contacts: str
 
 
 @pytest.mark.parametrize(
-    ("contacts", "row", "code"), [("NO", "~PX1", "no-nc"), ("NC", "PX1", "no-no")]
+    ("contacts", "row", "code"), [("NO", "PX1.nc", "no-nc"), ("NC", "PX1", "no-no")]
 )
 def test_a_row_that_writes_the_other_side_is_a_finding(
     tmp_path: Path, contacts: str, row: str, code: str

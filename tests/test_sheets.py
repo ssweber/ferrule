@@ -166,8 +166,8 @@ TUMBLER_SHEETS = [
             [
                 "power(TB3.A, ret=TB3.B)",
                 [
-                    ['wire(R5("13"), ~OL1.trip("17"))', ["load(C1)"]],
-                    ['wire(R6("14"), ~OL2.trip("18"))', ["load(C2)"]],
+                    ['wire(R5("13"), OL1.trip.nc("17"))', ["load(C1)"]],
+                    ['wire(R6("14"), OL2.trip.nc("18"))', ["load(C2)"]],
                     ['wire(R7("15")) as CALL_HEAT', []],
                 ],
             ],
@@ -198,7 +198,7 @@ TUMBLER_SHEETS = [
                         [
                             "load(R4.coil)",
                             [
-                                'wire(MTR2.speed("25"), TB4[3], ~TS1("26"), TB4[4], cbl1[5], ~TS2)',
+                                'wire(MTR2.speed("25"), TB4[3], TS1.nc("26"), TB4[4], cbl1[5], TS2.nc)',
                                 ["load(R3.call)"],
                             ],
                         ],
@@ -543,7 +543,7 @@ with Sheet("S1"):
         with wire(LS1, LS2): load(C1)
 with Sheet("S2"):
     with power(N):
-        with wire(~OL1.trip) as C1_RET: ...
+        with wire(OL1.trip.nc) as C1_RET: ...
     C1.pin(Return, C1_RET)
 """,
         "panel.py",
@@ -572,7 +572,7 @@ def test_or_and_and_lines_keep_their_shape(tmp_path: Path) -> None:
 with Sheet("S"):
     with power(L1, ret=N):
         comment("Run")
-        with wire(Or(LS1, And(LS2, LS3)), ~OL1.trip): load(C1)
+        with wire(Or(LS1, And(LS2, LS3)), OL1.trip.nc): load(C1)
     with power(L1, L1, L1):
         with wire(TB1[1, 2, 3]): feed(C1.poles)
 """,
@@ -580,7 +580,7 @@ with Sheet("S"):
     )
     blocks = [shape(b) for b in built.sheets[0].blocks]
     assert blocks == [
-        ["power(L1, ret=N)", [["wire(Or(LS1, And(LS2, LS3)), ~OL1.trip)", ["load(C1)"]]]],
+        ["power(L1, ret=N)", [["wire(Or(LS1, And(LS2, LS3)), OL1.trip.nc)", ["load(C1)"]]]],
         ["power(L1, L1, L1)", [["wire((TB1[1], TB1[2], TB1[3]))", ["feed(C1.poles)"]]]],
     ]
     row = built.sheets[0].blocks[0].body[0]
@@ -930,7 +930,7 @@ def pins(built: BuiltProject, ref: BuiltItem | BuiltPower | BuiltRow | BuiltEnd)
 
 
 def test_each_part_in_a_row_lists_its_pins_and_their_points(built: BuiltProject) -> None:
-    # Control: with wire(R5("13"), ~OL1.trip("17")): load(C1)
+    # Control: with wire(R5("13"), OL1.trip.nc("17")): load(C1)
     row = find_row(built, line("with wire(R5("))
     contact, trip = row.items
     assert pins(built, contact) == [[("R5-8:13", "24vac-A"), ("R5-8:9", "13")]]

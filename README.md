@@ -14,11 +14,11 @@ with Sheet("Power"):
 
 with Sheet("Control"):
     with power(DC_24V, ret=DC_0V):
-        with wire(~stop, Or(start, pump_starter.aux), ~pump_overload.trip):
+        with wire(stop.nc, Or(start, pump_starter.aux), pump_overload.trip.nc):
             load(pump_starter)
 ```
 
-Each row reads left to right, like the schematic. In the last one, 24 V goes through the stop button, then the start button or the seal-in contact, then the overload's trip contact, to the starter's coil. `~` means a normally closed contact, and `ret=` names where the other side of the coil goes. The [Quickstart](docs/getting-started/quickstart.md) has the whole file, where each device is declared once with its tag.
+Each row reads left to right, like the schematic. In the last one, 24 V goes through the stop button, then the start button or the seal-in contact, then the overload's trip contact, to the starter's coil. `.nc` picks a normally closed contact, and `ret=` names where the other side of the coil goes. The [Quickstart](docs/getting-started/quickstart.md) has the whole file, where each device is declared once with its tag.
 
 `ferrule build pump.py` draws the Control sheet like this:
 

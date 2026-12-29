@@ -71,7 +71,7 @@ RETURNS = {
         "one contact to the right rail": _BLOCK
         + "        load(R1)\n    R1.pin(Return, And(LS1, N1))\n",
         "a normally closed contact and a second contact": _BLOCK
-        + "        with wire(LS1): load(R1)\n    R1.pin(Return, And(~TS1, LS2, N1))\n",
+        + "        with wire(LS1): load(R1)\n    R1.pin(Return, And(TS1.nc, LS2, N1))\n",
         "a contact to a rail under no ret=": (
             "    with power(P):\n        load(R1)\n    R1.pin(Return, And(LS1, N1))\n"
         ),
@@ -118,7 +118,7 @@ RETURNS = {
         "a breaker of three poles as a contact": _BLOCK
         + "        load(R1)\n    R1.pin(Return, And(CB1, N1))\n",
         "a contact with no normally closed side": _BLOCK
-        + "        load(R1)\n    R1.pin(Return, And(~LS1, LS2, N1))\n",
+        + "        load(R1)\n    R1.pin(Return, And(LS1.nc, LS2, N1))\n",
         "a Return pin that a second load lands on a pin of the contact": _BLOCK
         + "        load(R1)\n        load(R2)\n"
         + "    R1.pin(Return, And(LS1, N1))\n    R2.pin(Return, LS1['13'])\n",
@@ -178,8 +178,8 @@ RETURNS = {
             "    R4.pin(Return, And(LS6, N1))\n"
             "    R5.pin(Return, And(LS7, N1))\n"
             "    R7.pin(Return, And(LS9, LS10, LS11, N1))\n"
-            "    R9.pin(Return, And(~TS1, ~TS2, ~TS3, R8['A2']))\n"
-            "    R10.pin(Return, And(LS14, ~TS4, ~TS5, TB.N))\n"
+            "    R9.pin(Return, And(TS1.nc, TS2.nc, TS3.nc, R8['A2']))\n"
+            "    R10.pin(Return, And(LS14, TS4.nc, TS5.nc, TB.N))\n"
             "    R12.pin(Return, And(LS16, TB[1], N1))\n"
         ),
         "an odd return to the rail of the bank of ret= among many blocks, issue 283": (
@@ -204,10 +204,10 @@ RETURNS = {
             "    R3.pin(Return, And(LS5, N1))\n"
             "    R4.pin(Return, And(LS7, N1))\n"
             "    R5.pin(Return, And(LS8, LS4, TB[1], N1))\n"
-            "    R6.pin(Return, And(LS11, TB[2], ~TS1, TB.N))\n"
+            "    R6.pin(Return, And(LS11, TB[2], TS1.nc, TB.N))\n"
             "    R8.pin(Return, And(LS9, LS10, TB[3], N1))\n"
-            "    R9.pin(Return, And(~TS2, LS15, ~TS3, TB.N))\n"
-            "    R10.pin(Return, And(~TS4, LS6, N2))\n"
+            "    R9.pin(Return, And(TS2.nc, LS15, TS3.nc, TB.N))\n"
+            "    R10.pin(Return, And(TS4.nc, LS6, N2))\n"
             "    R11.pin(Return, And(LS18, N1))\n"
             "    R13.pin(Return, And(LS21, LS22, LS23, R5['A2']))\n"
         ),
@@ -235,7 +235,7 @@ RETURNS = {
             "    R3.pin(Return, And(LS1, N1))\n"
             "    R4.pin(Return, And(LS3, LS4, LS5, N1))\n"
             "    R5.pin(Return, And(LS7, LS2, N1))\n"
-            "    R7.pin(Return, And(LS9, ~TS1, LS10, X1))\n"
+            "    R7.pin(Return, And(LS9, TS1.nc, LS10, X1))\n"
             "    R8.pin(Return, And(LS11, LS12, N2))\n"
             "    R9.pin(Return, And(TB[1], N1))\n"
             "    R11.pin(Return, And(TB[2], TB[3], N2))\n"
@@ -261,7 +261,7 @@ RETURNS = {
             "    R4.pin(Return, And(LS3, N1))\n"
             "    R5.pin(Return, And(TB[1], TB[2], LS2, R2['A2']))\n"
             "    R6.pin(Return, And(LS4, TB.N))\n"
-            "    R8.pin(Return, And(~TS1, LS5, ~TS2, N2))\n"
+            "    R8.pin(Return, And(TS1.nc, LS5, TS2.nc, N2))\n"
             "    R9.pin(Return, And(LS1, LS7, LS8, N2))\n"
             "    R10.pin(Return, And(LS9, N2))\n"
             "    R11.pin(Return, And(LS6, R8['A2']))\n"
@@ -370,7 +370,7 @@ def return_sides(draw: st.DrawFn) -> str:
         if kind == "TB":
             return f"TB[{new('TB')[2:]}]"
         if kind == "TS":
-            return f"~{new('TS')}"
+            return f"{new('TS')}.nc"
         return new("LS")
 
     def load(ret: str) -> str:

@@ -535,7 +535,7 @@ CASES: dict[str, Case] = {
         f'K1 = FormC("K1")\n{R1}\n{R2}',
         "with power(P, ret=N1): load(K1.coil)\nwith power(P): feed(K1.contact)\n"
         'with power(K1["14"], ret=N1): load(R1)\nwith power(K1["12"], ret=N1): load(R2)',
-        {'K1["14"]': "K1.contact", 'K1["12"]': "~K1.contact"},
+        {'K1["14"]': "K1.contact", 'K1["12"]': "K1.contact.nc"},
         {("K1:14", "R1:A1"), ("K1:12", "R2:A1")},
     ),
     "the load sides of a three-pole contactor": (
@@ -576,7 +576,7 @@ CASES: dict[str, Case] = {
         f'K1 = FormC("K1")\n{R1}\n{R2}',
         "with power(P, ret=N1): load(K1.coil)\nwith power(P): feed(K1.contact)\n"
         'with power(K1["12b"], ret=N1): load(R1)\nwith power(K1["14b"], ret=N1): load(R2)',
-        {'K1["12b"]': "~K1.contact", 'K1["14b"]': "K1.contact"},
+        {'K1["12b"]': "K1.contact.nc", 'K1["14b"]': "K1.contact"},
         {("K1:12b", "R1:A1"), ("K1:14b", "R2:A1")},
     ),
     "0 V bonded to the earth screw of its supply": (
@@ -911,11 +911,11 @@ MISTAKES: dict[str, tuple[str, str, int, str, str]] = {
         'R1["A1"]',
         "a screw, and only power(), ret= and .pin() accept a screw",
     ),
-    "~ on a screw": (
-        panel(f"{R1}\n{R2}", 'with power(~R1["A1"], ret=N1): load(R2)'),
+    ".nc on a screw": (
+        panel(f"{R1}\n{R2}", 'with power(R1["A1"].nc, ret=N1): load(R2)'),
         "nc-point",
         9,
-        '~R1["A1"]',
+        'R1["A1"].nc',
         'R1["A1"] is a device screw, not a contact',
     ),
     "a number on a screw": (

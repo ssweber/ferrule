@@ -11,7 +11,8 @@ To change a ruling, ask Sam, and change the line here in the same pull request.
 - **Every connection is stated.** A return that looks obvious is still an error when nobody wrote it, because the build would have to guess it.
 - **The plain name of a timer is its timed contact.** A row writes a timer as it writes a relay. Only a device with timed contacts and instant ones needs `.timed` and `.contact`. The plain name is then an error that lists both. The plain name of a contactor stays its poles, also when it has a timer block.
 - **A relay in a module has a name of its own.** `relays="R5..R8"` names the four relays of a module tagged R5-8, and a row writes R5 as it writes any relay. The page prints R5 at the coil and at the contact. The module stays one part on the BOM, and the wire list keeps its screws, `R5-8:5`.
-- **There is no `.no` and no `.nc`.** Otherwise `PDS1` and `PDS1.no` would be two ways to write one contact. `~` picks the normally closed one.
+- **`.nc` picks the normally closed contact.** In pyrung, `~` sets the contact, as part of the logic. A row in ferrule only selects a contact of the device, and `~estop` would read as "not estop". The order is the part, the index, `.nc` and the wire number: `C1.aux[2].nc("5")`.
+- **There is no `.no`.** The plain name is the normally open contact. Otherwise `PDS1` and `PDS1.no` would be two ways to write one contact.
 - **A common terminal is a label, and not a pin function like `Return`.** The COM of a datasheet has no direction.
 - **A `.pin()` never says which core or terminal its wire passes through.** One row feeds the shared core, and each device names the core.
 - **The build never picks a cable core.** A row names it.

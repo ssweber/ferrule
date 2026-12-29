@@ -380,7 +380,7 @@ with Sheet("Control"):
     assert (listed["1"], listed["2"]) == ({"ORG"}, {"BLU"})
 
 
-@pytest.mark.parametrize("part", ["R9", "~R9", "R9.contact", "~R9.contact", "~R9.contact[1]"])
+@pytest.mark.parametrize("part", ["R9", "R9.nc", "R9.contact", "R9.contact.nc", "R9.contact[1].nc"])
 def test_with_no_number_the_build_picks_one(tmp_path: Path, part: str) -> None:
     text = PANEL + 'with MAIN: R9 = ControlRelay("R9", contacts="SPDT")\n' + ROWS
     built = built_of(tmp_path, text.replace('LS3("3")', f'{part}(color="orange")'))

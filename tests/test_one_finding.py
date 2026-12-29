@@ -115,8 +115,8 @@ with Sheet("S"):
     with power(C, B, A), wire(R): feed(OL1.poles)
     with power(OL1.poles): load(M1)
     with power(P, ret=N):
-        with wire(PB1, ~R.aux): load(F)
-        with wire(PB2, ~F.aux): load(R)
+        with wire(PB1, R.aux.nc): load(F)
+        with wire(PB2, F.aux.nc): load(R)
 """,
     "a star-delta starter": """\
 class SixLead(Device):
@@ -162,9 +162,11 @@ def mistakes(text: str) -> Iterator[tuple[str, str]]:
                 yield f"{code} written {verb}()", change(call.func, verb)
             if name in ("load", "sense", "feed", "wire") and not isinstance(args[-1], ast.Call):
                 part = ast.unparse(args[-1])
-                yield f"{part}.nope in {code}", change(args[-1], f"{part}.nope")
+                plain = part.removesuffix(".nc")
+                wrong = f"{plain}.nope{part.removeprefix(plain)}"
+                yield f"{plain}.nope in {code}", change(args[-1], wrong)
                 if name == "wire" and isinstance(args[-1], ast.Name):
-                    yield f"~{part} in {code}", change(args[-1], f"~{part}")
+                    yield f"{part}.nc in {code}", change(args[-1], f"{part}.nc")
             if name == "power" and len(args) > 1:
                 short = ", ".join(map(ast.unparse, args[:-1]))
                 yield f"{code} with a line too few", change(call, f"power({short})")
@@ -199,7 +201,7 @@ def kind(name: str) -> str:
             before, _, after = name.partition(mark)
             verb = (after if mark == ".nope in " else before).split("(")[0]
             return verb + mark + after.split("(")[0]
-    return "~"
+    return ".nc"
 
 
 # The usual run has each drawing and each kind of mistake at least once.
@@ -229,20 +231,20 @@ DOUBLED: dict[tuple[str, str], str] = {
         "a motor that two contactors turn",
         "power(L1, L2, L3) with a line too few",
     ): "contact-twice line-count",
-    ("a motor that two contactors turn", "~CB1 in wire(CB1)"): "contact-twice no-nc",
+    ("a motor that two contactors turn", "CB1.nc in wire(CB1)"): "contact-twice no-nc",
     (
         "a motor that two contactors turn",
         "power(C, B, A) with a line too few",
     ): "contact-twice line-count",
-    ("a motor that two contactors turn", "~R in wire(R)"): "contact-twice no-nc",
+    ("a motor that two contactors turn", "R.nc in wire(R)"): "contact-twice no-nc",
     (
         "a motor that two contactors turn",
         "power(P, ret=N) with ret=5",
     ): "bad-item contactors-both-on",
-    ("a motor that two contactors turn", "~F in wire(F)"): "contact-twice no-nc",
+    ("a motor that two contactors turn", "F.nc in wire(F)"): "contact-twice no-nc",
     (
         "a motor that two contactors turn",
-        "~R.aux.nope in wire(PB1, ~R.aux)",
+        "R.aux.nope in wire(PB1, R.aux.nc)",
     ): "contactors-both-on unknown-part",
     ("a motor that two contactors turn", "load(F) written feed()"): "contactors-both-on no-default",
     (
@@ -252,7 +254,7 @@ DOUBLED: dict[tuple[str, str], str] = {
     ("a motor that two contactors turn", "F.nope in load(F)"): "contactors-both-on unknown-part",
     (
         "a motor that two contactors turn",
-        "~F.aux.nope in wire(PB2, ~F.aux)",
+        "F.aux.nope in wire(PB2, F.aux.nc)",
     ): "contactors-both-on unknown-part",
     ("a motor that two contactors turn", "load(R) written feed()"): "contactors-both-on no-default",
     (
@@ -275,7 +277,7 @@ DOUBLED: dict[tuple[str, str], str] = {
     ("a star-delta starter", "F1.nope in wire(F1)"): "device-unused unknown-part",
     ("a star-delta starter", "power(a, b, c) with a line too few"): "contactor-hp line-count",
     ("a star-delta starter", "OL1.nope in wire(F2, KM, OL1)"): "contactor-hp unknown-part",
-    ("a star-delta starter", "~OL1 in wire(F2, KM, OL1)"): "contactor-hp no-nc",
+    ("a star-delta starter", "OL1.nc in wire(F2, KM, OL1)"): "contactor-hp no-nc",
     (
         "a star-delta starter",
         "power(b, c, a) with a line too few",
@@ -286,7 +288,7 @@ DOUBLED: dict[tuple[str, str], str] = {
     ): "contactor-hp overload-range protection-current unknown-part",
     (
         "a star-delta starter",
-        "~KD in wire(F3, KD)",
+        "KD.nc in wire(F3, KD)",
     ): "contactor-hp no-nc overload-range protection-current",
 }
 
@@ -409,52 +411,36 @@ def test_a_closed_contact_has_no_open_side_to_write(tmp_path: Path) -> None:
     assert codes_of(found) == []
 
 
-TILDE = "write ~ on each contact that is normally closed, such as Or(~LS1, ~LS2)"
+EACH_NC = "write .nc on each contact that is normally closed, such as Or(LS1.nc, LS2.nc)"
 
 
 @pytest.mark.parametrize(
     ("row", "label", "hint"),
     [
         (
-            "wire(Or(~PB1, LS2).no): load(R1)",
+            "wire(Or(PB1.nc, LS2).no): load(R1)",
             "a group of contacts has no part 'no'",
             "leave out .no",
         ),
         (
-            "wire(And(~PB1, LS2).no): load(R1)",
+            "wire(And(PB1.nc, LS2).no): load(R1)",
             "a group of contacts has no part 'no'",
             "leave out .no",
         ),
-        ("wire(Or(~PB1, LS2).nc): load(R1)", "a group of contacts has no part 'nc'", TILDE),
-        ("wire(PB1.nc, LS2): load(R1)", "Pushbutton has no part 'nc'", "write ~PB1.contact[1]"),
+        ("wire(Or(PB1.nc, LS2).nc): load(R1)", "a group of contacts has no part 'nc'", EACH_NC),
         (
-            "wire(PB1.contact.nc, LS2): load(R1)",
-            "PB1.contact has no part 'nc'",
-            "write ~PB1.contact[1]",
-        ),
-        (
-            "wire((~PB1.contact).nc, LS2): load(R1)",
-            "~PB1.contact has no part 'nc'",
-            "write ~PB1.contact[1]",
-        ),
-        (
-            "wire(~PB1, LS2.contact.nc): load(R1)",
-            "LS2.contact has no part 'nc'",
-            "LS2.contact has no normally closed side; use a contact with an NC side",
-        ),
-        (
-            "wire(~PB1, LS2): sense(PLC1.x.no)",
+            "wire(PB1.nc, LS2): sense(PLC1.x.no)",
             "PLC1.x has no part 'no'",
             "name one of its parts: PLC1.x[1] to PLC1.x[8]",
         ),
-        ("wire(~PB1, LS2, TB.A.nc): load(R1)", "TB.A has no part 'nc'", "write TB.A"),
+        ("wire(PB1.nc, LS2, TB.A.no): load(R1)", "TB.A has no part 'no'", "write TB.A"),
         (
-            "wire(TB[1, 2].no, ~PB1, LS2): load(R1)",
+            "wire(TB[1, 2].no, PB1.nc, LS2): load(R1)",
             "a list of terminals or cores has no part 'no'",
             "leave out .no",
         ),
         (
-            'wire(TB["1..2"].no, ~PB1, LS2): load(R1)',
+            'wire(TB["1..2"].no, PB1.nc, LS2): load(R1)',
             "a list of terminals or cores has no part 'no'",
             "leave out .no",
         ),
@@ -490,8 +476,8 @@ def test_a_closed_side_that_a_pole_does_not_have(tmp_path: Path) -> None:
         f'{HEAD}with PANEL: C1 = Contactor("C1").spare("coil")\nwith MACHINE: M1 = Motor("M1").pin(Earth, PE)\n'
         'with Sheet("S"):\n    with power(L1, L2, L3), wire(C1.poles.nc): load(M1)\n'
     )
-    found = [f for f in build(tmp_path / "panel.py", text) if f.code == "unknown-part"]
-    assert [f.hint for f in found] == ["write C1.poles"]
+    found = [f for f in build(tmp_path / "panel.py", text) if f.level != "info"]
+    assert [(f.code, f.hint) for f in found] == [("no-nc", "remove .nc and write C1.poles")]
 
 
 def test_each_doubled_mistake_is_a_case() -> None:

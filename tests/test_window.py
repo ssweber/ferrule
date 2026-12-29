@@ -530,9 +530,9 @@ WRONG = {
         "with power(L1, L2, L3), wire(CB3, ((CT1, CT3, CT4),)): load(M1)",
         ("bad-item", NESTED, "((CT1, CT3, CT4),)", FLAT),
     ),
-    "a ~ in a group": (
-        "with power(L1, L2, L3), wire(CB3, (~CT1, ..., ...)): load(M1)",
-        ("no-nc", "~ on a part that is not a contact", "~CT1", "remove the ~ and write CT1"),
+    "a .nc in a group": (
+        "with power(L1, L2, L3), wire(CB3, (CT1.nc, ..., ...)): load(M1)",
+        ("no-nc", ".nc on a part that is not a contact", "CT1.nc", "remove .nc and write CT1"),
     ),
     "a window at the end of each branch": (
         "with power(P, ret=N), wire(Or(And(K1.contact[1], CT1), And(K1.contact[2], CT3))):"
@@ -584,9 +584,9 @@ WRONG = {
         "with power(P, ret=N), wire(Or(K1.contact[1], ...)): load(LT1)",
         ("stray-dots", DOTS, "...", DOTS_FIX),
     ),
-    "a window with a ~": (
-        "with power(L1, L2, L3), wire(CB3, ~CT2): load(M1)",
-        ("no-nc", "~ on a part that is not a contact", "~CT2", "remove the ~ and write CT2"),
+    "a window with .nc": (
+        "with power(L1, L2, L3), wire(CB3, CT2.nc): load(M1)",
+        ("no-nc", ".nc on a part that is not a contact", "CT2.nc", "remove .nc and write CT2"),
     ),
 }
 

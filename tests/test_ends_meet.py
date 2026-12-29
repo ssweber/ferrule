@@ -140,11 +140,11 @@ MEET = {
     ),
     "one name for two relays, with two contacts": (
         "with power(P, ret=N):\n    r = R2\n    with wire(r.contact[1]): load(R1)\n    r = R3\n"
-        "    with wire(~r.contact[2]): load(R1)",
+        "    with wire(r.contact[2].nc): load(R1)",
         ("R1", None),
         [5, 3],
         None,
-        "with power(P, ret=N):\n    with wire(Or(R2.contact[1], ~R3.contact[2])): load(R1)",
+        "with power(P, ret=N):\n    with wire(Or(R2.contact[1], R3.contact[2].nc)): load(R1)",
     ),
     "a relay that holds itself": (
         "with power(P, ret=N):\n    with wire(LS1): load(R1)\n    with wire(R1): load(R1)",
@@ -155,12 +155,12 @@ MEET = {
     ),
     "contacts of the relays in a list": (
         "RS = [R2, R3]\nwith power(P, ret=N):\n    with wire(RS[0].contact[1]): load(R1)\n"
-        "    with wire(~RS[1].contact[2]): load(R1)",
+        "    with wire(RS[1].contact[2].nc): load(R1)",
         ("R1", None),
         [4, 3],
-        "wire(Or(RS[0].contact[1], ~RS[1].contact[2]))",
+        "wire(Or(RS[0].contact[1], RS[1].contact[2].nc))",
         "RS = [R2, R3]\nwith power(P, ret=N):\n"
-        "    with wire(Or(RS[0].contact[1], ~RS[1].contact[2])): load(R1)",
+        "    with wire(Or(RS[0].contact[1], RS[1].contact[2].nc)): load(R1)",
     ),
     "a start at two fuses that feed other loads too": (
         "with power(P, ret=N):\n    with wire(FU1) as A: load(R2)\n"
@@ -282,7 +282,7 @@ OTHERS = {
     ),
     "both sides of a supply, by contacts that never close together": (
         "with power(P), wire(R2.contact[1]): load(R1)\n"
-        "with power(N), wire(~R2.contact[2]): load(R1)",
+        "with power(N), wire(R2.contact[2].nc): load(R1)",
         None,
     ),
     "terminals and no contact": (
