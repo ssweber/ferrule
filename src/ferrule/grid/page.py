@@ -796,8 +796,7 @@ def _tables(
 
     out: list[Page] = []
     findings: list[Finding] = []
-    # Two sheets with one number are a finding, and `package()` draws only the last of them.
-    for sheet in {sheet.number: sheet for sheet in built.sheets}.values():
+    for sheet in built.sheets:
         own = [
             replace(page, lines=page.lines | lines.get(page.label, set()))
             for page in pages

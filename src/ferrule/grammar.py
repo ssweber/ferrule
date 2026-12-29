@@ -377,8 +377,8 @@ def _sheet_number(project: RecordedProject, number: object, at: Where) -> int | 
 
     A value that is not a whole number from 2 up is a `sheet-number` finding,
     because sheet 1 is the cover. So is a number that an
-    earlier sheet states. Both sheets keep that
-    number, so the result does not depend on which one comes first.
+    earlier sheet states. The build then gives the later sheet a free number
+    (`ferrule.sheets`).
     """
     if number is None:
         return None
@@ -407,7 +407,7 @@ def _sheet_number(project: RecordedProject, number: object, at: Where) -> int | 
                     if other.title is None
                     else f"{other.title!r} states it first",
                 ),
-                hint="give each sheet its own number, or leave number= out",
+                hint="give each sheet its own number, or leave number= out. Until then, this sheet gets a free number",
             )
             break
     return number

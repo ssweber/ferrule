@@ -37,6 +37,7 @@ from ferrule.built import (
     BuiltWindow,
     _plain,
 )
+from ferrule.grid.page import package
 from ferrule.ids import NodeId, PinId, RailId, WireId
 from ferrule.project import RecordedProject
 
@@ -635,10 +636,10 @@ def test_sheets_without_number_count_up_from_the_sheet_before(
 
 
 def test_a_derived_sheet_number_that_another_sheet_states_is_reported(tmp_path: Path) -> None:
-    # A takes 2, and B states 2 too. C counts on from B, to 3.
+    # A takes 2, and B states 2 too. C counts on from B, to 3. B keeps the 2, so A gets a free 4.
     _, built = build_text(tmp_path, SHEETS.format(a="", b=", number=2", c=""), "panel.py")
     assert [(s.number, s.origin) for s in built.sheets] == [
-        (2, "derived"),
+        (4, "derived"),
         (2, "stated"),
         (3, "derived"),
     ]
@@ -646,10 +647,13 @@ def test_a_derived_sheet_number_that_another_sheet_states_is_reported(tmp_path: 
     assert finding.code == "sheet-number"
     assert finding.level == "error"
     assert [(f.where.line, f.label) for f in finding.frames] == [
-        (8, "without number=, this sheet is 2"),
-        (11, "'B' is 2 too"),
+        (8, "without number=, this sheet would be 2"),
+        (11, "'B' is 2"),
     ]
-    assert finding.hint == "give one of these sheets a number= that no other sheet has"
+    assert (
+        finding.hint
+        == "give one of these sheets a number= that no other sheet has. Until then, this sheet gets a free number"
+    )
 
 
 def test_a_derived_sheet_number_that_a_later_sheet_states_is_reported(tmp_path: Path) -> None:
@@ -659,15 +663,18 @@ def test_a_derived_sheet_number_that_a_later_sheet_states_is_reported(tmp_path: 
     built = ferrule.build(ferrule.record(path))
     assert [(s.number, s.origin) for s in built.sheets] == [
         (5, "stated"),
-        (6, "derived"),
+        (7, "derived"),
         (6, "stated"),
     ]
     (finding,) = built.findings
     assert [(f.where.line, f.label) for f in finding.frames] == [
-        (11, "without number=, this sheet is 6"),
-        (13, "'C' is 6 too"),
+        (11, "without number=, this sheet would be 6"),
+        (13, "'C' is 6"),
     ]
-    assert finding.hint == "give one of these sheets a number= that no other sheet has"
+    assert (
+        finding.hint
+        == "give one of these sheets a number= that no other sheet has. Until then, this sheet gets a free number"
+    )
 
 
 def test_two_sheets_without_number_that_clash_give_one_finding_on_the_later(
@@ -677,14 +684,14 @@ def test_two_sheets_without_number_that_clash_give_one_finding_on_the_later(
     text = SHEETS.format(a="", b="", c=", number=2") + 'with Sheet("D"):\n    ...\n'
     _, built = build_text(tmp_path, text, "panel.py")
     assert [(s.number, s.origin) for s in built.sheets] == [
-        (2, "derived"),
+        (4, "derived"),
         (3, "derived"),
         (2, "stated"),
-        (3, "derived"),
+        (5, "derived"),
     ]
     assert [[(f.where.line, f.label) for f in found.frames] for found in built.findings] == [
-        [(8, "without number=, this sheet is 2"), (13, "'C' is 2 too")],
-        [(15, "without number=, this sheet is 3"), (11, "'B' is 3 too")],
+        [(8, "without number=, this sheet would be 2"), (13, "'C' is 2")],
+        [(15, "without number=, this sheet would be 3"), (11, "'B' is 3")],
     ]
 
 
@@ -727,13 +734,13 @@ def test_a_wrong_sheet_number_counts_up_and_can_clash(tmp_path: Path) -> None:
     path.write_text(SHEETS.format(a=", number=0", b=", number=2", c=""), encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
     assert [(s.number, s.origin) for s in built.sheets] == [
-        (2, "derived"),
+        (4, "derived"),
         (2, "stated"),
         (3, "derived"),
     ]
     assert [(f.code, f.where.line, f.frames[0].label) for f in built.findings] == [
         ("sheet-number", 8, "0 is not a sheet number"),
-        ("sheet-number", 8, "without number=, this sheet is 2"),
+        ("sheet-number", 8, "without number=, this sheet would be 2"),
     ]
 
 
@@ -768,7 +775,34 @@ def test_a_sheet_number_that_is_not_a_whole_number_from_2_is_reported(
     ]
 
 
-def test_a_sheet_number_stated_twice_is_reported_and_kept_on_both(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "numbers",
+    [("", ", number=2", ""), (", number=5", "", ", number=5"), (", number=3",) * 3],
+    ids=["a counted one", "a stated one", "all three"],
+)
+def test_the_pages_draw_when_sheets_share_a_number(
+    tmp_path: Path, numbers: tuple[str, str, str]
+) -> None:
+    """One sheet has rows, one a strip, one a cable, and ferrule adds the Devices sheet."""
+    a, b, c = numbers
+    text = SHEETS.replace(
+        'with Sheet("A"',
+        """    TB = Strip("TB", A=Terminals(2)).spare()
+    LT1 = PilotLight("LT1").pin("X1", L1).pin("X2", N)
+W1 = Cable("W1", cores=["BK"], ends=(MAIN, Location("Field"))).spare("BK")
+with Sheet("A\"""",
+    )
+    text = text.format(a=a, b=f"{b}, show=[TB]", c=f"{c}, show=[W1]")
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    assert "sheet-number" in {f.code for f in built.findings}
+    pages = package(built).pages
+    assert sorted(page.title for page in pages) == ["A", "B", "C", "Devices"]
+    assert len({page.number for page in pages}) == 4
+
+
+def test_a_sheet_number_stated_twice_is_reported_and_each_sheet_draws(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     path.write_text(SHEETS.format(a=", number=5", b="", c=", number=5"), encoding="utf-8")
     project = ferrule.record(path)
@@ -778,13 +812,18 @@ def test_a_sheet_number_stated_twice_is_reported_and_kept_on_both(tmp_path: Path
         (13, "sheet 5 is stated twice"),
         (8, "'A' states it first"),
     ]
-    assert finding.hint == "give each sheet its own number, or leave number= out"
+    assert (
+        finding.hint
+        == "give each sheet its own number, or leave number= out. Until then, this sheet gets a free number"
+    )
     built = ferrule.build(project)
     assert [(s.number, s.origin) for s in built.sheets] == [
         (5, "stated"),
         (6, "derived"),
-        (5, "stated"),
+        (7, "derived"),
     ]
+    pages = [(page.number, page.title) for page in package(built).pages]
+    assert pages == [(5, "A"), (6, "B"), (7, "C")]
 
 
 CABLE = """\

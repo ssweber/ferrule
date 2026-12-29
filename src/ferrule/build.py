@@ -28,15 +28,15 @@ changes only these:
 - A choice among equal answers, until the lock holds it: the derived
   numbers, the new terminal picks, and the device that each wire of a chain
   starts at.
-- Where a thing is drawn: the number of a sheet without `number=`, the sheet
-  of a block or the page of a block's figure that no `show=` lists, the page
-  that a row lands on, the place of each figure on its page, the row that a
-  terminal's zone cites, the row that draws a wire into a shared pin of a
-  block device, the row that draws a terminal that several rows bring one
-  wire into, the terminal that a feed of a whole bank prints when it shares
-  a wire with several rows, the wire that owns a line that several runs
-  share, and the rows that join a span. So the `sheet-number` finding, and
-  the findings that `package()` reports on a page, can change too.
+- Where a thing is drawn: the number of a sheet without `number=` or with the
+  number of another sheet, the page that a row lands on, the place of each
+  figure on its page, the row that a terminal's zone cites, the row that
+  draws a wire into a shared pin of a block device, the row that draws a
+  terminal that several rows bring one wire into, the terminal that a feed of
+  a whole bank prints when it shares a wire with several rows, the wire that
+  owns a line that several runs share, and the rows that join a span. So the
+  `sheet-number` finding, and the findings that `package()` reports on a
+  page, can change too.
 - Where a finding points: its line, and the order of the names in its message.
 - The comment that a channel's Name falls back to in the I/O list: the first
   `comment()` among the rows that name the channel.

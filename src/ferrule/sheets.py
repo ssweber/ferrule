@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import replace
+from itertools import count
 from typing import TYPE_CHECKING, Literal, assert_never
 
 from ferrule.bars import bars as bars_for
@@ -74,13 +75,14 @@ if TYPE_CHECKING:
 def sheet_numbers(
     sheets: list[SheetBlock],
 ) -> list[tuple[int, Literal["stated", "derived"]]]:
-    """Return the number of each of *sheets*, and whether `number=` states it.
+    """Return the number that the file gives each of *sheets*, and whether `number=` states it.
 
     A stated number is an anchor. Each sheet without `number=` takes one more
     than the sheet before it, in source order, so the sheets after
     `number=10` are 11, 12 and so on. If the first sheet has no
     `number=`, it is sheet 2, because sheet 1 is the cover. A derived number that
-    another sheet has too is a `sheet-number` finding (`sheet_clash`).
+    another sheet has too is a `sheet-number` finding (`sheet_clash`), and
+    `_own_numbers` then settles which sheet keeps it.
     """
     numbered: list[tuple[int, Literal["stated", "derived"]]] = []
     previous = 1
@@ -94,6 +96,25 @@ def sheet_numbers(
     return numbered
 
 
+def _own_numbers(
+    numbered: list[tuple[int, Literal["stated", "derived"]]],
+) -> list[tuple[int, Literal["stated", "derived"]]]:
+    """Return *numbered* with a number of its own for each sheet, so that the pages can always draw.
+
+    When several sheets share a number, the first sheet that states it keeps
+    it. If none states it, the first of them keeps it. Each of the others gets
+    the next number after the highest.
+    """
+    keeps: dict[int, int] = {}
+    for i in sorted(range(len(numbered)), key=lambda i: numbered[i][1] == "derived"):
+        keeps.setdefault(numbered[i][0], i)
+    free = count(max(keeps, default=1) + 1)
+    return [
+        (number, origin) if keeps[number] == i else (next(free), "derived")
+        for i, (number, origin) in enumerate(numbered)
+    ]
+
+
 _Item = Rail | Point | Element | Lines | Or | And
 
 
@@ -104,7 +125,7 @@ class Drawing:
         self.model = model
         project = model.project
         col = model.collected
-        self.numbered = sheet_numbers(project.sheets)
+        self.numbered = _own_numbers(sheet_numbers(project.sheets))
         self.numbers = {
             id(sheet): number
             for sheet, (number, _) in zip(project.sheets, self.numbered, strict=True)

@@ -712,7 +712,9 @@ class BuiltSheet:
     gives it. Otherwise it is "derived". The build gives each sheet
     without `number=` one more than the sheet before it, in source order.
     If the first sheet has no `number=`, it is sheet 2, because sheet 1 is
-    the drawing index.
+    the drawing index. No two sheets have one number: when the file gives two
+    sheets the same one, the build gives one of them a free number, with the
+    origin "derived".
     `title` is None when the title is not text. A finding reports that.
     `show` lists the tags of the strips, cables and devices that `show=` places on
     the sheet. `marks` holds the tag and the place of each device in it.

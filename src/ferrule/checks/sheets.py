@@ -59,14 +59,14 @@ def sheet_clash(model: Model) -> list[Finding]:
         found.append(
             finding(
                 "sheet-number",
-                site(sheet.where, f"without number=, this sheet is {number}", "Sheet"),
+                site(sheet.where, f"without number=, this sheet would be {number}", "Sheet"),
                 site(
                     other.where,
-                    f"this sheet is {number} too"
+                    f"this sheet is {number}"
                     if other.title is None
-                    else f"{other.title!r} is {number} too",
+                    else f"{other.title!r} is {number}",
                 ),
-                hint="give one of these sheets a number= that no other sheet has",
+                hint="give one of these sheets a number= that no other sheet has. Until then, this sheet gets a free number",
             )
         )
     return found
