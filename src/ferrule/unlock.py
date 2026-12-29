@@ -96,6 +96,11 @@ def unlock(
     found = meant.get(point, [])
     if not found:
         why = None if model is None or table is not None else _stated(model, point)
+        if table is None and why is None and point in lock.removed:
+            return Answer(
+                f"{point} is under [removed], so no wire has it. To keep it from coming back, "
+                "delete its line."
+            )
         if table is not None:
             what = f"key in [{table}]"
         else:

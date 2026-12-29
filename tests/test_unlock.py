@@ -263,6 +263,21 @@ def test_a_name_with_no_entry_changes_nothing(
     assert expected in capsys.readouterr().out
 
 
+def test_a_removed_number_has_no_wire(lock: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    row = "        with wire(LS2, TB[5]): load(R2)\n"
+    save(
+        lock,
+        PANEL.replace(row, "").replace("    TB =", "    LS2.spare()\n    R2.spare()\n    TB ="),
+    )
+    before = lock.read_bytes()
+    assert b"[removed]" in before
+    assert unlock(lock, "2") == 1
+    assert lock.read_bytes() == before
+    assert capsys.readouterr().out.strip() == (
+        "2 is under [removed], so no wire has it. To keep it from coming back, delete its line."
+    )
+
+
 def test_a_number_in_a_row_comes_back_and_the_message_says_where(
     lock: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
