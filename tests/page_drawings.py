@@ -250,6 +250,7 @@ def tumbler_without_cores() -> str:
         ("cbl2[3], ", ""),
         ("cbl2[4], ", ""),
         ("with power(TB2.N), wire(cbl2[2]):", "with power(TB2.N):"),
+        ("with power(PE), wire(cbl1[9]):", "with power(PE):"),
     ):
         assert text.count(row) == 1, row
         text = text.replace(row, bare)

@@ -213,7 +213,7 @@ with Sheet("Burner Loop"):
     # The return of SV1 joins the one of R3 on the machine, and one core goes to TB3.
     with power(R3.valve("8"), ret=R3["A2"]):             load(SV1)
     with power(TB3.B):                                   feed(cbl1[2])
-    with power(PE), wire(cbl1[9]):                       feed(GND[1])
+    with power(PE), wire(cbl1[9]):                       feed(GND[1])   # the ground of the machine, only on sheet 9 of the PDF (README.md)
 
 with Sheet("Cables", show=[cbl1, cbl2]):
     ...

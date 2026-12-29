@@ -58,12 +58,12 @@ def pump() -> BuiltProject:
 def test_tumbler_terminal_list_holds_the_wires_of_the_strip_tables(tumbler: BuiltProject) -> None:
     main, hmi = "MainPanel", "HMIPanel"
     assert [row[:5] for row in terminal_list(tumbler)] == [
+        # Core 9 of cbl1 lands on GND, the ground of the machine (README).
+        ("GND", "Tumbler", "1", "PE", "cbl1:9"),
         # ferrule numbers TB1, TB2 and TB3. The PDF doesn't say which wire is on which terminal. The
         # feeder and CB1 on TB1 are as in the box of the 480 V machine (README). The box doesn't show
         # which wire of 24vac-A is on which terminal, so TB3-2 for R5-8 is a choice of tumbler.py. The
         # build picks the terminal of each other wire.
-        # The ground of the machine, where core 9 of cbl1 lands (README).
-        ("GND", "Tumbler", "1", "PE", "cbl1:9"),
         ("TB1", main, "1", "L1", "C2:1L1"),
         ("TB1", main, "1", "L1", "CB1:1L1"),
         ("TB1", main, "2", "L1", "C1:1L1"),

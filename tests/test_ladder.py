@@ -977,8 +977,8 @@ def test_tumbler_burner_loop_draws_its_parts_and_terminals(tumbler: BuiltProject
         "R3.valve",
         "SV1.coil",
     }
-    # The returns of R4 and R3 end on TB3.
-    terminals = {"TB3:3", "TB3:6", "TB4:1", "TB4:2", "TB4:3", "TB4:4"}
+    # The returns of R4 and R3 end on TB3. Core 9 of cbl1 ends on GND, the ground of the machine.
+    terminals = {"GND:1", "TB3:3", "TB3:6", "TB4:1", "TB4:2", "TB4:3", "TB4:4"}
     assert set(by_ref(scene, "terminal")) == terminals
     # A part drawn as a box with one pin prints its tag and its pin once, and then its description.
     said = text_in(by_ref(scene, "part")["R3.valve"])

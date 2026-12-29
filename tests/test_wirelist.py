@@ -182,7 +182,7 @@ CORRECTED: list[tuple[Wire | None, Wire | None, str]] = [
     (
         None,
         ("PE", "PE", "GND:1"),
-        "sheet 9: core 9 of cbl1 ends at the ground of the machine, which has no terminal there",
+        'sheet 9: core 9 of cbl1 ends at "ground", and the PDF names no terminal',
     ),
 ]
 
