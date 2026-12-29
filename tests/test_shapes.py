@@ -1203,6 +1203,35 @@ SHEETS = {
     ),
 }
 
+# The cut of this sheet asks for an arrow at X1, X2 and X3. The arrows make the wires longer than
+# they are on the sheet as it is first composed. In the `iec` preset the arrows of Z1 and Z2 on
+# page 2.1 stand in one zone, and each name refers to its own.
+ARROWS_IN_ONE_ZONE = (
+    "    with power(P, ret=N1):\n        with wire(LS2) as X1: load(R1)\n"
+    "    with power(P, ret=N1):\n        with wire(LS3) as X2: load(R2)\n"
+    "    with power(P, ret=N1):\n        with wire(LS4) as X3: load(R3)\n"
+    "    with power(P, ret=N1):\n"
+    "        with wire(LS1, Or(X1, And(X1, R1.contact)), Or(X2, X1, X3)) as Z1:\n"
+    "            with power(Z1):\n"
+    "                with wire(Or(And(LS5, R2.contact), Z1, Z1), R3.contact) as Z2:\n"
+    "                    with power(Z1): load(R4)\n"
+    "        load(R6)\n"
+    "        load(R7)\n"
+    "    with power(Z2, ret=N1): load(R5)\n"
+)
+SHAPES |= {
+    "arrows that a cut asks for, two of them in one zone": ARROWS_IN_ONE_ZONE,
+    # The build rejects this drawing, because Z1 ends at no pin of its own.
+    "an as name after an Or of two names, at no pin": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS3) as X1: load(R1)\n"
+        "        with wire(LS4) as X2: load(R3)\n"
+        "        with wire(LS1, LS2, Or(X1, X1)) as Z1:\n"
+        "            with wire(Or(And(Z1, Or(X2, Z1)), Z1)) as Z2:\n"
+        "                load(R4)\n"
+    ),
+}
+
 
 def _cases() -> list[object]:
     cases: list[object] = []
@@ -1218,6 +1247,10 @@ def _cases() -> list[object]:
 @pytest.mark.parametrize("text", _cases())
 def test_the_shape_draws_as_a_package_that_checks_clean(text: str) -> None:
     check_grid(text)
+
+
+def test_two_arrows_in_one_zone_draw_in_the_iec_preset_too() -> None:
+    check_grid(drawing(ARROWS_IN_ONE_ZONE), PRESETS["iec"])
 
 
 def test_a_stub_to_the_bank_of_ret_draws_in_the_iec_preset_too() -> None:
@@ -1409,7 +1442,8 @@ def check_grid(text: str, style: Style = STYLE) -> None:
         ]
         if sheet.blocks:
             grids = [page.placed.grid for page in pages]
-            whole = composed(built, sheet, style, apart=grids[0].apart)
+            # An arrow that a cut asks for takes room, so the wires of the sheet run farther.
+            whole = composed(built, sheet, style, apart=grids[0].apart, crossed=grids[0].crossed)
             assert unexpected(grids, built, sheet) == []
             assert count_faults(grids, whole) == [], labels
             assert undrawn(grids, built, sheet) == [], labels
