@@ -1042,8 +1042,8 @@ def test_two_numbers_that_a_person_set_for_one_wire(tmp_path: Path) -> None:
         "The lock has two numbers for the wire at R1:A1, 5 and 1. The wire is 1."
     )
     assert two.hint == (
-        'to have 5 on the wire, write "5" = ["R1:A1"] under [numbers], in place of any other '
-        "entry of 5 there"
+        "if the markers there say 5, change them to 1. Or, to have 5 on the wire, write "
+        '"5" = ["R1:A1"] under [numbers], in place of any other entry of 5 there'
     )
     again = build_and_write(path, rows(1, 2))
     assert numbers(again) == numbers(built)

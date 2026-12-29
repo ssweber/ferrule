@@ -401,6 +401,24 @@ def test_the_pins_that_a_device_joins_inside_are_no_wire(tmp_path: Path) -> None
     assert table(tmp_path)["3"] == ["LS4:14", "M1:A1", "M1:B1"]
 
 
+def test_the_pins_of_a_mounted_part_are_no_wire(tmp_path: Path) -> None:
+    def build(*rows: str) -> BuiltProject:
+        contactor = 'Contactor("M1").mount(Suppressor("SUP1", volts="24vdc")).spare("poles")'
+        path = tmp_path / "panel.py"
+        text = drawing(*rows).replace("    TB =", f"    M1 = {contactor}\n    TB =")
+        path.write_text(text, encoding="utf-8")
+        built = ferrule.build(ferrule.record(path))
+        assert ferrule.write_lock(built), built.errors
+        return built
+
+    build("with wire(LS1): load(M1)", "with wire(LS2): load(R2)")
+    assert table(tmp_path) == {"1": ["LS1:14", "M1:A1", "SUP1:A1"], "2": ["LS2:14", "R2:A1"]}
+    # M1 moves to the wire of LS2 and takes its suppressor along. That wire keeps its number.
+    built = build("with wire(LS1): load(R1)", "with wire(LS2):", "    load(M1)", "    load(R2)")
+    assert about_lock(built) == []
+    assert table(tmp_path)["2"] == ["LS2:14", "R2:A1", "M1:A1", "SUP1:A1"]
+
+
 def test_a_rail_never_gets_an_entry(tmp_path: Path) -> None:
     path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
     lock.write_text('[numbers]\n"1" = ["LS1:14", "R1:A1"]\n', encoding="utf-8")
@@ -478,8 +496,8 @@ def test_a_person_adds_a_second_number_with_every_end(tmp_path: Path) -> None:
         "The lock has two numbers for the wire at LS1:14 and R1:A1, 70 and 1. The wire is 1."
     )
     assert two.hint == (
-        'to have 70 on the wire, write "70" = ["LS1:14"] under [numbers], in place of any other '
-        "entry of 70 there"
+        "if the markers there say 70, change them to 1. Or, to have 70 on the wire, write "
+        '"70" = ["LS1:14"] under [numbers], in place of any other entry of 70 there'
     )
     # The 70 was never on a marker, so it can't come back.
     assert table(tmp_path, "removed") == {}

@@ -154,7 +154,10 @@ def _renumbered(model: Model, x: Claim) -> Finding:
             f"The lock has two numbers for the wire at {listed}, {number} and {name}. The wire is "
             f"{name}."
         )
-        hint = f"to have {number} on the wire, {keep}"
+        hint = (
+            f"if the markers there say {number}, change them to {name}. Or, to have {number} on the "
+            f"wire, {keep}"
+        )
     else:
         problem = (
             f"The lock has the wires {number} and {name}, and the drawing joins them. The number "

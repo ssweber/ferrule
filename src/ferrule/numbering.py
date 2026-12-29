@@ -8,9 +8,10 @@ The lock lists the ends of each numbered wire: the pins, terminals, banks and
 cores on its point. An edit can move some of these ends to other points. So
 the build compares each entry with the points of the drawing. Two ends of one
 entry that are still on one point are a wire that stayed, and its marker is
-still in the panel. One end that is on another point has a new wire. Pins that
-a device joins inside count as one end, because no wire runs between them. The
-entries give their numbers to the points in this order (`Claim.rank`):
+still in the panel. One end that is on another point has a new wire. Ends
+with no wire between them count as one: pins that a device joins inside, pins of
+a part that is mounted on another one, and terminals on one bar. The entries
+give their numbers to the points in this order (`Claim.rank`):
 
 1. An entry with one end. A person wrote it to set the number of the wire,
    because the build lists every end.
@@ -183,7 +184,9 @@ def _claims(model: Model, taken: set[str]) -> Iterator[Claim]:
     nothing there, and neither does one whose number is in *taken* or in `[numbers]`.
     """
     lock = model.lock
-    inside = UnionFind({}, [c for c in model.collected.connections if c.kind == "join"])
+    connections = model.collected.connections
+    # A jumper that a device type declares is a wire with markers, so it isn't here.
+    tied = UnionFind({}, [c for c in connections if c.kind in ("join", "mount", "bar")])
     back = {n: e for n, e in lock.removed.items() if n not in taken and n not in lock.numbers}
     for number, listed in [*lock.numbers.items(), *reversed(back.items())]:
         on: dict[int, list[PinId]] = {}
@@ -192,7 +195,7 @@ def _claims(model: Model, taken: set[str]) -> Iterator[Claim]:
             if point is not None and point.wired:
                 on.setdefault(point.index, []).append(end)
         for index, ends in on.items():
-            stayed = len({inside.find(model.lock_nodes[end]) for end in ends}) > 1
+            stayed = len({tied.find(model.lock_nodes[end]) for end in ends}) > 1
             if number not in back:
                 rank = 1 if len(listed) == 1 else 2 if stayed else 4
             elif stayed:
