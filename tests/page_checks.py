@@ -345,7 +345,10 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
             homed = {homes[each] for each in names if each in homes}
             # An error in the header of a row can leave its name on the rails, at no pin.
             pinned = any(last.get(each) for each in names) or not points <= rails
-            away = page.number not in homed or (pinned and page.label not in on_page)
+            # A name can end at no pin in a drawing that the build rejects. No page then has its
+            # place, so no text refers to one.
+            placed = bool(on_page) or not any(f.level == "error" for f in built.findings)
+            away = page.number not in homed or (pinned and placed and page.label not in on_page)
             if names and away and all(each in homes for each in names):
                 refs_to = [each for each in names if points & set(each.points)]
                 # The name gives the place, so the pins that it lists give no other.
@@ -370,12 +373,16 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
                 citing.setdefault((other.label, arrow.glyph), set()).add(here)
         for word in end.words if not due else ():
             own = f"({page.label}-"
-            for other, arrow, _ in arrows.get(word, ()):
-                if other is page and all(each.startswith(own) for each in arrow.words):
-                    right.add(word)
-                    citing.setdefault((page.label, arrow.glyph), set()).add(
-                        xref.cite(end.at, style)
-                    )
+            here = xref.cite(end.at, style)
+            to = [
+                arrow
+                for other, arrow, _ in arrows.get(word, ())
+                if other is page and all(each.startswith(own) for each in arrow.words)
+            ]
+            # Two arrows can stand in one zone here too.
+            for arrow in [each for each in to if here in each.words] or to:
+                right.add(word)
+                citing.setdefault((page.label, arrow.glyph), set()).add(here)
         # A symbol can also cite its figure, or the part that moves it, as any other part does.
         if not symbol and (extra := [word for word in end.words if word not in right]):
             found.append(f"extra: {what} reads {' '.join(extra)}, which it does not stand for")
