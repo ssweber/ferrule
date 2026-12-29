@@ -226,6 +226,10 @@ def test_the_drawing_of_each_page_builds(
         rf"`({name.removesuffix('.py')}\.[\w-]+\.\w+|ferrule\.lock)`", page.read_text("utf-8")
     )
     assert set(named) <= written
+    # The page shows entries of the lock that the build writes.
+    lock = (tmp_path / "ferrule.lock").read_text(encoding="utf-8").splitlines()
+    shown = [text for text in blocks(page, "toml") if text.startswith("[numbers]")]
+    assert {line for text in shown for line in text.splitlines()} <= {*lock}
     for drawn, (shown_on, _, _) in PICTURES.items():
         if shown_on == page:
             kept = (DOCS / "images" / drawn).read_text(encoding="utf-8")

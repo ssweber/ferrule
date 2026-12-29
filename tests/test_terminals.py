@@ -330,7 +330,7 @@ def test_a_lock_that_cannot_take_new_terminals(tmp_path: Path) -> None:
     lock.write_text('terminals = { "TB:P P" = "2" }\n', encoding="utf-8")
     _, built = build_text(tmp_path, BANK, "panel.py")
     finding = found(built.findings, "lock-layout", lock, 1)
-    assert finding.frames[0].label == "can't add 7 new terminals here"
+    assert finding.frames[0].label == "can't write 7 terminals here"
     assert picks(built)["TB:P P"] == 2
 
 

@@ -28,7 +28,11 @@ with Sheet("S"):
         with wire(LS3): feed(TB.A)
     with power(TB.A, ret=N): load(R3)
 """
-NUMBERS = {"LS1:14": "1", "LS2:14": "2", "LS3:14": "3"}
+NUMBERS = {
+    "1": ["LS1:14", "R1:A1"],
+    "2": ["LS2:14", "TB:5", "R2:A1"],
+    "3": ["LS3:14", "TB:A", "R3:A1"],
+}
 TERMINALS = {"TB:A LS3:14": "1", "TB:A R3:A1": "1"}
 
 # The screw LS1:14 is full, so the build makes a chain from it.
@@ -81,12 +85,12 @@ def read(lock: Path) -> dict[str, dict[str, str]]:
 @pytest.mark.parametrize(
     ("name", "table", "key"),
     [
-        ("1", "numbers", "LS1:14"),
-        ("LS1:14", "numbers", "LS1:14"),
-        ("R1:A1", "numbers", "LS1:14"),
-        ("ONE", "numbers", "LS1:14"),
-        ("TB:5", "numbers", "LS2:14"),
-        ("TB:A", "numbers", "LS3:14"),
+        ("1", "numbers", "1"),
+        ("LS1:14", "numbers", "1"),
+        ("R1:A1", "numbers", "1"),
+        ("ONE", "numbers", "1"),
+        ("TB:5", "numbers", "2"),
+        ("TB:A", "numbers", "3"),
         ("TB:A R3:A1", "terminals", "TB:A R3:A1"),
     ],
 )
@@ -137,7 +141,7 @@ def test_a_freed_number_stays_unused_when_every_number_is_freed(lock: Path) -> N
 
 
 def test_a_number_that_the_build_never_derives_leaves_no_mark(lock: Path) -> None:
-    lock.write_text('[numbers]\n"LS1:14" = "27A"\n', encoding="utf-8")
+    lock.write_text('[numbers]\n"27A" = ["LS1:14"]\n', encoding="utf-8")
     assert unlock(lock, "27A") == 0
     assert read(lock) == {"numbers": {}}
 
@@ -169,7 +173,7 @@ def test_a_chain_is_freed_by_its_table_and_its_screw(
     save(lock, CHAINED)
     text = lock.read_text(encoding="utf-8")
     assert read(lock)["chains"] == {"LS1:14": ["R1:A1", "R2:A1", "R3:A1"]}
-    # The number has the same key, and a person wrote the chain on several lines.
+    # The number is at the same screw, and a person wrote the chain on several lines.
     split = text.replace(
         '["R1:A1", "R2:A1", "R3:A1"]', '[ # by hand\n  "R1:A1",\n"R2:A1", "R3:A1"\n]'
     )
@@ -189,11 +193,11 @@ def test_a_chain_is_freed_by_its_table_and_its_screw(
 def test_every_other_byte_of_the_lock_stays(lock: Path, mark: str, end: str) -> None:
     text = (
         "# mine\n\n# long chains\n[chains]\n'LS1:14'  =  [\"R1:A1\"]   # long\n\n[numbers] # all\n"
-        '  "LS1:14"="1" # first\n"LS2:14" = 2\n# two below\n\n\n"LS3:14" = "3"'
+        '  "1"=["LS1:14"] # first\n2 = ["LS2:14"]\n# two below\n\n\n"3" = ["LS3:14"]'
     )
     lock.write_bytes((mark + text).replace("\n", end).encode())
     assert unlock(lock, "1") == 0
-    expected = text.replace('  "LS1:14"="1" # first\n', "").replace(
+    expected = text.replace('  "1"=["LS1:14"] # first\n', "").replace(
         "# long chains", 'highest_used = "1"\n\n# long chains'
     )
     assert lock.read_bytes() == (mark + expected).replace("\n", end).encode()
@@ -201,7 +205,7 @@ def test_every_other_byte_of_the_lock_stays(lock: Path, mark: str, end: str) -> 
     expected = expected.replace('used = "1"', "used  =  1 # kept")
     lock.write_bytes((mark + expected).replace("\n", end).encode())
     assert unlock(lock, "2") == 0
-    expected = expected.replace('"LS2:14" = 2\n', "").replace("used  =  1 #", 'used  = "2" #')
+    expected = expected.replace('2 = ["LS2:14"]\n', "").replace("used  =  1 #", 'used  = "2" #')
     assert lock.read_bytes() == (mark + expected).replace("\n", end).encode()
 
 
@@ -215,7 +219,7 @@ def test_each_entry_of_tumblers_lock_leaves_alone(tmp_path: Path) -> None:
     data = tomllib.loads(text)
     lines = text.splitlines()
     assert len(data["numbers"]) > 20
-    assert data.pop("highest_used") == max(data["numbers"].values(), key=int)
+    assert data.pop("highest_used") == max(data["numbers"], key=int)
     for table, entries in data.items():
         for key in entries:
             after = without_entry(text, table, key)
@@ -225,7 +229,7 @@ def test_each_entry_of_tumblers_lock_leaves_alone(tmp_path: Path) -> None:
             assert lines[gone].startswith(f'"{key}" = ')
 
 
-@pytest.mark.parametrize("text", ['numbers = {"LS1:14" = "1"}\n', 'numbers."LS1:14" = "1"\n'])
+@pytest.mark.parametrize("text", ['numbers = {"1" = ["LS1:14"]}\n', 'numbers."1" = ["LS1:14"]\n'])
 def test_a_lock_that_the_command_cannot_edit_stays(
     lock: Path, capsys: pytest.CaptureFixture[str], text: str
 ) -> None:
@@ -247,7 +251,7 @@ def test_a_lock_that_the_command_cannot_edit_stays(
         (("P",), "panel.py:3 names this point P, so its wires get no number."),
         (("TB:3",), "TB:3 names no number, terminal or chain in the lock, so nothing changed."),
         (("R1:A1", "--table", "numbers"), "names no key in [numbers], so nothing changed."),
-        (("1", "--table", "numbers"), "The lock has 3 numbers."),
+        (("LS1:14", "--table", "numbers"), "The lock has 3 numbers."),
     ],
 )
 def test_a_name_with_no_entry_changes_nothing(
@@ -291,7 +295,7 @@ def test_a_second_entry_on_the_point_names_it_next(
     lock: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     text = lock.read_text(encoding="utf-8")
-    lock.write_text(text.replace("[numbers]\n", '[numbers]\n"R1:A1" = "9"\n'), encoding="utf-8")
+    lock.write_text(text.replace("[numbers]\n", '[numbers]\n"9" = ["R1:A1"]\n'), encoding="utf-8")
     assert unlock(lock, "ONE") == 1
     assert unlock(lock, "9") == 0
     assert "The lock also has the number 1 at LS1:14, on the same point." in capsys.readouterr().out
@@ -304,7 +308,7 @@ def test_an_entry_that_the_drawing_lost_is_freed(
     text = lock.read_text(encoding="utf-8")
     lock.write_text(text + '"TB:A X1:1" = "3"\n', encoding="utf-8")
     lock.write_text(
-        lock.read_text(encoding="utf-8").replace("[numbers]\n", '[numbers]\n"X1:1" = "8"\n'),
+        lock.read_text(encoding="utf-8").replace("[numbers]\n", '[numbers]\n"8" = ["X1:1"]\n'),
         encoding="utf-8",
     )
     assert unlock(lock, "TB:3") == 0
@@ -319,7 +323,7 @@ def test_the_command_works_while_the_drawing_has_errors(lock: Path) -> None:
     panel.write_text(PANEL.replace("load(R2)", "load(LS1)"), encoding="utf-8")
     assert cli.main(["check", str(panel)]) == 1
     assert unlock(lock, "R1:A1") == 0
-    assert read(lock)["numbers"] == {"LS2:14": "2", "LS3:14": "3"}
+    assert read(lock)["numbers"] == {n: NUMBERS[n] for n in ("2", "3")}
 
 
 @pytest.mark.parametrize(
@@ -340,16 +344,16 @@ def test_the_command_works_on_the_lock_alone_when_the_drawing_does_not_run(
     assert unlock(lock, "1") == 0
     assert unlock(lock, "TB:A R3:A1", "--table", "terminals") == 0
     assert 'Freed the terminal 1 of "TB:A R3:A1".' in capsys.readouterr().out
-    assert unlock(lock, "LS2:14", "--table", "numbers") == 0
+    assert unlock(lock, "2", "--table", "numbers") == 0
     assert read(lock) == {
         "highest_used": "3",
-        "numbers": {"LS3:14": "3"},
+        "numbers": {"3": NUMBERS["3"]},
         "terminals": {"TB:A LS3:14": "1"},
     }
 
 
 @pytest.mark.parametrize(
-    "text", ['[numbers]\n"LS1:14" = \n', '[numbers]\n"LS1:14" = "1"\n"LS2:14" = true\n']
+    "text", ['[numbers]\n"1" = \n', '[numbers]\n"1" = ["LS1:14"]\n"2" = true\n']
 )
 def test_a_lock_with_a_mistake_stays(
     lock: Path, capsys: pytest.CaptureFixture[str], text: str
@@ -372,14 +376,14 @@ def test_a_lock_that_changed_while_the_command_ran_stays(
     lock: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def meanwhile(file: Path) -> object:
-        lock.write_text('[numbers]\n"LS1:14" = "7"\n', encoding="utf-8")
+        lock.write_text('[numbers]\n"7" = ["LS1:14"]\n', encoding="utf-8")
         return real(file)
 
     real = cli.record
     monkeypatch.setattr(cli, "record", meanwhile)
     assert unlock(lock, "1") == 1
     assert "changed meanwhile" in capsys.readouterr().out
-    assert read(lock) == {"numbers": {"LS1:14": "7"}}
+    assert read(lock) == {"numbers": {"7": ["LS1:14"]}}
 
 
 @pytest.mark.parametrize("value", ["true", '"27A"', "[1]", '"0"', '""'])
@@ -402,16 +406,18 @@ def test_a_tag_that_starts_with_two_dashes(lock: Path, capsys: pytest.CaptureFix
     capsys.readouterr()
     assert unlock(lock, "--", "--LS3:14") == 1
     commands = printed(capsys.readouterr().out)
-    assert [command[-1] for command in commands] == ["--LS3:14", "TB:A --LS3:14"]
+    assert [command[-1] for command in commands] == ["3", "TB:A --LS3:14"]
     assert cli.main(commands[0]) == 0
-    assert "--LS3:14" not in read(lock)["numbers"]
+    assert "3" not in read(lock)["numbers"]
 
 
 @pytest.mark.parametrize("sign", ['"', "$", "`"])
 def test_a_hint_gives_no_command_that_a_shell_reads_as_other_text(lock: Path, sign: str) -> None:
     text = lock.read_text(encoding="utf-8")
-    key = f"L{sign}S{sign}1:14"
-    lock.write_text(text.replace("[numbers]\n", f"[numbers]\n'{key}' = \"99\"\n"), encoding="utf-8")
+    key = f"9{sign}9{sign}9"
+    lock.write_text(
+        text.replace("[numbers]\n", f"[numbers]\n'{key}' = [\"LS9:14\"]\n"), encoding="utf-8"
+    )
     built = ferrule.build(ferrule.record(lock.with_name("panel.py")))
     (stale,) = [f for f in built.findings if f.code == "lock-stale"]
     assert "ferrule unlock" not in stale.hint
@@ -470,8 +476,8 @@ def test_the_hint_about_a_terminal_in_the_lock_gives_a_command_that_works(
     assert ferrule.build(ferrule.record(path)).findings == []
 
 
-def test_the_hint_keeps_the_number_of_a_wire_that_lost_the_pin_of_its_entry(lock: Path) -> None:
-    """The entry of number 1 is under LS1:14. LS4 takes the place of LS1 on the wire to R1."""
+def test_a_wire_that_lost_the_first_end_of_its_entry_keeps_its_number(lock: Path) -> None:
+    """LS4 takes the place of LS1 on the wire to R1."""
     path = lock.with_name("panel.py")
     path.write_text(
         PANEL.replace("LS1, LS2, LS3 =", "LS4, LS2, LS3 =")
@@ -479,30 +485,19 @@ def test_the_hint_keeps_the_number_of_a_wire_that_lost_the_pin_of_its_entry(lock
         .replace("wire(LS1)", "wire(LS4)"),
         encoding="utf-8",
     )
-    lost = ferrule.build(ferrule.record(path))
-    (stale,) = [f for f in lost.findings if f.code == "lock-stale"]
-    assert stale.hint is not None
-    assert stale.hint.startswith(
-        "to keep the number, write another pin of its wire in place of LS1:14 (and delete the "
-        "entry that a later build saved for the wire), or delete the entry"
-    )
-    # `ferrule build` prints the hint and saves the new number, so the user has both entries.
-    ferrule.write_lock(lost)
-    assert read(lock)["numbers"]["LS4:14"] == "4"
-    assert unlock(lock, "--table", "numbers", "LS4:14") == 0
-    text = lock.read_text(encoding="utf-8")
-    lock.write_text(text.replace('"LS1:14"', '"R1:A1"'), encoding="utf-8")
     kept = ferrule.build(ferrule.record(path))
     assert kept.findings == []
     assert {str(pin): p.name for p in kept.points for pin in p.pins}["LS4:14"] == "1"
+    ferrule.write_lock(kept)
+    assert read(lock)["numbers"] == NUMBERS | {"1": ["R1:A1", "LS4:14"]}
 
 
 def test_a_hint_about_another_lock_gives_no_command(lock: Path) -> None:
     other = lock.with_name("other.lock")
-    other.write_text('[numbers]\n"LS99:14" = "99"\n', encoding="utf-8")
+    other.write_text('[numbers]\n"99" = ["LS99:14"]\n', encoding="utf-8")
     built = ferrule.build(ferrule.record(lock.with_name("panel.py")), lock=other)
     (stale,) = [f for f in built.findings if f.code == "lock-stale"]
-    assert stale.hint.endswith('delete the entry "LS99:14"')
+    assert stale.hint.endswith('delete the entry "99"')
 
 
 def test_a_tag_that_starts_with_a_dash(lock: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -510,14 +505,14 @@ def test_a_tag_that_starts_with_a_dash(lock: Path, capsys: pytest.CaptureFixture
     save(lock, PANEL.replace('f"R{n}"', 'f"-R{n}"').replace('f"LS{n}"', 'f"-LS{n}"'))
     before = lock.read_bytes()
     assert unlock(lock, "-R1:A1") == 0
-    assert "-LS1:14" not in read(lock)["numbers"]
+    assert "1" not in read(lock)["numbers"]
     lock.write_bytes(before)
     assert unlock(lock, "--", "-R1:A1") == 0
     lock.write_bytes(before)
     capsys.readouterr()
     assert unlock(lock, "-LS3:14") == 1
     commands = printed(capsys.readouterr().out)
-    assert [command[-1] for command in commands] == ["-LS3:14", "TB:A -LS3:14"]
+    assert [command[-1] for command in commands] == ["3", "TB:A -LS3:14"]
     for command in commands:
         lock.write_bytes(before)
         assert cli.main(command) == 0
@@ -527,10 +522,9 @@ def test_a_tag_that_starts_with_a_dash(lock: Path, capsys: pytest.CaptureFixture
 @pytest.mark.parametrize(
     ("entry", "row", "code"),
     [
-        ('"R9:A1" = "9"', "wire(LS1)", "lock-stale"),
-        ('"LS1:14" = "9"', 'wire(LS1("50"))', "lock-renumbered"),
-        ('"R1:A2" = "9"', "wire(LS1)", "lock-contradicts"),
-        ('"LS1:14" = "9"\n"R1:A1" = "8"', "wire(LS1)", "two-numbers"),
+        ('"9" = ["R9:A1"]', "wire(LS1)", "lock-stale"),
+        ('"9" = ["LS1:14"]', 'wire(LS1("50"))', "lock-renumbered"),
+        ('"9" = ["R1:A2"]', "wire(LS1)", "lock-contradicts"),
     ],
 )
 def test_the_command_in_a_hint_clears_its_finding(
@@ -550,5 +544,5 @@ def test_the_command_in_a_hint_clears_its_finding(
         assert code not in {f.code for f in again.findings}
         # The number is not used again, though the drawing has no higher one.
         freed = int(tomllib.loads(lock.read_text(encoding="utf-8"))["highest_used"])
-        new = [int(number) for number in ferrule.new_numbers(again).values()]
+        new = [int(number) for number in ferrule.new_numbers(again)]
         assert new and min(new) > freed

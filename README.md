@@ -28,7 +28,7 @@ Each row reads left to right, like the schematic. In the last one, 24 V goes thr
 
 ## What it does
 
-- **Numbers** the wires and keeps the numbers in `ferrule.lock`, so they don't change when you add a row.
+- **Numbers** the wires and keeps the numbers in `ferrule.lock`, so they don't change when you add or delete a row.
 - **Checks** for unconnected pins, open circuits, contacts used twice, PLC point and common limits, and loads on the wrong voltage. A check never guesses a connection: it names the line and the fix.
 - **Draws** the sheets as one PDF and as SVG pages, in ANSI or IEC symbols, with the pin numbers, wire numbers and cross-references.
 - **Lists** the wires, the terminals, the field wiring, the I/O and the parts, as CSV files.

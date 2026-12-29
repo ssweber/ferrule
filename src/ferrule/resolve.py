@@ -61,7 +61,8 @@ the wires back on their screws. The steps:
    terminal of a bank and the other names only the bank. Then the second
    one is a repeat.
 8. Names: a rail or supply name, else the first number written in the rows,
-   else the lock's number, else the next free number in source order.
+   else the lock's number, else the next free number in source order
+   (numbering.py).
 9. Terminals: a terminal for each wire on a bank that names no terminal of
    the bank. It is the lock's or a new one (terminals.py).
 10. Chains: when a device screw has more wires than it accepts, the wires
@@ -90,8 +91,8 @@ from ferrule.connect import run_connections
 from ferrule.feeders import may_share
 from ferrule.findings import Where
 from ferrule.groups import UnionFind, name_at, point_at
-from ferrule.ids import NodeId, PinId, keyable
-from ferrule.lock import Lock, counted
+from ferrule.ids import NodeId
+from ferrule.lock import Lock
 from ferrule.meetings import Meetings, meetings
 from ferrule.model import (
     Apart,
@@ -103,6 +104,7 @@ from ferrule.model import (
     ModelWire,
     RetApart,
 )
+from ferrule.numbering import lock_nodes, name_points
 from ferrule.parts import Contact, is_contact_set
 from ferrule.places import wire_places
 from ferrule.project import DeviceRec, Element, PinDecl, Point, RecordedProject
@@ -137,24 +139,6 @@ class _Group:
 
     nodes: tuple[int, ...]
     joins: tuple[Connection, ...]
-
-
-def printed_pins(col: Collected) -> dict[PinId, int]:
-    """Return each pin node of *col*, keyed by its id.
-
-    A lock key names a pin as the wire list prints it, such as "LS3:C". If a
-    block shows its pins under its host's tag, key them under that tag, such
-    as "M1:53". A key under the block's own tag then names no pin. `_anchor`
-    writes each key from this id, so the map reads a key back as the pin
-    that it was written for. Two devices with one tag have pins with one id,
-    and the first node keeps it.
-    """
-    pins: dict[PinId, int] = {}
-    for node in col.nodes:
-        if node.kind == "pin":
-            assert isinstance(node.id, PinId), node.id
-            pins.setdefault(node.id, node.index)
-    return pins
 
 
 def resolve(project: RecordedProject, collected: Collected, lock: Lock) -> Model:
@@ -194,8 +178,6 @@ class _Resolver:
         # (`_point_id`). A rail and a supply output with one name have two ids.
         named = Counter(n.id for n in self.nodes if n.kind in ("rail", "supply"))
         self.named_twice = {made for made, count in named.items() if count > 1}
-        self.printed = printed_pins(collected)
-        self.lock_nodes = {key: self.printed.get(key) for key in lock.numbers}
         # Every tie is closed here, once, before any step judges a pin or a ret=.
         self.closed = UnionFind(self.joined, [c for c in collected.connections if c.kind in _TIES])
         self.groups = _closed(collected, self.closed)
@@ -259,8 +241,7 @@ class _Resolver:
             wired=wired,
             drawn_to=drawn_to,
             unresolved=self.unresolved,
-            printed=self.printed,
-            lock_nodes=self.lock_nodes,
+            lock_nodes=lock_nodes(col),
             spared=spared,
         )
         model.joined = self.joined
@@ -274,7 +255,7 @@ class _Resolver:
         model.unfed = self.screws.unfed
         model.wire_of = wire_of
         model.lead_of, model.crowded = self.landed, self.crowded
-        _name_points(model)
+        name_points(model)
         model.spares = _spares(model, idle | self.idle_leads)
         pick(model)
         chain(model)
@@ -1402,12 +1383,6 @@ class _Resolver:
         for point, node in col.bound:
             if point.name:
                 names.setdefault(uf.find(node), []).append(point.name)
-        keys: dict[int, list[PinId]] = {}
-        rank: dict[PinId, tuple[int, int]] = {}
-        for order, (key, node) in enumerate(self.lock_nodes.items()):
-            rank[key] = (self.lock.lines.get(key, 0), order)
-            if node is not None:
-                keys.setdefault(node, []).append(key)
         points: list[ModelPoint] = []
         point_of: dict[int, int] = {}
         for index, root in enumerate(roots):
@@ -1415,12 +1390,6 @@ class _Resolver:
             for n in nodes:
                 point_of[n] = index
             point_of |= {n: index for n, bar in col.bars.items() if bar in nodes}
-            wired = root in first_wire
-            hits = [
-                (key, self.lock.numbers[key])
-                for n in (nodes if wired else ())
-                for key in keys.get(n, ())
-            ]
             points.append(
                 ModelPoint(
                     index=index,
@@ -1434,7 +1403,6 @@ class _Resolver:
                             key=lambda x: (x.where.file, x.where.line, x.order),
                         )
                     ),
-                    hits=tuple(sorted(hits, key=lambda h: rank[h[0]])),
                     first_wire=first_wire.get(root),
                     as_names=tuple(sorted(set(names.get(root, [])))),
                 )
@@ -1640,65 +1608,6 @@ def _cause(claims: list[Claim]) -> tuple[str, Where | None]:
 
 
 # ── names ───────────────────────────────────────────────────────────────
-
-
-def _name_points(model: Model) -> None:
-    """Name each point: rail, inline number, lock entry, then a derived number."""
-    nodes = model.collected.nodes
-    for point in model.points:
-        rails = [nodes[n] for n in point.rails]
-        if rails:
-            first = min(rails, key=lambda n: (n.kind != "rail", n.key))
-            point.name, point.origin, point.where = first.text, "rail", first.where
-        elif point.numbers:
-            label = point.numbers[0]
-            point.name, point.origin, point.where = label.text, "inline", label.where
-        elif point.hits:
-            key, number = point.hits[0]
-            point.name, point.origin, point.where = number, "lock", model.lock.where(key)
-            # A key that is on the point names a pin, and that pin prints as the key.
-            node = model.lock_nodes[key]
-            assert node is not None, key
-            point.anchor = model.pin_id(node)
-    # A number is never used again, and a gap is never filled. Otherwise one number could
-    # stand on the markers of two wires in the history of one panel. The lock has the highest
-    # number of the earlier builds, because a row or the lock may not have it any more.
-    used = [label.text for label in model.collected.labels]
-    used += list(model.lock.numbers.values())
-    highest = max([model.lock.highest_used, *map(counted, used)])
-    model.highest_used = highest
-    # The page prints the name of a rail and of a supply output on its wires, as it prints a number.
-    names = {node.text for node in nodes if node.kind in ("rail", "supply")}
-    for point in model.points:
-        if point.wired and point.name is None:
-            highest += 1
-            while str(highest) in names:
-                highest += 1
-            point.name, point.origin, point.where = str(highest), "derived", None
-            point.anchor = _anchor(model, point)
-            if point.anchor is not None:
-                # The lock can't hold a number with no anchor, so each build derives it again.
-                # If the lock counted it, the number would rise at each build.
-                model.highest_used = highest
-
-
-def _anchor(model: Model, point: ModelPoint) -> PinId | None:
-    """Return the pin that keys the point's number in the lock.
-
-    It is the pin end of the point's first wire. A wire between two terminals
-    has no pin end, so the first wire that has one counts. A pin whose name
-    has a colon is skipped, because the lock can't key an entry by it
-    (`ids.keyable`). When no pin is left, the point has no anchor, and the
-    lock holds no number for it.
-    """
-    for wire in model.wires if point.wired else []:
-        for node in (wire.connection.a, wire.connection.b):
-            on_point = model.point_of.get(node) == point.index
-            if on_point and model.collected.nodes[node].kind == "pin":
-                pin = model.pin_id(node)
-                if keyable(pin):
-                    return pin
-    return None
 
 
 def _spread(

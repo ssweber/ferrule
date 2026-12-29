@@ -311,9 +311,9 @@ def test_tumbler_mounting_makes_points_without_numbers(built: BuiltProject) -> N
     unwired = [printed(p.pins) for p in built.points if not p.wired]
     assert ("C1:2T1", "OL1:1L1") in unwired
     assert all(p.name is None for p in built.points if not p.wired)
-    assert [(p.name, p.origin, str(p.anchor)) for p in built.points if p.origin == "derived"] == [
-        ("27", "derived", "TS2:2")
-    ]
+    assert [
+        (p.name, p.origin, printed(p.locked)) for p in built.points if p.origin == "derived"
+    ] == [("27", "derived", ("TS2:2", "R3:A1"))]
 
 
 def test_tumbler_spares(built: BuiltProject) -> None:

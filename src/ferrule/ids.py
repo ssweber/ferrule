@@ -235,7 +235,7 @@ def tag_of(node: NodeId) -> str | None:
 
 
 def pin_key(text: str) -> PinId | None:
-    """Return the pin that the lock key *text* names, such as `PinId("LS1", "2")` for "LS1:2".
+    """Return the pin that *text* in the lock names, such as `PinId("LS1", "2")` for "LS1:2".
 
     The pin is the text after the last colon, so a tag may hold a colon.
     `str()` of the pin is *text* again. Return None when *text* has no
@@ -246,10 +246,10 @@ def pin_key(text: str) -> PinId | None:
 
 
 def keyable(pin: PinId) -> bool:
-    """Say whether a lock entry can be keyed by *pin*.
+    """Say whether the lock can name *pin*.
 
     The lock writes the pin as its text, and `pin_key` reads the text back.
     A pin name with a colon, such as A:1 on R1, is written as R1:A:1. That
-    text reads back as the pin 1 of R1:A, so no entry can be keyed by it.
+    text reads back as the pin 1 of R1:A, so no entry can name it.
     """
     return pin_key(str(pin)) == pin

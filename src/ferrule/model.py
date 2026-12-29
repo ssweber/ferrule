@@ -19,6 +19,7 @@ from ferrule.feeders import Joint, Past, Side
 from ferrule.findings import Where
 from ferrule.ids import NodeId, PinId
 from ferrule.lock import Lock
+from ferrule.numbering import Renumbered
 from ferrule.places import Ends
 from ferrule.project import DeviceRec, PinDecl, Point, RecordedProject, SpareDecl
 from ferrule.screws import UnfedScrew
@@ -181,9 +182,13 @@ class ModelPoint:
     `sources` are its rails and Source pins. Source pins that a device joins
     inside are one source, so `sources` holds only one of them. `rails` are its rail and supply
     nodes. `numbers` are the wire numbers written on it, in the order they appear in the files.
-    `hits` are the lock entries keyed by a pin on it, by line in the lock,
-    for a point with a wire. `first_wire` is the index of its first wire.
+    `first_wire` is the index of its first wire.
     `as_names` are the names that `as` gave a line on it.
+    `hits` are the numbers that the lock has for an end on it, and that no
+    other point has, for a point with a wire. The first one comes first by
+    the rules of `ferrule.numbering`. `locked` lists the ends in the entry
+    that the lock holds for the point after the build. It is empty when the
+    lock holds no number for it.
     """
 
     index: int
@@ -192,13 +197,13 @@ class ModelPoint:
     sources: tuple[int, ...]
     rails: tuple[int, ...]
     numbers: tuple[Label, ...]
-    hits: tuple[tuple[PinId, str], ...]
     first_wire: int | None
     as_names: tuple[str, ...]
     name: str | None = None
     origin: Origin | None = None
     where: Where | None = None
-    anchor: PinId | None = None
+    hits: tuple[str, ...] = ()
+    locked: tuple[PinId, ...] = ()
 
     @property
     def wired(self) -> bool:
@@ -300,10 +305,8 @@ class Model:
     one. `drawn_to` also leaves out the pins that mounting leaves spare when
     those jumpers are set aside, such as the poles of an overload whose
     single-phase jumper is their only wire.
-    `unresolved` holds pin nodes that a finding already covers. `printed`
-    maps the id of each pin to its node (`resolve.printed_pins`). `lock_nodes`
-    maps the pin of each entry of the lock's `[numbers]` to its node, or
-    None when the drawing has no such pin.
+    `unresolved` holds pin nodes that a finding already covers. `lock_nodes`
+    maps each name that the lock can list to its node (`numbering.lock_nodes`).
     `spared` maps each pin node that `.spare()` names to its declaration.
     `spares` lists the pins left unconnected on purpose. `apart` lists the
     joined pin groups that other connections put on different points.
@@ -348,6 +351,10 @@ class Model:
     `resistors` holds what `view.resistors()` decides, in the same way.
     `ways` holds the ways through loads that `checks.series` finds, in the same way.
     `highest_used` is the highest wire number so far, which the lock records.
+    `numbers` and `removed` are what those tables of the lock hold after the
+    build. `renumbered` lists the ends whose number in the lock is not the
+    number of their wire. `unmatched` lists the numbers of the entries with one
+    end that gave no point its number. `ferrule.numbering` fills all four.
     """
 
     project: RecordedProject
@@ -364,8 +371,7 @@ class Model:
     wired: set[int]
     drawn_to: set[int]
     unresolved: set[int]
-    printed: dict[PinId, int]
-    lock_nodes: dict[PinId, int | None]
+    lock_nodes: dict[PinId, int]
     spared: dict[int, SpareDecl]
     spares: list[NodeId] = field(default_factory=list)
     apart: list[Apart] = field(default_factory=list)
@@ -395,6 +401,10 @@ class Model:
     resistors: Resistors | None = None
     ways: Ways | None = None
     highest_used: int = 0
+    numbers: dict[str, tuple[PinId, ...]] = field(default_factory=dict)
+    removed: dict[str, tuple[PinId, ...]] = field(default_factory=dict)
+    renumbered: list[Renumbered] = field(default_factory=list)
+    unmatched: list[str] = field(default_factory=list)
 
     def one_source(self, a: int, b: int) -> bool:
         """Say whether *a* and *b* are Source pins that a device joins inside."""

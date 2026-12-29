@@ -120,7 +120,7 @@ You wrote one row. ferrule added the pin numbers, the wire numbers and the refer
 
 The build also writes lists for a spreadsheet. `pump.wires.csv` has every wire, from pin to pin, with its color, and `pump.bom.csv` has the parts.
 
-`ferrule.lock` holds the wire numbers. Keep it with `pump.py`, and wires keep their numbers when you add a row.
+`ferrule.lock` holds the wire numbers. Keep it with `pump.py`, and wires keep their numbers when you add or delete a row.
 
 ## Next steps
 

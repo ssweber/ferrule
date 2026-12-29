@@ -497,7 +497,15 @@ M1  Contactor
 | `conveyor.bom.csv` | the parts |
 | `ferrule.lock` | the wire numbers and terminals that the build picked |
 
-Keep the lock with the drawing file, and give each drawing a folder of its own. To change a number, edit it in the lock.
+Keep the lock with the drawing file, and give each drawing a folder of its own. It lists the pins, terminals and cores of each wire that ferrule numbered:
+
+```toml
+[numbers]
+"106" = ["CR1:14", "SV1:1"]
+"121" = ["CB2:2", "X1:1", "W1:BN", "MTR1:T1"]
+```
+
+A wire keeps its number while any of these are left, so you can replace a device or delete a row. When an edit splits a wire or joins two, a warning says which markers to change. To set a number yourself, write it with one pin of the wire, such as `"200" = ["SV1:1"]`. The next build adds the others.
 
 To let the build choose again, free the entry:
 
@@ -507,7 +515,7 @@ ferrule unlock conveyor.py CR1:A1
 
 Name it as the drawing prints it: a wire number, a pin such as `CR1:A1`, or a terminal such as `TB1:2`. The next build then chooses a number or a terminal for it.
 
-ferrule never reuses a wire number, because a wire in the panel may still have that marker. That holds for a number that you freed or edited, and for a number that a row no longer writes. The line `highest_used` in the lock holds the highest number so far, and the next new number is higher. If you typed 5000 for 50 by mistake, correct the row and delete each entry above 5000. Then change that line to the highest number that was right.
+ferrule never gives the number of a wire to another wire, because the marker may still be in the panel. That holds for a number that you freed or edited, and for a number that a row no longer writes. A wire that you delete leaves its number under `[removed]`, and it has the number again if you put it back. The line `highest_used` in the lock holds the highest number so far, and the next new number is higher. If you typed 5000 for 50 by mistake, correct the row and delete each entry above 5000. Then change that line to the highest number that was right.
 
 `ferrule.toml` sets how the pages look, and your [wire colors](#wire-colors). `style` is `"us"` or `"iec"`. `draw_spares = false` leaves the spare wires of cables off the pages of the rows. The drawing of a cable that `show=` lists keeps them. [The look of the pages](look.md) shows the borders that you can choose, which way the circuits run, and where comments print.
 

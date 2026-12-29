@@ -211,10 +211,10 @@ def test_a_comb_makes_no_wire(tmp_path: Path) -> None:
     assert wires(built) == {("P", "TB:1", "P"), ("TB:3", "R1:A1", "P"), ("N1", "R1:A2", "N1")}
 
 
-def test_a_derived_number_is_keyed_by_a_device_pin(tmp_path: Path) -> None:
+def test_the_lock_lists_each_terminal_of_a_wire(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, CHAIN, "panel.py")
     # The first wire of the point runs between two terminals.
-    assert ferrule.new_numbers(built) == {"R1:A1": "1"}
+    assert ferrule.new_numbers(built) == {"1": ("TB:1", "TB:2", "R1:A1", "LS1:14")}
 
 
 def test_an_or_of_two_points_on_terminals_is_no_meeting(tmp_path: Path) -> None:

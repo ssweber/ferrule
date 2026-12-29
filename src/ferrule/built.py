@@ -47,9 +47,10 @@ class BuiltPoint:
     `pins` lists the device pins on the point, and then its terminals, banks
     and cores, such as TB4:9, TB2:P and CBL3:BN.
     `rails` lists the ids of the rails and supplies on the point. A bond to earth
-    leaves the two points apart, so it adds no name. `anchor` is the device
-    pin that keys the point's entry in the lock, for a derived or locked
-    number. `as_names` lists the names that `with wire(...) as NAME` gave the point.
+    leaves the two points apart, so it adds no name. `locked` lists the ends
+    in the entry that the lock holds for the point after `write_lock()`. It is
+    empty when the lock holds no number for the point, such as one that a rail
+    names. `as_names` lists the names that `with wire(...) as NAME` gave the point.
 
     `supplies` lists the rails and supplies whose stated voltage reaches the
     point. The voltage reaches it through wires, terminals and the poles of
@@ -70,7 +71,7 @@ class BuiltPoint:
     pins: tuple[NodeId, ...]
     rails: tuple[RailId | SupplyId, ...]
     wired: bool
-    anchor: PinId | None = None
+    locked: tuple[PinId, ...] = ()
     as_names: tuple[str, ...] = ()
     supplies: tuple[str, ...] = ()
     volts: Voltage | None = None
@@ -1511,8 +1512,10 @@ class BuiltProject:
     one used, or that a row or the lock states. `write_lock()` records it.
 
     `lock_text` is the text of the lock that the build read, or "" when
-    there was no lock. `write_lock()` compares the file with it. It is no
-    result of the build, so `as_dict()` leaves it out.
+    there was no lock. `write_lock()` compares the file with it. `lock_after`
+    is the text that `write_lock()` writes, or None when the build can't
+    change the lock. Neither is a result of the build, so `as_dict()` leaves
+    them out.
     """
 
     project: str
@@ -1546,6 +1549,7 @@ class BuiltProject:
     panels: tuple[str, ...] = ()
     highest_used: int = 0
     lock_text: str = field(default="", repr=False, compare=False)
+    lock_after: str | None = field(default=None, repr=False, compare=False)
 
     @property
     def errors(self) -> list[Finding]:
@@ -1575,7 +1579,7 @@ class BuiltProject:
 
     def as_dict(self) -> dict[str, Any]:
         """Return the built project as JSON-ready data, with each id as its text."""
-        own = {"findings", "lock_text"}
+        own = {"findings", "lock_text", "lock_after"}
         data = {f.name: _plain(getattr(self, f.name)) for f in fields(self) if f.name not in own}
         data["findings"] = [finding_dict(f) for f in self.findings]
         return data

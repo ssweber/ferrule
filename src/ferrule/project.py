@@ -1813,8 +1813,8 @@ class RecordedProject:
                 json.dumps(fixed, ensure_ascii=False),
                 label=f"the lock and the wire list print this pin as {tag}:{name}{each}",
                 hint=f'name the pin without a colon, such as "{fixed}". The lock reads {tag}:{name} '
-                f"as the pin {last} of {tag}:{first}. So the lock holds no number and no chain for "
-                "this pin. The number of its point can change from one build to the next",
+                f"as the pin {last} of {tag}:{first}. So the lock can't list this pin. The "
+                "number of a wire between two such pins can change from one build to the next",
             )
         self._colon_pins = []
 

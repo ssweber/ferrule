@@ -1,12 +1,16 @@
 """Read and write `ferrule.lock`, the TOML file next to the drawing file.
 
 The lock holds the wire numbers and the terminals that a build picked or that
-a person set by hand. Each number is keyed by one pin on its point. The
-terminal of a wire on a bank is keyed by the bank and the other end of the
-wire:
+a person set by hand. The entry of a wire number lists every end of the wire
+that the build knows: the pins, terminals, banks and cores on its point. So
+the wire keeps its number while any of its ends are left
+(`ferrule.numbering`):
 
     [numbers]
-    "TS2:12" = "27"
+    "27" = ["TS2:12", "TB4:9", "R5:A1"]
+
+The terminal of a wire on a bank is keyed by the bank and the other end of
+the wire:
 
     [terminals]
     "TB2:P LS1:13" = "3"
@@ -18,10 +22,25 @@ that the chain runs through after it, in order:
     [chains]
     "SS1:2" = ["R1:A1", "R2:A1", "R3:A1"]
 
+`[numbers]` follows the drawing. Each build rewrites the entries whose wires
+have other ends than before. To set a number, a person writes it with one end
+of the wire, as in `"50" = ["R5:A1"]`, and the next build adds the other
+ends. An entry whose wire is gone moves to a table of its own, with the ends
+that the wire had last:
+
+    [removed]
+    "31" = ["LS4:14", "R6:A1"]
+
+When the same wire comes back, it has that number again. This helps a person
+who takes a device out of the drawing for a day. The entries stand apart from
+`[numbers]`, because a pin that comes back on another wire must not bring the
+old number there.
+
 `ferrule unlock` deletes the entry of a number, a terminal or a chain
-(`ferrule.unlock`). A wire number is never used again, because a marker with
-it may still be in the panel. So the lock also records, above the tables, the
-highest number that a build has used or that a row has written:
+(`ferrule.unlock`). A wire number is never used again on another wire, because
+a marker with it may still be in the panel. So the lock also records, above
+the tables, the highest number that a build has used or that a row has
+written:
 
     highest_used = "27"
 
@@ -36,45 +55,53 @@ delete the lock, the build derives the numbers and the terminals again, and
 nothing else changes.
 
 The build reads the file with `tomllib`. `write_lock()` writes it by hand,
-because the standard library has no TOML writer. When it adds entries to a
-lock that exists, it inserts the new lines at the end of their
-table and keeps every other line of the file as it was. It parses the result
-before writing it. If the result would not read back as the old entries plus
-the new ones, it writes nothing. When the file is not the one that the build
-read, it raises `LockChanged`.
+because the standard library has no TOML writer. An entry is one line, however
+many ends it lists, so an edit of one wire changes one line. Every line that
+the build has no reason to change stays as it was, and so does the comment of
+an entry that it rewrites. If a person wrote an entry over several lines, the
+build puts it on one line when it rewrites it. The build adds new entries at
+the end of their table. It parses the result before writing it. If the result
+would not read back as the entries that the build wants, it writes nothing.
+When the file is not the one that the build read, it raises `LockChanged`.
 """
 
 from __future__ import annotations
 
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ferrule.built import BuiltProject
-from ferrule.findings import Finding, Level, Where, finding, shown, site
+from ferrule.findings import Finding, Level, Where, count, finding, shown, site
 from ferrule.ids import PinId, keyable, pin_key
+
+if TYPE_CHECKING:
+    from ferrule.model import Model
 
 LOCK_NAME = "ferrule.lock"
 
 _HEADER = """\
-# ferrule.lock: the wire numbers that the build derived, the terminals that it
-# picked, the chains that it made, and any you set by hand. The build adds
-# entries and never changes one. To change a number, a terminal or a chain,
-# edit its entry. To let the build choose again, run `ferrule unlock`. The next
-# new number is above highest_used, so that no wire gets a number that is on an
-# old marker.
+# ferrule.lock: the wire numbers that the build derived, each with the ends of
+# its wire, the terminals that it picked, the chains that it made, and any you
+# set by hand. The build keeps the ends of each wire up to date. To set a
+# number, write it with one end of its wire, such as "50" = ["R5:A1"]. To
+# change a terminal or a chain, edit its entry. To let the build choose again,
+# run `ferrule unlock`. The next new number is above highest_used, so that no
+# wire gets a number that is on an old marker. [removed] has the numbers of the
+# wires that are not in the drawing any more.
 """
 _HIGHEST = "highest_used"
 _DIGITS = "0123456789"
 _LINE = re.compile(r"[^\r\n]*(?:\r*\n|\r)|[^\r\n]+")
 _VALUE = re.compile(r"""\s*(?:"[^"]*"|'[^']*'|[^\s#]+)""")
 _KEY = re.compile(r"""\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*=""")
+_TOKEN = re.compile(r"""\"(?:[^"\\]|\\.)*"|'[^']*'|#[^\r\n]*|[][]""")
 _TABLE = re.compile(r"\s*\[")
 _TABLE_NAME = re.compile(r"""\s*\[\[?\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))""")
-TABLES = ("numbers", "terminals", "chains")
+TABLES = ("numbers", "removed", "terminals", "chains")
 _TABLE_LINE = {
     name: re.compile(rf"""\s*\[\s*(?:"{name}"|'{name}'|{name})\s*\]\s*(?:#.*)?$""")
     for name in TABLES
@@ -82,56 +109,69 @@ _TABLE_LINE = {
 _TABLE_KEY = {name: re.compile(rf"""\s*(?:"{name}"|'{name}'|{name})\s*[.=]""") for name in TABLES}
 _AT_LINE = re.compile(r"\s*\(at line (\d+)(?:, column (\d+))?\)")
 
+Entry = str | tuple[PinId, ...]
+"""The value of a lock entry: a terminal, the ends of a wire, or the screws of a chain."""
+
 
 @dataclass
 class Lock:
     """What a lock file holds, with the line of each entry for findings.
 
-    The reader turns each key and screw of `[numbers]` and `[chains]` into
-    the `PinId` that it names (`ids.pin_key`). No code after the reader
-    parses their text.
+    The reader turns each end and screw of `[numbers]`, `[removed]` and
+    `[chains]` into a `PinId` (`ids.pin_key`). No code after the reader parses
+    their text. An end can also be a terminal, a bank or a core, but only the
+    drawing can tell (`numbering.lock_nodes`).
 
-    `numbers` maps a pin to the wire number of its point. `terminals` maps
-    the text of a `[terminals]` key to the terminal, as the strip marks it.
+    `numbers` maps each wire number to the ends of its wire. `removed` does
+    the same for the wires that an earlier build no longer found. `terminals`
+    maps the text of a `[terminals]` key to the terminal, as the strip marks it.
     Its key stays text, because only the drawing can tell where the strip's
     tag ends and what kind of end each name is. `terminals.pick` reads the
     key against the drawing.
     `chains` maps the screw of a chain to the screws that the chain passes, in order.
     `highest_used` is the highest number that a build has used or that a row has
     written, or 0.
-    `lines` holds the line of each number and terminal, and `chain_lines` the
-    line of each chain. `tables` holds the line of each table.
+    `lines` holds the line of each entry, by its table and the text of its key.
+    `tables` holds the line of each table.
     `ok` is False when the file exists and the build could not read all of
-    it. Then the build adds no entry to it.
+    it. Then the build changes nothing in it.
     `text` is the file's text, or "" when there is no file. Each byte that
     is not UTF-8 is escaped in it, such as `\\xe9`.
     """
 
     path: Path | None
     text: str = ""
-    numbers: dict[PinId, str] = field(default_factory=dict)
+    numbers: dict[str, tuple[PinId, ...]] = field(default_factory=dict)
+    removed: dict[str, tuple[PinId, ...]] = field(default_factory=dict)
     terminals: dict[str, str] = field(default_factory=dict)
     chains: dict[PinId, tuple[PinId, ...]] = field(default_factory=dict)
     highest_used: int = 0
-    lines: dict[PinId | str, int] = field(default_factory=dict)
-    chain_lines: dict[PinId, int] = field(default_factory=dict)
+    lines: dict[str, dict[str, int]] = field(default_factory=dict)
     tables: dict[str, int] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
     ok: bool = True
 
-    def where(self, key: PinId | str) -> Where:
-        """Return the file and line of the number for the pin *key*, or of the terminal for the text *key*."""
-        table = "numbers" if isinstance(key, PinId) else "terminals"
-        return Where(_file(self), self.line(key, table))
+    def where(self, table: str, key: PinId | str) -> Where:
+        """Return the file and the line of the entry *key* of *table*."""
+        return Where(_file(self), self.line(table, key))
 
-    def chain_where(self, key: PinId) -> Where:
-        """Return the file and line of the chain for *key*."""
-        return Where(_file(self), self.line(key, "chains"))
+    def line(self, table: str, key: PinId | str) -> int:
+        """Return the line of the entry *key*, or of its *table* when the entry has no line."""
+        return self.lines.get(table, {}).get(str(key), self.tables.get(table, 0))
 
-    def line(self, key: PinId | str, table: str) -> int:
-        """Return the line of the entry for *key*, or of its *table* when the entry has no line."""
-        lines: Mapping[Any, int] = self.chain_lines if table == "chains" else self.lines
-        return lines.get(key, self.tables.get(table, 0))
+
+@dataclass(frozen=True)
+class _Layout:
+    """Where the parts of a lock are, counted in lines from 0.
+
+    `entries` holds the first line of each entry and the line after its last
+    one, by its table and its key. `top` holds the line of each top-level key,
+    and `tables` the line of each table.
+    """
+
+    entries: dict[str, dict[str, tuple[int, int]]]
+    top: dict[str, int]
+    tables: dict[str, int]
 
 
 def counted(number: str) -> int:
@@ -207,48 +247,11 @@ def read_lock(path: str | Path | None) -> Lock:
             )
         )
         return lock
-    lines, top, lock.tables = _entry_lines(text)
-
-    def not_a(table: str, key: str, label: str, hint: str) -> None:
-        line = lines[table].get(key, lock.tables.get(table, 0))
-        _report(lock, "lock-value", line, label, hint, token=key)
-
-    for key, value in _table(lock, data, "numbers", _NUMBERS_FIX).items():
-        pin = pin_key(key)
-        if pin is None:
-            hint = 'key each number by a pin on its point, such as "LS1:14" = "1"'
-            not_a("numbers", key, "not a pin", hint)
-        elif isinstance(value, bool) or not isinstance(value, str | int) or str(value) == "":
-            label = f"{value!r} is not a wire number"
-            hint = f'write the number as text, such as "{key}" = "27"'
-            not_a("numbers", key, label, hint)
-        else:
-            lock.numbers[pin] = str(value)
-            _keep_line(lock.lines, pin, lines["numbers"], key)
-    for key, value in _table(lock, data, "terminals", _TERMINALS_FIX).items():
-        if " " not in key:
-            hint = 'key each terminal by its bank and a wire end, such as "TB2:P LS1:13" = "1"'
-            not_a("terminals", key, "no wire end", hint)
-        elif isinstance(value, bool) or not isinstance(value, str | int) or not str(value).strip():
-            label = f"{value!r} is not a terminal number"
-            hint = f'write the number as text, such as "{key}" = "3"'
-            not_a("terminals", key, label, hint)
-        else:
-            lock.terminals[key] = str(value)
-            _keep_line(lock.lines, key, lines["terminals"], key)
-    for key, value in _table(lock, data, "chains", _CHAINS_FIX).items():
-        pin, screws = pin_key(key), _screws(value)
-        if pin is None:
-            hint = 'key each chain by the screw that it starts from, such as "SS1:2" = ["R1:A1", "R2:A1"]'
-            not_a("chains", key, "not a pin", hint)
-        elif screws is None:
-            hint = f'write the screws of the chain as a list, such as "{key}" = ["R1:A1", "R2:A1"]'
-            not_a("chains", key, f"{value!r} is not a list of screws", hint)
-        elif twice := next((s for s in screws if screws.count(s) > 1), None):
-            not_a("chains", key, f"lists {twice} twice", "name each screw once")
-        else:
-            lock.chains[pin] = screws
-            _keep_line(lock.chain_lines, pin, lines["chains"], key)
+    layout = _layout(text.splitlines())
+    lock.lines = {t: {k: at + 1 for k, (at, _) in e.items()} for t, e in layout.entries.items()}
+    lock.tables = {name: at + 1 for name, at in layout.tables.items()}
+    top = {key: at + 1 for key, at in layout.top.items()}
+    _read_tables(lock, data)
     if _HIGHEST in data:
         value = data.pop(_HIGHEST)
         plain = isinstance(value, str | int) and not isinstance(value, bool)
@@ -273,17 +276,77 @@ def read_lock(path: str | Path | None) -> Lock:
     return lock
 
 
-_NUMBERS_FIX = 'write the wire numbers as a table: [numbers], then "LS1:14" = "1"'
+def _read_tables(lock: Lock, data: dict[str, Any]) -> None:
+    """Read each table of *data* into *lock*, and report the entries that ferrule can't read."""
+
+    def not_a(table: str, key: str, label: str, hint: str) -> None:
+        _report(lock, "lock-value", lock.line(table, key), label, hint, token=key)
+
+    turned: list[tuple[str, str, str]] = []
+    for table, wires in (("numbers", lock.numbers), ("removed", lock.removed)):
+        for key, value in _table(lock, data, table, _NUMBERS_FIX.format(table)).items():
+            ends = _pins(value)
+            if not isinstance(value, list) and pin_key(key) is not None:
+                sound = isinstance(value, str | int) and not isinstance(value, bool) and value != ""
+                turned.append((table, key, str(value) if sound else "27"))
+            elif not key.strip():
+                hint = 'write the number of the wire first, such as "27" = ["LS1:14"]'
+                not_a(table, key, "no wire number", hint)
+            elif ends is None:
+                sound = isinstance(value, str) and pin_key(value) is not None
+                example = value if sound else "LS1:14"
+                hint = f'write the ends of the wire as a list, such as "{key}" = ["{example}"]'
+                not_a(table, key, f"{value!r} is not a list of pins", hint)
+            elif twice := next((e for e in ends if ends.count(e) > 1), None):
+                not_a(table, key, f"lists {twice} twice", "name each end once")
+            else:
+                wires[key] = ends
+    if turned:
+        table, key, number = turned[0]
+        more = f", like {count(len(turned) - 1, 'other')}" if len(turned) > 1 else ""
+        not_a(
+            table,
+            key,
+            f"this entry has the pin before the number{more}",
+            f'turn each such entry round and keep its number: "{number}" = ["{key}"]. The next '
+            "build adds the other ends of each wire. Or delete the lock, and every wire gets a "
+            "new number",
+        )
+    for key, value in _table(lock, data, "terminals", _TERMINALS_FIX).items():
+        if " " not in key:
+            hint = 'key each terminal by its bank and a wire end, such as "TB2:P LS1:13" = "1"'
+            not_a("terminals", key, "no wire end", hint)
+        elif isinstance(value, bool) or not isinstance(value, str | int) or not str(value).strip():
+            label = f"{value!r} is not a terminal number"
+            hint = f'write the number as text, such as "{key}" = "3"'
+            not_a("terminals", key, label, hint)
+        else:
+            lock.terminals[key] = str(value)
+    for key, value in _table(lock, data, "chains", _CHAINS_FIX).items():
+        pin, screws = pin_key(key), _pins(value)
+        if pin is None:
+            hint = 'key each chain by the screw that it starts from, such as "SS1:2" = ["R1:A1", "R2:A1"]'
+            not_a("chains", key, "not a pin", hint)
+        elif screws is None:
+            hint = f'write the screws of the chain as a list, such as "{key}" = ["R1:A1", "R2:A1"]'
+            not_a("chains", key, f"{value!r} is not a list of screws", hint)
+        elif twice := next((s for s in screws if screws.count(s) > 1), None):
+            not_a("chains", key, f"lists {twice} twice", "name each screw once")
+        else:
+            lock.chains[pin] = screws
+
+
+_NUMBERS_FIX = 'write the wire numbers as a table: [{}], then "1" = ["LS1:14"]'
 _TERMINALS_FIX = 'write the terminals as a table: [terminals], then "TB2:P LS1:13" = "1"'
 _CHAINS_FIX = 'write the chains as a table: [chains], then "SS1:2" = ["R1:A1", "R2:A1"]'
 
 
-def _screws(value: object) -> tuple[PinId, ...] | None:
-    """Return the screws that a chain entry lists, or None when the entry is not a list of pins."""
+def _pins(value: object) -> tuple[PinId, ...] | None:
+    """Return the pins that an entry lists, or None when its value is not a list of pins."""
     if not isinstance(value, list) or not value:
         return None
-    screws = tuple(pin for s in value if isinstance(s, str) and (pin := pin_key(s)) is not None)
-    return screws if len(screws) == len(value) else None
+    pins = tuple(pin for s in value if isinstance(s, str) and (pin := pin_key(s)) is not None)
+    return pins if len(pins) == len(value) else None
 
 
 def _table(lock: Lock, data: dict[str, Any], name: str, fix: str) -> dict[str, Any]:
@@ -295,52 +358,26 @@ def _table(lock: Lock, data: dict[str, Any], name: str, fix: str) -> dict[str, A
     return {}
 
 
-def _keep_line(lines: dict[Any, int], key: PinId | str, read: dict[str, int], text: str) -> None:
-    """Store the line of the entry *text*, from the lines *read* of its table, under its *key*."""
-    if text in read:
-        lines[key] = read[text]
+def new_numbers(built: BuiltProject) -> dict[str, tuple[str, ...]]:
+    """Return the numbers that *built* derived, each with the ends that the lock lists for it.
 
-
-Key = PinId | str
-"""The key of a lock entry: the pin of a number or a chain, or the text of a terminal's key."""
-
-Entry = str | tuple[PinId, ...]
-"""The value of a lock entry: a number, a terminal, or the screws of a chain."""
-
-
-def render_lock(new: dict[str, dict[Key, Entry]], highest: int = 0) -> str:
-    """Return the text of a new lock file with the entries of each table in *new*.
-
-    *highest* is its `highest_used`. A lock with no number has none.
-    """
-    text = _insert(_HEADER + "\n[numbers]\n", new)
-    return "".join(_raised(_LINE.findall(text), highest)) if highest else text
-
-
-def _numbers(built: BuiltProject) -> dict[PinId, str]:
-    """Return the numbers that *built* derived, keyed by each point's anchor pin."""
-    return {p.anchor: p.name for p in built.points if p.origin == "derived" and p.anchor and p.name}
-
-
-def _chains(built: BuiltProject) -> dict[PinId, tuple[PinId, ...]]:
-    """Return the chains that *built* made and its lock did not have, keyed by each chain's screw.
-
-    A chain that names a pin whose name has a colon is left out, because the
-    lock can't key an entry by that pin (`ids.keyable`).
+    A number whose point has no end that the lock can list is left out.
     """
     return {
-        c.screw: c.path
-        for c in built.chains
-        if c.origin == "derived" and all(map(keyable, (c.screw, *c.path)))
+        p.name: tuple(map(str, p.locked))
+        for p in built.points
+        if p.origin == "derived" and p.locked and p.name
     }
 
 
-def new_numbers(built: BuiltProject) -> dict[str, str]:
-    """Return the numbers that *built* derived, keyed by the text of each point's anchor pin.
-
-    These are the entries that `write_lock()` adds to the lock, as it writes them.
-    """
-    return {str(pin): number for pin, number in _numbers(built).items()}
+def removed_numbers(built: BuiltProject) -> list[str]:
+    """Return the numbers that `write_lock()` moves to `[removed]`, because their wires are gone."""
+    if built.lock_after is None:
+        return []
+    before, after = (
+        tomllib.loads(text).get("removed", {}) for text in (built.lock_text, built.lock_after)
+    )
+    return [number for number in after if number not in before]
 
 
 def new_terminals(built: BuiltProject) -> dict[str, str]:
@@ -355,9 +392,48 @@ def new_chains(built: BuiltProject) -> dict[str, tuple[str, ...]]:
     """Return the chains that *built* made and its lock did not have, as the lock writes them.
 
     The key is the text of each chain's screw, and the value lists the text of
-    each screw of the chain.
+    each screw of the chain. A chain that names a pin whose name has a colon
+    is left out, because the lock can't list that pin (`ids.keyable`).
     """
-    return {str(hub): tuple(map(str, path)) for hub, path in _chains(built).items()}
+    return {
+        str(c.screw): tuple(map(str, c.path))
+        for c in built.chains
+        if c.origin == "derived" and all(map(keyable, (c.screw, *c.path)))
+    }
+
+
+def contents(model: Model) -> dict[str, dict[str, Entry]]:
+    """Return the entries of each table that the lock holds after the build of *model*."""
+    lock = model.lock
+    chains = {
+        model.pin_id(c.hub): tuple(model.pin_id(n) for n in c.path)
+        for c in model.chains
+        if not c.locked and all(keyable(model.pin_id(n)) for n in (c.hub, *c.path))
+    }
+    return {
+        "numbers": {**model.numbers},
+        "removed": {**model.removed},
+        "terminals": {
+            **lock.terminals,
+            **{t.key: str(t.number) for t in model.picks.all if t.origin == "derived"},
+        },
+        # An entry that the build can't follow stays, and a finding reports it.
+        "chains": {str(hub): path for hub, path in {**chains, **lock.chains}.items()},
+    }
+
+
+def text_after(model: Model) -> str | None:
+    """Return the text of the lock after the build of *model*, or None if the build can't change it.
+
+    That is so when the build could not read the lock, when an entry is for a
+    key that several wires share, and when `updated()` finds no safe change.
+    """
+    lock = model.lock
+    if not lock.ok or any(
+        t.origin == "unkeyed" and t.key in lock.terminals for t in model.picks.all
+    ):
+        return None
+    return updated(lock.text, contents(model), model.highest_used)
 
 
 class LockChanged(Exception):
@@ -371,20 +447,11 @@ def reread(built: BuiltProject, path: Path) -> Lock:
     """Read the lock at *path* again before the build writes a file.
 
     Raise `LockChanged` when it is not the lock that *built* read. An
-    earlier `write_lock()` with the same *built* may have added its entries.
+    earlier `write_lock()` with the same *built* may have changed it.
     """
+    # A missing file reads as an empty lock.
     lock = read_lock(path)
-    ours: dict[str, dict[Key, Entry]] = {
-        "numbers": {**_numbers(built)},
-        "terminals": {**new_terminals(built)},
-        "chains": {**_chains(built)},
-    }
-    # The earlier call added its entries to the old text, or wrote a new file.
-    if lock.text not in (
-        built.lock_text,
-        add_entries(built.lock_text, ours, built.highest_used),
-        render_lock(ours, built.highest_used),
-    ):
+    if lock.text not in (built.lock_text, built.lock_after):
         raise LockChanged(
             f"{path} is not the lock that the build read, or it changed since; "
             "build again with this lock"
@@ -393,16 +460,17 @@ def reread(built: BuiltProject, path: Path) -> Lock:
 
 
 def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
-    """Add the new numbers, terminals and chains of *built* to its lock file.
+    """Make the lock file fit *built*, and return True if the file changed.
 
-    Also raise `highest_used` in the file to that of *built*. Return True if
-    the file changed.
+    It adds the new numbers, terminals and chains, brings the ends of each
+    wire up to date, and moves the numbers of removed wires to `[removed]`.
+    It also raises `highest_used` in the file to that of *built*.
 
     *path* defaults to `ferrule.lock` next to the drawing file. Pass the lock
     that the build read, if it read another one. A missing lock is created.
     The file is left alone when it can't be read, when the build has nothing
-    to add, when it has an entry for a key that several wires share, and
-    when the entries can't be added without changing the file's meaning.
+    to change, when it has an entry for a key that several wires share, and
+    when the entries can't be written without changing the rest of the file.
 
     Raise `LockChanged` when a person or another build changed the file after
     *built* read it. The build chose its new numbers and terminals from the
@@ -412,56 +480,88 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     if path is None and built.file is None:
         return False
     target = Path(path) if path is not None else lock_path(built.file or "")
-    # A missing file reads as an empty lock.
     lock = reread(built, target)
-    if any(t.origin == "unkeyed" and t.key in lock.terminals for t in built.terminals):
+    if built.lock_after is None or built.lock_after == lock.text:
         return False
-    new: dict[str, dict[Key, Entry]] = {
-        "numbers": {k: v for k, v in _numbers(built).items() if k not in lock.numbers},
-        "terminals": {k: v for k, v in new_terminals(built).items() if k not in lock.terminals},
-        "chains": {k: v for k, v in _chains(built).items() if k not in lock.chains},
-    }
-    if not target.exists():
-        target.write_text(render_lock(new, built.highest_used), encoding="utf-8", newline="\n")
-        return True
-    if not lock.ok or not (any(new.values()) or built.highest_used > lock.highest_used):
-        return False
-    text = add_entries(lock.text, new, built.highest_used)
-    if text is None:
-        return False
-    target.write_text(text, encoding="utf-8", newline="\n")
+    target.write_text(built.lock_after, encoding="utf-8", newline="\n")
     return True
 
 
-def add_entries(text: str, new: dict[str, dict[Key, Entry]], highest: int = 0) -> str | None:
-    """Return the lock *text* with the *new* entries of each table, or None if that is not safe.
+def differing(text: str, table: str, entries: Mapping[str, Entry]) -> list[str]:
+    """Return the keys of *table* in the lock *text* that *entries* adds, changes or leaves out."""
+    return _changed(tomllib.loads(text).get(table, {}), entries)
 
-    `highest_used` in the result is at least *highest*. The result must read
-    back as the old entries plus the new ones. That fails
-    when the file writes a table as an inline or dotted table, or already
-    has one of the new keys.
+
+def _changed(had: Mapping[str, Any], entries: Mapping[str, Entry]) -> list[str]:
+    """Return the keys whose value differs between a table as TOML *had* it and *entries*."""
+    both = {k for k in had.keys() & entries.keys() if _plain(had[k]) == _plain(entries[k])}
+    return [k for k in {**had, **entries} if k not in both]
+
+
+def _plain(value: object) -> str | list[str]:
+    """Return the value of an entry as TOML has it. A number that a person wrote bare is text."""
+    return [str(each) for each in value] if isinstance(value, list | tuple) else str(value)
+
+
+def updated(text: str, tables: Mapping[str, Mapping[str, Entry]], highest: int = 0) -> str | None:
+    """Return the lock *text* with each table of *tables* as given, or None if that is not safe.
+
+    *tables* maps the name of a table to all its entries. A table that it does not
+    name stays as it is. `highest_used` in the result is at least *highest*. An empty *text*
+    is a new lock, which gets a comment at its top.
+
+    The result must read back as the entries that it should have. That fails
+    when the file writes a table as an inline or dotted table.
     """
+    text = text if text.strip() else f"{_HEADER}\n[numbers]\n"
     try:
         old = tomllib.loads(text)
-        expected = dict(old)
-        result = _insert(text, new)
-        if highest > counted(str(old.get(_HIGHEST, ""))):
-            result = "".join(_raised(_LINE.findall(result), highest))
-            expected[_HIGHEST] = str(highest)
-        after = tomllib.loads(result)
     except tomllib.TOMLDecodeError:
         return None
-    for name, added in new.items():
-        table = old.get(name, {})
-        if added:
-            # tomllib reads each key as text, and a TOML array as a list of text.
-            read = {
-                str(k): list(map(str, v)) if isinstance(v, tuple) else v for k, v in added.items()
-            }
-            if not isinstance(table, dict) or set(table) & set(read):
+    expected = dict(old)
+    lines = text.splitlines()
+    layout = _layout(lines)
+    edits: list[tuple[int, int, list[str]]] = []
+    added: dict[str, dict[str, Entry]] = {}
+    comments: dict[str, str] = {}
+    for name, entries in tables.items():
+        had = old.get(name, {})
+        if not isinstance(had, dict):
+            return None
+        changed = _changed(had, entries)
+        if not changed:
+            continue
+        expected[name] = {k: _plain(v) if k in changed else had[k] for k, v in entries.items()}
+        added[name] = {k: v for k, v in entries.items() if k not in had}
+        for key in changed:
+            if key not in had:
+                continue
+            if key not in layout.entries[name]:
                 return None
-            expected[name] = {**table, **read}
-    return result if after == expected else None
+            start, end = layout.entries[name][key]
+            comment = _comment(lines[start:end])
+            if key in entries:
+                found = _KEY.match(lines[start])
+                assert found is not None, key
+                line = f"{lines[start][: found.end()]} {_value(entries[key])}{comment}"
+                edits.append((start, end, [line]))
+            else:
+                edits.append((start, end, []))
+                # The number of a removed wire takes its comment to the other table.
+                comments[key] = comment
+    raised = highest > counted(str(old.get(_HIGHEST, "")))
+    if raised:
+        expected[_HIGHEST] = str(highest)
+    if edits or any(added.values()):
+        for start, end, new in sorted(edits, reverse=True):
+            lines[start:end] = new
+        text = _insert(lines, added, comments)
+    if raised:
+        text = "".join(_raised(_LINE.findall(text), highest))
+    try:
+        return text if tomllib.loads(text) == expected else None
+    except tomllib.TOMLDecodeError:
+        return None
 
 
 def without_entry(text: str, table: str, key: str) -> str | None:
@@ -475,44 +575,21 @@ def without_entry(text: str, table: str, key: str) -> str | None:
     """
     mark, text = ("\ufeff", text[1:]) if text.startswith("\ufeff") else ("", text)
     expected = _loads(text)
-    value = expected[table].pop(key)
+    del expected[table][key]
     lines = _LINE.findall(text)
-    cut = _cut(lines, key, expected)
-    if cut is None:
+    place = _layout(lines).entries[table].get(key)
+    if place is None:
         return None
-    if table == "numbers":
-        freed = counted(str(value))
-        if freed > counted(str(expected.get(_HIGHEST, ""))):
-            cut = _raised(cut, freed)
-            expected[_HIGHEST] = str(freed)
-    result = "".join(cut)
+    del lines[slice(*place)]
+    freed = counted(key) if table == "numbers" else 0
+    if freed > counted(str(expected.get(_HIGHEST, ""))):
+        lines = _raised(lines, freed)
+        expected[_HIGHEST] = str(freed)
+    result = "".join(lines)
     try:
         return mark + result if _loads(result) == expected else None
     except tomllib.TOMLDecodeError:
         return None
-
-
-def _cut(lines: list[str], key: str, expected: dict[str, Any]) -> list[str] | None:
-    """Return *lines* without the entry *key* whose removal makes them read as *expected*, or None.
-
-    Several tables can have the key, and the value of a chain can run over
-    several lines. So this tries each line that starts with the key, and
-    removes the lines whose removal leaves exactly *expected*.
-    """
-    for start, line in enumerate(lines):
-        found = _KEY.match(line)
-        if found is None or _key_text(found) != key:
-            continue
-        for end in range(start + 1, len(lines) + 1):
-            left = lines[:start] + lines[end:]
-            try:
-                after = _loads("".join(left))
-            except tomllib.TOMLDecodeError:
-                continue  # The rest of the entry's value is still there.
-            if after == expected:
-                return left
-            break  # This line is the entry of another table.
-    return None
 
 
 def _raised(lines: list[str], number: int) -> list[str]:
@@ -536,19 +613,22 @@ def _loads(text: str) -> dict[str, Any]:
     return tomllib.loads(text.replace("\r\n", "\n").replace("\r", "\n"))
 
 
-def _insert(text: str, new: dict[str, dict[Key, Entry]]) -> str:
-    """Return *text* with the *new* entries of each table added at the end of that table."""
-    lines = text.splitlines()
-    for name, entries in new.items():
+def _insert(
+    lines: list[str], added: Mapping[str, Mapping[str, Entry]], comments: Mapping[str, str]
+) -> str:
+    """Return the text of *lines* with the entries of each table in *added* at the end of that table.
+
+    *comments* holds the comment behind an entry, by its key.
+    """
+    for name, entries in added.items():
         if not entries:
             continue
-        added = [lock_entry(key, value) for key, value in entries.items()]
-        header = _TABLE_LINE[name]
-        start = next((i for i, line in enumerate(lines) if header.match(line)), None)
+        new = [lock_entry(key, value) + comments.get(key, "") for key, value in entries.items()]
+        start = _layout(lines).tables.get(name)
         if start is None:
             while lines and not lines[-1].strip():
                 lines.pop()
-            lines += ["", f"[{name}]", *added]
+            lines += ["", f"[{name}]", *new]
             continue
         end = next(
             (i for i in range(start + 1, len(lines)) if _TABLE.match(lines[i])),
@@ -558,48 +638,62 @@ def _insert(text: str, new: dict[str, dict[Key, Entry]]) -> str:
         at = end
         while at > start + 1 and not lines[at - 1].strip():
             at -= 1
-        lines[at:at] = added
+        lines[at:at] = new
     return "\n".join(lines) + "\n"
 
 
-def _entry_lines(
-    text: str,
-) -> tuple[dict[str, dict[str, int]], dict[str, int], dict[str, int]]:
-    """Return the line of each key of the lock's tables, of each top-level key, and of each table.
+def _layout(lines: Sequence[str]) -> _Layout:
+    """Return where each entry, each top-level key and each table of a lock is.
 
-    The first map holds the lines of each table's keys by the table's name.
-    A number and a chain are each keyed by a pin, so each table needs a map
-    of its own.
+    *lines* may have their line ends. An entry can run over several lines.
     """
-    keys: dict[str, dict[str, int]] = {name: {} for name in TABLES}
+    entries: dict[str, dict[str, tuple[int, int]]] = {name: {} for name in TABLES}
     top: dict[str, int] = {}
     tables: dict[str, int] = {}
     table = ""
-    for n, line in enumerate(text.splitlines(), 1):
+    at = 0
+    while at < len(lines):
+        line, start = lines[at], at
+        at += 1
         name = next((t for t in TABLES if _TABLE_LINE[t].match(line)), None)
         if name is not None:
             table = name
-            tables[name] = n
+            tables[name] = start
             continue
         if _TABLE.match(line):
             table = line.strip()
             # A table's first key is a top-level key of the file.
             named = _TABLE_NAME.match(line)
             if named:
-                top.setdefault(_key_text(named), n)
+                top.setdefault(_key_text(named), start)
             continue
         dotted = next((t for t in TABLES if _TABLE_KEY[t].match(line)), None)
         if table == "" and dotted is not None:
-            tables.setdefault(dotted, n)
+            tables.setdefault(dotted, start)
         found = _KEY.match(line)
         if not found:
             continue
-        key = _key_text(found)
-        if table in keys:
-            keys[table].setdefault(key, n)
+        depth = _depth(line)
+        while depth > 0 and at < len(lines):
+            depth += _depth(lines[at])
+            at += 1
+        if table in entries:
+            entries[table].setdefault(_key_text(found), (start, at))
         elif table == "":
-            top.setdefault(key, n)
-    return keys, top, tables
+            top.setdefault(_key_text(found), start)
+    return _Layout(entries, top, tables)
+
+
+def _depth(line: str) -> int:
+    """Return how many arrays *line* opens, less the ones that it closes."""
+    tokens = _TOKEN.findall(line)
+    return tokens.count("[") - tokens.count("]")
+
+
+def _comment(lines: Sequence[str]) -> str:
+    """Return the comments in the *lines* of an entry, as one that stands behind its new line."""
+    found = [t.rstrip() for line in lines for t in _TOKEN.findall(line) if t.startswith("#")]
+    return "".join(f"  {each}" for each in found)
 
 
 def _key_text(found: re.Match[str]) -> str:
@@ -609,14 +703,19 @@ def _key_text(found: re.Match[str]) -> str:
     return found[2] or found[3]
 
 
-def lock_entry(key: Key, value: str | tuple[PinId | str, ...]) -> str:
+def lock_entry(key: PinId | str, value: str | Sequence[PinId | str]) -> str:
     """Return the line of the entry *key* in a lock file. A tuple is written as an array.
 
     A pin is written as its text, with `str()`.
     """
-    if isinstance(value, tuple):
-        return f"{_quote(str(key))} = [{', '.join(_quote(str(each)) for each in value)}]"
-    return f"{_quote(str(key))} = {_quote(value)}"
+    return f"{_quote(str(key))} = {_value(value)}"
+
+
+def _value(value: str | Sequence[PinId | str]) -> str:
+    """Return the value of an entry as the lock writes it."""
+    if isinstance(value, str):
+        return _quote(value)
+    return f"[{', '.join(_quote(str(each)) for each in value)}]"
 
 
 def _quote(text: str) -> str:

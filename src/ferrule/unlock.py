@@ -7,7 +7,7 @@ POINT is a name that the drawing prints, and it can mean these entries:
 
 - A wire number means each `[numbers]` entry with that number.
 - The name of a point, a rail, a pin, a separate terminal, a bank or a cable
-  core means each `[numbers]` entry that is keyed by a pin on its point.
+  core means the `[numbers]` entry of its point.
 - A pin also means each terminal that the build picked for a wire to that
   pin, and the chain that starts at that pin. A separate terminal, a bank and
   a core mean the picked terminals of their wires too. A rail does not.
@@ -20,7 +20,8 @@ entry holds another number.
 
 POINT can also be the whole key of an entry, such as "TB1:P LS1:13". With
 `--table`, POINT is the key of an entry in that table and nothing else, so it
-always means one entry.
+always means one entry. No name means an entry of `[removed]`. A person
+who doesn't want its number back deletes the line.
 
 If POINT means several entries or none, the lock stays as it was. The answer
 then lists the entries, or the nearest names.
@@ -37,7 +38,7 @@ from difflib import get_close_matches
 
 from ferrule.connect import collect
 from ferrule.findings import Where, count, location, shown
-from ferrule.ids import pin_key
+from ferrule.ids import PinId
 from ferrule.lock import Lock, counted, unlock_command, without_entry
 from ferrule.model import Model, ModelPoint
 from ferrule.project import RecordedProject
@@ -127,14 +128,10 @@ def unlock(
 
 def _entries(lock: Lock, model: Model | None) -> list[Entry]:
     """Return each entry of *lock* that a build derives."""
+    # The ends of an entry name it only when the drawing runs, because an end can have moved.
     found = [
-        Entry(
-            "numbers",
-            str(pin),
-            f"the number {number} at {pin}",
-            (number,) if model is None else (number, str(pin)),
-        )
-        for pin, number in lock.numbers.items()
+        Entry("numbers", number, f"the number {number} at {ends[0]}", (number,))
+        for number, ends in lock.numbers.items()
     ]
     strips = [] if model is None else model.project.strips
     banks = {f"{s._rec.tag}:{bank.name}": s._rec.tag for s in strips for bank in s._banks}
@@ -164,19 +161,19 @@ def _meanings(entries: list[Entry], model: Model | None) -> dict[str, list[Entry
     found: dict[str, list[Entry]] = {}
     for e in entries:
         names = set(e.names)
-        if model is not None and e.table == "numbers" and (point := _point(e, model)) is not None:
-            names |= _names(point, model)
+        if model is not None and e.table == "numbers":
+            point = _point(e, model)
+            names |= (
+                {*map(str, model.lock.numbers[e.key])} if point is None else _names(point, model)
+            )
         for name in names:
             found.setdefault(name, []).append(e)
     return found
 
 
 def _point(entry: Entry, model: Model) -> ModelPoint | None:
-    """Return the point that the number *entry* is keyed on, or None when the drawing has none."""
-    pin = pin_key(entry.key)
-    node = None if pin is None else model.lock_nodes.get(pin)
-    index = None if node is None else model.point_of.get(node)
-    return None if index is None else model.points[index]
+    """Return the point whose wire the number *entry* is for, or None when the drawing has none."""
+    return next((p for p in model.points if entry.key in p.hits), None)
 
 
 def _names(point: ModelPoint, model: Model) -> set[str]:
@@ -200,17 +197,25 @@ def _then(entry: Entry, model: Model, lock: Lock) -> str:
             return "The next build chains the wires by the rows."
         return "The drawing has no chain there."
     point = _point(entry, model)
-    if point is None or not point.wired:
-        return f"The drawing has no wire at {entry.key}."
+    if point is None:
+        return f"The drawing has no wire at {_or(lock.numbers[entry.key])}."
     if point.origin in ("rail", "inline"):
         return _drawn_name(point)
-    others = [(pin, number) for pin, number in point.hits if str(pin) != entry.key]
+    others = [number for number in point.hits if number != entry.key]
     if others:
-        pin, number = others[0]
-        return f"The lock also has the number {number} at {pin}, on the same point. The next build uses that."
-    freed = next(number for pin, number in lock.numbers.items() if str(pin) == entry.key)
-    again = f" It never uses {freed} again." if counted(freed) else ""
-    return f"The next build gives the point a new number.{again}"
+        end = lock.numbers[others[0]][0]
+        return (
+            f"The lock also has the number {others[0]} at {end}, on the same point. The next "
+            "build uses that."
+        )
+    again = f" It never uses {entry.key} again." if counted(entry.key) else ""
+    return f"The next build gives the point another number.{again}"
+
+
+def _or(ends: tuple[PinId, ...]) -> str:
+    """Return *ends* as a list in a sentence: "A", "A or B", "A, B or C"."""
+    *most, last = map(str, ends)
+    return f"{', '.join(most)} or {last}" if most else last
 
 
 def _drawn_name(point: ModelPoint) -> str:

@@ -6,46 +6,32 @@ from ferrule.checks._common import connection_at, delete_entry
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.hints import Code, Hint, Words
 from ferrule.ids import PinId, keyable
-from ferrule.lock import Entry, Key, add_entries, lock_entry
+from ferrule.lock import contents, differing, lock_entry, updated
 from ferrule.model import Model
 from ferrule.project import DeviceRec, RecordedProject
 
 
 def lock_layout(model: Model) -> list[Finding]:
-    """Report a lock that exists and can't take the new entries without changing its meaning."""
+    """Report a lock that exists and whose tables the build can't change safely."""
     lock = model.lock
     path = lock.path
-    new: dict[str, dict[Key, Entry]] = {
-        "numbers": {
-            p.anchor: p.name for p in model.points if p.origin == "derived" and p.anchor and p.name
-        },
-        "terminals": {
-            pick.key: str(pick.number) for pick in model.picks.all if pick.origin == "derived"
-        },
-        "chains": {
-            model.pin_id(c.hub): tuple(model.pin_id(n) for n in c.path)
-            for c in model.chains
-            if not c.locked
-            and model.pin_id(c.hub) not in model.lock.chains
-            and all(keyable(model.pin_id(n)) for n in (c.hub, *c.path))
-        },
-    }
     if not lock.ok or path is None or not path.exists():
         return []
     found = []
-    for table, entries in new.items():
-        if not entries or add_entries(lock.text, {table: entries}) is not None:
+    for table, entries in contents(model).items():
+        if updated(lock.text, {table: entries}) is not None:
             continue
-        what = table[:-1]
+        noun = "removed number" if table == "removed" else table[:-1]
+        changes = len(differing(lock.text, table, entries))
         found.append(
             finding(
                 "lock-layout",
                 site(
                     Where(str(path), lock.tables.get(table, 0)),
-                    f"can't add {count(len(entries), f'new {what}')} here",
+                    f"can't write {count(changes, noun)} here",
                     table,
                 ),
-                hint=f"write the {table} as a [{table}] header with one entry on each line under it, "
+                hint=f"write the {noun}s as a [{table}] header with one entry on each line under it, "
                 f"such as {_EXAMPLE[table]}",
             )
         )
@@ -53,7 +39,8 @@ def lock_layout(model: Model) -> list[Finding]:
 
 
 _EXAMPLE = {
-    "numbers": '"LS1:14" = "27"',
+    "numbers": '"27" = ["LS1:14"]',
+    "removed": '"27" = ["LS1:14"]',
     "terminals": '"TB2:P LS1:13" = "1"',
     "chains": '"SS1:2" = ["R1:A1", "R2:A1"]',
 }
@@ -72,7 +59,7 @@ def lock_chains(model: Model) -> list[Finding]:
     lock = model.lock
     made = {model.pin_id(c.hub): tuple(model.pin_id(n) for n in c.path) for c in model.chains}
     found = []
-    for key, stale in sorted(model.stale_chains.items(), key=lambda kv: lock.line(kv[0], "chains")):
+    for key, stale in sorted(model.stale_chains.items(), key=lambda kv: lock.line("chains", kv[0])):
         colon = colon_miss(model.project, key)
         if colon is not None:
             what, fix = colon
@@ -80,7 +67,7 @@ def lock_chains(model: Model) -> list[Finding]:
                 finding(
                     "lock-stale",
                     site(
-                        lock.chain_where(key),
+                        lock.where("chains", key),
                         f"{what}, so the build does not follow the entry",
                         str(key),
                     ),
@@ -111,7 +98,7 @@ def lock_chains(model: Model) -> list[Finding]:
         found.append(
             finding(
                 "lock-chain",
-                site(lock.chain_where(key), stale.label, str(key)),
+                site(lock.where("chains", key), stale.label, str(key)),
                 hint=hint,
                 level="warning",
             )
@@ -139,7 +126,11 @@ def lock_terminals(model: Model) -> list[Finding]:
     found = [
         finding(
             "lock-terminal",
-            site(lock.where(key), f"the build cannot use terminal {lock.terminals[key]}", key),
+            site(
+                lock.where("terminals", key),
+                f"the build cannot use terminal {lock.terminals[key]}",
+                key,
+            ),
             hint=hint,
         )
         for key, hint in hints.items()
@@ -149,7 +140,8 @@ def lock_terminals(model: Model) -> list[Finding]:
         places = dict.fromkeys(connection_at(w.connection) for w in wires)
         frames = [site(place, "this wire uses the key") for place in places]
         if locked:
-            frames.insert(0, site(lock.where(key), "this entry matches several wires", key))
+            where = lock.where("terminals", key)
+            frames.insert(0, site(where, "this entry matches several wires", key))
         found.append(
             finding(
                 "lock-terminal",
@@ -170,12 +162,13 @@ def lock_terminals(model: Model) -> list[Finding]:
         return found
     for key in model.picks.stale:
         number = lock.terminals[key]
+        where = lock.where("terminals", key)
         delete = delete_entry(model, "terminals", key)
         if key in model.picks.named:
             found.append(
                 finding(
                     "lock-stale",
-                    site(lock.where(key), "a row names the terminal of this wire now", key),
+                    site(where, "a row names the terminal of this wire now", key),
                     hint=f"the build no longer picks this terminal, so {delete}",
                     level="warning",
                 )
@@ -197,7 +190,7 @@ def lock_terminals(model: Model) -> list[Finding]:
         found.append(
             finding(
                 "lock-stale",
-                site(lock.where(key), "nothing in the drawing matches this entry", key),
+                site(where, "nothing in the drawing matches this entry", key),
                 hint=hint,
                 level="warning",
             )
@@ -218,43 +211,45 @@ def _strip_key(model: Model, key: str) -> DeviceRec | None:
     return strip._rec if strip is not None and key.startswith(f"{strip.tag} ") else None
 
 
-def lock_miss(project: RecordedProject, key: PinId) -> tuple[str, str]:
-    """Return why the drawing has no pin *key* of a lock entry, and how to fix the entry.
+def lock_miss(model: Model, end: PinId) -> tuple[str, str]:
+    """Return why the drawing has no wire at the only end of a number's entry, and how to fix it.
 
-    The reason reads "LS9 has no pin 2", for example, and the fix is to key
-    the entry by another pin of the same wire, which keeps the number. For
-    the key "B1:14" of a block that shows its pins under PB1's tag, the fix
-    is to rename the key to "PB1:14". That key can always be read back,
-    because the pin of a key has no colon. For a key on a pin whose name has
-    a colon, see `colon_miss`.
+    The reason reads "LS9 has no pin 2", for example, and the fix is to write
+    an end of the wire that should have the number. For the end "B1:14" of a
+    block that shows its pins under PB1's tag, the fix is to write "PB1:14".
+    That name can always be read back, because the pin of an end has no
+    colon. For an end on a pin whose name has a colon, see `colon_miss`.
     """
-    colon = colon_miss(project, key)
+    project = model.project
+    tag, name = end.tag, end.pin
+    other = f"write an end of the wire in place of {end}"
+    if end in model.lock_nodes:
+        return f"{end} has no wire", other
+    colon = colon_miss(project, end)
     if colon is not None:
         return colon
-    tag, name = key.tag, key.pin
     rec = next((d for d in project.devices if d.tag == tag), None)
-    other = (
-        f"to keep the number, write another pin of its wire in place of {key} (and delete the "
-        "entry that a later build saved for the wire)"
-    )
     if rec is None:
+        tags = {*(s.tag for s in project.strips), *(c.tag for c in project.cables)}
+        if tag in tags:
+            return f"{tag} has no {name}", other
         return f"no device {tag} is declared", other
     if name in rec.pins:
         printed = rec.pin_text(name)
         return f"the wire list writes {tag}'s pin {name} as {printed}", (
-            f'rename the key to "{printed}"'
+            f'write "{printed}" in place of {end}'
         )
     return f"{tag} has no pin {name}", other
 
 
 def colon_miss(project: RecordedProject, key: PinId) -> tuple[str, str] | None:
-    """Return why the lock key *key* misses a pin whose name has a colon, and how to fix it.
+    """Return why the name *key* in the lock misses a pin whose name has a colon, and how to fix it.
 
     The wire list prints the pin A:1 of R1 as R1:A:1, and the lock reads
     that text as the pin 1 of R1:A. The fix is to name the pin without a
-    colon, and to key the entry by the new name. A key may name a block's
+    colon, and to write the new name in the entry. A key may name a block's
     pin under the block's own tag, such as B1:1:4 for the pin 1:4 of B1 on
-    PB1, but the fix keys it by the host's tag, as the wire list prints it.
+    PB1, but the fix uses the host's tag, as the wire list prints it.
     Return None when no pin with a colon prints as the key.
     """
     text = str(key)
@@ -264,9 +259,9 @@ def colon_miss(project: RecordedProject, key: PinId) -> tuple[str, str] | None:
                 fixed = pin.replace(":", "")
                 right = PinId(rec.pin_id(pin).tag, fixed)
                 return (
-                    f"the lock reads this key as the pin {key.pin} of {key.tag}, because "
+                    f"the lock reads {text} as the pin {key.pin} of {key.tag}, because "
                     f"{rec.tag}'s pin {pin} has a colon",
                     f'name the pin {pin} of {rec.type} without a colon, such as "{fixed}", and '
-                    f'key the entry by "{right}"',
+                    f'write "{right}" in the entry',
                 )
     return None

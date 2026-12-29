@@ -31,7 +31,7 @@ Read the last line like the drawing: from L, through the fuse and the button, to
 
 **It never guesses a connection.** ferrule reports a pin that nothing reaches, with its line and the fix.
 
-**Wire numbers stay put.** The first build writes them to `ferrule.lock`. Later builds only add to it.
+**Wire numbers stay put.** The first build writes them to `ferrule.lock`, and a wire keeps its number when you change the rows around it.
 
 ## Where to go
 

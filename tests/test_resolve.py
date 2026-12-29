@@ -1173,7 +1173,7 @@ def test_the_build_never_picks_the_name_of_a_rail_as_a_number(tmp_path: Path, su
 
 
 def test_a_lock_number_with_a_rails_name(tmp_path: Path) -> None:
-    (tmp_path / "ferrule.lock").write_text('[numbers]\n"TS2:2" = "0vdc"\n', encoding="utf-8")
+    (tmp_path / "ferrule.lock").write_text('[numbers]\n"0vdc" = ["TS2:2"]\n', encoding="utf-8")
     _, built = build_text(tmp_path, tumbler())
     finding = found(built.findings, "number-two-points", tmp_path / "ferrule.lock", 2)
     assert finding.message == "The number 0vdc is also the name of a rail or supply output."
@@ -1182,7 +1182,7 @@ def test_a_lock_number_with_a_rails_name(tmp_path: Path) -> None:
 
 
 def test_a_lock_number_that_a_row_writes_on_another_point(tmp_path: Path) -> None:
-    (tmp_path / "ferrule.lock").write_text('[numbers]\n"LS2:14" = "2"\n', encoding="utf-8")
+    (tmp_path / "ferrule.lock").write_text('[numbers]\n"2" = ["LS2:14"]\n', encoding="utf-8")
     text = (
         "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
         'P, N = Rail.supply("P", neutral="N", volts="24vdc")\nwith Location("M"):\n'

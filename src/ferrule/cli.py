@@ -30,8 +30,8 @@ Windows, Excel does this with a list that it shows, and Acrobat with a PDF.
 `build` writes the other files and prints a line for each file that it
 could not write or remove.
 
-When the build finds no error, `build` also adds new wire numbers to
-`ferrule.lock`. When the build finds an error, `build` leaves the lock
+When the build finds no error, `build` also makes `ferrule.lock` fit the
+drawing. When the build finds an error, `build` leaves the lock
 alone, and each list starts with a line that says it is not clean and
 counts the errors. Each page prints such a line above its border. An
 error that drawing a page finds, such as `row-not-drawn`, marks every
@@ -84,6 +84,7 @@ from ferrule.lock import (
     new_numbers,
     new_terminals,
     read_lock,
+    removed_numbers,
     reread,
     write_lock,
 )
@@ -262,8 +263,8 @@ def _parser() -> argparse.ArgumentParser:
         (
             "build",
             "Run the build and write the pages as SVG files and as one PDF, the wire, terminal, field connection and "
-            "I/O lists, and the BOM. If the build finds no error, also add new wire numbers and terminals "
-            "to ferrule.lock. With an error, the files are marked not clean.",
+            "I/O lists, and the BOM. If the build finds no error, also update the wire numbers and "
+            "the terminals in ferrule.lock. With an error, the files are marked not clean.",
         ),
     ):
         command = commands.add_parser(name, help=text, description=text)
@@ -386,12 +387,15 @@ def _write_outputs(
             file=stream,
         )
     if changed:
-        added = count(len(new_numbers(built)), "new number")
-        if picked := new_terminals(built):
-            added += f", {count(len(picked), 'new terminal')}"
-        if chains := new_chains(built):
-            added += f", {count(len(chains), 'new chain')}"
-        print(f"Wrote {shown(str(lock))}: {added}.", file=stream)
+        counts = {
+            "new number": new_numbers(built),
+            "removed number": removed_numbers(built),
+            "new terminal": new_terminals(built),
+            "new chain": new_chains(built),
+        }
+        # With none of these, only the ends of a wire or highest_used changed.
+        added = ", ".join(count(len(each), noun) for noun, each in counts.items() if each)
+        print(f"Wrote {shown(str(lock))}{added and f': {added}'}.", file=stream)
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
     drawn = [(front.label, front.title, front.scene) for front in fronts]

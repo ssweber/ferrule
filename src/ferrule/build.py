@@ -93,7 +93,7 @@ from ferrule.data import nfpa_colors, with_tolerances
 from ferrule.feeders import interlocks
 from ferrule.findings import Where
 from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
-from ferrule.lock import lock_path, read_lock
+from ferrule.lock import lock_path, read_lock, text_after
 from ferrule.model import Model, ModelWire
 from ferrule.motors import motors
 from ferrule.nicknames import Joined, join_nicknames, read_nicknames
@@ -126,8 +126,8 @@ def build(
     """Return the built project for *project*, reading the numbers and terminals in *lock*.
 
     *lock* defaults to `ferrule.lock` next to the drawing file. A missing lock
-    is an empty one. The build writes nothing: `write_lock()` adds the new
-    numbers and terminals to the lock.
+    is an empty one. The build writes nothing: `write_lock()` makes the lock
+    fit the drawing.
 
     *nicknames* is the path of a CLICK nickname file, or None for none
     (`ferrule.nicknames`). The build keeps the nickname of each channel
@@ -215,7 +215,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             pins=tuple(model.id(n) for n in p.nodes if nodes[n].kind in ("pin", "terminal")),
             rails=tuple(rail_ids[n] for n in p.rails),
             wired=p.wired,
-            anchor=p.anchor,
+            locked=p.locked,
             as_names=p.as_names,
             supplies=tuple(sorted({f.name for f in fed.get(p.index, ())})),
             volts=point_voltage(fed.get(p.index, frozenset())),
@@ -459,6 +459,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
         sheets=drawing.sheets(),
         cables=built_cables(project.cables),
         lock_text=model.lock.text,
+        lock_after=text_after(model),
         strips=drawing.strips(),
         ties=[
             (a, b)
