@@ -217,6 +217,9 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
     An arrow where a line leaves its page cites exactly the texts that cite it,
     and at least one. A text on the page of the arrow cites it only when no text
     on another page does. No text cites anything else. So no text cites its own line.
+    One text may cite an arrow though nothing above asks for it: an `as` name that an error put
+    on a rail. The arrow has that name, shares a point with the text, stands on another page and
+    refers back.
     A wire to a pin on a figure has one arrow at most.
     A name of a rail alone, such as "N1", stands for no one place.
     """
@@ -331,6 +334,7 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
             if pin in outputs or points_of.get(pin) not in rails
         ]
         name = end.text.partition(" / ")[0]
+        points: set[NodeId | None] = set()
         if glyph is not None and glyph.kind in ("rail", "arrow", "point"):
             points = {
                 port.point for at in cells_of(glyph) for port in page.placed.grid.cells[at].ports
@@ -373,13 +377,14 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
         for word in end.words if not due else ():
             own = f"({page.label}-"
             here = xref.cite(end.at, style)
-            # A name that no rule asks a reference for can still have a true one: the arrow has the
-            # same name and refers back.
+            # Both ends of a wrong pair refer to each other too, so the name and a point must agree.
             to = [
                 (other, arrow)
-                for other, arrow, _ in arrows.get(word, ())
+                for other, arrow, at in arrows.get(word, ())
                 if (other is page and all(each.startswith(own) for each in arrow.words))
-                or (arrow.text == name and here in arrow.words)
+                or (
+                    other is not page and arrow.text == name and at & points and here in arrow.words
+                )
             ]
             # Two arrows can stand in one zone here too. The one with the name of the text is right.
             to = [each for each in to if each[1].text == name] or to
@@ -567,8 +572,9 @@ def unnamed_references(built: BuiltProject, pages: Package, style: Style = STYLE
 
     - A part prints no line, and a page draws a part that it moves or
       the part that moves it.
-    - An arrow prints no reference, and a page draws an arrow of the
-      other side on one of its points.
+    - An arrow prints no reference, and another page draws an arrow of the
+      other side on one of its points. An `as` name whose own arrow is on
+      its page needs none.
     """
     under, after = references_of(built, pages, style)
     found = [
@@ -595,6 +601,13 @@ def _missing_references(built: BuiltProject, pages: Package) -> list[str]:
     for page in pages.pages:
         grid = page.placed.grid
         printed = references(page)
+        # Each `as` name that has an arrow on this page, with each pin of the arrow.
+        named_here = {
+            (found.name, pin)
+            for _, _, found in arrow_ends(grid)
+            if found.side == "to" and found.name is not None
+            for pin in _joins(found)
+        }
         for index, glyph in enumerate(grid.glyphs):
             entries = printed.get(index, [])
             if glyph.kind in PART_KINDS and glyph.device is not None and glyph.part is not None:
@@ -616,8 +629,7 @@ def _missing_references(built: BuiltProject, pages: Package) -> list[str]:
             count = 1 + any(name in places for name in named_by if glyph.kind == "arrow")
             # An arrow on the page itself is in plain view, so a name there doesn't cite it.
             spots = [at for name in _joins(own) for at in arrows.get(f"{other} {name}", ())]
-            # So a name whose own arrow is on this page needs no reference to another one.
-            if own.side == "from" and any(at.sheet == page.label for at in spots):
+            if own.side == "from" and any((own.name, pin) in named_here for pin in _joins(own)):
                 continue
             if len(entries) != count and any(at.sheet != page.label for at in spots):
                 found.append(

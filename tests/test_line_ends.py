@@ -601,6 +601,48 @@ def test_a_cut_through_a_row_keeps_the_names_at_its_end(after: str, refer: str, 
         assert [end.text for end in page_checks.line_ends(page) if end.words] == [*refer]
 
 
+FROM_X = "    with power(X, ret=N), wire(LS{0}): load(R{0})\n"
+X_ON_TWO_SHEETS = (
+    A + "    with power(L, ret=N), wire(LS1) as X: load(R1)\n" + FROM_X.format(2),
+    B + "    with power(L, ret=N), wire(LS3) as X: load(R3)\n" + FROM_X.format(4),
+    C + FROM_X.format(5),
+)
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+@pytest.mark.parametrize(
+    "sheets", [X_ON_TWO_SHEETS, X_ON_TWO_SHEETS[::2]], ids=["other X", "own X"]
+)
+def test_the_check_finds_a_wrong_reference_that_both_ends_print(
+    sheets: tuple[str, ...], style: Style, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The X at the start of a block cites the arrow of another X, or its own one in plain view."""
+    built = recorded("".join(sheets))
+    found = package(built, style)
+    assert page_checks.package_faults(built, found, style) == []
+    real = page_checks.line_ends
+    ends = [(page, end) for page in found.pages for end in real(page) if end.text == "X"]
+    arrows = [(p, e) for p, e in ends if e.glyph is not None and e.words]
+    first = found.pages[0]
+    text = next(end for page, end in ends if page is first and not end.words)
+    # The arrow of the sheet before the last one is the one that the last sheet cites.
+    page, arrow = [(p, e) for p, e in arrows if p is not found.pages[-1]][-1]
+    changed = {
+        (first.label, text.glyph): (*text.words, xref.cite(arrow.at, style)),
+        (page.label, arrow.glyph): (*arrow.words, xref.cite(text.at, style)),
+    }
+
+    def wrong(page: Any) -> list[page_checks.LineEnd]:
+        return [
+            replace(end, words=changed.get((page.label, end.glyph), end.words))
+            for end in real(page)
+        ]
+
+    monkeypatch.setattr(page_checks, "line_ends", wrong)
+    said = page_checks.line_end_faults(built, found, style)
+    assert any(each.startswith("extra: X on page") for each in said), said
+
+
 # Hypothesis found these three. Each has a wiring error that joins an `as` name to a rail.
 NAMES_ON_RAILS = (
     """with Sheet("S"):
@@ -673,7 +715,7 @@ NAMES_ON_RAILS = (
 @pytest.mark.parametrize("style", ["us", "iec"])
 @pytest.mark.parametrize("rows", NAMES_ON_RAILS, ids=["both-ends", "two-pages", "in-plain-view"])
 def test_a_name_that_an_error_puts_on_a_rail_may_refer_to_its_arrow(rows: str, style: str) -> None:
-    """The name needs no reference, but one that is true and that the arrow answers is no fault."""
+    """Such a name may print a true reference to its arrow, or none when the arrow is on its page."""
     tags = dict.fromkeys(re.findall(r"\b(?:CB|MTR|LS)\d+\b", rows))
     made = {
         "CB": 'Breaker("{}", poles=3)',

@@ -1418,7 +1418,7 @@ def slanted(placed: Placed) -> list[tuple[int, int]]:
     return [at for box, _, at in wires(placed) if box.w > 1e-6 and box.h > 1e-6]
 
 
-def check_grid(text: str, style: Style = STYLE) -> None:
+def check_grid(text: str, style: Style = STYLE, *, always: bool = True) -> None:
     """Draw *text* as a package in *style* and assert everything that must hold of its pages.
 
     The pages of each sheet print as n, n.1, n.2 and so on, in order. The
@@ -1446,7 +1446,8 @@ def check_grid(text: str, style: Style = STYLE) -> None:
     with no error nothing on it reaches above the frame or into the
     title band. The references, the figures, the arrows of the page cuts
     and the earth marks pass the checks of `tests/page_checks.py`
-    (`package_faults`), and each text of a slot prints (`silent_faults`).
+    (`package_faults`). With *always* False, the references of a drawing that the build rejects
+    go unchecked there. Also, each text of a slot prints (`silent_faults`).
     No chevron of a molded plug stands on other ink or on a text
     (`chevron_faults`).
     """
@@ -1500,8 +1501,8 @@ def check_grid(text: str, style: Style = STYLE) -> None:
         assert scene.items, page.label
         if clean:
             assert oracle.outside_frame(scene) == [], page.label
-    # An error can put a name on the wrong point. Which references its page then needs has no rule.
-    assert page_checks.package_faults(built, found, style, references=not rejected) == []
+    refer = always or not rejected
+    assert page_checks.package_faults(built, found, style, references=refer) == []
 
 
 def test_a_fixed_set_of_blocks_from_a_bank_draws_as_a_package_that_checks_clean() -> None:
@@ -1550,8 +1551,9 @@ def test_a_fixed_set_of_composed_drawings_draws_as_a_package_that_checks_clean()
 @settings(max_examples=MANY // SHARDS, deadline=None, suppress_health_check=SLOW)
 @given(text=drawings())
 def test_every_composed_drawing_draws_as_a_package_that_checks_clean(shard: int, text: str) -> None:
-    check_grid(text)
-    check_grid(text, PRESETS["iec"])
+    # An error can put a name on the wrong point, and no rule says which references it then needs.
+    check_grid(text, always=False)
+    check_grid(text, PRESETS["iec"], always=False)
 
 
 @pytest.mark.parametrize(
