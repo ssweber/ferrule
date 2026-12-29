@@ -337,7 +337,7 @@ def test_each_end_of_a_wire_lists_the_places_that_put_it_there(built: BuiltProje
     rows = [("row", 5, line(f"load(R{n})")) for n in (5, 6, 7, 8)]
     assert places(built, "TB2:9>R5-8:1") == [[*rows, ("pin", None, line('.pin("1..4"'))]] * 2
     # No row names an earth pin, nor V2 and C0, which no row uses.
-    for wire in ("PE>PWS1:PE", "PE>MTR1:E", "TB2:P>PLC1:V2", "TB2:N>PLC1:C0"):
+    for wire in ("PE>PWS1:PE", "PE>MTR1:E", "TB2:4>PLC1:V2", "TB2:8>PLC1:C0"):
         assert {str(w.id): w.sheets for w in built.wires}[wire] == (), wire
 
 
