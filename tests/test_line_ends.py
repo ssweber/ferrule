@@ -165,6 +165,13 @@ MORE = {
 
 
 SHEETS = {
+    "an as name that the sheet later gives to a row of its own": (
+        A + "    with power(L, ret=N), wire(LS1) as X: load(R1)\n",
+        B
+        + "    with power(X, ret=N), wire(LS2): load(R2)\n"
+        + "    with power(L, ret=N), wire(LS3) as X: load(R3)\n"
+        + "    with power(X, ret=N), wire(LS4): load(R4)\n",
+    ),
     "a block from a contact in the return of a load": (
         ON_ONE + "R1.pin(Return, And(LS2, N))\n",
         B + '    with power(LS2["13"], ret=N), wire(LS3): load(R2)\n',

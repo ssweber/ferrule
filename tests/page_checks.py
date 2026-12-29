@@ -218,8 +218,8 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
     and at least one. A text on the page of the arrow cites it only when no text
     on another page does. No text cites anything else. So no text cites its own line.
     One text may cite an arrow though nothing above asks for it: an `as` name that an error put
-    on a rail. The arrow has that name, shares a point with the text, stands on another page and
-    refers back.
+    on a rail, or that its sheet also gives to another row. The arrow has that name, shares a
+    point with the text, stands on another page and refers back.
     A wire to a pin on a figure has one arrow at most.
     A name of a rail alone, such as "N1", stands for no one place.
     """
