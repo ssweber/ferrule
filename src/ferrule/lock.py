@@ -60,11 +60,12 @@ because the standard library has no TOML writer. An entry is one line, however
 many ends it lists, so an edit of one wire changes one line. Every line that
 the build has no reason to change stays as it was, and so does the comment of
 an entry that it rewrites. When an entry moves to another table, the comment
-lines right above it move with it. If a person wrote an entry over several
-lines, the build puts it on one line when it rewrites it. The build adds new
-entries at the end of their table. It parses the result before writing it. If the result
-would not read back as the entries that the build wants, it writes nothing.
-When the file is not the one that the build read, it raises `LockChanged`.
+lines right above it move with it. When an entry leaves the lock, its comments
+stay in place. If a person wrote an entry over several lines, the build puts it
+on one line when it rewrites it. The build adds new entries at the end of their
+table. It parses the result before writing it. If the result would not read
+back as the entries that the build wants, it writes nothing. When the file is
+not the one that the build read, it raises `LockChanged`.
 """
 
 from __future__ import annotations
@@ -237,6 +238,18 @@ def read_lock(path: str | Path | None) -> Lock:
         line = int(found[1]) if found else 0
         col = int(found[2]) if found and found[2] else 0
         message = _AT_LINE.sub("", str(err))
+        key = _KEY.match(text.splitlines()[line - 1]) if line else None
+        if message == "Cannot overwrite a value" and key is not None:
+            hint = "keep one of the entries; the build writes no lock until it can read this one"
+            _report(
+                lock,
+                "lock-syntax",
+                line,
+                "the table has this entry twice",
+                hint,
+                token=_key_text(key),
+            )
+            return lock
         lock.findings.append(
             finding(
                 "lock-syntax",
@@ -549,11 +562,11 @@ def updated(text: str, tables: Mapping[str, Mapping[str, Entry]], highest: int =
                 line = f"{lines[start][: found.end()]} {_value(entries[key])}{comment}"
                 edits.append((start, end, [line]))
             else:
-                # A number that moves to the other table takes its comments there.
+                moves = any(key in tables[t] and key not in old.get(t, {}) for t in tables)
                 above = start
-                while lines[above - 1].lstrip().startswith("#"):
+                while moves and lines[above - 1].lstrip().startswith("#"):
                     above -= 1
-                edits.append((above, end, []))
+                edits.append((above, end, [] if moves or not comment else [comment.strip()]))
                 comments[key] = lines[above:start], comment
     raised = highest > counted(str(old.get(_HIGHEST, "")))
     if raised:

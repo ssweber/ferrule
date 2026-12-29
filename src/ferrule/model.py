@@ -353,8 +353,10 @@ class Model:
     `highest_used` is the highest wire number so far, which the lock records.
     `numbers` and `removed` are what those tables of the lock hold after the
     build. `renumbered` lists the claims of the wires that have another number
-    than the lock has for them. `unmatched` lists the numbers of the entries with one
-    end that gave no point its number. `ferrule.numbering` fills all four.
+    than the lock has for them. `given_up` has the numbers that leave the lock,
+    because a person set another number for their wire. `unmatched` lists the
+    numbers of the entries with one end that gave no point its number.
+    `ferrule.numbering` fills all five.
     """
 
     project: RecordedProject
@@ -404,6 +406,7 @@ class Model:
     numbers: dict[str, tuple[PinId, ...]] = field(default_factory=dict)
     removed: dict[str, tuple[PinId, ...]] = field(default_factory=dict)
     renumbered: list[Claim] = field(default_factory=list)
+    given_up: set[str] = field(default_factory=set)
     unmatched: list[str] = field(default_factory=list)
 
     def one_source(self, a: int, b: int) -> bool:

@@ -11,7 +11,10 @@ import ast
 import re
 import tomllib
 from collections.abc import Callable, Iterator
+from functools import partial
+from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
 import pytest
 from any_lock import write_any_lock
@@ -262,6 +265,12 @@ def test_a_number_that_a_row_writes_and_drops(tmp_path: Path) -> None:
     # The hint says that the wire has 1 again when the row drops 50.
     save(tmp_path, plain)
     assert table(tmp_path) == {"1": ["LS1:14", "R1:A1"]}
+    # An entry of a person that has the same number, and no wire, hides nothing.
+    edit(tmp_path, "[numbers]\n", '[numbers]\n"50" = ["LS4:14"]\n')
+    codes = {code for code, _ in about_lock(save(tmp_path, written))}
+    assert codes == {"lock-renumbered", "lock-stale"}
+    edit(tmp_path, '"50" = ["LS4:14"]\n', "")
+    save(tmp_path, plain)
     # The row and the lock can agree. Then the entry stays.
     built = save(tmp_path, plain.replace("LS1", 'LS1("1")'))
     assert (table(tmp_path), about_lock(built)) == ({"1": ["LS1:14", "R1:A1"]}, [])
@@ -270,13 +279,60 @@ def test_a_number_that_a_row_writes_and_drops(tmp_path: Path) -> None:
 def test_a_wire_that_is_back_has_the_number_that_it_had_last(tmp_path: Path) -> None:
     rows = "with wire(LS1): load(R1)", "with wire(LS2): load(R2)"
     save(tmp_path, *rows)
-    # A person sets another number, so the marker says 50. The 1 goes to [removed].
+    # A person sets another number, so the marker says 50.
     edit(tmp_path, '"1" = ["LS1:14", "R1:A1"]', '"1" = ["LS1:14", "R1:A1"]\n"50" = ["LS1:14"]')
     save(tmp_path, *rows)
     save(tmp_path, rows[1])
-    assert [*table(tmp_path, "removed")] == ["1", "50"]
+    assert table(tmp_path, "removed") == {"50": ["LS1:14", "R1:A1"]}
     built = save(tmp_path, *rows)
     assert (table(tmp_path)["50"], about_lock(built)) == (["LS1:14", "R1:A1"], [])
+
+
+def test_a_number_that_a_person_replaced_never_comes_back(tmp_path: Path) -> None:
+    row, other = "with wire(LS1): load(R1)", "with wire(LS2): load(R2)"
+    save(tmp_path, row, other)
+    edit(tmp_path, "[numbers]\n", '[numbers]\n"50" = ["LS1:14"]\n')
+    save(tmp_path, row, other)
+    # The person gave the 1 up. No wire can want it back.
+    assert table(tmp_path, "removed") == {}
+    # A contact comes into the row for a day, or another switch does.
+    for edited in (row.replace("LS1", "LS1, LS3"), row.replace("LS1", "LS3")):
+        save(tmp_path, edited, other)
+        built = save(tmp_path, row, other)
+        assert table(tmp_path)["50"] in (["LS1:14", "R1:A1"], ["R1:A1", "LS1:14"])
+        assert about_lock(built) == []
+    # The line of 50 goes too. Then the wire has a fresh number, and not the 1 again.
+    text = (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    (line,) = [each for each in text.splitlines(keepends=True) if each.startswith('"50"')]
+    edit(tmp_path, line, "")
+    save(tmp_path, row, other)
+    (fresh,) = [n for n, ends in table(tmp_path).items() if "LS1:14" in ends]
+    assert int(fresh) > 50
+
+
+def test_a_person_gives_up_each_number_of_a_joined_wire(tmp_path: Path) -> None:
+    whole, parts = SPLIT
+    save(tmp_path, *parts)
+    save(tmp_path, *whole)
+    assert [*table(tmp_path, "removed")] == ["2"]
+    edit(tmp_path, "[numbers]\n", '[numbers]\n"50" = ["LS1:14"]\n')
+    save(tmp_path, *whole)
+    # The whole wire has the marker 50, so no part of it wants 1 or 2.
+    assert [*table(tmp_path)] == ["50"]
+    assert table(tmp_path, "removed") == {}
+
+
+def test_a_rail_never_gets_an_entry(tmp_path: Path) -> None:
+    path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
+    lock.write_text('[numbers]\n"1" = ["LS1:14", "R1:A1"]\n', encoding="utf-8")
+    text = drawing("load(R1)", "with wire(LS2): load(R2)").replace('supply("P"', 'supply("1"')
+    path.write_text(text, encoding="utf-8")
+    write_any_lock(ferrule.build(ferrule.record(path)))
+    assert table(tmp_path) == {"2": ["LS2:14", "R2:A1"]}
+    # The entry of a person stays, and its finding says why.
+    lock.write_text('[numbers]\n"1" = ["R1:A1"]\n', encoding="utf-8")
+    (wrong,) = about_lock(ferrule.build(ferrule.record(path)))
+    assert wrong == ("lock-contradicts", "R1:A1 is on the rail 1")
 
 
 def test_a_joined_wire_that_is_back_has_the_number_of_the_whole_wire(tmp_path: Path) -> None:
@@ -316,7 +372,7 @@ def test_a_person_sets_a_number_with_one_end(tmp_path: Path) -> None:
         lock.write('"50A" = ["R1:A1"]\n')
     built = save(tmp_path, *rows)
     assert table(tmp_path) == {"2": ["LS2:14", "R2:A1"], "50A": ["R1:A1", "LS1:14"]}
-    assert (table(tmp_path, "removed"), about_lock(built)) == ({"1": ["LS1:14", "R1:A1"]}, [])
+    assert (table(tmp_path, "removed"), about_lock(built)) == ({}, [])
     # A person can also change the number and leave the ends.
     edit(tmp_path, '"2" = [', '"7" = [')
     assert about_lock(save(tmp_path, *rows)) == []
@@ -465,6 +521,24 @@ def test_the_comments_of_an_entry_move_with_it(tmp_path: Path) -> None:
     assert lock.read_text(encoding="utf-8") == f"{head}{eight}{seven}\n[removed]\n"
 
 
+def test_the_comments_of_an_entry_that_leaves_the_lock_stay(tmp_path: Path) -> None:
+    lock = tmp_path / "ferrule.lock"
+    text = '# the pump\n"7" = ["LS1:14", "R1:A1"]  # spare marker\n"8" = ["R1:A1"]\n'
+    lock.write_text(f'highest_used = "8"\n\n[numbers]\n{text}', encoding="utf-8")
+    save(tmp_path, "with wire(LS1): load(R1)")
+    assert lock.read_text(encoding="utf-8") == (
+        'highest_used = "8"\n\n[numbers]\n# the pump\n# spare marker\n"8" = ["R1:A1", "LS1:14"]\n'
+    )
+
+
+def test_a_number_that_stands_twice(tmp_path: Path) -> None:
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text('[numbers]\n"1" = ["LS1:14"]\n"1" = ["LS2:14"]\n', encoding="utf-8")
+    built = save(tmp_path, "with wire(LS1): load(R1)")
+    (twice,) = [f for f in built.findings if f.code == "lock-syntax"]
+    assert (twice.where.line, twice.message) == (3, "the table has this entry twice")
+
+
 def test_an_entry_over_several_lines_becomes_one_line_when_it_changes() -> None:
     ls1, ls2 = PinId("LS1", "14"), PinId("LS2", "14")
     r1, r9 = PinId("R1", "A1"), PinId("R9", "A1")
@@ -476,7 +550,9 @@ def test_an_entry_over_several_lines_becomes_one_line_when_it_changes() -> None:
     assert updated(text, {"numbers": old | {"1": (ls1, r9)}}) == (
         '[numbers]\n"1" = ["LS1:14", "R9:A1"]  # first  # [here]\n"2" = [\n  "LS2:14",\n]\n'
     )
-    assert updated(text, {"numbers": {"2": (ls2,)}}) == '[numbers]\n"2" = [\n  "LS2:14",\n]\n'
+    assert updated(text, {"numbers": {"2": (ls2,)}}) == (
+        '[numbers]\n# first  # [here]\n"2" = [\n  "LS2:14",\n]\n'
+    )
 
 
 def test_the_build_command_counts_the_removed_numbers(
@@ -516,53 +592,47 @@ def _bodies(tree: ast.AST) -> Iterator[list[ast.stmt]]:
             yield node.body
 
 
-def _edit(text: str, at: int) -> str | None:
-    """Return the drawing *text* without its row or header device *at*, or None past the last one.
-
-    A row that names a point with `as` stays, because other rows may start from it. The
-    result is "" for such a row.
-    """
-    tree = ast.parse(text)
-    for body in _bodies(tree):
-        for i, stmt in enumerate(body):
-            if at == 0:
-                if _names(stmt, ast.Store):
-                    return ""
-                body[i : i + 1] = [] if len(body) > 1 else [ast.Expr(ast.Constant(...))]
-                return ast.unparse(tree)
-            at -= 1
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.With):
-            continue
-        for item in node.items:
-            call = item.context_expr
-            if not isinstance(call, ast.Call) or not _is_call(call, "wire") or len(call.args) < 2:
-                continue
-            if at < len(call.args):
-                del call.args[at]
-                return ast.unparse(tree)
-            at -= len(call.args)
-    return None
-
-
-def _swap(text: str, at: int) -> str | None:
-    """Return *text* with the first devices of its headers *at* and *at* + 1 swapped.
-
-    Return None past the last pair. The result is "" when one of the two is a
-    name that `as` gave, because its row must stay below the one that names it.
-    """
-    tree = ast.parse(text)
-    headers = [
+def _headers(tree: ast.AST) -> list[ast.Call]:
+    """Return each `wire(...)` in the headers of *tree*."""
+    return [
         item.context_expr
         for node in ast.walk(tree)
         if isinstance(node, ast.With)
         for item in node.items
         if isinstance(item.context_expr, ast.Call) and _is_call(item.context_expr, "wire")
     ]
-    pair = [call for call in headers if call.args][at : at + 2]
-    if len(pair) < 2:
-        return None
-    first, second = pair
+
+
+def _removals(tree: ast.AST) -> list[Callable[[], None]]:
+    """Return a function for each row and each header device of *tree*, which removes it.
+
+    A row that names a point with `as` stays, because other rows may start from it.
+    """
+
+    def remove(items: list[Any], at: int, rest: list[ast.stmt]) -> None:
+        items[at : at + 1] = [] if len(items) > 1 else rest
+
+    # A block needs a body.
+    empty: list[ast.stmt] = [ast.Expr(ast.Constant(...))]
+    rows = [
+        partial(remove, body, i, empty)
+        for body in _bodies(tree)
+        for i, stmt in enumerate(body)
+        if not _names(stmt, ast.Store)
+    ]
+    headers = [call.args for call in _headers(tree) if len(call.args) > 1]
+    return rows + [partial(remove, args, i, []) for args in headers for i in range(len(args))]
+
+
+def _swaps(tree: ast.AST) -> list[Callable[[], None]]:
+    """Return a function for each two headers in a row, which swaps their first devices.
+
+    A name that `as` gave stays, because its row must stay below the one that names it.
+    """
+
+    def swap(first: list[ast.expr], second: list[ast.expr]) -> None:
+        first[0], second[0] = second[0], first[0]
+
     points = {
         name
         for node in ast.walk(tree)
@@ -571,43 +641,44 @@ def _swap(text: str, at: int) -> str | None:
         if item.optional_vars is not None
         for name in _names(item.optional_vars, ast.Store)
     }
-    if points & (_names(first.args[0], ast.Load) | _names(second.args[0], ast.Load)):
-        return ""
-    first.args[0], second.args[0] = second.args[0], first.args[0]
+    headers = [call.args for call in _headers(tree) if call.args]
+    return [
+        partial(swap, first, second)
+        for first, second in pairwise(headers)
+        if not points & (_names(first[0], ast.Load) | _names(second[0], ast.Load))
+    ]
+
+
+def _changed(text: str, changes: Callable[[ast.AST], list[Callable[[], None]]], which: int) -> str:
+    """Return *text* after one of *changes*. *which* counts from 0, and starts again at the end."""
+    tree = ast.parse(text)
+    if found := changes(tree):
+        found[which % len(found)]()
     return ast.unparse(tree)
 
 
-def _all(text: str, change: Callable[[str, int], str | None]) -> list[str]:
-    """Return each drawing that *change* makes of *text*, with its place counted from 0."""
-    found, at = [], 0
-    while (changed := change(text, at)) is not None:
-        if changed:
-            found.append(changed)
-        at += 1
-    return found
+def _history(text: str, which: int) -> list[str]:
+    """Return the drawings that a person builds, one after the other, from *text* on.
+
+    They make the edit *which*, undo it and make it again. Then they remove
+    one more row or device, swap two devices, and undo each. The first edit is
+    undone last.
+    """
+    first = _changed(text, _removals, which)
+    # Each history takes the later edits at its own place, so they differ from one to the next.
+    removed, swapped = (_changed(first, changes, which) for changes in (_removals, _swaps))
+    return [text, first, text, first, removed, first, swapped, first, text]
 
 
 def _histories() -> list[object]:
-    """Return a case for each edit of each drawing, with two more edits and the way back.
-
-    A case is the drawings that a person builds, one after the other. They
-    edit the drawing, undo that and do it again. Then they make two more
-    edits, a removal and a swap of two devices, and undo each. The first edit
-    is undone last. The usual run takes up to three cases of a drawing.
-    """
+    """Return a case for each removal in each drawing. The usual run takes one of a drawing."""
     found: list[object] = []
     for name, text in WHOLE.items():
         plain = _WRITTEN.sub("", text)
-        edits = _all(plain, _edit)
-        usual = {0, len(edits) // 2, len(edits) - 1}
-        for i, first in enumerate(edits):
-            # The case *i* takes the *i*th of the later edits, so the cases take different ones.
-            more, swaps = _all(first, _edit), _all(first, _swap)
-            steps = [each[i % len(each)] for each in (more, swaps) if each]
-            later = [text for step in steps for text in (step, first)]
-            history = [plain, first, plain, first, *later, plain]
-            marks = [] if i in usual else [HYPOTHESIS]
-            found.append(pytest.param(history, id=f"{name}, {i}", marks=marks))
+        count = len(_removals(ast.parse(plain)))
+        for i in range(count):
+            marks = [] if i == count // 2 else [HYPOTHESIS]
+            found.append(pytest.param(plain, i, id=f"{name}, {i}", marks=marks))
     return found
 
 
@@ -616,11 +687,23 @@ def _wires(built: BuiltProject) -> dict[frozenset[str], str | None]:
     return {frozenset((str(w.start), str(w.end))): w.number for w in built.wires}
 
 
-@pytest.mark.parametrize("history", _histories())
+def _set_by_hand(folder: Path, which: int) -> str | None:
+    """Write the number 900 for one of the wires in the lock, as a person does.
+
+    Return the number that the wire had, or None when the lock has no number.
+    """
+    if not (numbers := table(folder)):
+        return None
+    number = [*numbers][which % len(numbers)]
+    edit(folder, "[numbers]\n", f'[numbers]\n"900" = ["{numbers[number][0]}"]\n')
+    return number
+
+
+@pytest.mark.parametrize(("whole", "which"), _histories())
 def test_no_edit_changes_the_number_of_a_wire_that_is_left(
-    tmp_path: Path, history: list[str]
+    tmp_path: Path, whole: str, which: int
 ) -> None:
-    path = tmp_path / "panel.py"
+    path, history = tmp_path / "panel.py", _history(whole, which)
 
     def build(text: str) -> BuiltProject:
         path.write_text(text, encoding="utf-8")
@@ -662,3 +745,9 @@ def test_no_edit_changes_the_number_of_a_wire_that_is_left(
         had = then.setdefault(text, numbered(last))
         same = {ends: n for ends, n in after.items() if ends in had} == had
         assert same or said and text != history[at - 2]
+        if at == 3 and (changed := _set_by_hand(tmp_path, which)):
+            # From here on, the wire of *changed* has the number 900 in each drawing.
+            last = build(text)
+            for numbers in then.values():
+                numbers |= {ends: "900" for ends, n in numbers.items() if n == changed}
+            assert numbered(last) == then[text]

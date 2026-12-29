@@ -30,9 +30,12 @@ reports it, because the markers in the panel are then wrong.
 After the build, `[numbers]` lists the numbered wires of the drawing, each with
 the ends that its point has now. An end that stays keeps its place in the
 entry, and the new ones follow it. An entry that lost its wire goes to
-`[removed]` as it was. An entry with one end stays in `[numbers]` when that
-end has no wire, or when a rail or a row names the wire. A check reports it,
-because it can be a typing mistake.
+`[removed]` as it was. `[removed]` holds only the numbers that a wire can want
+back. When a person sets the number of a wire in the lock, they give up every
+other number that the lock has for it. Those entries leave the lock, and
+`highest_used` keeps the numbers from being used again. An entry with one end
+stays in `[numbers]` when that end has no wire, or when a rail or a row names
+the wire. A check reports it, because it can be a typing mistake.
 """
 
 from __future__ import annotations
@@ -84,7 +87,7 @@ def lock_nodes(col: Collected) -> dict[PinId, int]:
 def name_points(model: Model) -> None:
     """Name each point of *model*, and store what the lock holds after the build.
 
-    It fills `numbers`, `removed`, `renumbered`, `unmatched` and
+    It fills `numbers`, `removed`, `renumbered`, `given_up`, `unmatched` and
     `highest_used` of *model*, and the name of each point.
     """
     nodes = model.collected.nodes
@@ -130,7 +133,8 @@ def name_points(model: Model) -> None:
         if len(listed) == 1 and number not in given and not beaten:
             model.unmatched.append(number)
             model.numbers[number] = listed
-    model.removed = {n: e for n, e in known.items() if n not in model.numbers}
+    gone = known.keys() - model.numbers.keys() - model.given_up
+    model.removed = {n: e for n, e in known.items() if n in gone}
 
 
 def _from_lock(model: Model, taken: set[str]) -> dict[str, ModelPoint]:
@@ -143,7 +147,9 @@ def _from_lock(model: Model, taken: set[str]) -> dict[str, ModelPoint]:
     # The sort is stable, so claims of one rank keep the order of `_claims()`.
     claims = sorted(_claims(model, taken), key=lambda claim: claim.rank)
     # A number that a row writes on a point of its own entry stays on that point.
-    given = {c.number: c.point for c in claims if c.point.name == c.number}
+    given = {
+        c.number: c.point for c in claims if c.point.origin == "inline" and c.point.name == c.number
+    }
     for claim in claims:
         point = claim.point
         if claim.number not in given and point.name is None:
@@ -151,13 +157,19 @@ def _from_lock(model: Model, taken: set[str]) -> dict[str, ModelPoint]:
             point.name, point.origin = claim.number, "lock"
             point.where = lock.where("removed" if claim.rank == 3 else "numbers", claim.number)
     for claim in claims:
-        point = claim.point
-        if claim.rank != 3 and given.get(claim.number, point) is point:
-            point.hits += (claim.number,)
+        point, number = claim.point, claim.number
+        kept = given.get(number)
+        if claim.rank != 3 and (kept is None or kept is point):
+            point.hits += (number,)
+        used = lock.numbers.get(point.name or "", ()) if point.origin == "lock" else ()
+        by_hand = len(used) == 1
+        # The build lists an end once. So when two entries have one end, a person wrote one.
+        twice = claim.rank == 2 and not {*used}.isdisjoint(claim.ends)
+        if kept is None and claim.rank != 4 and (by_hand or twice):
+            model.given_up.add(number)
         # A person who sets the number of a wire knows that its marker changes.
-        by_hand = len(lock.numbers.get(point.name or "", ())) == 1
-        stayed = claim.rank == 1 or claim.rank == 2 and not by_hand
-        if stayed and point.name != claim.number:
+        stayed = claim.rank == 2 and not by_hand and point.name != number
+        if stayed or claim.rank == 1 and kept is not point:
             model.renumbered.append(claim)
     return given
 

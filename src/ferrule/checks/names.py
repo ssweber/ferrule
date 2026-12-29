@@ -136,8 +136,7 @@ def _renumbered(model: Model, x: Claim) -> Finding:
     elif point.origin == "rail":
         problem = f"The lock has {number} on the wire at {listed}, and that wire is on {name}."
         hint = markers
-    elif x.rank == 1 or {*x.ends} & {*model.lock.numbers[name]}:
-        # The build lists an end once, so a person wrote one of the entries.
+    elif number in model.given_up:
         problem = f"The lock has two numbers for one wire, {number} and {name}. The wire is {name}."
         hint = f"to have {number} on the wire, {keep}"
     else:

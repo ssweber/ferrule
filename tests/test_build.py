@@ -1033,7 +1033,7 @@ def test_a_hand_edit_renumbers_a_point(tmp_path: Path) -> None:
 def test_two_numbers_that_a_person_set_for_one_wire(tmp_path: Path) -> None:
     path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
     lock.write_text('[numbers]\n"1" = ["LS1:14"]\n"5" = ["R1:A1"]\n', encoding="utf-8")
-    # The first entry gives the number, and the other one goes to [removed].
+    # The first entry gives the number, and the other one leaves the lock.
     built = build_and_write(path, rows(1, 2))
     assert numbers(built) == {"LS1:14": "1", "LS2:14": "6"}
     (two,) = [f for f in built.findings if f.code.startswith("lock-")]
