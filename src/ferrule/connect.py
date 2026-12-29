@@ -1813,7 +1813,8 @@ class _Collector:
         label = f"takes {what}, and the row brings {_count(given, 'line')}"
         # A load at the end of a row from one line needs a return. A feed() and an input need none.
         start = f"start the row from {lines}"
-        returns = bool(part.returns) if isinstance(part, Load) else isinstance(part, Through)
+        block = self.header
+        returns = part.returns if isinstance(part, Load) else block and _has_load(block)
         if takes == 1 and returns and not ends_row:
             start += " and write the other side in ret="
         hint: Words = f"{start}, or use a part of {name} that takes {given}"
@@ -2154,6 +2155,16 @@ def _phases(rec: DeviceRec, part: Load, takes: int, given: int) -> Words:
             return ""
     declared = Code(f'{rec.type}("{rec.tag}", ..., phases={phases})')
     return Hint(f", or, for a {kind} load, declare ", declared, then)
+
+
+def _has_load(block: WireBlock) -> bool:
+    """Say whether a row in *block* ends in a load."""
+    return any(
+        item.verb == "load"
+        if isinstance(item, Endpoint)
+        else isinstance(item, WireBlock) and _has_load(item)
+        for item in block.body
+    )
 
 
 def _one_line(given: int, ends_row: bool) -> str:

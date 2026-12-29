@@ -267,6 +267,14 @@ def test_the_hint_for_a_feed_from_two_lines_names_no_return(tmp_path: Path) -> N
     assert error.hint == f"start the row from 1 line, {FIX}"
 
 
+def test_the_hint_for_a_row_that_ends_in_a_feed_names_no_return(tmp_path: Path) -> None:
+    devices = 'K1 = Disconnect("K1").spare("3..6")\nTB = Strip("TB", A=Bank(2))'
+    text = drawing(devices, "    with power(L1, L2), wire(K1): feed(TB.A)\n")
+    _, built = build_text(tmp_path, text, "panel.py")
+    (error,) = [f for f in built.errors if f.code == "line-count"]
+    assert error.hint == f"start the row from 1 line, {FIX}"
+
+
 def test_the_nc_side_of_a_changeover_has_its_own_spare_poles(tmp_path: Path) -> None:
     relay = """\
 class Changeover(Device):
