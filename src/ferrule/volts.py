@@ -38,6 +38,7 @@ from collections.abc import Set
 from dataclasses import dataclass, replace
 from typing import Literal, TypeVar, assert_never
 
+from ferrule.data import nameplate_volts
 from ferrule.declare import Rail
 from ferrule.hints import Code
 from ferrule.model import Model
@@ -167,6 +168,9 @@ class LoadVolts:
 
     `winding` is True when `amps` is the current of one winding of a part
     in delta, and not that of the whole part (currents.py).
+
+    `counted_at` is `across` with the voltage that the build divides the
+    watts or the VA of the part by (`loads()`).
     """
 
     rec: DeviceRec
@@ -177,6 +181,7 @@ class LoadVolts:
     amps: float | Unusable | None
     bus: BusPower | None = None
     winding: bool = False
+    counted_at: Across | None = None
 
     @property
     def across(self) -> Across | None:
@@ -672,6 +677,18 @@ def across(
     return tuple(each)
 
 
+def rated_for(own: Voltage, system: Voltage) -> bool:
+    """Say whether makers rate a load for *own*, or for a range up to it, on an AC *system*.
+
+    The data files list the pairs, such as 230 V on a 240 V system
+    (`nameplate_volts()`). A nameplate can print a range, as in "208-230V".
+    Only the top of a range can be the voltage of a pair.
+    """
+    if not (own.ac and system.ac) or system.low != system.high:
+        return False
+    return (system.low, own.high) in (nameplate_volts() or ())
+
+
 def current(draw: Quantity, volts: Across | None, resistive: bool = False) -> float | Unusable:
     """Return the amps that *draw* takes across *volts*, or why the build can't tell them.
 
@@ -776,6 +793,12 @@ def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
     parts. A part's draw is the first one that the drawing, the device type
     or the part class states for it. The voltages across a Bus draw are the
     voltages across its host's part.
+
+    The current of a draw in watts or VA counts at the voltage across the
+    part. A part that states one voltage of a pair (`rated_for()`) counts at
+    that voltage, because its nameplate gives the draw there. So a 1150 W
+    heater for 230 V counts 5.0 A on 240 V, and not 4.79 A. A part that
+    states a range or no voltage counts at the voltage across it.
     """
 
     def stated(rec: DeviceRec, name: str) -> tuple[list[Value], Quantity | None]:
@@ -805,17 +828,18 @@ def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
                 on
                 and volts
                 and volts.low == volts.high
-                and dropped & {*points_of(model, rec, pins)}
+                and (dropped & {*points_of(model, rec, pins)} or rated_for(volts, on.voltage))
             ):
                 on = replace(on, voltage=replace(on.voltage, low=volts.low, high=volts.high))
             amps = None if draw is None else current(draw, on, rec.resistive)
-            found.append(LoadVolts(rec, name, pins, each, draw, amps))
+            found.append(LoadVolts(rec, name, pins, each, draw, amps, counted_at=on))
         for name, bus in rec.bus.items():
             _, draw = stated(rec, name)
             carrier = hosted(bus)
             each = () if carrier is None else across(model, fed, carrier[0], pins_of(*carrier))
-            amps = None if draw is None else current(draw, lone(each))
-            found.append(LoadVolts(rec, name, (), each, draw, amps, bus))
+            on = lone(each)
+            amps = None if draw is None else current(draw, on)
+            found.append(LoadVolts(rec, name, (), each, draw, amps, bus, counted_at=on))
     return found
 
 

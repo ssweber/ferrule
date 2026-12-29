@@ -16,7 +16,7 @@ from ferrule.hints import Code, Hint, New, Words, py_name, spread
 from ferrule.model import Model
 from ferrule.quantities import TableTolerance, Tolerance, Value, Voltage
 from ferrule.view import resistors
-from ferrule.volts import Across, Lines, has_lines, points_of, untold, voltages
+from ferrule.volts import Across, Lines, has_lines, points_of, rated_for, untold, voltages
 
 EXACT = Tolerance(0, 0)
 """What `tolerance=0` states: the part runs on the voltage that it states, and on no other."""
@@ -30,8 +30,9 @@ def volts_mismatch(model: Model) -> list[Finding]:
     A part whose voltage the build can't tell, as behind a resistor, is not reported.
 
     A maker rates a load for 230 V when the system is called 240 V. So a part
-    that states one AC voltage and no tolerance also holds the system voltage
-    that the data files pair with it (`nameplate_volts()`).
+    that states an AC voltage and no tolerance also holds the system voltage
+    that the data files pair with it (`rated_for()`). The top of a range
+    counts too, so "208..230vac" holds 240 V.
 
     A part is a load, or an input such as a PLC's. An input gets the voltage
     between its pin and its common, whichever of the two is the plus.
@@ -481,16 +482,6 @@ def holds(own: Voltage, volts: Voltage, band: Tolerance | None = None) -> bool:
         return kind and (inside or (band is None and rated_for(own, volts)))
     (low, high), (least, most) = widened(own, band), swing(volts)
     return kind and low <= least and most <= high
-
-
-def rated_for(own: Voltage, system: Voltage) -> bool:
-    """Say whether *own* is the one voltage that makers rate a load for on an AC *system*.
-
-    The data files list the pairs, such as 230 V on a 240 V system.
-    """
-    if not (own.ac and system.ac) or own.low != own.high or system.low != system.high:
-        return False
-    return (system.low, own.low) in (nameplate_volts() or ())
 
 
 def fixes(

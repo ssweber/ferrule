@@ -364,6 +364,20 @@ def test_a_draw_in_another_unit_is_compared_in_amps(
     assert len(coded(built, "rating-differs")) == count
 
 
+def test_a_draw_is_compared_at_the_voltage_of_the_nameplate(tmp_path: Path) -> None:
+    # 23 VA at 230 V is 100 mA. At the 240 V across the coil it is 95.8 mA.
+    devices = (
+        "class X230(GasValve):\n"
+        '    part, volts, va = "X-230", "230vac", 23\n'
+        'L1, L2 = Rail.supply("L1", "L2", volts="240vac")\n'
+        'SV1 = X230("SV1", ma={})'
+    )
+    for ma, count in ((100, 0), (95.8, 1)):
+        built = build(tmp_path, devices.format(ma), "with power(L1, L2): load(SV1)")
+        assert built.errors == []
+        assert len(coded(built, "rating-differs")) == count
+
+
 def test_a_draw_on_a_part_points_at_the_draw_of_the_class(tmp_path: Path) -> None:
     built = build(tmp_path, 'SV1 = X1Watts("SV1", ma=50)', "with power(P, ret=N): load(SV1)")
     (found,) = coded(built, "rating-differs")

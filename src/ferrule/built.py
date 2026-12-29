@@ -1245,6 +1245,10 @@ class BuiltLoad:
     - the amps that the part states, such as `ma=` or
       `fla=`. These need no voltage.
 
+    A load that states the nameplate voltage of its system, such as 230 V
+    on a 240 V system, has its watts or VA divided by 230. `volts` is still
+    the 240 V across it (`ferrule.volts.loads`).
+
     `amps` is None only when the part has no draw. When the build can't
     turn the draw into amps, `amps` is an `Unusable` with the reason, such
     as "watts on AC give no current, so state VA or amps".

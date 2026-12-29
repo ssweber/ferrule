@@ -48,11 +48,11 @@ def rating_differs(model: Model) -> list[Finding]:
     two differ, one of them is wrong, so the check warns.
 
     Two values of one type differ when a number or a flag differs. A draw
-    in another unit is compared in amps, at the voltage across the part,
-    with √3 on a three-phase part (`volts.current()`). When the build can't
+    in another unit is compared in amps, at the voltage that the part's
+    current counts at (`LoadVolts.counted_at`), with √3 on a three-phase part (`volts.current()`). When the build can't
     give both in amps, the check reports nothing.
     """
-    across = {(id(load.rec), load.part): load.across for load in voltages(model).loads}
+    across = {(id(load.rec), load.part): load.counted_at for load in voltages(model).loads}
     names = class_names(model)
     found = []
     for rec in model.project.devices:
