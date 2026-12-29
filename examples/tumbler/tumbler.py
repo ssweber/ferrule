@@ -84,7 +84,7 @@ with MAIN:   # ── Incoming supply, mounted in the main panel ─────
     PE = Rail.earth("PE")                            # protective earth: the main panel's ground bar
 
 # ── Cables, which span locations. The rows name their cores ─────────────
-cbl1 = Cable("cbl1", cores=9, colors=["BK"] * 8 + ["GN"], ends=(MAIN, MACH))   # 6 to 8 are empty. 9 is the ground (README.md)
+cbl1 = Cable("cbl1", cores=9, colors=["BK"] * 8 + ["GN"], ends=(MAIN, MACH))   # 6 to 8 are empty
 cbl2 = Cable("cbl2", cores=4, colors=["BK", "WH", "RD", "GN"], ends=(MAIN, HMIP))
 
 # ── Devices, by where they are mounted ─────────────────────────────────
@@ -137,6 +137,7 @@ with MACH:
     TS2  = TumblerTempSwitch("TS2", "Burner Loop Overheat", leads={"out": "Purple"})
     SV1  = GasValve("SV1")
     TH1  = TumblerThermocouple("TH1", type="J")
+    GND  = Strip("GND", PE=Terminals(1)).spare(1)    # the ground of the machine. Nothing else on the drawing lands there
 
 with HMIP:
     HMI1 = CM5_T4W("HMI1")
@@ -145,7 +146,6 @@ with HMIP:
                  V24=Terminals([1]), N=Bank([2, 3]), T16=Terminals([4]))   # 24vdc, 0vdc (jumpered), 16
 
 eth1 = Cable("eth1", "Cat6 patch", ends=(PLC1.ethernet, HMI1.ethernet))   # not drawn on the PDF
-
 
 # ── Sheets (the table of contents is generated as sheet 1) ──────────────
 with Sheet("AC Power"):
@@ -213,6 +213,7 @@ with Sheet("Burner Loop"):
     # The return of SV1 joins the one of R3 on the machine, and one core goes to TB3.
     with power(R3.valve("8"), ret=R3["A2"]):             load(SV1)
     with power(TB3.B):                                   feed(cbl1[2])
+    with power(PE), wire(cbl1[9]):                       feed(GND[1])
 
 with Sheet("Cables", show=[cbl1, cbl2]):
     ...

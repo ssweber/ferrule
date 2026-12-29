@@ -179,6 +179,11 @@ CORRECTED: list[tuple[Wire | None, Wire | None, str]] = [
     # The PDF prints no number on this wire. The build derives the next one,
     # after the highest number written in the rows (26).
     (("", "TS2:2", "R3:A1"), ("27", "TS2:2", "R3:A1"), "derived number"),
+    (
+        None,
+        ("PE", "PE", "GND:1"),
+        "sheet 9: core 9 of cbl1 ends at the ground of the machine, which has no terminal there",
+    ),
 ]
 
 

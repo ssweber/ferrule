@@ -69,6 +69,7 @@ def test_tumbler_declarations(tumbler: ferrule.RecordedProject) -> None:
         ("TB2", "MainPanel"),
         ("TB3", "MainPanel"),
         ("TB4", "MainPanel"),
+        ("GND", "Tumbler"),
         ("TB5", "HMIPanel"),
     ]
     assert [c.tag for c in tumbler.cables] == ["cbl1", "cbl2", "eth1"]
@@ -268,21 +269,21 @@ def test_unknown_pin_is_a_finding() -> None:
 
 
 def test_device_outside_location_is_a_finding() -> None:
-    finding = refused(ferrule.record(TUMBLER, source=edit(148, "", 'FU9 = Fuse("FU9")')))
-    assert (finding.code, finding.where.line) == ("outside-location", 148)
+    finding = refused(ferrule.record(TUMBLER, source=edit(149, "", 'FU9 = Fuse("FU9")')))
+    assert (finding.code, finding.where.line) == ("outside-location", 149)
     assert "with MAIN:" in finding.hint
 
 
 def test_strip_outside_location_is_a_finding() -> None:
-    finding = refused(ferrule.record(TUMBLER, source=edit(148, "", 'TB9 = Strip("TB9")')))
-    assert (finding.code, finding.where.line) == ("outside-location", 148)
+    finding = refused(ferrule.record(TUMBLER, source=edit(149, "", 'TB9 = Strip("TB9")')))
+    assert (finding.code, finding.where.line) == ("outside-location", 149)
     assert "declare it inside one" in finding.hint
     assert caret_text(finding) == 'Strip("TB9")'
 
 
 def test_strips_in_two_locations_can_share_a_tag(tumbler: ferrule.RecordedProject) -> None:
     # The second TB1 lists no terminals, so no wire names one and the two can't be mixed up.
-    source = edit(143, 'Horn("AS1")', 'Horn("AS1"); TB9 = Strip("TB1")')
+    source = edit(144, 'Horn("AS1")', 'Horn("AS1"); TB9 = Strip("TB1")')
     project = ferrule.record(TUMBLER, source=source)
     assert project.findings == []
     assert len(project.strips) == len(tumbler.strips) + 1
@@ -292,9 +293,9 @@ def test_strips_in_two_locations_can_share_a_tag(tumbler: ferrule.RecordedProjec
 
 def test_wire_without_power_is_a_finding() -> None:
     finding = refused(
-        ferrule.record(TUMBLER, source=edit(218, "...", "with wire(LS1): sense(PLC1.x[7])"))
+        ferrule.record(TUMBLER, source=edit(219, "...", "with wire(LS1): sense(PLC1.x[7])"))
     )
-    assert (finding.code, finding.where.line) == ("wire-outside-power", 218)
+    assert (finding.code, finding.where.line) == ("wire-outside-power", 219)
     assert finding.hint == "put it in one: with power(...), wire(...): ..."
 
 

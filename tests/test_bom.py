@@ -133,8 +133,8 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
     # of each bank and each cable. The lines come in the order of the tags, and the line of
     # the included relays comes after the line of the device that includes them.
     assert [line[5] for line in lines] == [
-        "AI2", "AS1", "AUX1", "AUX2", "C1, C2", "CB1", "FU1", "HMI1", "LS1", "LS2", "LS3",
-        "LS4", "MTR1", "MTR2", "OL1", "OL2", "PLC1", "PWS1", "R3", "R4", "R5-8",
+        "AI2", "AS1", "AUX1", "AUX2", "C1, C2", "CB1", "FU1", "GND", "HMI1", "LS1", "LS2",
+        "LS3", "LS4", "MTR1", "MTR2", "OL1", "OL2", "PLC1", "PWS1", "R3", "R4", "R5-8",
         "4 included with R5-8", "SV1", "T1",
         "TB1", "TB1:L1", "TB1:L2", "TB1:L3", "TB2", "TB2:N", "TB2:P", "TB3", "TB3:A", "TB3:B",
         "TB4", "TB5", "TB5:N", "TH1", "TS1", "TS2", "cbl1", "cbl2", "eth1",

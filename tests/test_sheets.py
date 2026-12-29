@@ -194,6 +194,7 @@ TUMBLER_SHEETS = [
             ],
             ['power(R3.valve("8"), ret=R3["A2"])', ["load(SV1)"]],
             ["power(TB3.B)", ["feed(cbl1[2])"]],
+            ["power(PE)", [["wire(cbl1[9])", ["feed(GND[1])"]]]],
         ],
     ],
     [9, "Cables", ["cbl1", "cbl2"], []],
@@ -401,7 +402,7 @@ def test_cables_are_listed_with_their_ends_and_cores(built: BuiltProject) -> Non
         ("cbl2", None, False, ("MainPanel", "HMIPanel"), ("1", "2", "3", "4"), None),
         ("eth1", "Cat6 patch", True, ("PLC1.ethernet", "HMI1.ethernet"), (), None),
     ]
-    assert [c.line for c in built.cables] == [87, 88, 147]
+    assert [c.line for c in built.cables] == [87, 88, 148]
 
 
 def test_the_built_project_round_trips_through_json(built: BuiltProject) -> None:
@@ -486,10 +487,10 @@ def render_data(built: BuiltProject) -> dict[str, Any]:
 def test_reordering_declarations_gives_the_same_result(tmp_path: Path) -> None:
     lines = TUMBLER.read_text(encoding="utf-8").splitlines(keepends=True)
     assert lines[121] == "with MACH:\n"
-    assert lines[140] == "with HMIP:\n"
+    assert lines[141] == "with HMIP:\n"
     # Declare the HMI panel before the machine. The two blocks swap places, so the rows
     # keep their lines.
-    swapped = "".join(lines[:121] + lines[140:146] + lines[121:140] + lines[146:])
+    swapped = "".join(lines[:121] + lines[141:147] + lines[121:141] + lines[147:])
     path = tmp_path / "tumbler.py"
     # The order of the .pin()s may change which terminal of a bank a wire gets, until the lock
     # holds it. So both builds read the lock of the first one.
@@ -1305,6 +1306,7 @@ def test_tumbler_lists_its_strips_with_the_point_of_each_terminal(built: BuiltPr
                 ("4", "[4]", None, "26"),
             ],
         ),
+        "GND": ("Tumbler", [("1", "[1]", None, "PE")]),
         # The second ground block is empty, so nothing connects it.
         "TB5": (
             "HMIPanel",

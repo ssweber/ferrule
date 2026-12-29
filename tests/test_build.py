@@ -231,7 +231,7 @@ CHECKS = [
     (
         "unconnected-pin",
         108,
-        [(147, "eth1 = Cable(", "eth1 = None and Cable(")],
+        [(148, "eth1 = Cable(", "eth1 = None and Cable(")],
         'Cable("name", ends=(PLC1.ethernet, ...))',
     ),
     # Without the gas valve's row, R3's valve output is unconnected.

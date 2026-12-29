@@ -49,15 +49,15 @@ TUMBLER_EDITS = [
         'KPR_SCE_24("R4", "SailRelay")\n    with power(L1): load(CB1)',
         "close",
     ),
-    ("sheet-nested", 218, 218, "...", 'with Sheet("Inner"): ...', "close the enclosing block"),
-    ("endpoint-outside-row", 218, 218, "...", "sense(PLC1.x[7])", "with power(...): sense(...)"),
+    ("sheet-nested", 219, 219, "...", 'with Sheet("Inner"): ...', "close the enclosing block"),
+    ("endpoint-outside-row", 219, 219, "...", "sense(PLC1.x[7])", "with power(...): sense(...)"),
     ("power-empty", 197, 197, "power(TB2.P, ", "power(", "power(DC_24V)"),
     ("wire-empty", 172, 172, 'wire(LS1("1"), cbl1[3])', "wire()", "wire(LS1)"),
     ("empty-power", 214, 214, "load(SV1)", "...", "remove the block"),
     ("open-wire", 189, 189, "load(C1)", "...", "as NAME"),
     ("unused-point", 194, 199, "power(HORN,", "power(TB2.P,", "power(HORN)"),
-    ("comment-twice", 218, 218, "...", 'comment("a"); comment("b")', "keep one"),
-    ("comment-dangling", 218, 218, "...", 'comment("a")', "directly above"),
+    ("comment-twice", 219, 219, "...", 'comment("a"); comment("b")', "keep one"),
+    ("comment-dangling", 219, 219, "...", 'comment("a")', "directly above"),
     ("not-through", 174, 174, 'R4.contact("3")', "R4.coil", "load(R4.coil)"),
     (
         "not-through",
@@ -93,7 +93,7 @@ TUMBLER_EDITS = [
     ("label-empty", 155, 155, 'OL1("L4,L5,L6")', "OL1()", "separated by commas"),
     ("label-args", 155, 155, 'OL1("L4,L5,L6")', 'OL1("L4", "L5", "L6")', 'write "L4,L5,L6"'),
     ("label-args", 179, 179, 'PLC1.y[1]("9")', 'PLC1.y[1]("9", 10)', 'write "9,10"'),
-    ("duplicate-tag", 143, 143, 'Horn("AS1")', 'Horn("HMI1")', "its own tag"),
+    ("duplicate-tag", 144, 144, 'Horn("AS1")', 'Horn("HMI1")', "its own tag"),
     ("duplicate-tag", 95, 95, 'Strip("TB4",', 'Strip("TB3",', "its own tag"),
     ("duplicate-tag", 88, 88, 'Cable("cbl2"', 'Cable("cbl1"', "its own tag"),
     ("duplicate-tag", 84, 84, 'Rail.earth("PE")', 'Rail.earth("L1")', "declare each rail once"),
@@ -134,7 +134,7 @@ TUMBLER_EDITS = [
         'power(R3.valve("8"), ret=R3["A2"]);',
         "with power(",
     ),
-    ("not-a-block", 217, 217, 'with Sheet("Cables"', 'if Sheet("Cables"', "with Sheet("),
+    ("not-a-block", 218, 218, 'with Sheet("Cables"', 'if Sheet("Cables"', "with Sheet("),
     ("nc-point", 199, 199, "power(HORN,", "power(~HORN,", "remove the ~ and write HORN"),
     ("nc-point", 152, 152, "power(L1, L2, L3)", "power(~L1, L2, L3)", "write L1"),
     ("label-point", 152, 152, "power(L1, L2, L3)", 'power(L1("X"), L2, L3)', 'LS1("1")'),
@@ -617,7 +617,7 @@ def test_as_names_without_column_positions() -> None:
 
 
 def test_stray_comments_do_not_stop_the_build() -> None:
-    source = edit(218, "...", 'comment("a"); comment("b")')
+    source = edit(219, "...", 'comment("a"); comment("b")')
     built = ferrule.build(ferrule.record(TUMBLER, source=source))
     assert built.errors == []
     assert {"comment-twice", "comment-dangling"} <= {f.code for f in built.findings}

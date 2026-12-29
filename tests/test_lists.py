@@ -62,6 +62,8 @@ def test_tumbler_terminal_list_holds_the_wires_of_the_strip_tables(tumbler: Buil
         # feeder and CB1 on TB1 are as in the box of the 480 V machine (README). The box doesn't show
         # which wire of 24vac-A is on which terminal, so TB3-2 for R5-8 is a choice of tumbler.py. The
         # build picks the terminal of each other wire.
+        # The ground of the machine, where core 9 of cbl1 lands (README).
+        ("GND", "Tumbler", "1", "PE", "cbl1:9"),
         ("TB1", main, "1", "L1", "C2:1L1"),
         ("TB1", main, "1", "L1", "CB1:1L1"),
         ("TB1", main, "2", "L1", "C1:1L1"),
@@ -508,14 +510,17 @@ def test_tumbler_field_list_holds_a_wire_to_a_rail_only_where_it_leaves_the_main
     tumbler: BuiltProject,
 ) -> None:
     # PE and L1 to L3 are mounted in the main panel, so a wire to them from a pin there, such
-    # as PWS1:PE or CB1:1L1, stays in the panel. The earth leads of the motors and of TB5 leave it.
+    # as PWS1:PE or CB1:1L1, stays in the panel. The earth leads of the motors, of TB5
+    # and of the machine leave it.
     rows = field_list(tumbler)
     assert [r for r in rows if not r[5]] == []
     assert {(r[0], r[1], r[4], r[5]) for r in rows if r[2] in ("PE", "L1", "L2", "L3")} == {
         ("HMIPanel", "TB5:PE1", "PE", "MainPanel"),
+        ("Tumbler", "GND:1", "PE", "MainPanel"),
         ("Tumbler", "MTR1:E", "PE", "MainPanel"),
         ("Tumbler", "MTR2:E", "PE", "MainPanel"),
         ("MainPanel", "PE", "TB5:PE1", "HMIPanel"),
+        ("MainPanel", "PE", "GND:1", "Tumbler"),
         ("MainPanel", "PE", "MTR1:E", "Tumbler"),
         ("MainPanel", "PE", "MTR2:E", "Tumbler"),
     }
@@ -556,6 +561,8 @@ def test_tumbler_field_list_holds_each_wire_from_the_main_panel_to_the_machine(
         ("26", "TB4:4", "TS1:2"),
         ("26", "TB4:4", "TS2:1"),
         ("24vac-B", "TB3:3", "R3:A2"),
+        # Sheet 9: the ground core of cbl1.
+        ("PE", "PE", "GND:1"),
     }
 
 
