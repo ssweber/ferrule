@@ -21,8 +21,8 @@ FEED = "with power(P): feed(TB.F)"
 
 
 def side(tag: str) -> str:
-    """Return how a row names the switch *tag*. A float switch has two sides."""
-    return f"{tag}.no" if tag[0] == "F" else tag
+    """Return how a row names the switch *tag*. Both kinds have two sides."""
+    return f"{tag}.no"
 
 
 def drawing(bank: str, tags: str, *rows: str, feed_last: bool = False, rail: str = "") -> str:
@@ -130,7 +130,7 @@ def test_panel_wires_take_the_next_terminals(tmp_path: Path) -> None:
 
 
 def test_a_row_through_a_bank_inside_the_panel_uses_one_terminal(tmp_path: Path) -> None:
-    row = "with power(P, ret=N):\n    with wire(C1, TB.F): load(R_C1)"
+    row = "with power(P, ret=N):\n    with wire(C1.no, TB.F): load(R_C1)"
     text = drawing("F=Bank(4)", "C1", row)
     _, built = build_any(tmp_path, text[: text.index("    with power(TB.F, ret=N):")])
     assert built.errors == []
@@ -267,7 +267,7 @@ def test_a_rail_is_in_the_location_that_declares_it(
     # A wire from the field gets its terminal before the panel wire of C2.
     rail = f'{place}Q, QN = Rail.supply("Q", neutral="QN", volts="24vdc")'
     rail += '\nwith MAIN: C2 = LimitSwitch("C2")'
-    rows = ["with power(Q), wire(C2): feed(TB.F)", "with power(Q): feed(TB.F)"]
+    rows = ["with power(Q), wire(C2.no): feed(TB.F)", "with power(Q): feed(TB.F)"]
     _, built = build_any(tmp_path, drawing("F=Bank(4)", "F1", *rows, rail=rail))
     assert landed(built) == {"C2": 2 if field else 1, "Q": 1 if field else 2, "F1": 1}
 
@@ -298,12 +298,12 @@ def test_two_branches_that_name_the_bank_meet_on_its_bar(tmp_path: Path, style: 
     ("header", "tags"),
     [
         ("F1.no, TB.F, F2.no", "F1 F2"),
-        ("C1, TB.F, F2.no", "C1 F2"),
-        ("F1.no, TB.F, C2", "F1 C2"),
-        ("C1, TB.F, C2", "C1 C2"),
+        ("C1.no, TB.F, F2.no", "C1 F2"),
+        ("F1.no, TB.F, C2.no", "F1 C2"),
+        ("C1.no, TB.F, C2.no", "C1 C2"),
         ("Or(F1.no, F2.no), TB.F", "F1 F2"),
-        ("Or(And(C1, TB.F), C2)", "C1 C2"),
-        ("Or(And(C1, TB.F), F2.no)", "C1 F2"),
+        ("Or(And(C1.no, TB.F), C2.no)", "C1 C2"),
+        ("Or(And(C1.no, TB.F), F2.no)", "C1 F2"),
         ("Or(And(F1.no, TB.F), F2.no)", "F1 F2"),
     ],
 )
@@ -355,8 +355,8 @@ def test_no_other_line_takes_the_rest_of_a_line_that_a_join_began(
     got = _landed_rows(
         tmp_path,
         f"F=Bank(6), {comb}G=Bank(5)",
-        "with power(P, ret=N), wire(F1.no, TB.G, TB.F, C1): load(R_C1)",
-        "with power(P, ret=N), wire(C2, TB.G, TB.F, F4.no): load(R_C2)",
+        "with power(P, ret=N), wire(F1.no, TB.G, TB.F, C1.no): load(R_C1)",
+        "with power(P, ret=N), wire(C2.no, TB.G, TB.F, F4.no): load(R_C2)",
     )
     # The wire that joins the banks stands for both rows. C1 leaves the terminal of that wire.
     assert (got["TB:F TB:G"], got["TB:F C1:13"], got["TB:F F4:1"]) == (1, 1, 2)
@@ -370,20 +370,20 @@ def test_a_field_wire_of_another_row_leaves_room_for_a_line_that_a_join_began(
         tmp_path,
         "F=Bank(6), G=Bank(5)",
         "with power(TB.G, ret=N), wire(F1.no): load(R_F1)",
-        "with power(P, ret=N), wire(C1, TB.F, TB.G, C2): load(R_C1)",
+        "with power(P, ret=N), wire(C1.no, TB.F, TB.G, C2.no): load(R_C1)",
     )
     assert got["TB:F C1:14"] == got["TB:F TB:G"]
     assert got["TB:G TB:F"] == got["TB:G C2:13"] != got["TB:G F1:1"]
 
 
 def test_two_panel_branches_that_name_the_bank_land_on_two_terminals(tmp_path: Path) -> None:
-    row = "with power(P, ret=N), wire(Or(And(C1, TB.F), And(C2, TB.F))): load(R_C1)"
+    row = "with power(P, ret=N), wire(Or(And(C1.no, TB.F), And(C2.no, TB.F))): load(R_C1)"
     got = _landed_rows(tmp_path, "F=Bank(4)", row)
     assert got == {"TB:F C1:14": 1, "TB:F RC1:A1": 1, "TB:F C2:14": 2}
 
 
 @pytest.mark.parametrize("wires", [2, 3, 4])
-@pytest.mark.parametrize("first", ["C1", "F4.no", "Or(C1, C2)"])
+@pytest.mark.parametrize("first", ["C1.no", "F4.no", "Or(C1.no, C2.no)"])
 def test_a_name_that_fans_out_gives_each_field_wire_a_terminal(
     tmp_path: Path, first: str, wires: int
 ) -> None:
@@ -400,7 +400,7 @@ def test_the_panel_wires_of_a_name_leave_the_field_wires_a_terminal(
     tmp_path: Path, order: str, wires: int
 ) -> None:
     body = "".join(f"\n    with wire({side(tag)}): load(R_{tag})" for tag in order.split())
-    row = f"with power(P, ret=N), wire(C1, TB.F):{body}"
+    row = f"with power(P, ret=N), wire(C1.no, TB.F):{body}"
     got = _landed_rows(tmp_path, f"F=Bank(4, wires={wires})", row)
     on = [got[f"TB:F {tag}:1"] for tag in ("F1", "F2", "F3")]
     assert len(set(on)) == 3
@@ -411,7 +411,7 @@ def test_the_panel_wires_of_a_name_leave_the_field_wires_a_terminal(
     ("bank", "row", "after", "together"),
     [
         ("F=Bank(3)", "F1.no, TB.F): load(R_F1)", "F2 F3 F4", ("F1:4", "RF1:A1")),
-        ("F=Bank(2, wires=3)", "C1, TB.F): {F1 C2}", "F2 F3", ("C1:14", "F1:1", "C2:13")),
+        ("F=Bank(2, wires=3)", "C1.no, TB.F): {F1 C2}", "F2 F3", ("C1:14", "F1:1", "C2:13")),
     ],
 )
 def test_a_panel_wire_with_room_at_its_name_stays_there(

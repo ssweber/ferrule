@@ -174,7 +174,7 @@ def test_a_pin_that_keeps_its_name_keeps_its_flag(tmp_path: Path) -> None:
 
 def test_two_keys_may_swap_two_labels(tmp_path: Path) -> None:
     project = record(tmp_path, 'LS1 = SwapSwitch("LS1").spare()')
-    assert list(project.device("LS1").pins) == ["14", "13"]
+    assert list(project.device("LS1").pins) == ["14", "13", "21", "22"]
     assert project.findings == []
 
 
@@ -342,7 +342,7 @@ def test_a_key_that_no_device_has_points_at_the_key(tmp_path: Path) -> None:
     assert found.frames[0].label == "no pin 41"
     assert caret_text(found) == '"41"'
     assert found.problem == "TypoSwitch.labels renames 41, and LS1 and LS2 have no pin 41."
-    assert found.hint == "name a pin by its name in LimitSwitch: 13 14"
+    assert found.hint == "name a pin by its name in LimitSwitch: 13 14 21 22"
 
 
 def test_the_keys_of_a_stand_in_of_a_stand_in_name_the_pins_of_the_type(tmp_path: Path) -> None:
@@ -371,7 +371,7 @@ def test_a_label_that_two_keys_give_points_at_the_second(tmp_path: Path) -> None
     )
     assert found.hint == "give 14 another label"
     # The second key is dropped, so 14 keeps its name.
-    assert list(project.device("S1").pins) == ["1", "14"]
+    assert list(project.device("S1").pins) == ["1", "14", "21", "22"]
 
 
 def test_the_number_of_a_listed_contact_goes_in_the_dict_and_not_in_labels(tmp_path: Path) -> None:
@@ -413,7 +413,7 @@ def test_a_label_that_a_pin_keeps_as_its_name_points_at_the_key(tmp_path: Path) 
         found.problem == "ClashSwitch.labels gives 13 the label 14, and the pin 14 keeps that name."
     )
     assert found.hint == "rename 14 too, or give 13 another label"
-    assert list(project.device("LS1").pins) == ["13", "14"]
+    assert list(project.device("LS1").pins) == ["13", "14", "21", "22"]
 
 
 def test_an_unknown_pin_comes_with_the_findings_about_its_labels(tmp_path: Path) -> None:
@@ -463,7 +463,7 @@ def test_a_key_written_twice_points_at_the_second(tmp_path: Path) -> None:
     assert found.message == (
         '"13" again, and Python keeps only the last entry, so the earlier "13": "1" is lost'
     )
-    assert list(project.device("LS1").pins) == ["3", "2"]
+    assert list(project.device("LS1").pins) == ["3", "2", "21", "22"]
 
 
 def test_a_label_that_a_kept_pin_prints_is_another_pin(tmp_path: Path) -> None:

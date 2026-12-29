@@ -106,7 +106,7 @@ CASES = {
     "AC Rail.supply(), C0 on L2 or on the neutral": (
         'L4, L5, X = Rail.supply("L4", "L5", neutral="X", volts="120/240vac")\n'
         'S1, S2 = LimitSwitch("S1"), LimitSwitch("S2")\n' + click('("V1", "V2"): L4'),
-        "with power(L5):\n    with wire(S1) as F: ...\n"
+        "with power(L5):\n    with wire(S1.no) as F: ...\n"
         'S2.pin("13", X).pin("14", F)\nPLC1.pin("C0", F)\n' + ROW,
         [],
     ),

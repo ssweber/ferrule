@@ -231,8 +231,8 @@ def test_a_supply_that_powers_nothing_gets_no_note(tmp_path: Path) -> None:
         'LS1 = LimitSwitch("LS1")\nLS2 = LimitSwitch("LS2")\nA = GasValve("A", va=10)'
     )
     rows = (
-        'with power(PWS1.pos("24vdc"), ret=N):\n    with wire(LS1): load(A)\n'
-        "with power(H, ret=N):\n    with wire(LS2): load(A)"
+        'with power(PWS1.pos("24vdc"), ret=N):\n    with wire(LS1.no): load(A)\n'
+        "with power(H, ret=N):\n    with wire(LS2.no): load(A)"
     )
     built = build(tmp_path, drawing(devices, rows))
     assert built.supplies[0].uncounted == ("A.coil: its voltage comes from rails H/N",)
@@ -399,7 +399,7 @@ CASES = {
     ),
     "a load that returns past the fuse (B2)": Returning(
         'F1 = Fuse("F1")\nLS1 = LimitSwitch("LS1")\nLS2 = LimitSwitch("LS2")\n' + two(400, 400),
-        "with power(P):\n    with wire(F1, LS1) as X: ...\nLS2.pin({'13': X, '14': M})\n"
+        "with power(P):\n    with wire(F1, LS1.no) as X: ...\nLS2.pin({'13': X, '14': M})\n"
         "with power(X, ret=M): load(A)\nwith power(P, ret=X): load(B)",
         "F1",
         "amps=0.5",
@@ -421,7 +421,7 @@ CASES = {
         'CB1 = Breaker("CB1", poles=3)\nLS1 = LimitSwitch("LS1")\n' + two(1000, 1000),
         through(
             "H, H, N",
-            "with power(A1, ret=A3): load(A)\nB.pin(Return, And(LS1, A3))\nwith power(A2): load(B)",
+            "with power(A1, ret=A3): load(A)\nB.pin(Return, And(LS1.no, A3))\nwith power(A2): load(B)",
         ),
         "CB1",
         "amps=1.25",
@@ -439,7 +439,7 @@ CASES = {
     ),
     "the same behind a contact (R3-1)": Returning(
         BEHIND + 'LS1 = LimitSwitch("LS1")\n' + VA,
-        FUSED + "B.pin(Return, And(LS1, F1, a2))\nwith power(a1): load(B)\n"
+        FUSED + "B.pin(Return, And(LS1.no, F1, a2))\nwith power(a1): load(B)\n"
         "with power(a2, ret=a3): load(A)",
         "F1",
         "amps=0.5",
@@ -448,7 +448,7 @@ CASES = {
     ),
     "a fuse in a return to a DC point (R3-1)": Returning(
         'F1 = Fuse("F1")\nLS1 = LimitSwitch("LS1")\n' + two(400, 4000),
-        "with power(M):\n    with wire(LS1) as X: ...\nB.pin(Return, And(F1, X))\n"
+        "with power(M):\n    with wire(LS1.no) as X: ...\nB.pin(Return, And(F1, X))\n"
         "with power(P): load(B)\nwith power(P, ret=X): load(A)",
         "F1",
         "amps=0.5",
@@ -486,7 +486,7 @@ CASES = {
     "a load that returns through the fuse or past it (R4-1)": Returning(
         'F1 = Fuse("F1")\nLS1 = LimitSwitch("LS1")\nLS2 = LimitSwitch("LS2")\n' + two(1000, 20000),
         "with power(X1):\n    with wire(F1) as X: ...\nwith power(X, ret=X0): load(A)\n"
-        "B.pin(Return, And(LS1, X))\nLS2.pin({'13': B['2'], '14': X0})\nwith power(X2): load(B)",
+        "B.pin(Return, And(LS1.no, X))\nLS2.pin({'13': B['2'], '14': X0})\nwith power(X2): load(B)",
         "F1",
         "amps=1.25",
         # With LS1 closed and LS2 open, F1 carries the 20 A of B.
@@ -499,7 +499,7 @@ CASES = {
         + two(1000, 2000),
         through(
             "X1, X2, X0",
-            "with power(A1, ret=A3): load(A)\nB.pin(Return, And(LS1, A1))\n"
+            "with power(A1, ret=A3): load(A)\nB.pin(Return, And(LS1.no, A1))\n"
             "LS2.pin({'13': B['2'], '14': A3})\nwith power(A2): load(B)",
         ),
         "CB1",
@@ -626,8 +626,8 @@ def test_the_total_can_be_higher_for_each_reason(tmp_path: Path) -> None:
         'A = GasValve("A", ma=400)\nB = GasValve("B", ma=300)'
     )
     rows = (
-        "with power(P, ret=M):\n    load(B)\n    with wire(LS1): load(A)\n"
-        'with power(PWS2.pos("24vdc-2"), ret=M):\n    with wire(LS2): load(A)'
+        "with power(P, ret=M):\n    load(B)\n    with wire(LS1.no): load(A)\n"
+        'with power(PWS2.pos("24vdc-2"), ret=M):\n    with wire(LS2.no): load(A)'
     )
     built = build(tmp_path, drawing(SUPPLY.replace("RATING", "") + devices, rows))
     ((problem, _),) = [x for x in notes(built) if x[0].startswith("PWS1")]
@@ -957,7 +957,7 @@ def test_a_load_that_returns_through_a_starter_is_on_its_poles(
     rows = (
         "with power(L1, L2, L3):\n    with wire(CB9) as (a1, a2, a3): ...\n"
         "with power(a1, a2, a3):\n    with wire(C1, OL1) as (b1, b2, b3): load(M1)\n"
-        "A.pin(Return, And(LS1, b2))\nwith power(L1): load(A)"
+        "A.pin(Return, And(LS1.no, b2))\nwith power(L1): load(A)"
     )
     said = states(build(tmp_path, rails(drawing(devices, rows))))
     assert said["OL1"].startswith("no range. It protects M1 and A. ")
@@ -972,7 +972,7 @@ def test_a_load_with_one_return_through_a_starter_and_one_past_it_is_a_doubt(
         'LS1 = LimitSwitch("LS1")\nLS2 = LimitSwitch("LS2")\nA = GasValve("A", ma=100)'
     )
     rows = FEEDER.replace("wire(C1, OL1):", "wire(C1, OL1) as (b1, b2, b3):") + (
-        "A.pin(Return, And(LS1, b2))\nLS2.pin({'13': A['2'], '14': L2})\nwith power(L1): load(A)"
+        "A.pin(Return, And(LS1.no, b2))\nLS2.pin({'13': A['2'], '14': L2})\nwith power(L1): load(A)"
     )
     overload, contactor = notes(build(tmp_path, rails(drawing(devices, rows))))
     assert overload == (
@@ -992,7 +992,7 @@ def test_a_motor_that_may_return_through_a_contactor_takes_its_number_away(
         'LS1 = LimitSwitch("LS1")\nLS2 = LimitSwitch("LS2")\nM2 = LineMotor("M2", hp=1)'
     )
     rows = FEEDER.replace("wire(C1, OL1):", "wire(C1, OL1) as (b1, b2, b3):") + (
-        "M2.pin(Return, And(LS1, b2))\nLS2.pin({'13': M2['2'], '14': L2})\nwith power(L1): load(M2)"
+        "M2.pin(Return, And(LS1.no, b2))\nLS2.pin({'13': M2['2'], '14': L2})\nwith power(L1): load(M2)"
     )
     assert notes(build(tmp_path, rails(drawing(devices, rows))))[1] == (
         "C1 states no horsepower rating. It switches M1, which is 2 hp. "
@@ -1126,7 +1126,7 @@ PANELS = {
     "two supplies for one load": (
         DC + PWS2 + FUSES + switches(2) + 'A = GasValve("A", ma=400)',
         TWO_FEEDS.format("P", "P2")
-        + "with power(x):\n    with wire(LS1) as z: ...\nLS2.pin({'13': y, '14': z})\n"
+        + "with power(x):\n    with wire(LS1.no) as z: ...\nLS2.pin({'13': y, '14': z})\n"
         "with power(z, ret=M): load(A)",
         {tag: MAY_BE.format(tag, "A keeps", "A") for tag in ("F1", "F2")},
     ),
@@ -1152,7 +1152,7 @@ PANELS = {
     "a bridge of four contacts": (
         DC + 'F1 = Fuse("F1")\n' + switches(4) + 'A = GasValve("A", ma=400)',
         "with power(P):\n    with wire(F1) as x: ...\n"
-        "with power(x):\n    with wire(LS1) as y: ...\n    with wire(LS2) as z: ...\n"
+        "with power(x):\n    with wire(LS1.no) as y: ...\n    with wire(LS2.no) as z: ...\n"
         "with power(y, ret=z): load(A)\nLS3.pin({'13': y, '14': M})\nLS4.pin({'13': z, '14': M})",
         {"F1": CIRCUIT_OF_A},
     ),

@@ -191,8 +191,8 @@ with MAIN:
     LS5 = LimitSwitch("LS5", "Door two")
 with Sheet("S"):
     with power(P):
-        with wire(LS1): sense(PLC1.x[1])
-        with wire(LS5): sense(PLC2.x[1])
+        with wire(LS1.no): sense(PLC1.x[1])
+        with wire(LS5.no): sense(PLC2.x[1])
 """
 
 
@@ -274,9 +274,9 @@ with MAIN:
     IO1 = Card("IO1")
 with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1): sense(IO1.a)
-        with wire(LS2): sense(IO1.b)
-        with wire(LS3): sense(IO1.c)
+        with wire(LS1.no): sense(IO1.a)
+        with wire(LS2.no): sense(IO1.b)
+        with wire(LS3.no): sense(IO1.c)
 """
 
 

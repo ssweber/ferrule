@@ -175,7 +175,7 @@ def test_each_text_of_a_composed_drawing_is_as_wide_as_the_page_counts(
     drawings = [shapes.drawing(rows) for rows in [*(shapes.SHAPES | shapes.SHEETS).values()][::4]]
     drawings.append(
         PANEL.format(text="50 °C ±5 µm, dopływ, čerpadlo").replace("LimitSwitch", "TempSwitch")
-        + ROWS.replace("Doors", "θ ≤ 40 °C")
+        + ROWS.replace("Doors", "θ ≤ 40 °C").replace("S1.no", "S1.nc")
     )
     path = tmp_path / "panel.py"
     marks = 0
@@ -465,7 +465,7 @@ with Location("Main"):
 ROWS = """\
 with Sheet("Doors"):
     with power(P, ret=N):
-        with wire(S1): load(R1)
+        with wire(S1.no): load(R1)
 """
 
 

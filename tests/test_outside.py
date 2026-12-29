@@ -96,16 +96,16 @@ with Sheet("Main"):
 with Sheet("Loads"):
     with power(A, B, C), wire(C1("11,12,13")): load(M1)
     with power(A, B, C): load(PS1)
-    with power(DC_24V, ret=DC_0V), wire(LS1("1")): load(R1)
+    with power(DC_24V, ret=DC_0V), wire(LS1.no("1")): load(R1)
 """
 OTHER_LOADS = """\
 with Sheet("From the other panel"):
     with power(F1, ret=FN):
         with wire(FU1("20")): load(PS2)
-        with wire(LS2("21")): load(C1)
+        with wire(LS2.no("21")): load(C1)
     with power(F1, FN): load(T2)
-    with power(F_24V, ret=F_0V), wire(LS3("22")): load(R2)
-    with power(X1, ret=X2), wire(LS4("23")): load(R3)
+    with power(F_24V, ret=F_0V), wire(LS3.no("22")): load(R2)
+    with power(X1, ret=X2), wire(LS4.no("23")): load(R3)
 """
 PLACED = Drawing((MAIN_FEED, OTHER_FEED), (PANEL, DISC1), (LOADS, OTHER_LOADS))
 """The example of the docs: the main feed goes through DISC1, and the other feed doesn't."""
@@ -687,7 +687,7 @@ PANELS = {
         ),
         (
             'with power(L, ret=N), wire(DISC1("1")): load(R1)',
-            'with power(L, ret=N), wire(LS1("90")): load(LT1)',
+            'with power(L, ret=N), wire(LS1.no("90")): load(LT1)',
         ),
         {"L LS1:13": "ORG", "LS1:14 LT1:X1": "ORG"} | LIGHT,
         {},
@@ -1376,7 +1376,7 @@ def test_the_shop_table_sets_the_outside_colors(tmp_path: Path) -> None:
 
 
 def test_an_exception_on_an_outside_wire_prints_on_the_page(tmp_path: Path) -> None:
-    text = PLACED.edited(('LS2("21")', 'LS2("21", color="BRN")')).text()
+    text = PLACED.edited(('LS2.no("21")', 'LS2.no("21", color="BRN")')).text()
     built = built_with(tmp_path, text)
     assert listed(built, "21", "20") == ["BRN", "ORG"]
     assert any("BRN" in page for page in page_texts(built, "us"))
@@ -1476,7 +1476,7 @@ with FIELD: LS1 = LimitSwitch("LS1")
         'with Sheet("S"):\n'
         '    with power(L1, L2, L3), wire(DISC1("1L1,1L2,1L3")): load(PS1)\n'
         "    with power(DC_24V, ret=DC_0V): load(R1)\n",
-        'with Sheet("T"):\n    with power(D24, ret=D0), wire(LS1("2")): load(R2)\n',
+        'with Sheet("T"):\n    with power(D24, ret=D0), wire(LS1.no("2")): load(R2)\n',
     ),
 )
 CABINET_COLORS = {"L1": "BLK", "1L1": "BLK", "24vdc": "BLU"}
@@ -1697,7 +1697,7 @@ with MAIN: V1 = Dual("V1", volts_in="480vac", volts_out="480vac", volts_dc="24vd
 with FIELD: LS8 = LimitSwitch("LS8")
 with Sheet("Drive"):
     with power(A, B, C): load(V1)
-    with power(V1.plus), wire(LS8("80")): sense(V1.forward)
+    with power(V1.plus), wire(LS8.no("80")): sense(V1.forward)
 V1.pin("24E", FROM)
 """
 
@@ -1856,7 +1856,7 @@ with MAIN:
     R4 = ControlRelay("R4").spare("13", "14")
 with FIELD: LS5 = LimitSwitch("LS5")
 with Sheet("Battery"):
-    with power(BAT1.pos), wire(LS5("40")): load(R4)
+    with power(BAT1.pos), wire(LS5.no("40")): load(R4)
 R4.pin("A2", BAT1.neg)
 """
 

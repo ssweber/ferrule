@@ -723,7 +723,7 @@ def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(
     assert {f.level for f in found} == {"warning"}
     assert all(f.problem.startswith("on page 2, ") for f in found)
     assert any('"LS2" stands on ' in f.problem for f in found)
-    # The line of the drawing that holds "with wire(CB1, Or(LS1, LS2))".
+    # The line of the drawing that holds "with wire(CB1, Or(LS1.no, LS2.no))".
     assert {f.where.line for f in found} == {16}
 
 

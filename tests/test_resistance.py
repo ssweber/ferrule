@@ -67,7 +67,7 @@ with Location("Main"):
 """
 KINDS = {"resistor": "Resistor", "capacitor": "Capacitor", "own class": "Shunt"}
 VALVE = 'SV1 = SolenoidValve("SV1", volts="120vac", va=600)\nF1 = Fuse("F1", amps=1)\n'
-TO_VALVE = "with power(P, ret=N), wire(F1, LS1) as X: load(SV1)\n"
+TO_VALVE = "with power(P, ret=N), wire(F1, LS1.no) as X: load(SV1)\n"
 OVERLOAD = "F1 carries 5 A for SV1, over its rating of 1 A"
 
 
@@ -150,11 +150,14 @@ def test_a_part_straight_across_a_supply_is_a_load_of_unknown_current(
 
 @pytest.mark.parametrize("kind", KINDS.values(), ids=KINDS)
 def test_a_short_past_the_part_names_the_contacts_that_make_it(tmp_path: Path, kind: str) -> None:
-    rows = TO_VALVE + "with power(X): feed(LS2)\n"
+    rows = TO_VALVE + "with power(X): feed(LS2.no)\n"
     declared = VALVE.replace("amps=1", "amps=10")
     pinned = 'LS2.pin("14", N)\n'
     found = [
-        ("short-when-closed", "LS1 and LS2 closed together short P to N, with no load between.")
+        (
+            "short-when-closed",
+            "LS1.no and LS2.no closed together short P to N, with no load between.",
+        )
     ]
     assert said(build(tmp_path, declared + pinned, rows)) == found
     more = f'R1 = {kind}("R1").pin("2", N)'
@@ -180,7 +183,7 @@ with Location("Wye"):
 F1 = Fuse("F1", amps=5)
 HTR1 = HeatingElement("HTR1", volts="480vac", watts=4800)
 """
-    rows = "with power(A1, ret=A2), wire(F1, LS1) as X: load(HTR1)\n"
+    rows = "with power(A1, ret=A2), wire(F1, LS1.no) as X: load(HTR1)\n"
     without = build(tmp_path, declared, rows)
     assert said(without) == [
         ("protection-current", "F1 carries 10 A for HTR1, over its rating of 5 A")
@@ -220,8 +223,8 @@ AROUND = {
     "the contacts of two loads that may not be on together": (
         TWO_VALVES + 'F1 = Fuse("F1", amps=1)',
         "with power(P), wire(F1) as X: ...\n"
-        "with power(X, ret=N), wire(Or(LS1, BESIDE)): load(SV1)\n"
-        "with power(X, ret=N), wire(LS2): load(SV2)",
+        "with power(X, ret=N), wire(Or(LS1.no, BESIDE)): load(SV1)\n"
+        "with power(X, ret=N), wire(LS2.no): load(SV2)",
         ["protection-current"],
     ),
     "one of two contacts that never close together": (
@@ -257,9 +260,9 @@ def test_a_part_beside_another_changes_no_finding(tmp_path: Path, name: str, bes
 def test_a_part_across_one_load_leaves_the_error_of_another_fuse(tmp_path: Path) -> None:
     declared = TWO_VALVES + 'F1, F2 = Fuse("F1", amps=0.5), Fuse("F2", amps=0.5)'
     rows = """\
-with power(N), wire(LS2) as B: ...
+with power(N), wire(LS2.no) as B: ...
 with power(P, ret=B), wire(F1): load(SV1)
-with power(P, ret=B), wire(F2, LS1): load(SV2)"""
+with power(P, ret=B), wire(F2, LS1.no): load(SV2)"""
     without = build(tmp_path, declared, rows)
     assert levels(without) == [("protection-current", "error")] * 2
     more = '\nR1 = Resistor("R1").pin({"1": SV2["1"], "2": SV2["2"]})'
@@ -318,9 +321,9 @@ SV1 = SolenoidValve("SV1", volts="120vac", va=72)
 SV2 = SolenoidValve("SV2", volts="120vac", va=24)
 """
     rows = """\
-with power(AN), wire(LS1) as B: ...
+with power(AN), wire(LS1.no) as B: ...
 with power(A1, ret=B), wire(Q1): load(SV1)
-with power(A2, ret=B), wire(LS2): load(SV2)
+with power(A2, ret=B), wire(LS2.no): load(SV2)
 """
     if part:
         declared += 'R1 = Resistor("R1").pin("2", SV1["2"])'
@@ -423,7 +426,7 @@ def test_a_relay_with_two_parts_leaves_the_error_of_a_fuse_elsewhere(tmp_path: P
 def test_a_part_across_a_load_behind_another_leaves_its_current(tmp_path: Path, side: str) -> None:
     """The load gets both its sources, whichever side the resistor in series is on."""
     rows = {
-        "feed": "with power(M), wire(CD1.a) as B: ...\nwith power(DC, ret=B), wire(LS1, R1): load(CR9)",
+        "feed": "with power(M), wire(CD1.a) as B: ...\nwith power(DC, ret=B), wire(LS1.no, R1): load(CR9)",
         "return": "with power(M), wire(CD1.a, R1) as B: ...\nwith power(DC, ret=B): load(CR9)",
     }[side]
     built = build(tmp_path, f'CD1 = Outputs("CD1").spare("B")\n{RELAY}', rows)
@@ -459,10 +462,10 @@ def test_a_right_voltage_past_the_part_leaves_the_wrong_one_an_error(
     declared += 'LS3, LS4 = LimitSwitch("LS3"), LimitSwitch("LS4")\n'
     declared += 'R1 = Resistor("R1")' * bool(part)
     rows = f"""\
-with power(DC), wire(LS1): feed(TB[1])
-with power(P), wire(LS2{part}): feed(TB[1])
-with power(M), wire(LS3): feed(TB[2])
-with power(N), wire(LS4): feed(TB[2])
+with power(DC), wire(LS1.no): feed(TB[1])
+with power(P), wire(LS2.no{part}): feed(TB[1])
+with power(M), wire(LS3.no): feed(TB[2])
+with power(N), wire(LS4.no): feed(TB[2])
 with power(TB[1], ret=TB[2]): load(PL1)"""
     built = build(tmp_path, declared, rows)
     assert [x for x in levels(built) if x[0] == "volts-mismatch"] == [("volts-mismatch", level)]
@@ -529,7 +532,7 @@ def test_a_part_in_series_that_states_its_volts_is_no_load(tmp_path: Path) -> No
 
 def test_a_contact_beside_the_part_still_gives_the_load_a_known_voltage(tmp_path: Path) -> None:
     declared = 'SV1 = SolenoidValve("SV1", volts="24vac", va=6)\nR1 = Resistor("R1")'
-    built = build(tmp_path, declared, "with power(P, ret=N), wire(Or(LS1, R1)): load(SV1)")
+    built = build(tmp_path, declared, "with power(P, ret=N), wire(Or(LS1.no, R1)): load(SV1)")
     assert [code for code, _ in said(built)] == ["volts-mismatch"]
 
 
@@ -550,7 +553,7 @@ with power(D, B, C): load(H1)"""
 @pytest.mark.parametrize("more", ["", ", R1"], ids=["without", "with"])
 def test_a_load_with_no_return_keeps_its_finding(tmp_path: Path, more: str) -> None:
     declared = 'SV1 = SolenoidValve("SV1")\n' + 'R1 = Resistor("R1")' * bool(more)
-    built = build(tmp_path, declared, f"with power(P), wire(LS1{more}): load(SV1)")
+    built = build(tmp_path, declared, f"with power(P), wire(LS1.no{more}): load(SV1)")
     assert [code for code, _ in said(built)] == ["unconnected-pin"]
 
 
@@ -595,12 +598,12 @@ with power(TB[1], TB[2], TB[3]): load(M1)
 @pytest.mark.parametrize("place", ["SV1", "TB[1]"], ids=["a load", "a terminal"])
 def test_a_part_joins_no_two_supplies(tmp_path: Path, place: str) -> None:
     to = "load(SV1)" if place == "SV1" else "feed(TB[1])"
-    rows = f"with power(P), wire(R1): {to}\nwith power(H), wire(LS1): {to}\n"
+    rows = f"with power(P), wire(R1): {to}\nwith power(H), wire(LS1.no): {to}\n"
     if place != "SV1":
         rows += "with power(TB[1]): load(SV1)\n"
     declared = 'SV1 = SolenoidValve("SV1").pin(Return, HN)\nPL1 = PilotLight("PL1")\n'
     rows += "with power(P, ret=N): load(PL1)"
-    wired = build(tmp_path, declared, rows.replace("R1", "LS2"))
+    wired = build(tmp_path, declared, rows.replace("R1", "LS2.no"))
     assert [code for code, _ in said(wired)] == ["supplies-meet"]
     assert said(build(tmp_path, f'{declared}R1 = Resistor("R1")', rows)) == []
 
@@ -612,13 +615,13 @@ def test_a_part_joins_no_two_supplies(tmp_path: Path, place: str) -> None:
 CIRCUITS = {
     "valve behind a fuse and a switch": (
         VALVE,
-        "with power(P, ret=N), wire(F1, LS1SERIES): load(SV1)",
+        "with power(P, ret=N), wire(F1, LS1.noSERIES): load(SV1)",
         ('SV1["1"]', 'SV1["2"]'),
     ),
     "two loads on one fuse": (
         VALVE + 'PL1 = PilotLight("PL1", volts="120vac", ma=20)',
         "with power(P, ret=N), wire(F1) as X: ...\n"
-        "with power(X, ret=N), wire(LS1SERIES): load(SV1)\nwith power(X, ret=N): load(PL1)",
+        "with power(X, ret=N), wire(LS1.noSERIES): load(SV1)\nwith power(X, ret=N): load(PL1)",
         ('SV1["1"]', 'SV1["2"]'),
     ),
     "a valve for another voltage": (
@@ -628,32 +631,32 @@ CIRCUITS = {
     ),
     "a load behind either of two switches": (
         VALVE,
-        "with power(P, ret=N), wire(F1, Or(LS1, LS2)SERIES): load(SV1)",
+        "with power(P, ret=N), wire(F1, Or(LS1.no, LS2.no)SERIES): load(SV1)",
         ('SV1["1"]', 'SV1["2"]'),
     ),
     "a heater between two lines": (
         'F1 = Fuse("F1", poles=2, amps=5)\n'
         'HTR1 = HeatingElement("HTR1", volts="480vac", watts=5000)',
         "with power(L1, L2), wire(F1) as (A, B): ...\n"
-        "with power(A, ret=B), wire(LS1SERIES): load(HTR1)",
+        "with power(A, ret=B), wire(LS1.noSERIES): load(HTR1)",
         ('HTR1["1"]', 'HTR1["2"]'),
     ),
     "a coil on a DC supply": (
         'PWS1 = PowerSupply("PWS1", volts_out="24vdc", amps=0.05).pin(Earth, PE)\n'
         'CR1 = ControlRelay("CR1", volts="24vdc", ma=100).spare("contact")',
         "with power(P, ret=N): load(PWS1)\n"
-        "with power(PWS1.pos, ret=PWS1.neg), wire(LS1SERIES): load(CR1)",
+        "with power(PWS1.pos, ret=PWS1.neg), wire(LS1.noSERIES): load(CR1)",
         ('CR1["A1"]', 'CR1["A2"]'),
     ),
     "a valve on a transformer": (
         'T1 = Transformer("T1", primary="480vac", secondary="120vac", va=100)\n' + VALVE,
         "with power(L1, L2): load(T1)\n"
-        "with power(T1.x1, ret=T1.x2), wire(F1, LS1SERIES): load(SV1)",
+        "with power(T1.x1, ret=T1.x2), wire(F1, LS1.noSERIES): load(SV1)",
         ('SV1["1"]', 'SV1["2"]'),
     ),
     "a load with its return behind a switch": (
         VALVE,
-        "with power(N), wire(LS2) as B: ...\nwith power(P, ret=B), wire(F1, LS1SERIES): load(SV1)",
+        "with power(N), wire(LS2.no) as B: ...\nwith power(P, ret=B), wire(F1, LS1.noSERIES): load(SV1)",
         ('SV1["1"]', 'SV1["2"]'),
     ),
 }

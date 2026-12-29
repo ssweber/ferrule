@@ -60,15 +60,15 @@ def plc(text: str) -> str:
     )
 
 
-RULING = panel(f"{LS1}\n{R1}", "with power(P, ret=P):\n    with wire(LS1): load(R1)")
+RULING = panel(f"{LS1}\n{R1}", "with power(P, ret=P):\n    with wire(LS1.no): load(R1)")
 PINNED = panel(
     f"{LS1}\n{R1.replace('.spare', '.pin(Return, P).spare')}",
-    "with power(P):\n    with wire(LS1): load(R1)",
+    "with power(P):\n    with wire(LS1.no): load(R1)",
 )
 SWITCHED = panel(
     f"{LS1}\n{LS2}\n{R1}",
-    "with power(P):\n    with wire(LS1): load(R1)\n"
-    "with power(P):\n    with wire(LS2) as RET: ...\nR1.pin(Return, RET)",
+    "with power(P):\n    with wire(LS1.no): load(R1)\n"
+    "with power(P):\n    with wire(LS2.no) as RET: ...\nR1.pin(Return, RET)",
 )
 THREE = three_lines(panel(MTR, "with power(L1, L2, L3): load(MTR1)"))
 BONDED = TWO_SUPPLIES.replace(
@@ -90,7 +90,7 @@ SUPPRESSED = types(
     types(
         panel(
             f'{LS1}\n{VALVE}\nR1 = Relay("R1").mount(V1).spare("contact")',
-            "with power(P, ret=P):\n    with wire(LS1): load(R1)",
+            "with power(P, ret=P):\n    with wire(LS1.no): load(R1)",
         ),
         'face = Attach("A1", "A2", kind="coil")',
         name="Relay",
@@ -123,7 +123,7 @@ REPORTED = {
     "terminal on the supply": (
         panel(
             f"{TB}\n{LS1}\n{R1}",
-            "with power(P): feed(TB[1])\nwith power(TB[1], ret=P):\n    with wire(LS1): load(R1)",
+            "with power(P): feed(TB[1])\nwith power(TB[1], ret=P):\n    with wire(LS1.no): load(R1)",
         ),
         BOTH,
         "P",
@@ -131,8 +131,8 @@ REPORTED = {
     "named point": (
         panel(
             f"{LS1}\n{LS2}\n{R1}",
-            "with power(P):\n    with wire(LS1) as X: ...\n"
-            "with power(X, ret=P):\n    with wire(LS2): load(R1)",
+            "with power(P):\n    with wire(LS1.no) as X: ...\n"
+            "with power(X, ret=P):\n    with wire(LS2.no): load(R1)",
         ),
         BOTH,
         "P",
@@ -213,7 +213,9 @@ REPORTED = {
 # Each drawing, with the label of its finding and the text at its caret.
 WARNED = {
     "terminal": (
-        panel(f"{TB}\n{LS1}\n{R1}", "with power(P, ret=P):\n    with wire(LS1, TB[2]): load(R1)"),
+        panel(
+            f"{TB}\n{LS1}\n{R1}", "with power(P, ret=P):\n    with wire(LS1.no, TB[2]): load(R1)"
+        ),
         BOTH,
         "P",
     ),
@@ -237,8 +239,8 @@ WARNED = {
     "terminal in the return": (
         panel(
             f"{LS1}\n{LS2}\n{TB}\n{R1}",
-            "with power(P):\n    with wire(LS1): load(R1)\n"
-            "with power(P):\n    with wire(LS2, TB[1]) as RET: ...\nR1.pin(Return, RET)",
+            "with power(P):\n    with wire(LS1.no): load(R1)\n"
+            "with power(P):\n    with wire(LS2.no, TB[1]) as RET: ...\nR1.pin(Return, RET)",
         ),
         BOTH,
         "RET",
@@ -270,7 +272,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
     "shunted": (
         panel(
             f"{LS1}\n{R1}\n{R2}",
-            "with power(P):\n    with wire(LS1) as X: ...\n    load(R1)\n"
+            "with power(P):\n    with wire(LS1.no) as X: ...\n    load(R1)\n"
             "with power(X, ret=N1): load(R2)\nR1.pin(Return, X)",
         ),
         [],
@@ -285,7 +287,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
         plc(
             panel(
                 f"{X_ONLY}\n{LS1}\n{R1}",
-                "with power(P, ret=P):\n    with wire(LS1):\n        load(R1)\n"
+                "with power(P, ret=P):\n    with wire(LS1.no):\n        load(R1)\n"
                 "        sense(PLC1.x[1])",
             )
         ),
@@ -329,7 +331,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
         types(
             panel(
                 f"{LS1}\n{R1}\n{VALVE}",
-                "with power(P, ret=P):\n    with wire(LS1):\n        load(R1)\n        load(V1)",
+                "with power(P, ret=P):\n    with wire(LS1.no):\n        load(R1)\n        load(V1)",
             ),
             'lamp = Load("X1")',
         ),
@@ -358,7 +360,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
     "another finding: short": (
         panel(
             f"{LS1}\n{R1}\n{R2}",
-            "with power(P, ret=P):\n    with wire(LS1): load(R1)\n"
+            "with power(P, ret=P):\n    with wire(LS1.no): load(R1)\n"
             "with power(P): load(R2)\nwith power(P2, ret=N2): load(R2)",
         ),
         ["two-sources"],
@@ -367,11 +369,11 @@ SILENT: dict[str, tuple[str, list[str]]] = {
     "another finding: left-out rows": (
         panel(
             f"{LS1}\n{LS2}\n{LS3}\n{R1}\n{R2}",
-            "with power(P):\n    with wire(LS1) as X: ...\n"
+            "with power(P):\n    with wire(LS1.no) as X: ...\n"
             "with power(X, ret=P): load(R1)\n"
-            "with power(X): feed(LS3)\n"
-            "with power(N1):\n    with wire(LS2): feed(LS3)\n"
-            "with power(LS3, ret=N2): load(R2)",
+            "with power(X): feed(LS3.no)\n"
+            "with power(N1):\n    with wire(LS2.no): feed(LS3.no)\n"
+            "with power(LS3.no, ret=N2): load(R2)",
         ),
         ["contact-twice"],
     ),
@@ -380,8 +382,8 @@ SILENT: dict[str, tuple[str, list[str]]] = {
     "another finding: left-out rows on a terminal": (
         panel(
             f"{TB}\n{LS1}\n{LS3}\n{R1}",
-            "with power(P):\n    with wire(LS1): load(R1)\n"
-            "with power(TB[1]):\n    with wire(LS3): load(R1)\n"
+            "with power(P):\n    with wire(LS1.no): load(R1)\n"
+            "with power(TB[1]):\n    with wire(LS3.no): load(R1)\n"
             "with power(P): feed(TB[1])\n"
             "with power(N2): feed(TB[1])\n"
             "R1.pin(Return, P)",
@@ -392,7 +394,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
     "another finding: open load on the point": (
         panel(
             f"{LS1}\n{R1}\n{R2}",
-            "with power(P):\n    with wire(LS1) as X: ...\n"
+            "with power(P):\n    with wire(LS1.no) as X: ...\n"
             "with power(X, ret=P): load(R1)\nwith power(X): load(R2)",
         ),
         ["unconnected-pin"],
@@ -452,7 +454,7 @@ def test_the_order_of_rows_changes_no_finding(tmp_path: Path, text: str) -> None
 def test_each_load_has_its_own_finding(tmp_path: Path) -> None:
     text = panel(
         f"{LS1}\n{R1}\n{R2}\n{R3}",
-        "with power(P, ret=P):\n    with wire(LS1):\n        load(R1)\n        load(R2)\n"
+        "with power(P, ret=P):\n    with wire(LS1.no):\n        load(R1)\n        load(R2)\n"
         "with power(P, ret=N1): load(R3)",
     )
     _, built = build_text(tmp_path, text, "panel.py")

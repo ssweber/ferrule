@@ -90,11 +90,11 @@ REVERSING = drawing(contactors("F", "R"), MOTOR, FORWARD + REVERSE)
 FLOATS = drawing(
     COIL,
     switches("FS1", "FS2"),
-    "with power(P), wire(FS1): load(R1)\nwith power(P), wire(FS2): load(R1)",
+    "with power(P), wire(FS1.no): load(R1)\nwith power(P), wire(FS2.no): load(R1)",
 )
 TWO_CONTACTS = drawing(relays("K1", "K2"), LAMP, ON_K1 + ON_K2)
 # A relay contact whose output screw accepts one wire.
-ONE_WIRE = '@dataclass(kw_only=True)\nclass OneWire(LimitSwitch):\n    out = Pin("14", wires=1)\n'
+ONE_WIRE = '@dataclass(kw_only=True)\nclass OneWire(Pushbutton, contacts="NO"):\n    out = Pin("14", wires=1)\n'
 
 # A relay whose contact accepts three wires on its output screw.
 THREE_WIRES = (
@@ -202,7 +202,7 @@ MEET: dict[str, tuple[str, Wires]] = {
         drawing(
             relays("K1", "K2") + "\n" + COIL,
             switches("PB1"),
-            "with power(P), wire(Or(PB1, K1, K2)): load(R1)",
+            "with power(P), wire(Or(PB1.no, K1, K2)): load(R1)",
         ),
         {("K1:14", "PB1:14"), ("K2:14", "K1:14"), ("K2:14", "R1:A1")},
     ),
@@ -211,7 +211,7 @@ MEET: dict[str, tuple[str, Wires]] = {
         drawing(
             relays("K1", "K2"),
             LAMP + "\n" + switches("LS1"),
-            ON_K1 + ON_K2 + "with power(P), wire(LS1): load(PL1)",
+            ON_K1 + ON_K2 + "with power(P), wire(LS1.no): load(PL1)",
         ),
         {("K1:14", "PL1:X1"), ("K2:14", "K1:14"), ("LS1:14", "PL1:X1")},
     ),
@@ -251,7 +251,7 @@ STAY: dict[str, str] = {
     "a contact and a button": drawing(
         relays("K1") + "\n" + switches("PB1"),
         LAMP,
-        ON_K1 + "with power(P), wire(PB1): load(PL1)",
+        ON_K1 + "with power(P), wire(PB1.no): load(PL1)",
     ),
     "two contacts and a terminal": drawing(
         relays("K1", "K2") + "\n" + STRIP,
@@ -268,7 +268,7 @@ STAY: dict[str, str] = {
     "one contact and a contact beside the lamp": drawing(
         relays("K1"),
         LAMP + "\n" + switches("LS1"),
-        ON_K1 + "with power(P), wire(LS1): load(PL1)",
+        ON_K1 + "with power(P), wire(LS1.no): load(PL1)",
     ),
     # The row names the screw R:2T1, so its wire stays there.
     "a screw that a row names": drawing(
@@ -281,12 +281,12 @@ STAY: dict[str, str] = {
     "factory leads": drawing(
         COIL,
         switches("FS1", "FS2", options=', leads={"14": "BLK"}'),
-        "with power(P), wire(FS1): load(R1)\nwith power(P), wire(FS2): load(R1)",
+        "with power(P), wire(FS1.no): load(R1)\nwith power(P), wire(FS2.no): load(R1)",
     ),
     "two floats and a terminal": drawing(
         COIL + "\n" + STRIP,
         switches("FS1", "FS2"),
-        "with power(P), wire(FS1): feed(TB[1])\nwith power(P), wire(FS2): feed(TB[1])\n"
+        "with power(P), wire(FS1.no): feed(TB[1])\nwith power(P), wire(FS2.no): feed(TB[1])\n"
         "with power(TB[1]): load(R1)",
     ),
     # No contact has room for a jumper.
@@ -311,7 +311,7 @@ STAY: dict[str, str] = {
     "one switch and two relays": drawing(
         COIL + "\n" + COIL.replace("R1", "R2"),
         switches("LS1"),
-        "with power(P), wire(LS1):\n    load(R1)\n    load(R2)",
+        "with power(P), wire(LS1.no):\n    load(R1)\n    load(R2)",
     ),
 }
 
@@ -502,7 +502,7 @@ def test_a_meeting_gives_way_to_the_chain_of_a_full_screw(
 
 def test_a_full_screw_whose_meeting_does_not_fit_gets_one_chain(tmp_path: Path) -> None:
     """Three switches beside the lamp and two contacts of the panel feed one screw."""
-    beside = "".join(f"with power(P), wire(LS{n}): load(PL1)\n" for n in (1, 2, 3))
+    beside = "".join(f"with power(P), wire(LS{n}.no): load(PL1)\n" for n in (1, 2, 3))
     text = drawing(
         relays("K1", "K2"), LAMP + "\n" + switches("LS1", "LS2", "LS3"), ON_K2 + beside + ON_K1
     )

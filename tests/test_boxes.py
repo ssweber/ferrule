@@ -32,7 +32,7 @@ def test_a_header_is_a_series_and_an_or_is_a_parallel_of_its_branches(tmp_path: 
     _, found = boxes(
         tmp_path,
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1, Or(LS2, And(LS3, LS4)), TB[1]): load(R1)\n",
+        "        with wire(LS1.no, Or(LS2.no, And(LS3.no, LS4.no)), TB[1]): load(R1)\n",
     )
     assert kinds(found) == (
         "series",
@@ -87,7 +87,7 @@ def test_a_name_has_no_port_on_the_left_and_is_as_wide_as_its_points(tmp_path: P
 
 def test_a_rail_named_in_a_header_is_a_name_on_the_rails_point(tmp_path: Path) -> None:
     built, found = boxes(
-        tmp_path, "    with power(P, ret=N1):\n        with wire(Or(LS1, Q), LS2): load(R1)\n"
+        tmp_path, "    with power(P, ret=N1):\n        with wire(Or(LS1.no, Q), LS2.no): load(R1)\n"
     )
     rail = found.boxes[0].boxes[1]
     (point,) = (p.id for p in built.points if "Q" in printed(p.rails))
@@ -99,7 +99,7 @@ def test_a_parallel_stacks_the_branches_that_a_line_enters_over_the_names(tmp_pa
         tmp_path,
         NAMES["X2"]
         + NAMES["X3"]
-        + "    with power(P, ret=N1):\n        with wire(Or(X2, LS4, And(X3, LS5), LS6)): load(R1)\n",
+        + "    with power(P, ret=N1):\n        with wire(Or(X2, LS4.no, And(X3, LS5.no), LS6.no)): load(R1)\n",
     )
     (parallel,) = found.boxes
     assert [b.fed for b in parallel.boxes] == [False, True, False, True]
@@ -120,7 +120,8 @@ def test_a_parallel_of_names_is_not_entered(tmp_path: Path) -> None:
 
 def test_a_parallel_leaves_on_the_point_that_the_build_states(tmp_path: Path) -> None:
     built, found = boxes(
-        tmp_path, "    with power(P, ret=N1):\n        with wire(Or(LS1, LS2), LS3): load(R1)\n"
+        tmp_path,
+        "    with power(P, ret=N1):\n        with wire(Or(LS1.no, LS2.no), LS3.no): load(R1)\n",
     )
     parallel, after = found.boxes
     assert printed(parallel.outs) == ("LS1:14",)

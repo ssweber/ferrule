@@ -97,9 +97,9 @@ PLACES = [
     f"{ROW}feed(?)",
     f"{ROW}with wire(?): load(R1)",
     f"{ROW}with wire(TB1[?]): load(R1)",
-    f"{ROW}with wire(LS1(?)): load(R1)",
-    f"{ROW}with wire(Or(?, LS1)): load(R1)",
-    f"{ROW}with wire(Or(And(LS1, ?), LS1)): load(R1)",
+    f"{ROW}with wire(LS1.no(?)): load(R1)",
+    f"{ROW}with wire(Or(?, LS1.no)): load(R1)",
+    f"{ROW}with wire(Or(And(LS1.no, ?), LS1.no)): load(R1)",
 ]
 # A thing with no list, nothing, and a number: each place gets these in every run.
 COMMON = ["MAIN", "None", "5"]

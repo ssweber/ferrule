@@ -58,20 +58,20 @@ with Location("Panel"):
 with Sheet("Inputs"):
     with power(P):
         comment("Door closed")
-        with wire(LS1): sense(PLC1.x[1])
+        with wire(LS1.no): sense(PLC1.x[1])
         comment("Drawer closed")
-        with wire(LS2): sense(PLC1.x[2])
+        with wire(LS2.no): sense(PLC1.x[2])
 with Sheet("One input"):
     with power(P):
-        with wire(LS3): sense(PLC1.x[8])
+        with wire(LS3.no): sense(PLC1.x[8])
 with Sheet("Outputs"):
     with power(P, ret=N):
         with wire(PLC1.y[1]): load(CR1)
         with wire(PLC1.y[2]): load(CR2)
 with Sheet("No address"):
     with power(P):
-        with wire(LS1): sense(PLC2.x[1])
-        with wire(LS2): sense(PLC2.x[2])
+        with wire(LS1.no): sense(PLC2.x[1])
+        with wire(LS2.no): sense(PLC2.x[2])
 """
 
 STYLES = pytest.mark.parametrize("preset", ["us", "iec"])
@@ -455,7 +455,7 @@ def test_a_part_on_a_row_that_cannot_spread_stays_above_the_card_of_the_free_pin
         "X1 V O1 " + " ".join(f"X{n}" for n in NUMBERS[1:]) + " C1",
     )
     text = text.replace('H1 = Horn("H1")', 'LS1 = LimitSwitch("LS1")')
-    text = text.replace("with wire(B1.out): load(H1)", "with wire(LS1): sense(B1.x1)")
+    text = text.replace("with wire(B1.out): load(H1)", "with wire(LS1.no): sense(B1.x1)")
     built = build_text(tmp_path, text, "panel.py")[1]
     page = package(built, WAYS[way]).pages[0]
     drawn = [
@@ -480,8 +480,8 @@ with Sheet("S"):
     with power(P):
 """
 ROWS = (
-    "        with wire(LS1): sense(PLC1.x1)\n",
-    "        with wire(LS2): sense(PLC1.x2)\n",
+    "        with wire(LS1.no): sense(PLC1.x1)\n",
+    "        with wire(LS2.no): sense(PLC1.x2)\n",
     "        load(PLC1.logic)\n",
 )
 
@@ -539,7 +539,7 @@ with Location("Panel"):
 with Sheet("S"):
 %s"""
 CHANNEL = "    with power(TH{0}): sense(A1.ch[{0}])\n"
-RUN = "    with power(P), wire(LS1): sense(A1.run)\n"
+RUN = "    with power(P), wire(LS1.no): sense(A1.run)\n"
 RELAY = "    with power(P, ret=N): load(R1)\n"
 
 

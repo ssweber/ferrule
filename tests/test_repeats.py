@@ -17,7 +17,7 @@ import ferrule
 from ferrule.findings import Finding
 
 C1 = 'with MAIN: C1 = Contactor("C1", aux="NO").spare("poles").pin({})\n'
-LS1 = 'with FIELD: LS1 = LimitSwitch("LS1", leads={}).pin({{"13": L1, "14": N}})\n'
+PB1 = 'with FIELD: PB1 = Pushbutton("PB1", contacts="NO", leads={}).pin({{"13": L1, "14": N}})\n'
 RELAY = 'with MAIN: CR1 = ControlRelay("CR1", contacts={}).spare()\n'
 LAST = "and Python keeps only the last entry, so the earlier"
 
@@ -65,7 +65,7 @@ ONE_LOST = {
         '"14"',
         '"14": L2',
     ),
-    "leads": (LS1.format('{"13": "RED", "13": "BLU"}'), '"13"', '"13": "RED"'),
+    "leads": (PB1.format('{"13": "RED", "13": "BLU"}'), '"13"', '"13": "RED"'),
     "moves": (
         'class Own(Contactor):\n    moves = {"coil": ("poles",), "coil": ("aux",)}\n'
         'with MAIN: X1, X2 = Own("X1").spare(), Own("X2").spare()\n',
@@ -154,7 +154,7 @@ def test_a_dict_in_a_sheet_file_is_reported_there_each_time(tmp_path: Path) -> N
 
 
 NOT_LOST = {
-    "the same color for one pin": LS1.format('{"13": "RED", "in": "RED"}'),
+    "the same color for one pin": PB1.format('{"13": "RED", "in": "RED"}'),
     "keys that are other objects each time": (
         'with MAIN: CR1 = ControlRelay("CR1", contacts="NO NO").spare()\n'
         'D = {CR1.contact[1]: "a", CR1.contact[1]: "b", CR1.contact[1].nc: 1, CR1.contact[1].nc: 2,\n'
@@ -182,45 +182,47 @@ def test_a_dict_that_loses_nothing_is_not_reported(tmp_path: Path, case: str) ->
 
 PIN_LATER = '.pin({"13": L1, "14": N})\n'
 TWO_COLORS = {
-    "the later key": (LS1.format('{"13": "RED", "14": "BLK", "in": "BLU"}'), 1, '"in"'),
-    "the other order": (LS1.format('{"in": "RED", "14": "BLK", "13": "BLU"}'), 1, '"13"'),
-    "a variable": ('LEADS = {"in": "RED", "13": "BLU"}\n' + LS1.format("LEADS"), 1, "leads=LEADS"),
+    "the later key": (PB1.format('{"13": "RED", "14": "BLK", "in": "BLU"}'), 1, '"in"'),
+    "the other order": (PB1.format('{"in": "RED", "14": "BLK", "13": "BLU"}'), 1, '"13"'),
+    "a variable": ('LEADS = {"in": "RED", "13": "BLU"}\n' + PB1.format("LEADS"), 1, "leads=LEADS"),
     "an f-string": (
-        "n = 1\n" + LS1.format('{"in": "RED", f"{n}3": "BLU"}'),
+        "n = 1\n" + PB1.format('{"in": "RED", f"{n}3": "BLU"}'),
         1,
         'leads={"in": "RED", f"{n}3": "BLU"}',
     ),
     "beside a **": (
-        'REST = {"13": "RED"}\n' + LS1.format('{**REST, "in": "BLU"}'),
+        'REST = {"13": "RED"}\n' + PB1.format('{**REST, "in": "BLU"}'),
         1,
         '"in"',
     ),
     "in a ** alone": (
-        'REST = {"13": "RED", "in": "BLU"}\n' + LS1.format("{**REST}"),
+        'REST = {"13": "RED", "in": "BLU"}\n' + PB1.format("{**REST}"),
         1,
         "leads={**REST}",
     ),
     "a tag like the key": (
-        'with FIELD: X1 = LimitSwitch("in", leads={"13": "RED", "in": "BLU"})' + PIN_LATER,
+        'with FIELD: X1 = Pushbutton("in", contacts="NO", leads={"13": "RED", "in": "BLU"})'
+        + PIN_LATER,
         2,
         '"in"',
     ),
     "a tag like a key in a variable": (
         'LEADS = {"in": "RED", "13": "BLU"}\n'
-        'with FIELD: X1 = LimitSwitch("13", leads=LEADS)' + PIN_LATER,
+        'with FIELD: X1 = Pushbutton("13", contacts="NO", leads=LEADS)' + PIN_LATER,
         1,
         "leads=LEADS",
     ),
-    "a color like the key": (LS1.format('{"14": "in", "13": "RED", "in": "BLU"}'), 2, '"in"'),
+    "a color like the key": (PB1.format('{"14": "in", "13": "RED", "in": "BLU"}'), 2, '"in"'),
     "a dict that a condition picks": (
-        LS1.format('{"13": "RED", "in": "BLU"} if L1 else {"in": "GRN"}'),
+        PB1.format('{"13": "RED", "in": "BLU"} if L1 else {"in": "GRN"}'),
         1,
         'leads={"13": "RED", "in": "BLU"} if L1 else {"in": "GRN"}',
     ),
     "no leads= in the call": (
-        'with FIELD: LS1 = LimitSwitch("LS1", **{"leads": {"13": "RED", "in": "BLU"}})' + PIN_LATER,
+        'with FIELD: PB1 = Pushbutton("PB1", contacts="NO", **{"leads": {"13": "RED", "in": "BLU"}})'
+        + PIN_LATER,
         1,
-        'LimitSwitch("LS1", **{"leads": {"13": "RED", "in": "BLU"}})',
+        'Pushbutton("PB1", contacts="NO", **{"leads": {"13": "RED", "in": "BLU"}})',
     ),
 }
 
@@ -243,18 +245,18 @@ def test_a_color_that_is_no_text_replaces_none(
     tmp_path: Path, color: str, codes: list[str]
 ) -> None:
     path = tmp_path / "panel.py"
-    path.write_text(HEAD + LS1.format(f'{{"13": "RED", "in": {color}}}'), encoding="utf-8")
+    path.write_text(HEAD + PB1.format(f'{{"13": "RED", "in": {color}}}'), encoding="utf-8")
     project = ferrule.record(path)
     assert [f.code for f in project.findings] == codes
-    assert project.device("LS1").leads == {"13": "RED"}
+    assert project.device("PB1").leads == {"13": "RED"}
 
 
 def test_a_color_after_none_is_no_second_color(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    path.write_text(HEAD + LS1.format('{"13": None, "in": "BLU"}'), encoding="utf-8")
+    path.write_text(HEAD + PB1.format('{"13": None, "in": "BLU"}'), encoding="utf-8")
     project = ferrule.record(path)
     assert project.findings == []
-    assert project.device("LS1").leads == {"13": "BLU"}
+    assert project.device("PB1").leads == {"13": "BLU"}
 
 
 ONE_PIN = "One .pin() puts C1:{} on {}, so it is on neither."

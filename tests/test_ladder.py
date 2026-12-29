@@ -68,7 +68,7 @@ with MAIN:
 with Sheet("Control"):
     with power(L1, ret=N):
         with wire(FU1("1")):
-            with wire(TB1[1], Or(LS1("2"), LS2), TS1.nc("3")):   load(CR1.coil)
+            with wire(TB1[1], Or(LS1.no("2"), LS2.no), TS1.nc("3")):   load(CR1.coil)
             with wire(CR1.contact("4"), TB1[2]):               load(AS1)
 """
 
@@ -99,7 +99,7 @@ with Location("Main"):
 
 with Sheet("Control"):
     with power(L1, ret=N):
-        with wire(LS4("1"), Or(LS1, LS2, LS3), CR1.contact("2")):   load(CR1.coil)
+        with wire(LS4.no("1"), Or(LS1.no, LS2.no, LS3.no), CR1.contact("2")):   load(CR1.coil)
 """
 
 POWER = """\
@@ -390,15 +390,15 @@ with Sheet("S"):
 """
 # Each branch of an `Or` can end at a part, a point, a rail, another `Or` or an `And`.
 ORS = {
-    "point last": "    with power(P):\n        with wire(LS1) as X: load(R2)\n"
-    "    with power(P):\n        with wire(Or(LS2, X)): load(R1)\n",
-    "point first": "    with power(P):\n        with wire(LS1) as X: load(R2)\n"
-    "    with power(P):\n        with wire(Or(X, LS2)): load(R1)\n",
-    "rail": "    with power(P):\n        with wire(LS1): load(R2)\n"
-    "    with power(Q):\n        with wire(Or(LS2, P)): load(R1)\n",
-    "nested": "    with power(P):\n        with wire(Or(LS1, And(LS2, Or(LS3, LS4)))): load(R1)\n",
-    "two in series": "    with power(P):\n        with wire(Or(LS1, LS2), Or(LS3, LS4)): load(R1)\n",
-    "rows in the body": "    with power(P):\n        with wire(Or(LS1, LS2)):\n"
+    "point last": "    with power(P):\n        with wire(LS1.no) as X: load(R2)\n"
+    "    with power(P):\n        with wire(Or(LS2.no, X)): load(R1)\n",
+    "point first": "    with power(P):\n        with wire(LS1.no) as X: load(R2)\n"
+    "    with power(P):\n        with wire(Or(X, LS2.no)): load(R1)\n",
+    "rail": "    with power(P):\n        with wire(LS1.no): load(R2)\n"
+    "    with power(Q):\n        with wire(Or(LS2.no, P)): load(R1)\n",
+    "nested": "    with power(P):\n        with wire(Or(LS1.no, And(LS2.no, Or(LS3.no, LS4.no)))): load(R1)\n",
+    "two in series": "    with power(P):\n        with wire(Or(LS1.no, LS2.no), Or(LS3.no, LS4.no)): load(R1)\n",
+    "rows in the body": "    with power(P):\n        with wire(Or(LS1.no, LS2.no)):\n"
     "            load(R1)\n            load(R2)\n",
 }
 
@@ -742,7 +742,7 @@ with Sheet("S"):
 DEFECTS = {
     # N2 has a right rail of its own, left of N1's.
     "a nested block with a ret= of its own": "    with power(P, ret=N1):\n"
-    "        with wire(LS1) as X:\n"
+    "        with wire(LS1.no) as X:\n"
     "            load(R1)\n"
     "            with power(X, ret=N2):\n"
     "                load(R2)\n"
@@ -751,14 +751,14 @@ DEFECTS = {
     "        load(R4)\n",
     # The line from LS3 stops short of the branches, which start at X and Y.
     "an or whose branches all start at points": "    with power(P):\n"
-    "        with wire(LS1) as X: load(R2)\n"
+    "        with wire(LS1.no) as X: load(R2)\n"
     "    with power(P):\n"
-    "        with wire(LS2) as Y: load(R3)\n"
+    "        with wire(LS2.no) as Y: load(R3)\n"
     "    with power(Q):\n"
-    "        with wire(LS3, Or(X, Y)): load(R1)\n",
+    "        with wire(LS3.no, Or(X, Y)): load(R1)\n",
     # A line runs from LS1 to the lane that drops to R1 and R2.
     "a row whose first body item is a block": "    with power(P, ret=N1):\n"
-    "        with wire(LS1) as X:\n"
+    "        with wire(LS1.no) as X:\n"
     "            with power(X):\n"
     "                load(R1)\n"
     "            load(R2)\n",

@@ -30,17 +30,17 @@ from ferrule.style import Style
 # Each case is the rows of a sheet, and the name of each rail that a line starts or ends at.
 CASES: dict[str, tuple[str, list[str]]] = {
     "a block with no load": (
-        "    with power(P, ret=N1):\n        with wire(LS1): feed(TB[1])\n",
+        "    with power(P, ret=N1):\n        with wire(LS1.no): feed(TB[1])\n",
         ["P"],
     ),
-    "a load": ("    with power(P, ret=N1):\n        with wire(LS1): load(R1)\n", ["P", "N1"]),
+    "a load": ("    with power(P, ret=N1):\n        with wire(LS1.no): load(R1)\n", ["P", "N1"]),
     "a block that holds only a block from another rail": (
         "    with power(P, ret=N1):\n        with power(Q, ret=N2): load(R1)\n",
         ["Q", "N2"],
     ),
     "a block that holds a row and a block from another rail": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1): load(R1)\n"
+        "        with wire(LS1.no): load(R1)\n"
         "        with power(Q, ret=N2): load(R2)\n",
         ["P", "Q", "N1", "N2"],
     ),
@@ -51,31 +51,31 @@ CASES: dict[str, tuple[str, list[str]]] = {
     "an empty block in a block": (
         "    with power(P, ret=N1):\n"
         "        with power(Q, ret=N2): ...\n"
-        "        with wire(LS1): load(R1)\n",
+        "        with wire(LS1.no): load(R1)\n",
         ["P", "N1"],
     ),
     "a row that starts at names in a block from another rail": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X1: load(R1)\n"
-        "        with wire(LS2) as X2: load(R2)\n"
+        "        with wire(LS1.no) as X1: load(R1)\n"
+        "        with wire(LS2.no) as X2: load(R2)\n"
         "    with power(Q, ret=N2):\n"
         "        with wire(Or(X1, X2)): load(R3)\n",
         ["P", "N1", "N2"],
     ),
     "a block with rows that start at names and at its rail": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X1: load(R1)\n"
-        "        with wire(LS2) as X2: load(R2)\n"
+        "        with wire(LS1.no) as X1: load(R1)\n"
+        "        with wire(LS2.no) as X2: load(R2)\n"
         "    with power(Q, ret=N2):\n"
         "        with wire(Or(X1, X2)): load(R3)\n"
-        "        with wire(LS3): load(R4)\n",
+        "        with wire(LS3.no): load(R4)\n",
         ["P", "Q", "N1", "N2"],
     ),
     "a row that starts at names in the only block from a supply": (
         "    with power(L1, L2, L3): load(PWS1)\n"
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X1: load(R1)\n"
-        "        with wire(LS2) as X2: load(R2)\n"
+        "        with wire(LS1.no) as X1: load(R1)\n"
+        "        with wire(LS2.no) as X2: load(R2)\n"
         "    with power(DC, ret=DC0):\n"
         "        with wire(Or(X1, X2)): load(R3)\n",
         ["L1", "L2", "L3", "P", "N1", "PWS1 / 0vdc"],
@@ -121,7 +121,7 @@ def test_a_page_names_only_the_rails_that_a_line_starts_or_ends_at(
         (
             "    with power(L1, L2, L3): load(PWS1)\n"
             "    with power(DC, ret=DC0):\n"
-            "        with wire(LS1): load(R1)\n",
+            "        with wire(LS1.no): load(R1)\n",
             5,
         ),
     ],
@@ -149,7 +149,10 @@ SOURCES = {
         "TB[1, 2, 3]",
     ),
     "terminals on rails": ("    with power(L1, L2, L3): feed(TB[1, 2, 3])\n", "TB[1, 2, 3]"),
-    "a switched terminal": ("    with power(P):\n        with wire(LS5): feed(TB[1])\n", "TB[1]"),
+    "a switched terminal": (
+        "    with power(P):\n        with wire(LS5.no): feed(TB[1])\n",
+        "TB[1]",
+    ),
     "a terminal on a supply": (
         "    with power(L1, L2, L3): load(PWS1)\n    with power(DC, ret=DC0):\n"
         "        load(R8)\n        feed(TB[1])\n",
@@ -160,11 +163,11 @@ SOURCES = {
         "DC",
     ),
     "the `as` name of a row": (
-        "    with power(P, ret=N1):\n        with wire(LS5) as X4: load(R8)\n",
+        "    with power(P, ret=N1):\n        with wire(LS5.no) as X4: load(R8)\n",
         "X4",
     ),
     "the `as` name of a row that ends at a terminal": (
-        "    with power(P, ret=N1):\n        with wire(LS5) as X4: feed(TB[1])\n",
+        "    with power(P, ret=N1):\n        with wire(LS5.no) as X4: feed(TB[1])\n",
         "X4",
     ),
     "a pin of a part": (
@@ -197,8 +200,8 @@ def second_sheet(source: tuple[str, str], body: str, beside: str) -> str:
     return shapes.drawing(
         f'{feeds}with Sheet("T"):\n'
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X1: load(R1)\n"
-        "        with wire(LS2) as X2: load(R2)\n"
+        "        with wire(LS1.no) as X1: load(R1)\n"
+        "        with wire(LS2.no) as X2: load(R2)\n"
         f"    with power({start}{ret}):{body}{live}"
     )
 
@@ -258,11 +261,11 @@ MORE = {
     "an `as` name around a terminal": (
         "    with power(L1, L2, L3): load(PWS1)\n"
         "    with power(DC, ret=DC0):\n"
-        "        with wire(LS5) as X4: feed(TB[1])\n"
+        "        with wire(LS5.no) as X4: feed(TB[1])\n"
         'with Sheet("U"):\n'
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X1: load(R1)\n"
-        "        with wire(LS2) as X2: load(R2)\n"
+        "        with wire(LS1.no) as X1: load(R1)\n"
+        "        with wire(LS2.no) as X2: load(R2)\n"
         "    with power(X4, ret=DC0):\n"
         "        with power(TB[1], ret=DC0):\n"
         "            with wire(Or(X1, X2)): load(R3)\n"
@@ -382,8 +385,8 @@ def test_started_keeps_a_block_that_its_page_needs() -> None:
     """A block that starts nothing stays for a comment, for its return and for rows that start at names."""
     rows = (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X1: load(R1)\n"
-        "        with wire(LS2) as X2: load(R2)\n"
+        "        with wire(LS1.no) as X1: load(R1)\n"
+        "        with wire(LS2.no) as X2: load(R2)\n"
         "    with power(Q, ret=N2):\n        with wire(Or(X1, X2)): load(R3)\n"
         "    with power(Q, ret=N2):\n        with power(P): load(R4)\n"
         '    comment("why")\n    with power(Q, ret=N2):\n'
@@ -418,8 +421,8 @@ def test_a_rail_that_nothing_starts_at_goes_around_a_block_from_its_terminal(
         "    with power(P): feed(TB[1])\n"
         'with Sheet("T"):\n'
         "    with power(Q, ret=N2):\n"
-        "        with wire(LS1) as X1: load(R1)\n"
-        "        with wire(LS2) as X2: load(R2)\n"
+        "        with wire(LS1.no) as X1: load(R1)\n"
+        "        with wire(LS2.no) as X2: load(R2)\n"
         f"    with power(P, ret=N1):\n{body}"
         f"        with power(TB[1], ret=N1):\n{inner}"
     )
@@ -515,28 +518,28 @@ with Location("Main"):
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS3) as X1: load(R1)
+        with wire(LS3.no) as X1: load(R1)
     with power(P, ret=N1):
         load(R2)
 %s"""
 NO_ROWS = {
     "the drawing of issue 402": (
-        "        with wire(LS11, Or(X1, X1)):\n"
+        "        with wire(LS11.no, Or(X1, X1)):\n"
         '            with power(LS11["14"]):\n'
         "                with power(L1, L2, L3): load(MTR1)\n"
     ),
     "a name in the row and no Or": (
-        "        with wire(LS11, X1):\n"
+        "        with wire(LS11.no, X1):\n"
         '            with power(LS11["14"]):\n'
         "                with power(L1, L2, L3): load(MTR1)\n"
     ),
     "no name in the row": (
-        "        with wire(LS11):\n"
+        "        with wire(LS11.no):\n"
         '            with power(LS11["14"]):\n'
         "                with power(L1, L2, L3): load(MTR1)\n"
     ),
     "a block in a block in the block": (
-        "        with wire(LS11):\n"
+        "        with wire(LS11.no):\n"
         '            with power(LS11["14"]):\n'
         "                with power(P):\n"
         "                    with power(L1, L2, L3): load(MTR1)\n"
@@ -745,8 +748,8 @@ NO_LINE = {
     "an empty block": ("    with power(X1): ...\n    with power(X1, ret=N1): load(R2)\n", 1),
     "a row that starts at other names": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS2) as X2: load(R2)\n"
-        "        with wire(LS3) as X3: load(R3)\n"
+        "        with wire(LS2.no) as X2: load(R2)\n"
+        "        with wire(LS3.no) as X3: load(R3)\n"
         "    with power(X1, ret=N1):\n        with wire(Or(X2, X3)): load(R4)\n",
         0,
     ),
@@ -756,7 +759,7 @@ NO_LINE = {
     ),
     # The row of X4 ends at the load. The block goes on from its line.
     "a block from another rail around a block from the row's name": (
-        "    with power(P, ret=N1):\n        with wire(LS4) as X4:\n            load(R2)\n"
+        "    with power(P, ret=N1):\n        with wire(LS4.no) as X4:\n            load(R2)\n"
         "            with power(Q):\n                with power(X4): load(R3)\n",
         0,
     ),
@@ -768,7 +771,7 @@ def test_a_page_leaves_out_an_as_name_that_starts_no_line(
     case: tuple[str, int], style: Style
 ) -> None:
     rows, count = case
-    head = "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
+    head = "    with power(P, ret=N1):\n        with wire(LS1.no) as X1: load(R1)\n"
     built, found = drawn(head + rows, style)
     starts = [
         g
@@ -781,7 +784,7 @@ def test_a_page_leaves_out_an_as_name_that_starts_no_line(
 
 
 def test_the_check_reports_the_lost_line_of_a_name_whose_other_block_starts_nothing() -> None:
-    head = "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
+    head = "    with power(P, ret=N1):\n        with wire(LS1.no) as X1: load(R1)\n"
     other = "    with power(X1):\n        with power(L1, L2, L3): load(MTR1)\n"
     # On another sheet the name is an arrow.
     for rows in (other, 'with Sheet("Two"):\n' + other):

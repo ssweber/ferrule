@@ -24,7 +24,7 @@ with Location("Main"):
     LS1 = LimitSwitch("LS1")
 with Sheet("{title}"):
     with power(DC_24V):
-        with wire(LS1): load(R1)
+        with wire(LS1.no): load(R1)
 """
 
 STATED = (

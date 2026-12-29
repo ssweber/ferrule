@@ -65,7 +65,7 @@ CODES = {code.rstrip("!") for each in STATES.values() for code in each if code} 
 
 RELAYS = "".join(
     f'K{n} = ControlRelay("K{n}", contacts="NO NC").pin(Return, N1)\n'
-    f'B{n} = LimitSwitch("B{n}")\n@with power(P), wire(B{n}): load(K{n})\n'
+    f'B{n} = LimitSwitch("B{n}")\n@with power(P), wire(B{n}.no): load(K{n})\n'
     for n in (1, 2)
 )
 SPARE = "".join(f'K{n} = ControlRelay("K{n}", contacts="NO NC").spare("coil")\n' for n in (1, 2))
@@ -77,7 +77,7 @@ METERS = 'PM1 = Meter("PM1").pin({"V": P, "0": N1})\n'
 # The three poles of a contactor on one line.
 POLES = (
     'C3 = Contactor("C3").pin(Return, N1)\nB3 = LimitSwitch("B3")\n'
-    "@with power(P), wire(B3): load(C3)\n@with power(P, P, P): feed(C3.poles)\n"
+    "@with power(P), wire(B3.no): load(C3)\n@with power(P, P, P): feed(C3.poles)\n"
 )
 ONE = "@with power(P), wire({}) as X: ...\n"
 BEHIND = ONE + "@with power(P), wire({}) as Y: ...\n"
@@ -119,7 +119,7 @@ class OwnCT(Device):
 # the devices that starts with an `@` is a row.
 Pair = tuple[str, str, tuple[str, str], tuple[str, str]]
 PAIRS: dict[str, Pair] = {
-    "two switches": ("parallel paths", LS, ("P", "LS1"), ("P", "LS2")),
+    "two switches": ("parallel paths", LS, ("P", "LS1.no"), ("P", "LS2.no")),
     "two relay contacts": (
         "parallel paths",
         RELAYS,
@@ -141,15 +141,15 @@ PAIRS: dict[str, Pair] = {
     "hand, and an output of a PLC": (
         "parallel paths",
         PLC + LS,
-        ("P", "LS1"),
+        ("P", "LS1.no"),
         ("P", "PLC1.y[1]"),
     ),
     "relay outputs of two commons": ("parallel paths", OUTPUTS, ("P", "DO1.a"), ("P", "DO1.b")),
     "two fuses": ("parallel paths", FUSES, ("P", "D1"), ("P", "D2")),
     "two breakers": ("parallel paths", BREAKERS, ("P", "CB1"), ("P", "CB2")),
-    "a fuse and a switch": ("parallel paths", FUSES + LS, ("P", "D1"), ("P", "LS1")),
+    "a fuse and a switch": ("parallel paths", FUSES + LS, ("P", "D1"), ("P", "LS1.no")),
     "two solid-state relays": ("parallel paths", SSR, ("P", "S1"), ("P", "S2")),
-    "a sensor and a switch": ("parallel paths", PX + LS, ("P", "PX1"), ("P", "LS1")),
+    "a sensor and a switch": ("parallel paths", PX + LS, ("P", "PX1"), ("P", "LS1.no")),
     "a diode after each sensor": (
         "parallel paths",
         PX + DIODES,
@@ -166,15 +166,15 @@ PAIRS: dict[str, Pair] = {
     "a sensor with a switch, and an output of a PLC": (
         "outputs in parallel while contacts are closed",
         PX + PLC + LS,
-        ("P", "PX1, LS1"),
+        ("P", "PX1, LS1.no"),
         ("P", "PLC1.y[1]"),
     ),
-    "a wire beside a switch": ("a wire past a part", LS, ("P", ""), ("P", "LS1")),
+    "a wire beside a switch": ("a wire past a part", LS, ("P", ""), ("P", "LS1.no")),
     "a wire beside two switches": (
         "a wire past parts in series",
         LS,
         ("P", ""),
-        ("P", "LS1, LS2"),
+        ("P", "LS1.no, LS2.no"),
     ),
     "two lines": ("a short", "", ("L1", ""), ("L2", "")),
     "two lines through fuses": ("a short", FUSES, ("L1", "D1"), ("L2", "D2")),
@@ -192,14 +192,14 @@ PAIRS: dict[str, Pair] = {
     "two lines, one switch": (
         "a short while contacts are closed",
         LS,
-        ("L1", "LS1"),
+        ("L1", "LS1.no"),
         ("L2", ""),
     ),
     "two lines, two switches": (
         "a short while contacts are closed",
         LS,
-        ("L1", "LS1"),
-        ("L2", "LS2"),
+        ("L1", "LS1.no"),
+        ("L2", "LS2.no"),
     ),
     "two lines, two relays": (
         "a short while contacts are closed",
@@ -210,7 +210,7 @@ PAIRS: dict[str, Pair] = {
     "two lines, a switch and fuses": (
         "a short while contacts are closed",
         FUSES + LS,
-        ("L1", "D1, LS1"),
+        ("L1", "D1, LS1.no"),
         ("L2", "D2"),
     ),
     "two lines, two solid-state relays": (
@@ -222,14 +222,14 @@ PAIRS: dict[str, Pair] = {
     "a line and its neutral, two switches": (
         "a short while contacts are closed",
         LS,
-        ("P", "LS1"),
-        ("N1", "LS2"),
+        ("P", "LS1.no"),
+        ("N1", "LS2.no"),
     ),
     "plus and minus, two switches": (
         "a short while contacts are closed",
         SUPPLY + LS,
-        ("PS1.pos", "LS1"),
-        ("PS1.neg", "LS2"),
+        ("PS1.pos", "LS1.no"),
+        ("PS1.neg", "LS2.no"),
     ),
     "two lines, a selector": (
         "never closed together",
@@ -268,7 +268,7 @@ PAIRS: dict[str, Pair] = {
     "two lines, a power meter and a switch": (
         "a short while contacts are closed",
         METERS + LS,
-        ("L1", "PM1.a, LS1"),
+        ("L1", "PM1.a, LS1.no"),
         ("L2", ""),
     ),
     "one line, two poles of a power meter": (
@@ -299,7 +299,7 @@ PAIRS: dict[str, Pair] = {
     "two poles of one contactor behind a switch": (
         "one contact",
         POLES.replace(
-            "wire(B3): load(C3)", "wire(B3): load(C3)\n@with power(P), wire(LS1) as X: ..."
+            "wire(B3.no): load(C3)", "wire(B3.no): load(C3)\n@with power(P), wire(LS1.no) as X: ..."
         ).replace("P, P, P", "X, X, X")
         + LS,
         ('C3["2T1"]', ""),
@@ -314,11 +314,11 @@ PAIRS: dict[str, Pair] = {
             ('C3["4T2"]', ""),
         )
         for name, rows, lines, more in (
-            ("two switches", BEHIND.format("LS1", "LS2"), "X, Y, P", LS),
+            ("two switches", BEHIND.format("LS1.no", "LS2.no"), "X, Y, P", LS),
             ("two fuses", BEHIND.format("D1", "D2"), "X, Y, P", FUSES),
-            ("a sensor and a switch", BEHIND.format("PX1", "LS2"), "X, Y, P", LS + PX),
+            ("a sensor and a switch", BEHIND.format("PX1", "LS2.no"), "X, Y, P", LS + PX),
             ("both contacts of a selector", BEHIND.format("S1.hand", "S1.auto"), "X, Y, P", HAND),
-            ("a switch on one line", ONE.format("LS1"), "X, P, P", LS),
+            ("a switch on one line", ONE.format("LS1.no"), "X, P, P", LS),
             ("a breaker on one line", ONE.format("CB1"), "X, P, P", CB1),
             ("a pole of another contactor", FIRST, 'C4["2T1"], P, P', FIRST_C4),
             ("two poles of another contactor", FIRST, 'C4["2T1"], C4["4T2"], P', FIRST_C4),
@@ -333,7 +333,7 @@ PAIRS: dict[str, Pair] = {
         )
         for name, more, lines in (
             ("", "", "P, P, P"),
-            (" behind a switch on one line", LS + ONE.format("LS1"), "X, P, P"),
+            (" behind a switch on one line", LS + ONE.format("LS1.no"), "X, P, P"),
         )
     },
     "two poles of one contactor on two lines": (
@@ -349,26 +349,26 @@ PAIRS: dict[str, Pair] = {
         ("L2", "K2.contact[1]"),
     ),
     "two supplies": ("two supplies on one wire", "", ("P", ""), ("P2", "")),
-    "two supplies, two switches": ("two supplies", LS, ("P", "LS1"), ("P2", "LS2")),
-    "two supplies, one switch": ("two supplies", LS, ("P", "LS1"), ("P2", "")),
+    "two supplies, two switches": ("two supplies", LS, ("P", "LS1.no"), ("P2", "LS2.no")),
+    "two supplies, one switch": ("two supplies", LS, ("P", "LS1.no"), ("P2", "")),
     "two supplies, two fuses": ("two supplies", FUSES, ("P", "D1"), ("P2", "D2")),
     "two supplies, a fuse and a switch": (
         "two supplies",
         FUSES + LS,
         ("P", "D1"),
-        ("P2", "LS2"),
+        ("P2", "LS2.no"),
     ),
     "two supplies, two breakers": ("two supplies", BREAKERS, ("P", "CB1"), ("P2", "CB2")),
     # The build can't tell a diode from any other part that only passes current.
     "two supplies, two diodes": ("two supplies", DIODES, ("P", "D1"), ("P2", "D2")),
     "two AC supplies": ("two supplies on one wire", "", ("X1", ""), ("Y1", "")),
-    "two AC supplies, two switches": ("two supplies", LS, ("X1", "LS1"), ("Y1", "LS2")),
-    "two AC supplies, one switch": ("two supplies", LS, ("X1", "LS1"), ("Y1", "")),
+    "two AC supplies, two switches": ("two supplies", LS, ("X1", "LS1.no"), ("Y1", "LS2.no")),
+    "two AC supplies, one switch": ("two supplies", LS, ("X1", "LS1.no"), ("Y1", "")),
     "two AC supplies, two fuses": ("two supplies", FUSES, ("X1", "D1"), ("Y1", "D2")),
     "two AC supplies, a switch and then a fuse": (
         "two supplies",
         FUSES + LS,
-        ("X1", "LS1, D1"),
+        ("X1", "LS1.no, D1"),
         ("Y1", ""),
     ),
     "two AC supplies, a relay contact and then a breaker": (
@@ -505,7 +505,7 @@ def test_a_pair_has_the_answer_of_its_state_in_every_spelling(tmp_path: Path, na
     ("ahead", "lines", "paths"),
     [
         ("@with power(P, P, P), wire(CB3) as (X, Y, Z): ...\n", "X, Y, Z", ["CB3", "CB3"]),
-        (BEHIND.format("LS1", "LS2"), "X, Y, P", ["LS1", "LS2"]),
+        (BEHIND.format("LS1.no", "LS2.no"), "X, Y, P", ["LS1.no", "LS2.no"]),
     ],
 )
 def test_the_hint_for_poles_of_one_contactor_names_them(
@@ -534,30 +534,30 @@ def test_the_hint_for_poles_of_one_contactor_names_them(
 PAST_PARTS = {
     "a coil": (
         LS,
-        "with power(P), wire(LS1, LS2): load(R1)\nwith power(P): load(R1)\n",
-        "A wire connects P to R1:A1 around LS1 and LS2, so R1:A1 stays on P when they open.",
-        "remove that wire, or the row through LS1 and LS2",
+        "with power(P), wire(LS1.no, LS2.no): load(R1)\nwith power(P): load(R1)\n",
+        "A wire connects P to R1:A1 around LS1.no and LS2.no, so R1:A1 stays on P when they open.",
+        "remove that wire, or the row through LS1.no and LS2.no",
     ),
     "a terminal, beside two sensors": (
         PX + LS,
-        "with power(P):\n    with wire(PX2, LS2): feed(TB[9])\n    with wire(PX1, LS1): feed(TB[9])\n"
+        "with power(P):\n    with wire(PX2, LS2.no): feed(TB[9])\n    with wire(PX1, LS1.no): feed(TB[9])\n"
         "    feed(TB[9])\nwith power(TB[9]): load(R1)\n",
-        "A wire connects P to TB:9 around PX1.contact[1] and LS1, so TB:9 stays on P when they open.",
-        "remove that wire, or the row through PX1.contact[1] and LS1",
+        "A wire connects P to TB:9 around PX1.contact[1] and LS1.no, so TB:9 stays on P when they open.",
+        "remove that wire, or the row through PX1.contact[1] and LS1.no",
     ),
     "a name along the row": (
         LS,
-        "with power(P):\n    with wire(LS1) as X: ...\nwith power(X):\n"
-        "    with wire(LS2, LS3): load(R1)\n    load(R1)\n",
-        "A wire connects LS1:14 to R1:A1 around LS2 and LS3, so R1:A1 stays on LS1:14 when they open.",
-        "remove that wire, or the row through LS2 and LS3",
+        "with power(P):\n    with wire(LS1.no) as X: ...\nwith power(X):\n"
+        "    with wire(LS2.no, LS3.no): load(R1)\n    load(R1)\n",
+        "A wire connects LS1:14 to R1:A1 around LS2.no and LS3.no, so R1:A1 stays on LS1:14 when they open.",
+        "remove that wire, or the row through LS2.no and LS3.no",
     ),
     "an Or": (
         LS,
-        "with power(P), wire(LS1) as X: ...\n"
-        "with power(P), wire(Or(And(X, TB[9]), And(X, LS2, LS3, TB[9]))): load(R1)\n",
-        "A wire connects LS1:14 to TB:9 around LS2 and LS3, so TB:9 stays on LS1:14 when they open.",
-        "remove that wire, or the branch through LS2 and LS3",
+        "with power(P), wire(LS1.no) as X: ...\n"
+        "with power(P), wire(Or(And(X, TB[9]), And(X, LS2.no, LS3.no, TB[9]))): load(R1)\n",
+        "A wire connects LS1:14 to TB:9 around LS2.no and LS3.no, so TB:9 stays on LS1:14 when they open.",
+        "remove that wire, or the branch through LS2.no and LS3.no",
     ),
     "three lines": (
         CB + 'M1 = Motor("M1").pin(Earth, PE)\n',
@@ -570,16 +570,16 @@ PAST_PARTS = {
     # The error is about the short, because it is the worse fault.
     "a second line": (
         LS,
-        "with power(P), wire(LS1, LS2): load(R1)\nwith power(P): load(R1)\n"
+        "with power(P), wire(LS1.no, LS2.no): load(R1)\nwith power(P): load(R1)\n"
         "with power(N1): load(R1)\n",
         "These lines come from different points, and R1:A1 would connect them.",
         "start these lines from one point, or give each a load of its own",
     ),
     "two parts beside one": (
         LS,
-        "with power(P), wire(LS1, Or(LS2, LS3)): load(R1)\nwith power(P): load(R1)\n",
-        "A wire connects P to R1:A1 around LS1 and LS2, so R1:A1 stays on P when they open.",
-        "remove that wire, or the row through LS1 and LS2",
+        "with power(P), wire(LS1.no, Or(LS2.no, LS3.no)): load(R1)\nwith power(P): load(R1)\n",
+        "A wire connects P to R1:A1 around LS1.no and LS2.no, so R1:A1 stays on P when they open.",
+        "remove that wire, or the row through LS1.no and LS2.no",
     ),
 }
 
@@ -599,7 +599,7 @@ ON_JOINED_PINS = {
     "two lines through a breaker": ("with power(L1, L2), wire(CB1): load(W1)\n", "a short"),
     "a line and its neutral": ("with power(P, N1): load(W1)\n", "a short"),
     "two lines through a switch each": (
-        "with power(L1), wire(LS1) as X: ...\nwith power(L2), wire(LS2) as Y: ...\n"
+        "with power(L1), wire(LS1.no) as X: ...\nwith power(L2), wire(LS2.no) as Y: ...\n"
         "with power(X, Y): load(W1)\n",
         "a short while contacts are closed",
     ),
@@ -634,7 +634,7 @@ def test_a_pin_and_a_row_from_the_terminal_have_one_answer(tmp_path: Path, name:
     pins, row = TO_A_COMMON[name]
     plc = f'PLC1 = C0_10DD2E_D("PLC1").pin({{("C1", "C2", "C0", "0V"): N1, "24vdc": P, {pins}}})\n'
     r1 = 'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'
-    lands = "".join(f"with power(P), wire(LS{n}): feed(TB[9])\n" for n in (1, 2))
+    lands = "".join(f"with power(P), wire(LS{n}.no): feed(TB[9])\n" for n in (1, 2))
     sheet = f"{lands}{row}with power(PLC1.y[1]): load(R1)\n"
     assert answer(build(tmp_path, r1 + LS + plc, sheet)) == "paths-meet"
 
@@ -643,7 +643,7 @@ def test_a_pin_and_a_row_from_the_terminal_have_one_answer(tmp_path: Path, name:
 
 CONTACTORS = "".join(
     f'C{n} = Contactor("C{n}").pin(Return, N1)\nB{n} = LimitSwitch("B{n}")\n'
-    f"@with power(P), wire(B{n}): load(C{n})\n"
+    f"@with power(P), wire(B{n}.no): load(C{n})\n"
     for n in (1, 2)
 )
 DS = 'DS1, DS2 = Disconnect("DS1"), Disconnect("DS2")\n'
@@ -848,9 +848,9 @@ def test_a_line_through_any_part_that_meets_another_line_has_one_answer(
 
 REFUSED = {
     "two sensors": (PX, "Or(PX1, PX2)"),
-    "two sensors after a switch": (PX + LS, "LS1, Or(PX1, PX2)"),
-    "three branches": (PX + LS, "Or(PX1, LS1, PX2)"),
-    "an Or in an Or": (PX + LS, "Or(LS1, And(LS2, Or(PX1, PX2)))"),
+    "two sensors after a switch": (PX + LS, "LS1.no, Or(PX1, PX2)"),
+    "three branches": (PX + LS, "Or(PX1, LS1.no, PX2)"),
+    "an Or in an Or": (PX + LS, "Or(LS1.no, And(LS2.no, Or(PX1, PX2)))"),
 }
 
 
@@ -869,7 +869,7 @@ def test_a_refused_or_still_has_a_page(tmp_path: Path, name: str) -> None:
 FIXED = {
     "through a load and a terminal": (
         FUSES + LS + 'R2 = ControlRelay("R2").pin(Return, N1).spare("contact")\n',
-        "with power(L2), wire(LS1) as Y: ...\nwith power(L1), wire(D1): feed(TB[9])\n"
+        "with power(L2), wire(LS1.no) as Y: ...\nwith power(L1), wire(D1): feed(TB[9])\n"
         "with power(Y): feed(TB[9])\nwith power(TB[9]): load(R1)\n"
         "with power(L2), wire(D2): load(R2)\nwith power(Y): load(R2)\n",
         "L1 reaches L2 through D1 and D2, with no load between.",
@@ -922,7 +922,7 @@ def test_a_part_that_may_draw_current_gives_no_error(tmp_path: Path, name: str) 
 
 def test_a_wire_past_parts_to_two_terminals_names_both(tmp_path: Path) -> None:
     sheet = (
-        "with power(P), wire(LS1, LS2): feed(TB[9])\nwith power(P): feed(TB[10])\n"
+        "with power(P), wire(LS1.no, LS2.no): feed(TB[9])\nwith power(P): feed(TB[10])\n"
         "with power(TB[9]): feed(TB[10])\nwith power(TB[9]): load(R1)\n"
     )
     r1 = 'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'

@@ -403,7 +403,7 @@ def test_a_sensor_output_that_meets_a_contact_is_a_warning(tmp_path: Path) -> No
         'LS1 = Sensor("LS1")\n    PB1 = LimitSwitch("PB1")\n    TB1 = Strip("TB1", T=Terminals(4))',
         "    with power(P, ret=N):\n"
         "        with wire(LS1): feed(TB1[1])\n"
-        "        with wire(PB1): feed(TB1[1])\n"
+        "        with wire(PB1.no): feed(TB1[1])\n"
         "    with power(TB1[1], ret=N): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)

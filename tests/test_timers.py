@@ -184,7 +184,7 @@ with MAIN:
 with Sheet("S"):
     with power(L1, ret=N):
         load(TR1)
-        with wire(LS1): sense(TR1.start)
+        with wire(LS1.no): sense(TR1.start)
         with wire(TR1.no): load(R9)
 """
     built = build(tmp_path, text)
@@ -208,7 +208,7 @@ def test_a_timed_contact_is_a_contact_to_the_build(tmp_path: Path) -> None:
 
 
 def test_the_coil_of_a_timer_has_a_voltage_like_any_coil(tmp_path: Path) -> None:
-    text = drawing(TIMER.format(', on_delay="1 s", volts="24vdc"'), "TR1").replace(
+    text = drawing(TIMER.format(', on_delay="1 s", volts="24vdc"'), "TR1.no").replace(
         '.spare("coil")', ""
     )
     built = build(tmp_path, text + "        load(TR1)\n")
@@ -562,7 +562,7 @@ with MAIN:
 """
 ROWS = {
     "each contact in a row of its own": """\
-        with wire(LS1): load(CR1)
+        with wire(LS1.no): load(CR1)
         with wire(CR1.contact[1]): load(TR1)
         with wire(TR1): load(M1)
         with wire(TR1.nc): load(PL3)
@@ -573,7 +573,7 @@ ROWS = {
         with wire(M2.timed.nc): load(PL2)
 """,
     "timed contacts in series": """\
-        with wire(LS1): load(CR1)
+        with wire(LS1.no): load(CR1)
         with wire(CR1.contact[1]):
             load(TR1)
             load(TR2)
@@ -582,13 +582,13 @@ ROWS = {
         with wire(M2.timed, M3.timed.nc, TR2.contact.no): load(PL1)
 """,
     "timed contacts in parallel": """\
-        with wire(LS1): load(CR1)
+        with wire(LS1.no): load(CR1)
         with wire(Or(CR1.contact[1], TR1)): load(TR1)
         with wire(Or(TR1.nc, And(CR1.contact[2], TR2.timed.no), TR2.contact.nc)):
             load(TR2)
             load(M2)
         with wire(Or(M2.timed, M1.aux)): load(M1)
-        with wire(Or(M2.timed.nc, M3.timed), LS1): load(M3)
+        with wire(Or(M2.timed.nc, M3.timed), LS1.no): load(M3)
 """,
 }
 

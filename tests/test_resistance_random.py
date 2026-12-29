@@ -83,7 +83,7 @@ def circuit(pick: Random, supply: str) -> tuple[list[str], list[Row]]:
     """Return the declarations and the rows of a random circuit on *supply*."""
     lines, back, states = SUPPLIES[supply]
     declared: list[str] = []
-    contacts = [f"LS{n}" for n in range(1, 7)]
+    contacts = [f"LS{n}.no" for n in range(1, 7)]
     turns = ["CR1.contact[1]", "CR1.contact[2].nc", "CR1.contact[3]", "CR1.contact[4].nc"]
     pick.shuffle(turns)
 

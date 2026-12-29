@@ -48,7 +48,7 @@ def panel(one: str, two: str = "") -> str:
 def rows(first: int, count: int, indent: int = 8) -> str:
     """Return *count* rows from LSn to the coil of Rn, from n = *first*."""
     pad = " " * indent
-    return "".join(f"{pad}with wire(LS{n}): load(R{n})\n" for n in range(first, first + count))
+    return "".join(f"{pad}with wire(LS{n}.no): load(R{n})\n" for n in range(first, first + count))
 
 
 def block(first: int, count: int) -> str:
@@ -66,9 +66,9 @@ def ret_rows(named: range, wired: range) -> str:
     The rows *named* end at an `as` name, and sheet "Two" feeds each coil from its name.
     """
     one = "    with power(P, ret=N1):\n" + "".join(
-        f"        with wire(LS{n}) as W{n}: ...\n"
+        f"        with wire(LS{n}.no) as W{n}: ...\n"
         if n in named
-        else f"        with wire(LS{n}): load(R{n})\n"
+        else f"        with wire(LS{n}.no): load(R{n})\n"
         for n in sorted([*named, *wired])
     )
     two = "".join(f"    with power(W{n}, ret=N1): load(R{n})\n" for n in named)
@@ -268,7 +268,7 @@ def tumbler_guards(count: int) -> str:
     )
     declared += 'with HMIP:\n    AS9 = Horn("AS9")\n\n'
     guards = "    with power(DC_24V, ret=DC_0V):\n" + "".join(
-        f"        with wire(LS{k}): load(CR{k}.coil)\n" for k in tags
+        f"        with wire(LS{k}.no): load(CR{k}.coil)\n" for k in tags
     )
     horn = "    with power(DC_24V, ret=DC_0V):\n        with wire(CR10.contact, CR11.contact): load(AS9)\n"
     for marker, added in (

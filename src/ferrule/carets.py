@@ -17,7 +17,7 @@ text of that token. `place()` reads the line and finds the caret:
    on its line counts, such as an `as` name after a call. A keyword argument
    after the expression belongs to another call, so it doesn't count. When
    the expression is the second of two chained calls, as in
-   `LS1("1", gauge="14 AWG")(gauge="16 AWG")`, only the keywords of that
+   `PB1("1", gauge="14 AWG")(gauge="16 AWG")`, only the keywords of that
    call count. A copy before the expression never counts, so two findings
    about two places on one line keep two carets. If the expression spans
    several lines, the copy may be on a later line, and the frame moves to

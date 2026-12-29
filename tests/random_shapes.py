@@ -151,7 +151,7 @@ class _Drawing:
             return self.rng.choice(pool)
         if n == 1:
             tag = f"X{len(pool) + 1}"
-            row = f"with wire({self.new('LS')}) as {tag}: load({self.new('R')})"
+            row = f"with wire({self.new('LS')}.no) as {tag}: load({self.new('R')})"
             self.before.append(f"    with power(P, ret=N1):\n        {row}\n")
         else:
             tag = f"T{len(pool) + 1}"
@@ -176,14 +176,14 @@ class _Drawing:
         if n == 1 and self.free and roll < 0.1:
             return self.contact()
         if roll < 0.45 or depth <= 0:
-            return self.new("LS" if n == 1 else "CB")
+            return f"{self.new('LS')}.no" if n == 1 else self.new("CB")
         if roll < 0.55:
             return self.strip(n)
         if roll < 0.62:
             return self.name(n)
         if roll < 0.65:
             # A part of another line count, which the build reports as `line-count`.
-            return self.new("CB" if n == 1 else "LS")
+            return self.new("CB") if n == 1 else f"{self.new('LS')}.no"
         count = self.rng.choice((2, 2, 3))
         return "Or(" + ", ".join(self.branch(n, depth - 1) for _ in range(count)) + ")"
 
@@ -253,7 +253,7 @@ class _Drawing:
         roll = self.rng.random()
         if n == 1 and roll >= 0.97:
             # A row too long for the sheet. Its right rail stands past the frame.
-            header = ", ".join(self.new("LS") for _ in range(20))
+            header = ", ".join(f"{self.new('LS')}.no" for _ in range(20))
         else:
             header = ", ".join(self.item(n, 2) for _ in range(self.rng.choice((1, 1, 2, 3))))
         name = None
@@ -320,7 +320,7 @@ class _Nesting:
         tag = f"LS{self.switches}" if self.lines == 1 else f"CB{self.switches}"
         outs = ("14",) if self.lines == 1 else ("2", "4", "6")
         self.pinned.append(", ".join(f'{tag}["{pin}"]' for pin in outs))
-        return tag
+        return f"{tag}.no" if self.lines == 1 else tag
 
     def item(self, depth: int, terminals: bool = True) -> str:
         """Return an item of a header: a part, or an `Or` with up to *depth* more in it."""

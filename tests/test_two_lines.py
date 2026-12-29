@@ -175,7 +175,7 @@ def test_a_name_for_both_lines_starts_the_row(tmp_path: Path) -> None:
 
 
 def test_a_contact_in_one_line_goes_in_the_row_of_that_line(tmp_path: Path) -> None:
-    rows = f"with {AC} as (a, b): ...\nwith power(a, ret=b), wire(Or(TS2, TS3)): load(X1)"
+    rows = f"with {AC} as (a, b): ...\nwith power(a, ret=b), wire(Or(TS2.no, TS3.no)): load(X1)"
     assert not told(build(tmp_path, HEATER, rows))
 
 
@@ -265,66 +265,68 @@ WRONG = {
     ),
     "a one-pole part with nothing before it": Wrong(
         HEATER,
-        "with power(L1, L2), wire(TS2): load(X1)",
+        "with power(L1, L2), wire(TS2.no): load(X1)",
         miscount(POLE, ONE_LINE),
         (
-            "with power(L1, ret=L2), wire(TS2): load(X1)",
+            "with power(L1, ret=L2), wire(TS2.no): load(X1)",
             "with power(L1, L2), wire(TS4.first): load(X1)",
-            "with power(L1), wire(TS2) as T: ...\nwith power(T, L2): load(X1)",
+            "with power(L1), wire(TS2.no) as T: ...\nwith power(T, L2): load(X1)",
         ),
     ),
     "a one-pole part after a two-pole part": Wrong(
         HEATER,
-        "with power(L1, L2), wire(CB2, TS2): load(X1)",
+        "with power(L1, L2), wire(CB2, TS2.no): load(X1)",
         miscount(POLE, ONE_LINE),
         (
-            f"{NAMED}\nwith power(A, ret=B), wire(TS2): load(X1)",
+            f"{NAMED}\nwith power(A, ret=B), wire(TS2.no): load(X1)",
             "with power(L1, L2), wire(CB2, TS4.first): load(X1)",
-            f"{NAMED}\nwith power(A), wire(TS2) as T: ...\nwith power(T, B): load(X1)",
+            f"{NAMED}\nwith power(A), wire(TS2.no) as T: ...\nwith power(T, B): load(X1)",
         ),
     ),
     "a one-pole part before a two-pole part": Wrong(
         HEATER,
-        "with power(L1, L2), wire(TS2, CB2): load(X1)",
+        "with power(L1, L2), wire(TS2.no, CB2): load(X1)",
         miscount(POLE, ONE_LINE),
-        ("with power(L1), wire(TS2) as T: ...\nwith power(T, L2), wire(CB2): load(X1)",),
+        ("with power(L1), wire(TS2.no) as T: ...\nwith power(T, L2), wire(CB2): load(X1)",),
     ),
     "two one-pole parts": Wrong(
         HEATER,
-        "with power(L1, L2), wire(TS2, TS3): load(X1)",
+        "with power(L1, L2), wire(TS2.no, TS3.no): load(X1)",
         miscount(POLE, ONE_LINE),
         (
-            "with power(L1, ret=L2), wire(TS2, TS3): load(X1)",
-            "with power(L1), wire(TS2, TS3) as T: ...\nwith power(T, L2): load(X1)",
+            "with power(L1, ret=L2), wire(TS2.no, TS3.no): load(X1)",
+            "with power(L1), wire(TS2.no, TS3.no) as T: ...\nwith power(T, L2): load(X1)",
         ),
     ),
     "two one-pole parts in an Or": Wrong(
         HEATER,
-        "with power(L1, L2), wire(CB2, Or(TS2, TS3)): load(X1)",
+        "with power(L1, L2), wire(CB2, Or(TS2.no, TS3.no)): load(X1)",
         miscount(POLE, ONE_LINE) * 2,
-        (f"{NAMED}\nwith power(A), wire(Or(TS2, TS3)) as T: ...\nwith power(T, B): load(X1)",),
+        (
+            f"{NAMED}\nwith power(A), wire(Or(TS2.no, TS3.no)) as T: ...\nwith power(T, B): load(X1)",
+        ),
     ),
     "a one-pole part before a load with no Return pin": Wrong(
         TRANSFORMER,
-        "with power(L1, L2), wire(CB2, TS2): load(X1)",
+        "with power(L1, L2), wire(CB2, TS2.no): load(X1)",
         miscount(POLE, ONE_LINE),
-        (f"{NAMED}\nwith power(A), wire(TS2) as T: ...\nwith power(T, B): load(X1)",),
+        (f"{NAMED}\nwith power(A), wire(TS2.no) as T: ...\nwith power(T, B): load(X1)",),
     ),
     "a one-pole part before a three-phase motor": Wrong(
         THREE_PHASE,
-        "with power(L1, L2, L3), wire(TS2): load(X1)",
+        "with power(L1, L2, L3), wire(TS2.no): load(X1)",
         miscount(
             "takes 1 pole, and the row brings 3 lines",
             ONE_OF_THREE,
         ),
-        ("with power(L1), wire(TS2) as T: ...\nwith power(T, L2, L3): load(X1)",),
+        ("with power(L1), wire(TS2.no) as T: ...\nwith power(T, L2, L3): load(X1)",),
     ),
     "a feed() to a one-pole part": Wrong(
         HEATER,
-        "with power(L1, L2), wire(CB2): feed(TS2)\nwith power(TS2, ret=L2): load(X1)",
+        "with power(L1, L2), wire(CB2): feed(TS2.no)\nwith power(TS2.no, ret=L2): load(X1)",
         miscount(POLE, FEED_ONE),
         (
-            f"{NAMED}\nwith power(A): feed(TS2)\nwith power(TS2, B): load(X1)",
+            f"{NAMED}\nwith power(A): feed(TS2.no)\nwith power(TS2.no, B): load(X1)",
             "with power(L1, L2), wire(CB2): feed(TS4.first)\nwith power(TS4.first): load(X1)",
         ),
     ),

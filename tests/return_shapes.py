@@ -1,7 +1,7 @@
 """Drawings with parts on the return side of a load, for the tests of `ferrule.grid`.
 
 An odd return runs the Return pin of a load through contacts to a point, as in
-`R1.pin(Return, And(LS2, N1))`. The sheet draws the contacts right of
+`R1.pin(Return, And(LS2.no, N1))`. The sheet draws the contacts right of
 the load, on the line of the pin.
 
 `RETURNS` holds named drawings, one for each way that such a line can end and for each
@@ -69,82 +69,82 @@ RETURNS = {
     name: drawing(rows)
     for name, rows in {
         "one contact to the right rail": _BLOCK
-        + "        load(R1)\n    R1.pin(Return, And(LS1, N1))\n",
+        + "        load(R1)\n    R1.pin(Return, And(LS1.no, N1))\n",
         "a normally closed contact and a second contact": _BLOCK
-        + "        with wire(LS1): load(R1)\n    R1.pin(Return, And(TS1.nc, LS2, N1))\n",
+        + "        with wire(LS1.no): load(R1)\n    R1.pin(Return, And(TS1.nc, LS2.no, N1))\n",
         "a contact to a rail under no ret=": (
-            "    with power(P):\n        load(R1)\n    R1.pin(Return, And(LS1, N1))\n"
+            "    with power(P):\n        load(R1)\n    R1.pin(Return, And(LS1.no, N1))\n"
         ),
         "a contact to another rail than ret=": _BLOCK
-        + "        load(R1)\n    R1.pin(Return, And(LS1, N2))\n",
+        + "        load(R1)\n    R1.pin(Return, And(LS1.no, N2))\n",
         "a contact and a terminal": _BLOCK
-        + "        load(R1)\n    R1.pin(Return, And(LS1, TB[1], N1))\n",
+        + "        load(R1)\n    R1.pin(Return, And(LS1.no, TB[1], N1))\n",
         "a contact to a terminal": _BLOCK
-        + "        load(R1)\n    R1.pin(Return, And(LS1, TB[3]))\n",
+        + "        load(R1)\n    R1.pin(Return, And(LS1.no, TB[3]))\n",
         "a contact to the pin of another load": _BLOCK
-        + "        load(R1)\n        load(R2)\n    R1.pin(Return, And(LS1, R2['A2']))\n",
+        + "        load(R1)\n        load(R2)\n    R1.pin(Return, And(LS1.no, R2['A2']))\n",
         "a contact to a named point": _BLOCK
-        + "        with wire(LS1) as X1: load(R2)\n        load(R1)\n"
-        + "    R1.pin(Return, And(LS2, X1))\n",
+        + "        with wire(LS1.no) as X1: load(R2)\n        load(R1)\n"
+        + "    R1.pin(Return, And(LS2.no, X1))\n",
         "two loads through contacts to a bank under no ret=": (
             "    with power(P):\n        load(R1)\n        load(R2)\n"
-            "    R1.pin(Return, And(LS1, TB.N))\n    R2.pin(Return, And(LS2, TB.N))\n"
+            "    R1.pin(Return, And(LS1.no, TB.N))\n    R2.pin(Return, And(LS2.no, TB.N))\n"
         ),
         # Each of the three returns passes a terminal of its own.
         "two loads through contacts to the bank of ret=": _BANK
         + "        load(R1)\n        load(R2)\n        load(R3)\n"
-        + "    R1.pin(Return, And(LS1, TB.N))\n    R3.pin(Return, And(LS2, LS3, TB.N))\n",
+        + "    R1.pin(Return, And(LS1.no, TB.N))\n    R3.pin(Return, And(LS2.no, LS3.no, TB.N))\n",
         "a load in an Or row and a load in a row of that row": _BLOCK
-        + "        with wire(Or(LS1, LS2)):\n            load(R1)\n"
-        + "            with wire(LS3): load(R2)\n"
-        + "    R1.pin(Return, And(LS4, N1))\n    R2.pin(Return, And(LS5, LS6, N1))\n",
+        + "        with wire(Or(LS1.no, LS2.no)):\n            load(R1)\n"
+        + "            with wire(LS3.no): load(R2)\n"
+        + "    R1.pin(Return, And(LS4.no, N1))\n    R2.pin(Return, And(LS5.no, LS6.no, N1))\n",
         "a load in a nested block with a ret= of its own": _BLOCK
         + "        load(R1)\n        with power(P, ret=N2):\n            load(R2)\n"
-        + "    R1.pin(Return, And(LS1, N1))\n    R2.pin(Return, And(LS2, N2))\n",
+        + "    R1.pin(Return, And(LS1.no, N1))\n    R2.pin(Return, And(LS2.no, N2))\n",
         "a block that starts at a pin of a contact": _BLOCK
-        + "        load(R1)\n    R1.pin(Return, And(LS1, LS2, N1))\n"
+        + "        load(R1)\n    R1.pin(Return, And(LS1.no, LS2.no, N1))\n"
         + "    with power(LS1['14'], ret=N1): load(R2)\n",
         "a load of three lines above a load with a contact": (
             "    with power(L1, L2, L3):\n        with wire(CB1): load(MTR1)\n" + _BLOCK
         )
-        + "        load(R1)\n    R1.pin(Return, And(LS1, N1))\n",
+        + "        load(R1)\n    R1.pin(Return, And(LS1.no, N1))\n",
         # One Return pin ends both lines of the latch. The page draws its contacts once.
         "a load with one Return pin on two lines": (
-            "    with power(P, Q):\n        load(LR1)\n    LR1.pin(Return, And(LS1, LS2, N1))\n"
+            "    with power(P, Q):\n        load(LR1)\n    LR1.pin(Return, And(LS1.no, LS2.no, N1))\n"
         ),
         # The drawings below have error findings.
         "a contact that a header names too": _BLOCK
-        + "        with wire(LS1): load(R2)\n        load(R1)\n    R1.pin(Return, And(LS1, N1))\n",
+        + "        with wire(LS1.no): load(R2)\n        load(R1)\n    R1.pin(Return, And(LS1.no, N1))\n",
         "a breaker of three poles as a contact": _BLOCK
         + "        load(R1)\n    R1.pin(Return, And(CB1, N1))\n",
         "a contact with no normally closed side": _BLOCK
-        + "        load(R1)\n    R1.pin(Return, And(LS1.nc, LS2, N1))\n",
+        + "        load(R1)\n    R1.pin(Return, And(LS1.nc, LS2.no, N1))\n",
         "a Return pin that a second load lands on a pin of the contact": _BLOCK
         + "        load(R1)\n        load(R2)\n"
-        + "    R1.pin(Return, And(LS1, N1))\n    R2.pin(Return, LS1['13'])\n",
+        + "    R1.pin(Return, And(LS1.no, N1))\n    R2.pin(Return, LS1['13'])\n",
         # The review of this module found the next two. The header cell of LS1 has a name of
         # the point after it, and the check must still ask the cell right of R1 to land.
         "a contact that a header with a name and no body names too": (
-            "    with power(P):\n        with wire(LS1) as X1: ...\n"
+            "    with power(P):\n        with wire(LS1.no) as X1: ...\n"
             "    with power(P, ret=N1):\n        load(R1)\n"
-            "    R1.pin(Return, And(LS1, N1))\n"
+            "    R1.pin(Return, And(LS1.no, N1))\n"
             "    with power(X1): load(R2)\n    R2.pin(Return, N2)\n"
         ),
         "a last contact of two returns that a header names too": _BLOCK
-        + "        with wire(LS1) as X1: load(R3)\n        load(R1)\n        load(R2)\n"
-        + "    R1.pin(Return, And(LS1, N1))\n    R2.pin(Return, And(LS2, LS1, N1))\n",
+        + "        with wire(LS1.no) as X1: load(R3)\n        load(R1)\n        load(R2)\n"
+        + "    R1.pin(Return, And(LS1.no, N1))\n    R2.pin(Return, And(LS2.no, LS1.no, N1))\n",
         # Hypothesis found this one. LS3 ends the odd return of R2, and the odd return of
         # R1 runs through it to LS4.
         "a last contact that another return runs through": _BLOCK
-        + "        with wire(Or(LS3, LS5)): load(R1)\n        load(R2)\n"
-        + "    R1.pin(Return, And(LS3, LS4, N2))\n    R2.pin(Return, And(LS2, LS3, TB.N))\n",
+        + "        with wire(Or(LS3.no, LS5.no)): load(R1)\n        load(R2)\n"
+        + "    R1.pin(Return, And(LS3.no, LS4.no, N2))\n    R2.pin(Return, And(LS2.no, LS3.no, TB.N))\n",
         # Hypothesis found this one. The odd return of R3, which no row draws, puts both
         # sides of R2 on the point of the bank. The line into R2 starts at LS3.
         "a load with the point of the bank on both sides": (
             "    with power(P, ret=TB.N):\n        with power(P):\n"
-            "            with wire(Or(LS1, LS2)): load(R1)\n"
-            "        with wire(LS3): load(R2)\n"
-            "    R3.pin(Return, And(LS3, TB[2], TB.N))\n"
+            "            with wire(Or(LS1.no, LS2.no)): load(R1)\n"
+            "        with wire(LS3.no): load(R2)\n"
+            "    R3.pin(Return, And(LS3.no, TB[2], TB.N))\n"
         ),
         # Hypothesis found the next five. Each has an odd return that ends at N1, and the bank of
         # ret= is on the point of N1. The line from the last contact ran into the bank's rail,
@@ -155,8 +155,8 @@ RETURNS = {
             "    with power(P, ret=TB.N):\n"
             "        load(R1)\n        load(R2)\n        load(R3)\n        load(R4)\n"
             "    with power(P, ret=TB.N):\n        load(R5)\n        load(R6)\n"
-            "    R3.pin(Return, And(LS1, N1))\n    R4.pin(Return, And(LS2, N1))\n"
-            "    R6.pin(Return, And(LS3, N1))\n"
+            "    R3.pin(Return, And(LS1.no, N1))\n    R4.pin(Return, And(LS2.no, N1))\n"
+            "    R6.pin(Return, And(LS3.no, N1))\n"
         ),
         "a bank's rail that only taps of an earlier block reach, issue 271": (
             "    with power(P, ret=N1):\n"
@@ -165,78 +165,78 @@ RETURNS = {
             "    with power(N1): feed(TB.N)\n"
             "    with power(P, ret=TB.N):\n"
             "        load(R6)\n"
-            "        with wire(LS8) as X1: load(R7)\n"
-            "        with wire(LS12) as X2: load(R8)\n"
+            "        with wire(LS8.no) as X1: load(R7)\n"
+            "        with wire(LS12.no) as X2: load(R8)\n"
             "        load(R9)\n"
             "    with power(P, ret=TB.N):\n"
-            "        with wire(LS13): load(R10)\n"
+            "        with wire(LS13.no): load(R10)\n"
             "        with power(P):\n"
-            "            with wire(LS15) as X3: load(R11)\n"
-            "            with wire(LS16) as X4: load(R12)\n"
-            "    R1.pin(Return, And(LS1, LS2, N1))\n"
-            "    R3.pin(Return, And(LS3, LS4, LS5, TB.N))\n"
-            "    R4.pin(Return, And(LS6, N1))\n"
-            "    R5.pin(Return, And(LS7, N1))\n"
-            "    R7.pin(Return, And(LS9, LS10, LS11, N1))\n"
+            "            with wire(LS15.no) as X3: load(R11)\n"
+            "            with wire(LS16.no) as X4: load(R12)\n"
+            "    R1.pin(Return, And(LS1.no, LS2.no, N1))\n"
+            "    R3.pin(Return, And(LS3.no, LS4.no, LS5.no, TB.N))\n"
+            "    R4.pin(Return, And(LS6.no, N1))\n"
+            "    R5.pin(Return, And(LS7.no, N1))\n"
+            "    R7.pin(Return, And(LS9.no, LS10.no, LS11.no, N1))\n"
             "    R9.pin(Return, And(TS1.nc, TS2.nc, TS3.nc, R8['A2']))\n"
-            "    R10.pin(Return, And(LS14, TS4.nc, TS5.nc, TB.N))\n"
-            "    R12.pin(Return, And(LS16, TB[1], N1))\n"
+            "    R10.pin(Return, And(LS14.no, TS4.nc, TS5.nc, TB.N))\n"
+            "    R12.pin(Return, And(LS16.no, TB[1], N1))\n"
         ),
         "an odd return to the rail of the bank of ret= among many blocks, issue 283": (
             "    with power(N1): feed(TB.N)\n"
             "    with power(P, ret=TB.N):\n        load(R1)\n        load(R2)\n"
             "    with power(P, ret=N1):\n"
-            "        with wire(LS4) as X1: load(R3)\n"
-            "        with wire(LS6) as X2: load(R4)\n"
+            "        with wire(LS4.no) as X1: load(R3)\n"
+            "        with wire(LS6.no) as X2: load(R4)\n"
             "        with power(P):\n"
-            "            with wire(LS8) as X3: load(R5)\n"
-            "        with wire(Or(LS9, LS10)): load(R6)\n"
+            "            with wire(LS8.no) as X3: load(R5)\n"
+            "        with wire(Or(LS9.no, LS10.no)): load(R6)\n"
             "        with power(P):\n"
-            "            with wire(LS12): load(R7)\n"
-            "            with wire(Or(LS13, LS14)): load(R8)\n"
+            "            with wire(LS12.no): load(R7)\n"
+            "            with wire(Or(LS13.no, LS14.no)): load(R8)\n"
             "        load(R9)\n"
             "    with power(P, ret=TB.N):\n"
-            "        with wire(LS16): load(R10)\n"
-            "        with wire(LS17): load(R11)\n"
-            "        with wire(LS19) as X4: load(R12)\n"
-            "        with wire(LS20) as X5: load(R13)\n"
-            "    R2.pin(Return, And(LS1, LS2, LS3, N1))\n"
-            "    R3.pin(Return, And(LS5, N1))\n"
-            "    R4.pin(Return, And(LS7, N1))\n"
-            "    R5.pin(Return, And(LS8, LS4, TB[1], N1))\n"
-            "    R6.pin(Return, And(LS11, TB[2], TS1.nc, TB.N))\n"
-            "    R8.pin(Return, And(LS9, LS10, TB[3], N1))\n"
-            "    R9.pin(Return, And(TS2.nc, LS15, TS3.nc, TB.N))\n"
-            "    R10.pin(Return, And(TS4.nc, LS6, N2))\n"
-            "    R11.pin(Return, And(LS18, N1))\n"
-            "    R13.pin(Return, And(LS21, LS22, LS23, R5['A2']))\n"
+            "        with wire(LS16.no): load(R10)\n"
+            "        with wire(LS17.no): load(R11)\n"
+            "        with wire(LS19.no) as X4: load(R12)\n"
+            "        with wire(LS20.no) as X5: load(R13)\n"
+            "    R2.pin(Return, And(LS1.no, LS2.no, LS3.no, N1))\n"
+            "    R3.pin(Return, And(LS5.no, N1))\n"
+            "    R4.pin(Return, And(LS7.no, N1))\n"
+            "    R5.pin(Return, And(LS8.no, LS4.no, TB[1], N1))\n"
+            "    R6.pin(Return, And(LS11.no, TB[2], TS1.nc, TB.N))\n"
+            "    R8.pin(Return, And(LS9.no, LS10.no, TB[3], N1))\n"
+            "    R9.pin(Return, And(TS2.nc, LS15.no, TS3.nc, TB.N))\n"
+            "    R10.pin(Return, And(TS4.nc, LS6.no, N2))\n"
+            "    R11.pin(Return, And(LS18.no, N1))\n"
+            "    R13.pin(Return, And(LS21.no, LS22.no, LS23.no, R5['A2']))\n"
         ),
         "a terminal of an odd return to the rail of the bank of an outer ret=, issue 283": (
             "    with power(N1): feed(TB.N)\n"
             "    with power(P, ret=TB.N):\n"
             "        load(R1)\n        load(R2)\n        load(R3)\n"
             "        with power(P):\n"
-            "            with wire(LS2): load(R4)\n"
-            "        with wire(LS6) as X1: load(R5)\n"
+            "            with wire(LS2.no): load(R4)\n"
+            "        with wire(LS6.no) as X1: load(R5)\n"
             "    with power(P, ret=TB.N):\n"
             "        with power(P):\n"
-            "            with wire(LS8) as X2: load(R6)\n"
+            "            with wire(LS8.no) as X2: load(R6)\n"
             "        with power(P, ret=N1):\n"
             "            load(R7)\n"
             "        with power(P):\n"
-            "            with wire(LS11) as X3: load(R8)\n"
-            "            with wire(LS13): load(R9)\n"
+            "            with wire(LS11.no) as X3: load(R8)\n"
+            "            with wire(LS13.no): load(R9)\n"
             "    with power(P, ret=N1):\n"
             "        with power(P, ret=N2):\n"
-            "            with wire(LS14) as X4: load(R10)\n"
-            "        with wire(LS15) as X5: load(R11)\n"
-            "        with wire(LS16): load(R12)\n"
-            "        with wire(LS17): load(R13)\n"
-            "    R3.pin(Return, And(LS1, N1))\n"
-            "    R4.pin(Return, And(LS3, LS4, LS5, N1))\n"
-            "    R5.pin(Return, And(LS7, LS2, N1))\n"
-            "    R7.pin(Return, And(LS9, TS1.nc, LS10, X1))\n"
-            "    R8.pin(Return, And(LS11, LS12, N2))\n"
+            "            with wire(LS14.no) as X4: load(R10)\n"
+            "        with wire(LS15.no) as X5: load(R11)\n"
+            "        with wire(LS16.no): load(R12)\n"
+            "        with wire(LS17.no): load(R13)\n"
+            "    R3.pin(Return, And(LS1.no, N1))\n"
+            "    R4.pin(Return, And(LS3.no, LS4.no, LS5.no, N1))\n"
+            "    R5.pin(Return, And(LS7.no, LS2.no, N1))\n"
+            "    R7.pin(Return, And(LS9.no, TS1.nc, LS10.no, X1))\n"
+            "    R8.pin(Return, And(LS11.no, LS12.no, N2))\n"
             "    R9.pin(Return, And(TB[1], N1))\n"
             "    R11.pin(Return, And(TB[2], TB[3], N2))\n"
         ),
@@ -246,26 +246,26 @@ RETURNS = {
             "        load(R1)\n        load(R2)\n"
             "        with power(P):\n            load(R3)\n"
             "        with power(P):\n"
-            "            with wire(Or(LS1, LS2)): load(R4)\n"
+            "            with wire(Or(LS1.no, LS2.no)): load(R4)\n"
             "            load(R5)\n"
             "        load(R6)\n"
-            "        with wire(Or(LS5, LS6)): load(R7)\n"
+            "        with wire(Or(LS5.no, LS6.no)): load(R7)\n"
             "    with power(P, ret=N1):\n"
             "        with power(P, ret=N2):\n            load(R8)\n            load(R9)\n"
             "        load(R10)\n"
             "    with power(P, ret=TB.N):\n"
-            "        with wire(LS10) as X1: load(R11)\n"
+            "        with wire(LS10.no) as X1: load(R11)\n"
             "        load(R12)\n"
-            "        with wire(LS11): load(R13)\n"
+            "        with wire(LS11.no): load(R13)\n"
             "        load(R14)\n"
-            "    R4.pin(Return, And(LS3, N1))\n"
-            "    R5.pin(Return, And(TB[1], TB[2], LS2, R2['A2']))\n"
-            "    R6.pin(Return, And(LS4, TB.N))\n"
-            "    R8.pin(Return, And(TS1.nc, LS5, TS2.nc, N2))\n"
-            "    R9.pin(Return, And(LS1, LS7, LS8, N2))\n"
-            "    R10.pin(Return, And(LS9, N2))\n"
-            "    R11.pin(Return, And(LS6, R8['A2']))\n"
-            "    R13.pin(Return, And(LS12, TB[3], TB[4], N1))\n"
+            "    R4.pin(Return, And(LS3.no, N1))\n"
+            "    R5.pin(Return, And(TB[1], TB[2], LS2.no, R2['A2']))\n"
+            "    R6.pin(Return, And(LS4.no, TB.N))\n"
+            "    R8.pin(Return, And(TS1.nc, LS5.no, TS2.nc, N2))\n"
+            "    R9.pin(Return, And(LS1.no, LS7.no, LS8.no, N2))\n"
+            "    R10.pin(Return, And(LS9.no, N2))\n"
+            "    R11.pin(Return, And(LS6.no, R8['A2']))\n"
+            "    R13.pin(Return, And(LS12.no, TB[3], TB[4], N1))\n"
             "    R14.pin(Return, And(TB[6], TB[5]))\n"
         ),
         # A review found this one. The 0 V lead of PX1 is a stub of the third block, with a wire
@@ -278,8 +278,8 @@ RETURNS = {
             "    with power(P, ret=TB.N):\n        load(R5)\n        load(R6)\n"
             "    with power(P, ret=TB.N):\n"
             "        with wire(PX1): load(R7)\n"
-            "    R3.pin(Return, And(LS1, N1))\n    R4.pin(Return, And(LS2, N1))\n"
-            "    R6.pin(Return, And(LS3, N1))\n"
+            "    R3.pin(Return, And(LS1.no, N1))\n    R4.pin(Return, And(LS2.no, N1))\n"
+            "    R6.pin(Return, And(LS3.no, N1))\n"
         ),
         # A review found the next six. The outer block returns only by an odd return to N1. A
         # stub of the nested block, whose `ret=` the build picked or named the stub's wire for,
@@ -288,39 +288,39 @@ RETURNS = {
             "    with power(N1): feed(TB.N)\n"
             "    with power(P, ret=TB.N):\n        load(R2)\n"
             "        with power(P, ret=TB.N):\n            with wire(PX1): load(R1)\n"
-            "    R2.pin(Return, And(LS1, N1))\n"
+            "    R2.pin(Return, And(LS1.no, N1))\n"
         ),
         "a stub and another load of a nested ret= on the bank of an outer ret=": (
             "    with power(N1): feed(TB.N)\n"
             "    with power(P, ret=TB.N):\n        load(R2)\n"
             "        with power(P, ret=TB.N):\n"
             "            with wire(PX1): load(R1)\n            load(R3)\n"
-            "    R2.pin(Return, And(LS1, N1))\n    R1.pin(Return, And(LS2, N1))\n"
+            "    R2.pin(Return, And(LS1.no, N1))\n    R1.pin(Return, And(LS2.no, N1))\n"
         ),
         "a stub of a nested ret= on a terminal, under a ret= on the bank": (
             "    with power(N1): feed(TB.N)\n"
             "    with power(P, ret=TB.N):\n        load(R2)\n"
             "        with power(P, ret=TB[43]):\n            with wire(PX1): load(R1)\n"
-            "    R2.pin(Return, And(LS1, N1))\n    R1.pin(Return, And(LS2, N1))\n"
+            "    R2.pin(Return, And(LS1.no, N1))\n    R1.pin(Return, And(LS2.no, N1))\n"
         ),
         "a stub and an odd return of a nested ret= on the bank of an outer ret=": (
             "    with power(N1): feed(TB.N)\n"
             "    with power(P, ret=TB.N):\n        load(R2)\n"
             "        with power(P, ret=TB.N):\n            with wire(PX1): load(R1)\n"
-            "    R2.pin(Return, And(LS1, N1))\n    R1.pin(Return, And(LS2, N1))\n"
+            "    R2.pin(Return, And(LS1.no, N1))\n    R1.pin(Return, And(LS2.no, N1))\n"
         ),
         "a stub of a nested ret= on a rail, under ret= on a terminal and on the bank": (
             "    with power(N1): feed(TB.N)\n"
             "    with power(P, ret=TB.N):\n        load(R2)\n"
             "        with power(P, ret=TB[43]):\n            load(R3)\n"
             "            with power(P, ret=N1):\n                with wire(PX1): load(R1)\n"
-            "    R2.pin(Return, And(LS1, N1))\n    R3.pin(Return, And(LS2, N1))\n"
+            "    R2.pin(Return, And(LS1.no, N1))\n    R3.pin(Return, And(LS2.no, N1))\n"
         ),
         "a stub of a nested ret= on the bank, under a ret= on a terminal": (
             "    with power(N1): feed(TB.N)\n"
             "    with power(P, ret=TB[44]):\n        load(R2)\n"
             "        with power(P, ret=TB.N):\n            with wire(PX1): load(R1)\n"
-            "    R2.pin(Return, And(LS1, N1))\n    R1.pin(Return, And(LS2, N1))\n"
+            "    R2.pin(Return, And(LS1.no, N1))\n    R1.pin(Return, And(LS2.no, N1))\n"
         ),
         # A review found this one. The build picked the terminal of `ret=TB[43]` for the wire
         # of PX1's stub in the third block. That wire kept the rail of the second block named
@@ -330,13 +330,13 @@ RETURNS = {
             "    with power(P, ret=TB.N):\n        load(R2)\n        load(R3)\n        load(R4)\n"
             "    with power(P, ret=TB[43]):\n        load(R1)\n"
             "    with power(P, ret=TB.N):\n        with wire(PX1): load(R8)\n"
-            "    R1.pin(Return, And(LS1, N1))\n    R8.pin(Return, And(LS2, N1))\n"
+            "    R1.pin(Return, And(LS1.no, N1))\n    R8.pin(Return, And(LS2.no, N1))\n"
         ),
         # Enough loads for three pages of the style. A cut between two tracks leaves each
         # contact beside its load.
         "thirty loads, every second one through a contact": _BLOCK
         + "".join(f"        load(R{n})\n" for n in range(1, 31))
-        + "".join(f"    R{n}.pin(Return, And(LS{n}, N1))\n" for n in range(1, 31, 2)),
+        + "".join(f"    R{n}.pin(Return, And(LS{n}.no, N1))\n" for n in range(1, 31, 2)),
     }.items()
 }
 
@@ -371,7 +371,7 @@ def return_sides(draw: st.DrawFn) -> str:
             return f"TB[{new('TB')[2:]}]"
         if kind == "TS":
             return f"{new('TS')}.nc"
-        return new("LS")
+        return f"{new('LS')}.no"
 
     def load(ret: str) -> str:
         tag = new("R")
@@ -389,7 +389,7 @@ def return_sides(draw: st.DrawFn) -> str:
         return f"load({tag})"
 
     def switch() -> str:
-        headed.append(new("LS"))
+        headed.append(f"{new('LS')}.no")
         return headed[-1]
 
     def child(depth: int, ret: str) -> list[str]:

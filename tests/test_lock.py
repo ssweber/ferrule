@@ -140,8 +140,8 @@ with Location("Main"):
     R1, R2 = [ControlRelay(f"R{n}").spare("contact") for n in (1, 2)]
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1): load(R1)
-        with wire(LS2): load(R2)
+        with wire(LS1.no): load(R1)
+        with wire(LS2.no): load(R2)
 """
 
 
@@ -268,9 +268,9 @@ COLON_PINS = (
     '    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")\n'
     'with Sheet("S"):\n'
     "    with power(P):\n"
-    "        with wire(LS1): load(R1)\n"
+    "        with wire(LS1.no): load(R1)\n"
     "        with wire(R1.contact): load(R2)\n"
-    "        with wire(LS2): load(R3)\n"
+    "        with wire(LS2.no): load(R3)\n"
 )
 
 COLON_HINT = (
@@ -368,8 +368,8 @@ def test_the_lock_lists_a_pin_name_with_a_colon(tmp_path: Path) -> None:
     ]
     assert not ferrule.write_lock(again)
     # LS1 moves to the wire from LS2 to R3, which stays 3.
-    moved = COLON_PINS.replace("with wire(LS1): load(R1)", "load(R1)")
-    third = build(path, moved.replace("wire(LS2)", "wire(Or(LS2, LS1))"))
+    moved = COLON_PINS.replace("with wire(LS1.no): load(R1)", "load(R1)")
+    third = build(path, moved.replace("wire(LS2.no)", "wire(Or(LS2.no, LS1.no))"))
     assert {w.number for w in third.wires if "R3:A1" in (str(w.start), str(w.end))} == {"3"}
 
 
@@ -461,7 +461,7 @@ COLON_CHAIN = (
     '    R3 = ControlRelay("R3").pin(Return, N1).spare("contact")\n'
     'with Sheet("S"):\n'
     "    with power(P):\n"
-    "        with wire(SS1):\n"
+    "        with wire(SS1.no):\n"
     "            load(R1)\n"
     "            load(R2)\n"
     "            load(R3)\n"

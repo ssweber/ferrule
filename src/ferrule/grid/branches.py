@@ -10,9 +10,9 @@ terminal each branch uses (`starts`).
 
 - A terminal before an `Or` moves into the first branch that uses it, when
   another branch uses another terminal of its bar. In
-  `wire(TB.A, Or(LS1, And(TB.A, LS2)))`, LS1 uses TB:1 and LS2 uses TB:2.
+  `wire(TB.A, Or(PB1, And(TB.A, PB2)))`, PB1 uses TB:1 and PB2 uses TB:2.
   The page then draws the header as if the row were
-  `wire(Or(And(TB[1], LS1), And(TB[2], LS2)))`.
+  `wire(Or(And(TB[1], PB1), And(TB[2], PB2)))`.
 - When every branch uses one terminal, it stands before the split.
 - When only some branches use a terminal, it stands in the first of them,
   and the others split off after it.
@@ -24,8 +24,8 @@ terminal each branch uses (`starts`).
 The rows of a body follow the same rule as the branches of an `Or`.
 `opened()` moves a terminal at the end of a header into the first item of
 the body that uses it, when another item uses another terminal of its bar.
-The page then draws `with wire(TB.A):` over the rows of LS1 and
-`wire(TB.A, LS2)` as if each of the two rows stood by itself. The branches
+The page then draws `with wire(TB.A):` over the rows of PB1 and
+`wire(TB.A, PB2)` as if each of the two rows stood by itself. The branches
 of an `Or` that starts a row count as items of the body here.
 
 This module reads the boxes of a header (`ferrule.boxes`) and the wires of
@@ -355,7 +355,7 @@ def _first_user(
 def _lifted(found: Box, screws: Screws, fars: Fars, table: Claims) -> Box:
     """Return the `Or` *found* with each terminal that a branch names where its first user passes it.
 
-    LS1 of `Or(LS1, And(TB[1], LS2))` can use TB:1 too. The two branches
+    PB1 of `Or(PB1, And(TB[1], PB2))` can use TB:1 too. The two branches
     then split after the terminal. When every branch uses the terminal, it
     stands before the `Or`. When only some do, it stands in the first of
     those. A branch that is only the terminal keeps it.

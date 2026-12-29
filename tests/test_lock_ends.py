@@ -87,13 +87,13 @@ def about_lock(built: BuiltProject) -> list[tuple[str, str]]:
 
 
 def test_a_wire_keeps_its_number_whichever_end_is_left(tmp_path: Path) -> None:
-    save(tmp_path, "with wire(LS1, TB[1]): load(R1)")
+    save(tmp_path, "with wire(LS1.no, TB[1]): load(R1)")
     assert table(tmp_path) == {"1": ["LS1:14", "TB:1", "R1:A1"]}
     # Each step replaces one end, so after three steps the wire has no end of the first drawing.
     for row, ends in (
-        ("with wire(LS2, TB[1]): load(R1)", ["TB:1", "R1:A1", "LS2:14"]),
-        ("with wire(LS2, TB[1]): load(R2)", ["TB:1", "LS2:14", "R2:A1"]),
-        ("with wire(LS2, TB[2]): load(R2)", ["LS2:14", "R2:A1", "TB:2"]),
+        ("with wire(LS2.no, TB[1]): load(R1)", ["TB:1", "R1:A1", "LS2:14"]),
+        ("with wire(LS2.no, TB[1]): load(R2)", ["TB:1", "LS2:14", "R2:A1"]),
+        ("with wire(LS2.no, TB[2]): load(R2)", ["LS2:14", "R2:A1", "TB:2"]),
     ):
         built = save(tmp_path, row)
         assert (table(tmp_path), about_lock(built)) == ({"1": ends}, [])
@@ -103,11 +103,11 @@ def test_a_wire_keeps_its_number_whichever_end_is_left(tmp_path: Path) -> None:
 def test_an_end_that_moves_to_another_wire_changes_its_number_alone(tmp_path: Path) -> None:
     save(
         tmp_path,
-        "with wire(LS1):",
+        "with wire(LS1.no):",
         "    load(R1)",
         "    load(R2)",
         "    load(R3)",
-        "with wire(LS2): load(R4)",
+        "with wire(LS2.no): load(R4)",
     )
     assert table(tmp_path) == {
         "1": ["LS1:14", "R1:A1", "R2:A1", "R3:A1"],
@@ -115,10 +115,10 @@ def test_an_end_that_moves_to_another_wire_changes_its_number_alone(tmp_path: Pa
     }
     built = save(
         tmp_path,
-        "with wire(LS1):",
+        "with wire(LS1.no):",
         "    load(R1)",
         "    load(R2)",
-        "with wire(LS2):",
+        "with wire(LS2.no):",
         "    load(R4)",
         "    load(R3)",
     )
@@ -131,9 +131,13 @@ def test_an_end_that_moves_to_another_wire_changes_its_number_alone(tmp_path: Pa
 
 
 def test_the_first_end_can_move_away_from_the_wire(tmp_path: Path) -> None:
-    save(tmp_path, "with wire(LS1):", "    load(R1)", "    load(R2)")
+    save(tmp_path, "with wire(LS1.no):", "    load(R1)", "    load(R2)")
     built = save(
-        tmp_path, "with wire(LS1): load(R3)", "with wire(LS2):", "    load(R1)", "    load(R2)"
+        tmp_path,
+        "with wire(LS1.no): load(R3)",
+        "with wire(LS2.no):",
+        "    load(R1)",
+        "    load(R2)",
     )
     # The wire between R1 and R2 is still in the panel, and it has the marker 1.
     assert table(tmp_path) == {"1": ["R1:A1", "R2:A1", "LS2:14"], "2": ["LS1:14", "R3:A1"]}
@@ -141,8 +145,8 @@ def test_the_first_end_can_move_away_from_the_wire(tmp_path: Path) -> None:
 
 
 SPLIT = (
-    ["with wire(LS1):", "    with wire(TB[1]): load(R1)", "    with wire(TB[2]): load(R2)"],
-    ["with wire(LS1, TB[1]): load(R1)", "with wire(LS2, TB[2]): load(R2)"],
+    ["with wire(LS1.no):", "    with wire(TB[1]): load(R1)", "    with wire(TB[2]): load(R2)"],
+    ["with wire(LS1.no, TB[1]): load(R1)", "with wire(LS2.no, TB[2]): load(R2)"],
 )
 
 
@@ -192,17 +196,17 @@ def test_two_wires_that_are_joined(tmp_path: Path) -> None:
 
 
 def test_a_contact_that_leaves_a_row_joins_two_wires_in_silence(tmp_path: Path) -> None:
-    save(tmp_path, "with wire(LS1, LS2): load(R1)")
+    save(tmp_path, "with wire(LS1.no, LS2.no): load(R1)")
     assert table(tmp_path) == {"1": ["LS1:14", "LS2:13"], "2": ["LS2:14", "R1:A1"]}
-    built = save(tmp_path, "with wire(LS1): load(R1)")
+    built = save(tmp_path, "with wire(LS1.no): load(R1)")
     # Both wires went to LS2, so neither is still there.
     assert (table(tmp_path), about_lock(built)) == ({"1": ["LS1:14", "R1:A1"]}, [])
-    save(tmp_path, "with wire(LS1, LS2): load(R1)")
+    save(tmp_path, "with wire(LS1.no, LS2.no): load(R1)")
     assert table(tmp_path) == {"1": ["LS1:14", "LS2:13"], "2": ["LS2:14", "R1:A1"]}
 
 
 def test_a_wire_that_goes_on_a_rail_leaves_its_number(tmp_path: Path) -> None:
-    save(tmp_path, "with wire(LS1, TB[1]): load(R1)")
+    save(tmp_path, "with wire(LS1.no, TB[1]): load(R1)")
     built = save(tmp_path, "with wire(TB[1]): load(R1)")
     assert (table(tmp_path), table(tmp_path, "removed")) == ({}, {"1": ["LS1:14", "TB:1", "R1:A1"]})
     (lost,) = [f for f in built.findings if f.code == "lock-renumbered"]
@@ -217,38 +221,38 @@ def test_a_wire_that_goes_on_a_rail_leaves_its_number(tmp_path: Path) -> None:
 
 
 def test_a_device_that_is_put_back_finds_its_number(tmp_path: Path) -> None:
-    rows = "with wire(LS1): load(R1)", "with wire(LS2): load(R2)"
+    rows = "with wire(LS1.no): load(R1)", "with wire(LS2.no): load(R2)"
     save(tmp_path, *rows)
     before = table(tmp_path)
-    save(tmp_path, rows[1], "with wire(LS3): load(R3)")
+    save(tmp_path, rows[1], "with wire(LS3.no): load(R3)")
     assert table(tmp_path) == {"2": ["LS2:14", "R2:A1"], "3": ["LS3:14", "R3:A1"]}
     assert table(tmp_path, "removed") == {"1": ["LS1:14", "R1:A1"]}
-    built = save(tmp_path, *rows, "with wire(LS3): load(R3)")
+    built = save(tmp_path, *rows, "with wire(LS3.no): load(R3)")
     assert table(tmp_path) == before | {"3": ["LS3:14", "R3:A1"]}
     assert (table(tmp_path, "removed"), about_lock(built)) == ({}, [])
 
 
 @pytest.mark.parametrize(
     ("row", "number"),
-    [("with wire(LS1): load(R3)", "3"), ("with wire(LS2): load(LS1)", "2")],
+    [("with wire(LS1.no): load(R3)", "3"), ("with wire(LS2.no): load(LS1)", "2")],
     ids=["a new wire", "a wire with a number"],
 )
 def test_an_end_that_comes_back_on_another_wire_brings_no_number(
     tmp_path: Path, row: str, number: str
 ) -> None:
-    save(tmp_path, "with wire(LS1): load(R1)", "with wire(LS2): load(R2)")
-    save(tmp_path, "with wire(LS2): load(R2)")
+    save(tmp_path, "with wire(LS1.no): load(R1)", "with wire(LS2.no): load(R2)")
+    save(tmp_path, "with wire(LS2.no): load(R2)")
     row = row.replace("load(LS1)", "load(R2); load(R1)")
-    built = save(tmp_path, *{"with wire(LS2): load(R2)" if number == "3" else row, row})
+    built = save(tmp_path, *{"with wire(LS2.no): load(R2)" if number == "3" else row, row})
     (point,) = [p for p in built.points if {"LS1:14", "R1:A1"} & {*map(str, p.pins)}]
     assert (point.name, about_lock(built)) == (number, [])
     assert table(tmp_path, "removed") == {"1": ["LS1:14", "R1:A1"]}
 
 
 def test_a_removed_number_that_a_row_writes_stays_removed(tmp_path: Path) -> None:
-    save(tmp_path, "with wire(LS1): load(R1)")
-    save(tmp_path, 'with wire(LS2("1")): load(R2)')
-    built = save(tmp_path, 'with wire(LS2("1")): load(R2)', "with wire(LS1): load(R1)")
+    save(tmp_path, "with wire(LS1.no): load(R1)")
+    save(tmp_path, 'with wire(LS2.no("1")): load(R2)')
+    built = save(tmp_path, 'with wire(LS2.no("1")): load(R2)', "with wire(LS1.no): load(R1)")
     assert {str(w.start): w.number for w in built.wires if str(w.start)[:2] == "LS"} == {
         "LS2:14": "1",
         "LS1:14": "2",
@@ -256,7 +260,7 @@ def test_a_removed_number_that_a_row_writes_stays_removed(tmp_path: Path) -> Non
 
 
 def test_a_number_that_a_row_writes_and_drops(tmp_path: Path) -> None:
-    plain, written = "with wire(LS1): load(R1)", 'with wire(LS1("50")): load(R1)'
+    plain, written = "with wire(LS1.no): load(R1)", 'with wire(LS1.no("50")): load(R1)'
     save(tmp_path, plain)
     built = save(tmp_path, written)
     ((code, message),) = about_lock(built)
@@ -273,12 +277,12 @@ def test_a_number_that_a_row_writes_and_drops(tmp_path: Path) -> None:
     edit(tmp_path, '"50" = ["LS4:14"]\n', "")
     save(tmp_path, plain)
     # The row and the lock can agree. Then the entry stays.
-    built = save(tmp_path, plain.replace("LS1", 'LS1("1")'))
+    built = save(tmp_path, plain.replace("LS1.no", 'LS1.no("1")'))
     assert (table(tmp_path), about_lock(built)) == ({"1": ["LS1:14", "R1:A1"]}, [])
 
 
 def test_a_wire_that_is_back_has_the_number_that_it_had_last(tmp_path: Path) -> None:
-    rows = "with wire(LS1): load(R1)", "with wire(LS2): load(R2)"
+    rows = "with wire(LS1.no): load(R1)", "with wire(LS2.no): load(R2)"
     save(tmp_path, *rows)
     # A person sets another number, so the marker says 50.
     edit(tmp_path, '"1" = ["LS1:14", "R1:A1"]', '"1" = ["LS1:14", "R1:A1"]\n"50" = ["LS1:14"]')
@@ -290,14 +294,14 @@ def test_a_wire_that_is_back_has_the_number_that_it_had_last(tmp_path: Path) -> 
 
 
 def test_a_number_that_a_person_replaced_never_comes_back(tmp_path: Path) -> None:
-    row, other = "with wire(LS1): load(R1)", "with wire(LS2): load(R2)"
+    row, other = "with wire(LS1.no): load(R1)", "with wire(LS2.no): load(R2)"
     save(tmp_path, row, other)
     edit(tmp_path, "[numbers]\n", '[numbers]\n"50" = ["LS1:14"]\n')
     save(tmp_path, row, other)
     # The person gave the 1 up. No wire can want it back.
     assert table(tmp_path, "removed") == {}
     # A contact comes into the row for a day, or another switch does.
-    for edited in (row.replace("LS1", "LS1, LS3"), row.replace("LS1", "LS3")):
+    for edited in (row.replace("LS1.no", "LS1.no, LS3.no"), row.replace("LS1.no", "LS3.no")):
         save(tmp_path, edited, other)
         built = save(tmp_path, row, other)
         assert table(tmp_path)["50"] in (["LS1:14", "R1:A1"], ["R1:A1", "LS1:14"])
@@ -354,11 +358,11 @@ def test_the_hint_of_a_join_before_the_lock_is_written(tmp_path: Path) -> None:
 
 
 def test_a_number_by_hand_that_waits_for_its_pin(tmp_path: Path) -> None:
-    row, other = "with wire(LS1): load(R1)", "with wire(LS2): load(R2)"
+    row, other = "with wire(LS1.no): load(R1)", "with wire(LS2.no): load(R2)"
     save(tmp_path, row, other)
     edit(tmp_path, "[numbers]\n", '[numbers]\n"50" = ["LS3:14"]\n')
     assert [code for code, _ in about_lock(save(tmp_path, row, other))] == ["lock-stale"]
-    built = save(tmp_path, "with wire(Or(LS1, LS3)): load(R1)", other)
+    built = save(tmp_path, "with wire(Or(LS1.no, LS3.no)): load(R1)", other)
     assert table(tmp_path)["50"][0] == "LS3:14"
     (lost,) = [f for f in built.findings if f.code == "lock-renumbered"]
     assert "change the markers at LS1:14 and R1:A1 from 1 to 50." in str(lost.hint)
@@ -385,19 +389,21 @@ def test_the_pins_that_a_device_joins_inside_are_no_wire(tmp_path: Path) -> None
         assert ferrule.write_lock(built), built.errors
         return built
 
-    build("with wire(LS1): load(M1)", "with wire(LS2): load(R2)")
+    build("with wire(LS1.no): load(M1)", "with wire(LS2.no): load(R2)")
     assert table(tmp_path) == {"1": ["LS1:14", "M1:A1", "M1:B1"], "2": ["LS2:14", "R2:A1"]}
     # M1 moves to the wire of LS2. That wire is still there, and has its number.
-    built = build("with wire(LS1): load(R1)", "with wire(LS2):", "    load(M1)", "    load(R2)")
+    built = build(
+        "with wire(LS1.no): load(R1)", "with wire(LS2.no):", "    load(M1)", "    load(R2)"
+    )
     assert about_lock(built) == []
     assert table(tmp_path) == {
         "1": ["LS1:14", "R1:A1"],
         "2": ["LS2:14", "R2:A1", "M1:A1", "M1:B1"],
     }
     # It leaves the drawing with its wire, and comes back on a new one.
-    build("with wire(LS3): load(M1)")
-    build("with wire(LS1): load(R1)")
-    build("with wire(LS1): load(R1)", "with wire(LS4): load(M1)")
+    build("with wire(LS3.no): load(M1)")
+    build("with wire(LS1.no): load(R1)")
+    build("with wire(LS1.no): load(R1)", "with wire(LS4.no): load(M1)")
     assert table(tmp_path)["3"] == ["LS4:14", "M1:A1", "M1:B1"]
 
 
@@ -411,10 +417,12 @@ def test_the_pins_of_a_mounted_part_are_no_wire(tmp_path: Path) -> None:
         assert ferrule.write_lock(built), built.errors
         return built
 
-    build("with wire(LS1): load(M1)", "with wire(LS2): load(R2)")
+    build("with wire(LS1.no): load(M1)", "with wire(LS2.no): load(R2)")
     assert table(tmp_path) == {"1": ["LS1:14", "M1:A1", "SUP1:A1"], "2": ["LS2:14", "R2:A1"]}
     # M1 moves to the wire of LS2 and takes its suppressor along. That wire keeps its number.
-    built = build("with wire(LS1): load(R1)", "with wire(LS2):", "    load(M1)", "    load(R2)")
+    built = build(
+        "with wire(LS1.no): load(R1)", "with wire(LS2.no):", "    load(M1)", "    load(R2)"
+    )
     assert about_lock(built) == []
     assert table(tmp_path)["2"] == ["LS2:14", "R2:A1", "M1:A1", "SUP1:A1"]
 
@@ -422,7 +430,7 @@ def test_the_pins_of_a_mounted_part_are_no_wire(tmp_path: Path) -> None:
 def test_a_rail_never_gets_an_entry(tmp_path: Path) -> None:
     path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
     lock.write_text('[numbers]\n"1" = ["LS1:14", "R1:A1"]\n', encoding="utf-8")
-    text = drawing("load(R1)", "with wire(LS2): load(R2)").replace('supply("P"', 'supply("1"')
+    text = drawing("load(R1)", "with wire(LS2.no): load(R2)").replace('supply("P"', 'supply("1"')
     path.write_text(text, encoding="utf-8")
     write_any_lock(ferrule.build(ferrule.record(path)))
     assert table(tmp_path) == {"2": ["LS2:14", "R2:A1"]}
@@ -434,7 +442,7 @@ def test_a_rail_never_gets_an_entry(tmp_path: Path) -> None:
 
 def test_a_joined_wire_that_is_back_has_the_number_of_the_whole_wire(tmp_path: Path) -> None:
     whole, parts = SPLIT
-    other = "with wire(LS3): load(R3)"
+    other = "with wire(LS3.no): load(R3)"
     save(tmp_path, other, *parts)
     save(tmp_path, other, *whole)
     save(tmp_path, other)
@@ -447,10 +455,10 @@ def test_a_joined_wire_that_is_back_has_the_number_of_the_whole_wire(tmp_path: P
 
 
 def test_a_wire_that_is_back_comes_before_one_end_of_another_wire(tmp_path: Path) -> None:
-    one, two, three = [f"with wire(LS{n}): load(R{n})" for n in (1, 2, 3)]
+    one, two, three = [f"with wire(LS{n}.no): load(R{n})" for n in (1, 2, 3)]
     save(tmp_path, two, one, three)
     assert table(tmp_path)["2"] == ["LS1:14", "R1:A1"]
-    save(tmp_path, "with wire(LS1): load(R2)", three)
+    save(tmp_path, "with wire(LS1.no): load(R2)", three)
     assert table(tmp_path)["1"] == ["R2:A1", "LS1:14"]
     built = save(tmp_path, one, three)
     # LS1:14 is also an end of 1, but the wire from LS1 to R1 has the marker 2.
@@ -462,7 +470,7 @@ def test_a_wire_that_is_back_comes_before_one_end_of_another_wire(tmp_path: Path
 
 
 def test_a_person_sets_a_number_with_one_end(tmp_path: Path) -> None:
-    rows = "with wire(LS1): load(R1)", "with wire(LS2): load(R2)"
+    rows = "with wire(LS1.no): load(R1)", "with wire(LS2.no): load(R2)"
     save(tmp_path, *rows)
     # The entry comes before the one that the build wrote, wherever it stands in the file.
     with (tmp_path / "ferrule.lock").open("a", encoding="utf-8") as lock:
@@ -477,7 +485,7 @@ def test_a_person_sets_a_number_with_one_end(tmp_path: Path) -> None:
 
 
 def test_a_person_deletes_an_entry(tmp_path: Path) -> None:
-    rows = "with wire(LS1): load(R1)", "with wire(LS2): load(R2)"
+    rows = "with wire(LS1.no): load(R1)", "with wire(LS2.no): load(R2)"
     save(tmp_path, *rows)
     edit(tmp_path, '"1" = ["LS1:14", "R1:A1"]\n', "")
     save(tmp_path, *rows)
@@ -485,7 +493,7 @@ def test_a_person_deletes_an_entry(tmp_path: Path) -> None:
 
 
 def test_a_person_adds_a_second_number_with_every_end(tmp_path: Path) -> None:
-    row = "with wire(LS1): load(R1)"
+    row = "with wire(LS1.no): load(R1)"
     save(tmp_path, row)
     entry = '"1" = ["LS1:14", "R1:A1"]\n'
     edit(tmp_path, entry, entry + entry.replace("1", "70", 1))
@@ -504,7 +512,7 @@ def test_a_person_adds_a_second_number_with_every_end(tmp_path: Path) -> None:
 
 
 def test_a_build_with_an_error_writes_no_lock(tmp_path: Path) -> None:
-    row = "with wire(LS1): load(R1)"
+    row = "with wire(LS1.no): load(R1)"
     save(tmp_path, row)
     lock = tmp_path / "ferrule.lock"
     text = lock.read_text(encoding="utf-8")
@@ -531,7 +539,7 @@ def test_a_wrong_end_that_a_person_wrote_stays_with_its_finding(
 ) -> None:
     (tmp_path / "ferrule.lock").write_text(f'[numbers]\n"50" = ["{end}"]\n', encoding="utf-8")
     for _ in range(2):
-        built = save(tmp_path, "with wire(LS1): load(R1)")
+        built = save(tmp_path, "with wire(LS1.no): load(R1)")
         assert about_lock(built) == [("lock-stale", f"{why}, so 50 stays unused")]
         assert table(tmp_path) == {"50": [end], "51": ["LS1:14", "R1:A1"]}
 
@@ -542,7 +550,7 @@ def test_a_lock_with_the_pin_before_the_number(
     lock = tmp_path / "ferrule.lock"
     text = 'highest_used = "9"\n\n[numbers]\n"LS1:14" = "7"\n"LS2:14" = 9\n"R3:A1" = "8"\n'
     lock.write_text(text, encoding="utf-8")
-    rows = [f"with wire(LS{n}): load(R{n})" for n in (1, 2, 3)]
+    rows = [f"with wire(LS{n}.no): load(R{n})" for n in (1, 2, 3)]
     path = tmp_path / "panel.py"
     path.write_text(drawing(*rows), encoding="utf-8")
     # Each entry is an error, so the build changes no number in the file.
@@ -581,7 +589,7 @@ def test_an_entry_that_the_build_cannot_read(
 ) -> None:
     lock = tmp_path / "ferrule.lock"
     lock.write_text(f"[{name}]\n{entry}\n", encoding="utf-8")
-    built = save(tmp_path, "with wire(LS1): load(R1)")
+    built = save(tmp_path, "with wire(LS1.no): load(R1)")
     (wrong,) = [f for f in built.findings if f.code == "lock-value"]
     assert (wrong.where.line, wrong.message) == (2, label)
     assert hint in str(wrong.hint)
@@ -592,12 +600,12 @@ def test_an_entry_that_the_build_cannot_read(
 
 
 def test_an_edit_of_one_wire_changes_one_line(tmp_path: Path) -> None:
-    rows = [f"with wire(LS{n}): load(R{n})" for n in (1, 2, 3)]
+    rows = [f"with wire(LS{n}.no): load(R{n})" for n in (1, 2, 3)]
     save(tmp_path, *rows)
     edit(tmp_path, '"2" = ["LS2:14", "R2:A1"]', '\'2\'  =  ["LS2:14", "R2:A1"]   # the pump')
     before = (tmp_path / "ferrule.lock").read_text(encoding="utf-8").splitlines()
     # The rows are in another order, and one of them has a new load.
-    save(tmp_path, rows[2], "with wire(LS2):", "    load(R4)", "    load(R2)", rows[0])
+    save(tmp_path, rows[2], "with wire(LS2.no):", "    load(R4)", "    load(R2)", rows[0])
     after = (tmp_path / "ferrule.lock").read_text(encoding="utf-8").splitlines()
     assert [(a, b) for a, b in zip(before, after, strict=True) if a != b] == [
         (
@@ -612,7 +620,7 @@ def test_an_edit_of_one_wire_changes_one_line(tmp_path: Path) -> None:
 
 
 def test_the_comments_of_an_entry_move_with_it(tmp_path: Path) -> None:
-    rows = [f"with wire(LS{n}): load(R{n})" for n in (1, 2)]
+    rows = [f"with wire(LS{n}.no): load(R{n})" for n in (1, 2)]
     lock = tmp_path / "ferrule.lock"
     head = 'highest_used = "8"\n\n[numbers]\n# all the pumps\n\n'
     seven = '# the pump\n# on the left\n"7" = ["LS1:14", "R1:A1"]  # spare marker\n'
@@ -628,7 +636,7 @@ def test_the_comments_of_an_entry_that_leaves_the_lock_stay(tmp_path: Path) -> N
     lock = tmp_path / "ferrule.lock"
     text = '# the pump\n"7" = ["LS1:14", "R1:A1"]  # spare marker\n"8" = ["R1:A1"]\n'
     lock.write_text(f'highest_used = "8"\n\n[numbers]\n{text}', encoding="utf-8")
-    save(tmp_path, "with wire(LS1): load(R1)")
+    save(tmp_path, "with wire(LS1.no): load(R1)")
     assert lock.read_text(encoding="utf-8") == (
         'highest_used = "8"\n\n[numbers]\n# the pump\n# spare marker\n"8" = ["R1:A1", "LS1:14"]\n'
     )
@@ -637,7 +645,7 @@ def test_the_comments_of_an_entry_that_leaves_the_lock_stay(tmp_path: Path) -> N
 def test_a_number_that_stands_twice(tmp_path: Path) -> None:
     lock = tmp_path / "ferrule.lock"
     lock.write_text('[numbers]\n"1" = ["LS1:14"]\n"1" = ["LS2:14"]\n', encoding="utf-8")
-    built = save(tmp_path, "with wire(LS1): load(R1)")
+    built = save(tmp_path, "with wire(LS1.no): load(R1)")
     (twice,) = [f for f in built.findings if f.code == "lock-syntax"]
     assert (twice.where.line, twice.message) == (3, "the table has this entry twice")
 
@@ -663,10 +671,10 @@ def test_the_build_command_counts_the_removed_numbers(
 ) -> None:
     path = tmp_path / "panel.py"
     for rows, said in (
-        (("with wire(LS1): load(R1)", "with wire(LS2): load(R2)"), ": 2 new numbers.\n"),
-        (("with wire(LS1): load(R1)",), ": 1 removed number.\n"),
+        (("with wire(LS1.no): load(R1)", "with wire(LS2.no): load(R2)"), ": 2 new numbers.\n"),
+        (("with wire(LS1.no): load(R1)",), ": 1 removed number.\n"),
         # The entry of 1 lists another end, and there is no new number.
-        (("with wire(LS1):", "    load(R1)", "    load(R3)"), ".\n"),
+        (("with wire(LS1.no):", "    load(R1)", "    load(R3)"), ".\n"),
     ):
         path.write_text(drawing(*rows), encoding="utf-8")
         assert cli.main(["build", str(path)]) == 0

@@ -83,6 +83,7 @@ def ends(rec: DeviceRec) -> list[tuple[str, range]]:
                 continue
         # The primary of a transformer has no name of its own in a row, only the name of its device.
         text = rec.tag if part.default and verb == "load" else rec.part_text(name)
+        text += rec.side_mark(name, False)
         found.append((f"with power({{}}): {verb}({text})", range(takes, most + 1)))
     return found
 

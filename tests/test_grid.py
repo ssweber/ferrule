@@ -1098,7 +1098,7 @@ def test_the_check_reports_every_mutation_of_a_probe(tmp_path: Path, name: str) 
 
 def test_the_check_reports_a_load_that_the_page_leaves_out() -> None:
     built, found = _one(
-        "    with power(P, ret=N1):\n        with wire(LS4):\n            load(R5)\n"
+        "    with power(P, ret=N1):\n        with wire(LS4.no):\n            load(R5)\n"
         "            load(R6)\n"
     )
     (sheet,) = ladders(built)
@@ -1149,7 +1149,7 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("A"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R0)
+        with wire(LS1.no) as X1: load(R0)
 with Sheet("B"):
     with power(X1, ret=N1):
         with wire(TB[1]) as Z1: load(R1)
@@ -1277,8 +1277,8 @@ def test_the_check_reports_a_port_that_does_not_name_the_wire_of_its_line() -> N
 def test_a_name_beside_a_name_that_says_the_same_is_spare() -> None:
     # `Or(X2, X3)` puts both names on one point. The page joins the same pins with one of them.
     built, _ = _one(
-        "    with power(P, ret=N1):\n        with wire(LS1) as X2: load(R1)\n"
-        "    with power(P, ret=N1):\n        with wire(LS2) as X3: load(R2)\n"
+        "    with power(P, ret=N1):\n        with wire(LS1.no) as X2: load(R1)\n"
+        "    with power(P, ret=N1):\n        with wire(LS2.no) as X3: load(R2)\n"
         "    with power(P, ret=N1):\n        with wire(Or(X2, X3)): load(R3)\n"
     )
     holes, spare = silent(built)
@@ -1654,7 +1654,9 @@ def test_the_grid_prints_each_text_that_the_probe_shows_for_a_screw(
 
 
 def test_a_contact_named_twice_draws_twice() -> None:
-    built, found = _one("    with power(P, ret=N1):\n        with wire(Or(LS1, LS1)): load(R1)\n")
+    built, found = _one(
+        "    with power(P, ret=N1):\n        with wire(Or(LS1.no, LS1.no)): load(R1)\n"
+    )
     assert [g.text for g in found.glyphs].count("LS1") == 2
     (sheet,) = ladders(built)
     assert [(f.kind, f.text) for f in check(found, built, sheet)] == [
@@ -1762,7 +1764,7 @@ def test_a_name_of_three_points_is_one_glyph_across_its_rails() -> None:
 
 def test_the_arrow_of_a_row_of_one_line_with_no_body_stands_on_the_line() -> None:
     _, found = _one(
-        "    with power(P, ret=N1):\n        with wire(LS1) as X1: ...\n"
+        "    with power(P, ret=N1):\n        with wire(LS1.no) as X1: ...\n"
         "    with power(X1, ret=N1): load(R1)\n"
     )
     (switch,) = [g for g in found.glyphs if g.text == "LS1"]
@@ -1772,7 +1774,7 @@ def test_the_arrow_of_a_row_of_one_line_with_no_body_stands_on_the_line() -> Non
 
 def test_the_arrow_of_a_row_with_a_load_has_a_track_of_its_own() -> None:
     _, found = _one(
-        "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
+        "    with power(P, ret=N1):\n        with wire(LS1.no) as X1: load(R1)\n"
         "    with power(X1, ret=N1): load(R2)\n"
     )
     (load,) = [g for g in found.glyphs if g.text == "R1"]
@@ -1839,17 +1841,17 @@ ONE_NAME: dict[str, tuple[str, list[list[tuple[str, str]]]]] = {
         "    with power(P, ret=N1):\n"
         "        with wire(TB[3], TB[4]) as X:\n"
         "            with power(P):\n"
-        "                with wire(Or(And(X, LS5), LS6, X)) as X:\n"
+        "                with wire(Or(And(X, LS5.no), LS6.no, X)) as X:\n"
         "                    with wire(Or(X)): load(R6)\n",
         [[("point", "X")] * 4],
     ),
     # A composer that asks only for the names on the point draws this one right too.
     "one in the other, and each starts a line": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
-        "            with wire(LS2, Or(And(X, LS3), LS4)): load(R1)\n"
+        "        with wire(LS1.no) as X:\n"
+        "            with wire(LS2.no, Or(And(X, LS3.no), LS4.no)): load(R1)\n"
         "            with wire(TB[1]) as X:\n"
-        "                with wire(LS5, Or(And(X, LS6), LS7)): load(R2)\n"
+        "                with wire(LS5.no, Or(And(X, LS6.no), LS7.no)): load(R2)\n"
         "                load(R3)\n",
         [[("point", "X")] * 4],
     ),
@@ -1866,26 +1868,26 @@ ONE_NAME: dict[str, tuple[str, list[list[tuple[str, str]]]]] = {
     "the rows of a loop, and a block from the last": (
         "    with power(P, ret=N1):\n"
         "        for switch, relay in ((LS1, R1), (LS2, R2), (LS3, R3)):\n"
-        "            with wire(switch) as X: load(relay)\n"
+        "            with wire(switch.no) as X: load(relay)\n"
         "        with power(X): load(R4)\n",
         [[("point", "X")] * 2],
     ),
     "two rows, and a block of another sheet from the second": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X: load(R1)\n"
-        "        with wire(LS2) as X: load(R2)\n"
+        "        with wire(LS1.no) as X: load(R1)\n"
+        "        with wire(LS2.no) as X: load(R2)\n"
         'with Sheet("T"):\n'
         "    with power(X, ret=N1): load(R3)\n",
         [[("arrow", "X")], [("arrow", "X")]],
     ),
     "a row on each of two sheets, and blocks from the first": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X: load(R1)\n"
+        "        with wire(LS1.no) as X: load(R1)\n"
         'with Sheet("T"):\n'
         "    first = X\n"
         "    with power(first, ret=N1):\n"
         "        load(R3)\n"
-        "        with wire(LS2) as X:\n"
+        "        with wire(LS2.no) as X:\n"
         "            load(R2)\n"
         "            with power(first): load(R4)\n",
         [[("arrow", "X")], [("arrow", "X")] * 2],
@@ -1913,9 +1915,9 @@ with power(TC.P, ret=N1):
     with power(TB.P):
         with power(TC.P):
             with power(TC.P):
-                with wire(Or(LS1, LS2, LS3, LS4)): load(R1)
+                with wire(Or(LS1.no, LS2.no, LS3.no, LS4.no)): load(R1)
         load(R2)
-    with wire(LS5): load(R3)
+    with wire(LS5.no): load(R3)
 """
 
 
@@ -1929,8 +1931,8 @@ def test_a_block_from_a_bank_goes_on_from_the_line_of_the_bank_past_another_bank
 
 def test_a_name_that_a_header_prints_on_the_line_of_its_row_stands_at_no_end() -> None:
     _, found = _one(
-        "    with power(P, ret=N1):\n        with wire(LS1) as X:\n"
-        "            load(R1)\n            with wire(Or(And(X, LS2), LS3)):\n"
+        "    with power(P, ret=N1):\n        with wire(LS1.no) as X:\n"
+        "            load(R1)\n            with wire(Or(And(X, LS2.no), LS3.no)):\n"
         "                load(R2)\n                with power(X): load(R3)\n"
     )
     names = [g for g in found.glyphs if g.kind == "point"]
@@ -2033,7 +2035,7 @@ def test_a_shape_prints_no_name_that_its_lines_can_do_without(
 THROUGH_A_PART = {
     "a switch": (
         "    with power(P, ret=N1):\n        with wire(TB[1]) as X1: load(R1)\n"
-        "    with power(P, ret=N1):\n        with wire(LS2, Or(X1, X1)): load(R2)\n"
+        "    with power(P, ret=N1):\n        with wire(LS2.no, Or(X1, X1)): load(R2)\n"
     ),
     # The wires of the motor start at the terminals. Straight lines would run through the second
     # branch of the `Or` between the two.
@@ -2056,7 +2058,7 @@ def test_a_line_from_a_terminal_runs_through_no_part_of_the_row(name: str) -> No
 
 def test_a_row_ends_at_no_name_when_the_block_inside_it_goes_on_from_its_line() -> None:
     _, found = _one(
-        "    with power(P, ret=N1):\n        with wire(LS1) as X1:\n"
+        "    with power(P, ret=N1):\n        with wire(LS1.no) as X1:\n"
         "            load(R1)\n            with power(X1): load(R2)\n"
     )
     assert [g.text for g in found.glyphs if g.kind == "point"] == []
@@ -2064,8 +2066,8 @@ def test_a_row_ends_at_no_name_when_the_block_inside_it_goes_on_from_its_line() 
 
 def test_a_block_goes_on_from_a_line_that_joined_its_name_in_an_or() -> None:
     _, found = _one(
-        "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
-        "    with power(P, ret=N1):\n        with wire(Or(X1, LS2)):\n"
+        "    with power(P, ret=N1):\n        with wire(LS1.no) as X1: load(R1)\n"
+        "    with power(P, ret=N1):\n        with wire(Or(X1, LS2.no)):\n"
         "            load(R2)\n            with power(X1): load(R3)\n"
     )
     assert [g for g in found.glyphs if g.kind == "point" and g.across] == []
@@ -2082,7 +2084,7 @@ with Location("Main"):
     R2 = ControlRelay("R2").spare("contact")
 with Sheet("A"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
 {here}with Sheet("B"):
     with power(X1, ret=N1): load(R2)
 """
@@ -2100,7 +2102,7 @@ def test_a_name_is_an_arrow_only_where_the_line_goes_on_to_another_sheet(tmp_pat
 
 def test_a_name_of_a_point_of_the_same_sheet_is_no_arrow() -> None:
     _, found = _one(
-        "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
+        "    with power(P, ret=N1):\n        with wire(LS1.no) as X1: load(R1)\n"
         "    with power(X1, ret=N1): load(R2)\n"
     )
     assert sorted(g.kind for g in found.glyphs if g.text == "X1") == ["point", "point"]
@@ -2405,8 +2407,8 @@ def test_a_block_from_another_bank_on_a_later_sheet_draws_its_bars() -> None:
             + "\n".join(f'    LS{n} = LimitSwitch("LS{n}")' for n in range(1, 7)),
             blocks="    with power(TC.P, ret=N1):\n"
             "        with power(TC.P):\n"
-            "            with wire(LS1): load(R1)\n"
-            "        with wire(Or(LS2, LS3)): load(R2)\n"
+            "            with wire(LS1.no): load(R1)\n"
+            "        with wire(Or(LS2.no, LS3.no)): load(R2)\n"
             "        load(R3)\n"
             'with Sheet("S2"):\n'
             "    with power(TC.P, ret=N1):\n"
@@ -2416,9 +2418,9 @@ def test_a_block_from_another_bank_on_a_later_sheet_draws_its_bars() -> None:
             "        load(R6)\n"
             "        with power(TC.P):\n"
             "            load(R7)\n"
-            "            with wire(LS4): load(R8)\n"
+            "            with wire(LS4.no): load(R8)\n"
             "            load(R9)\n"
-            "        with wire(Or(LS5, LS6)): load(R10)\n",
+            "        with wire(Or(LS5.no, LS6.no)): load(R10)\n",
         )
     )
     built = ferrule.build(shapes._record(text))
@@ -2518,8 +2520,8 @@ def test_a_block_from_a_bank_goes_on_from_the_rail_of_the_bank_past_another_bank
             "with power(TC.P, ret=TB.N):\n"
             "    with power(TB.P):\n"
             "        with power(TC.P, ret=N2):\n"
-            "            with wire(Or(And(LS1, LS2), LS3, LS4)): load(R8)\n"
-            "    with wire(Or(LS5, LS6, And(LS7, LS8))): load(R9)\n"
+            "            with wire(Or(And(LS1.no, LS2.no), LS3.no, LS4.no)): load(R8)\n"
+            "    with wire(Or(LS5.no, LS6.no, And(LS7.no, LS8.no))): load(R9)\n"
             "    load(R15)\n"
             "    load(R16)\n",
             fed=False,
@@ -2552,36 +2554,36 @@ def test_a_sheet_from_a_bank_checks_clean_when_an_or_shares_the_first_terminal()
     text = probes.bank_sheet(
         "with power(TB.P, ret=TB.N):\n"
         "    with power(TB.P):\n"
-        "        with wire(LS13):\n"
+        "        with wire(LS13.no):\n"
         "            load(R1)\n"
         "            sense(PLC1.x[1])\n"
-        "            with wire(LS1, LS2, LS3, LS4, LS5): load(R2)\n"
-        "            with wire(Or(LS6, And(LS7, LS8), And(LS9, LS10), And(LS11, LS12))): load(R3)\n"
-        "        with wire(LS14): load(R4)\n"
+        "            with wire(LS1.no, LS2.no, LS3.no, LS4.no, LS5.no): load(R2)\n"
+        "            with wire(Or(LS6.no, And(LS7.no, LS8.no), And(LS9.no, LS10.no), And(LS11.no, LS12.no))): load(R3)\n"
+        "        with wire(LS14.no): load(R4)\n"
         "        sense(PLC1.x[2])\n"
-        "        with wire(LS15):\n"
+        "        with wire(LS15.no):\n"
         "            load(R5)\n"
         "            load(R6)\n"
         "            load(R7)\n"
         "        with wire(PLC1.y[1]): load(R8)\n"
         "    with wire(PLC1.y[2]): load(R9)\n"
-        "    with wire(Or(And(LS16, LS17), And(LS18, LS19), LS20)): load(R10)\n"
+        "    with wire(Or(And(LS16.no, LS17.no), And(LS18.no, LS19.no), LS20.no)): load(R10)\n"
         "    load(R11)\n"
         "    with power(TB.P, ret=N2):\n"
-        "        with wire(LS23):\n"
+        "        with wire(LS23.no):\n"
         "            load(R12)\n"
-        "            with wire(Or(LS21, LS22)): load(R13)\n"
-        "        with wire(LS24, LS25): load(R14)\n"
-        "        with wire(LS26): sense(PLC1.x[3])\n"
-        "        with wire(LS27): load(R15)\n"
+        "            with wire(Or(LS21.no, LS22.no)): load(R13)\n"
+        "        with wire(LS24.no, LS25.no): load(R14)\n"
+        "        with wire(LS26.no): sense(PLC1.x[3])\n"
+        "        with wire(LS27.no): load(R15)\n"
         "        load(R16)\n"
         "with power(TB.P, ret=TB.N):\n"
-        "    with wire(LS28, LS29): load(R17)\n"
+        "    with wire(LS28.no, LS29.no): load(R17)\n"
         "with power(TB.P, ret=TB.N):\n"
-        "    with wire(LS30, LS31, LS32, LS33): load(R18)\n"
+        "    with wire(LS30.no, LS31.no, LS32.no, LS33.no): load(R18)\n"
         "    with wire(PLC1.y[3]): load(R19)\n"
         "with power(TB.P, ret=TB.N):\n"
-        "    with wire(Or(And(LS34, LS35), And(LS36, LS37), And(LS38, LS39), And(LS40, LS41))): load(R20)\n"
+        "    with wire(Or(And(LS34.no, LS35.no), And(LS36.no, LS37.no), And(LS38.no, LS39.no), And(LS40.no, LS41.no))): load(R20)\n"
         "    sense(PLC1.x[4])\n"
     )
     _bank_clean(text)
@@ -2594,14 +2596,14 @@ def test_a_sheet_from_a_bank_checks_clean_when_a_block_starts_at_a_terminal() ->
         "with power(TB.P, ret=N1):\n"
         "    with power(TB.P):\n"
         "        with power(TB.P, ret=N2):\n"
-        "            with wire(LS1, LS2, LS3, LS4, LS5): load(R1)\n"
-        "        with wire(Or(And(LS6, LS7), And(LS8, LS9), And(LS10, LS11), And(LS12, LS13))): load(R2)\n"
-        "        with wire(Or(LS14, And(LS15, LS16))): load(R3)\n"
+        "            with wire(LS1.no, LS2.no, LS3.no, LS4.no, LS5.no): load(R1)\n"
+        "        with wire(Or(And(LS6.no, LS7.no), And(LS8.no, LS9.no), And(LS10.no, LS11.no), And(LS12.no, LS13.no))): load(R2)\n"
+        "        with wire(Or(LS14.no, And(LS15.no, LS16.no))): load(R3)\n"
         "        with wire(PLC1.y[1]): load(R4)\n"
-        "    with wire(LS17, LS18, LS19): load(R5)\n"
+        "    with wire(LS17.no, LS18.no, LS19.no): load(R5)\n"
         "    with power(TB.P):\n"
-        "        with wire(LS20): load(R6)\n"
-        "    with wire(LS21): sense(PLC1.x[1])\n"
+        "        with wire(LS20.no): load(R6)\n"
+        "    with wire(LS21.no): sense(PLC1.x[1])\n"
         "with power(TB.P, ret=N1):\n"
         "    with wire(PLC1.y[4]): load(R23)\n"
     )
@@ -2627,12 +2629,12 @@ def test_a_nested_output_and_a_later_output_each_draw_their_wire_into_v1() -> No
     # end of the wire that its port brings in, TB:3, and not for the last block's bank.
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
-        "    with wire(LS1): load(R1)\n"
+        "    with wire(LS1.no): load(R1)\n"
         "with power(TB.P, ret=N1):\n"
-        "    with wire(LS2): load(R2)\n"
+        "    with wire(LS2.no): load(R2)\n"
         "    with power(TB.P):\n"
         "        with wire(PLC1.y[1]): load(R4)\n"
-        "    with wire(LS3): load(R3)\n"
+        "    with wire(LS3.no): load(R3)\n"
         "with power(TB.P, ret=N1):\n"
         "    with wire(PLC1.y[2]): load(R5)\n"
     )
@@ -2648,9 +2650,9 @@ def test_a_full_bank_is_drawn_once_as_the_wire_list_names_it() -> None:
     # (strip-too-small). The sheet draws TB:P once, and both lines from it run from that cell.
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
-        "    with wire(LS1): load(R1)\n"
-        "    with wire(LS2): load(R2)\n"
-        "    with wire(LS3): load(R3)\n",
+        "    with wire(LS1.no): load(R1)\n"
+        "    with wire(LS2.no): load(R2)\n"
+        "    with wire(LS3.no): load(R3)\n",
         size=1,
     )
     built = _bank_clean(text)
@@ -2671,8 +2673,8 @@ def test_the_name_of_a_full_bank_that_a_block_starts_from_is_asked_for() -> None
     # the check finds the name taken away (seed 3 of the bank tests).
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
-        "    with wire(Or(And(LS1, LS2), And(LS3, LS4), And(LS5, LS6), And(LS7, LS8),"
-        " And(LS9, LS10))): load(R1)\n"
+        "    with wire(Or(And(LS1.no, LS2.no), And(LS3.no, LS4.no), And(LS5.no, LS6.no), And(LS7.no, LS8.no),"
+        " And(LS9.no, LS10.no))): load(R1)\n"
         "    load(R2)\n"
         "with power(TB.P, ret=N1):\n"
         "    with power(TB.P):\n"
@@ -2696,11 +2698,11 @@ def test_a_block_from_a_full_bank_that_picks_nothing_hangs_its_lines_on_the_bar(
         "    with power(TC.P):\n"
         "        load(R1)\n"
         "with power(TB.P, ret=N1):\n"
-        "    with wire(Or(And(LS1, LS2), And(LS3, LS4), And(LS5, LS6), And(LS7, LS8),"
-        " And(LS9, LS10))): load(R2)\n"
+        "    with wire(Or(And(LS1.no, LS2.no), And(LS3.no, LS4.no), And(LS5.no, LS6.no), And(LS7.no, LS8.no),"
+        " And(LS9.no, LS10.no))): load(R2)\n"
         "    load(R3)\n"
         "    load(R4)\n"
-        "    with wire(Or(And(LS11, LS12), And(LS13, LS14))): load(R5)\n",
+        "    with wire(Or(And(LS11.no, LS12.no), And(LS13.no, LS14.no))): load(R5)\n",
         fed=False,
         size=4,
     )
@@ -2810,7 +2812,7 @@ def test_the_rail_of_a_bank_gives_no_terminal() -> None:
         "    with wire(PLC1.y[1]): load(R3)\n",
         size=4,
         later="with power(TB.P, ret=N1):\n"
-        "    with wire(LS1, LS2): load(R4)\n"
+        "    with wire(LS1.no, LS2.no): load(R4)\n"
         "    with wire(PLC1.y[2]): load(R5)\n",
     )
     built = _bank_clean(text)
@@ -2841,9 +2843,9 @@ def test_a_full_bank_prints_its_name_on_the_page(style: Style) -> None:
     # screw's prints it alone when the glyph has no screw text.
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
-        "    with wire(LS1): load(R1)\n"
-        "    with wire(LS2): load(R2)\n"
-        "    with wire(LS3): load(R3)\n",
+        "    with wire(LS1.no): load(R1)\n"
+        "    with wire(LS2.no): load(R2)\n"
+        "    with wire(LS3.no): load(R3)\n",
         size=1,
     )
     built = _bank_clean(text)
@@ -2864,14 +2866,14 @@ def test_a_full_bank_prints_its_name_on_the_page(style: Style) -> None:
     "blocks",
     [
         "with power(TB.P, ret=N1):\n"
-        "    with wire(LS1): load(R1)\n"
-        "    with wire(Or(LS2, LS3)): load(R2)\n"
-        "    with wire(Or(LS4, LS5)): load(R3)\n",
+        "    with wire(LS1.no): load(R1)\n"
+        "    with wire(Or(LS2.no, LS3.no)): load(R2)\n"
+        "    with wire(Or(LS4.no, LS5.no)): load(R3)\n",
         "with power(TB.P, ret=N1):\n"
-        "    with wire(LS1): load(R1)\n"
+        "    with wire(LS1.no): load(R1)\n"
         "    with power(TB.P):\n"
-        "        with wire(Or(LS2, LS3)): load(R2)\n"
-        "        with wire(Or(LS4, LS5)): load(R3)\n",
+        "        with wire(Or(LS2.no, LS3.no)): load(R2)\n"
+        "        with wire(Or(LS4.no, LS5.no)): load(R3)\n",
     ],
     ids=["block", "nested block"],
 )
@@ -2906,12 +2908,12 @@ def test_two_blocks_from_a_bank_can_each_draw_the_terminal_that_they_share() -> 
     # the first block. Each block draws TB:1 on its own rail.
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
-        "    with wire(LS1, LS2): load(R1)\n"
+        "    with wire(LS1.no, LS2.no): load(R1)\n"
         "with power(TB.P, ret=N1):\n"
         "    with power(TB.P):\n"
-        "        with wire(Or(LS3, LS4, LS5)): load(R2)\n"
-        "    with wire(LS6):\n"
-        "        with wire(LS7, LS8): load(R3)\n",
+        "        with wire(Or(LS3.no, LS4.no, LS5.no)): load(R2)\n"
+        "    with wire(LS6.no):\n"
+        "        with wire(LS7.no, LS8.no): load(R3)\n",
         fed=False,
     )
     _bank_clean(text)
@@ -2925,13 +2927,13 @@ def test_the_terminals_of_a_block_from_a_full_bank_hang_on_the_bank() -> None:
         "    with power(TB.P):\n"
         "        with power(TB.P):\n"
         "            load(R1)\n"
-        "            with wire(Or(And(LS1, LS2), LS3, And(LS4, LS5))): load(R2)\n"
-        "            with wire(LS6): load(R3)\n"
+        "            with wire(Or(And(LS1.no, LS2.no), LS3.no, And(LS4.no, LS5.no))): load(R2)\n"
+        "            with wire(LS6.no): load(R3)\n"
         "            with wire(PLC1.y[1]): load(R4)\n"
         "            load(R5)\n"
         "with power(TB.P, ret=N1):\n"
         "    with power(TB.P):\n"
-        "        with wire(Or(LS7, LS8)): load(R6)\n",
+        "        with wire(Or(LS7.no, LS8.no)): load(R6)\n",
         fed=False,
         size=4,
     )
@@ -2951,7 +2953,7 @@ def test_the_first_terminal_of_a_block_hangs_on_its_start_when_the_first_row_tak
         "    with wire(PLC1.y[1]): load(R1)\n"
         "with power(TB.P, ret=TB.N):\n"
         "    with wire(PLC1.y[2]): load(R2)\n"
-        "    with wire(LS1): load(R3)\n"
+        "    with wire(LS1.no): load(R3)\n"
         "with power(TB.P, ret=TB.N):\n"
         "    load(R4)\n"
         "    load(R5)\n"
@@ -2967,7 +2969,7 @@ def test_a_bank_that_nothing_feeds_starts_at_a_name_of_its_rail() -> None:
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
         "    with power(TB.P):\n"
-        "        with wire(Or(LS1, And(LS2, LS3))): load(R1)\n",
+        "        with wire(Or(LS1.no, And(LS2.no, LS3.no))): load(R1)\n",
         fed=False,
     )
     built = _bank_clean(text)
@@ -2988,8 +2990,8 @@ def test_a_block_from_a_bank_that_nothing_feeds_asks_for_no_cell_of_the_bank() -
         "with power(TB.P, ret=N1):\n"
         "    with power(TB.P):\n"
         "        with power(TB.P, ret=N2):\n"
-        "            with wire(LS1): load(R1)\n"
-        "    with wire(LS2): load(R2)\n",
+        "            with wire(LS1.no): load(R1)\n"
+        "    with wire(LS2.no): load(R2)\n",
         fed=False,
     )
     built = _bank_clean(text)

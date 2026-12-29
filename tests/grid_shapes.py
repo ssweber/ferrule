@@ -122,10 +122,10 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(4, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS3) as X2: load(R3)
+        with wire(LS3.no) as X2: load(R3)
     with power(P, ret=N1):
         with wire(X2) as Z1:
-            with wire(TB[2], Or(Z1, LS6)): load(R4)
+            with wire(TB[2], Or(Z1, LS6.no)): load(R4)
 """,
     "an Or from a name alone in a header, after two terminals": """\
 from ferrule import *
@@ -138,11 +138,11 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(6, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS18) as X5: load(R13)
+        with wire(LS18.no) as X5: load(R13)
     with power(P, ret=N1):
         with wire(X5) as Z3:
             with wire(Z3, TB[3], TB[4]):
-                with wire(Or(Z3, LS19), LS20): load(R14)
+                with wire(Or(Z3, LS19.no), LS20.no): load(R14)
 """,
     "an Or from a name alone in a header, over three blocks": """\
 from ferrule import *
@@ -160,9 +160,9 @@ with Location("Main"):
     R6 = ControlRelay("R6").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R2)
+        with wire(LS1.no) as X1: load(R2)
     with power(P, ret=N1):
-        with wire(LS2) as X2: load(R4)
+        with wire(LS2.no) as X2: load(R4)
     with power(P, ret=N1):
         load(R1)
         with wire(X1) as Z1:
@@ -213,11 +213,11 @@ with Location("Main"):
     R5 = ControlRelay("R5").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS2) as X2: load(R3)
+        with wire(LS2.no) as X2: load(R3)
     with power(P, ret=N1):
-        with wire(LS3) as X3: load(R4)
+        with wire(LS3.no) as X3: load(R4)
     with power(P, ret=N1):
         with wire(Or(X1, X1)) as Z1: ...
     with power(P, ret=N1):
@@ -290,19 +290,19 @@ with Location("Main"):
     R7 = ControlRelay("R7").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS3) as X2: load(R4)
+        with wire(LS3.no) as X2: load(R4)
     with power(P, ret=N1):
-        with wire(LS5) as X3: load(R5)
+        with wire(LS5.no) as X3: load(R5)
     with power(P, ret=N1):
-        with wire(LS6) as X4: load(R6)
+        with wire(LS6.no) as X4: load(R6)
     with power(X1, ret=N1):
         with wire(R1.contact) as Z1: ...
         load(R3)
     with power(X1, ret=N1):
-        with wire(LS2, Or(X2, And(Or(X1, LS4, X3), Or(X4, LS7)))):
-            with wire(Or(And(LS8, LS9), X2)) as Z2: ...
+        with wire(LS2.no, Or(X2, And(Or(X1, LS4.no, X3), Or(X4, LS7.no)))):
+            with wire(Or(And(LS8.no, LS9.no), X2)) as Z2: ...
     with power(Z1, ret=N1): load(R2)
     with power(Z2, ret=N1): load(R7)
 """,
@@ -340,15 +340,15 @@ with Location("Main"):
 with Sheet("S"):
     with power(P, ret=N1):
         load(R1)
-        with wire(Or(LS1, LS2)): load(R2)
+        with wire(Or(LS1.no, LS2.no)): load(R2)
         load(R3)
     with power(P):
         load(R5)
     with power(P):
         load(R8)
-    R3.pin(Return, And(LS1, N1))
-    R5.pin(Return, And(LS2, TB[1], N1))
-    R8.pin(Return, And(LS3, LS2, N1))
+    R3.pin(Return, And(LS1.no, N1))
+    R5.pin(Return, And(LS2.no, TB[1], N1))
+    R8.pin(Return, And(LS3.no, LS2.no, N1))
 """,
 }
 
@@ -385,19 +385,19 @@ with Location("Main"):
     R7 = ControlRelay("R7").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS3) as X2: load(R4)
+        with wire(LS3.no) as X2: load(R4)
     with power(P, ret=N1):
-        with wire(LS5) as X3: load(R5)
+        with wire(LS5.no) as X3: load(R5)
     with power(P, ret=N1):
-        with wire(LS6) as X4: load(R6)
+        with wire(LS6.no) as X4: load(R6)
     with power(X1, ret=N1):
         with wire(R1.contact) as Z1: ...
         load(R3)
     with power(X1, ret=N1):
-        with wire(LS2, And(X1, Or(Or(X3, LS9, X3), And(X1, X4, X4), X2))):
-            with wire(And(Or(X3, X4, X3), LS4)) as Z2: ...
+        with wire(LS2.no, And(X1, Or(Or(X3, LS9.no, X3), And(X1, X4, X4), X2))):
+            with wire(And(Or(X3, X4, X3), LS4.no)) as Z2: ...
     with power(Z1, ret=N1): load(R2)
     with power(Z2, ret=N1): load(R7)
 """,
@@ -427,18 +427,18 @@ with Location("Main"):
     R7 = ControlRelay("R7").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS3) as X2: load(R4)
+        with wire(LS3.no) as X2: load(R4)
     with power(P, ret=N1):
-        with wire(LS5) as X3: load(R5)
+        with wire(LS5.no) as X3: load(R5)
     with power(P, ret=N1):
-        with wire(LS6) as X4: load(R6)
+        with wire(LS6.no) as X4: load(R6)
     with power(X1, ret=N1):
         with wire(R1.contact) as Z1: ...
         load(R3)
     with power(X1, ret=N1):
-        with wire(LS2, And(X1, Or(Or(X3, LS8, X2), X4, Or(LS4, X1)), X2)):
+        with wire(LS2.no, And(X1, Or(Or(X3, LS8.no, X2), X4, Or(LS4.no, X1)), X2)):
             with wire(X3) as Z2: ...
     with power(Z1, ret=N1): load(R2)
     with power(Z2, ret=N1): load(R7)
@@ -469,19 +469,19 @@ with Location("Main"):
     R7 = ControlRelay("R7").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS3) as X2: load(R4)
+        with wire(LS3.no) as X2: load(R4)
     with power(P, ret=N1):
-        with wire(LS5) as X3: load(R5)
+        with wire(LS5.no) as X3: load(R5)
     with power(P, ret=N1):
-        with wire(LS6) as X4: load(R6)
+        with wire(LS6.no) as X4: load(R6)
     with power(X1, ret=N1):
         with wire(R1.contact) as Z1: ...
         load(R3)
     with power(X1, ret=N1):
-        with wire(LS2, And(X2, Or(Or(X3, X3), X4, X2))):
-            with wire(LS9) as Z2: ...
+        with wire(LS2.no, And(X2, Or(Or(X3, X3), X4, X2))):
+            with wire(LS9.no) as Z2: ...
     with power(Z1, ret=N1): load(R2)
     with power(Z2, ret=N1): load(R7)
 """,
@@ -524,7 +524,7 @@ with Sheet("S"):
 """
 )
 _FROM_THE_TERMINAL = "    with power(TB[1], ret=N1): load(R2)\n"
-_ROW_OF_THE_TERMINAL = "    with power(P, ret=N1):\n        with wire(LS1, TB[1]): load(R1)\n"
+_ROW_OF_THE_TERMINAL = "    with power(P, ret=N1):\n        with wire(LS1.no, TB[1]): load(R1)\n"
 
 ORDERS = {
     "a block from a pin of a relay module": (
@@ -556,7 +556,7 @@ with Sheet("S"):
 def _from(start: int, switch: int, end: int) -> str:
     return (
         f"    with power(TB[{start}], ret=N1):\n"
-        f"        with wire(LS{switch}, TB[{end}]): load(R{switch})\n"
+        f"        with wire(LS{switch}.no, TB[{end}]): load(R{switch})\n"
     )
 
 
@@ -570,25 +570,28 @@ RINGS = {
 def _rewrite(a: str, b: str) -> str:
     """Return the drawing of `FOUND` whose rows H1 and m3 rewrote, with *a* and *b* for its wires."""
     base = FOUND["a wire from a name in a branch of an Or to the first pin of the branch above it"]
-    first, second = "LS2, Or(X2, And(Or(X1, LS4, X3), Or(X4, LS7)))", "Or(And(LS8, LS9), X2)"
+    first, second = (
+        "LS2.no, Or(X2, And(Or(X1, LS4.no, X3), Or(X4, LS7.no)))",
+        "Or(And(LS8.no, LS9.no), X2)",
+    )
     assert first in base and second in base
     return base.replace(first, a).replace(second, b)
 
 
 REWRITES = {
     "H1 rewritten, 2": _rewrite(
-        "LS2, Or(Or(Or(X3, X2), X1), Or(And(LS4, X1), Or(X1, LS7, X2), Or(X1, X4)))",
-        "Or(LS9, And(X1, X1))",
+        "LS2.no, Or(Or(Or(X3, X2), X1), Or(And(LS4.no, X1), Or(X1, LS7.no, X2), Or(X1, X4)))",
+        "Or(LS9.no, And(X1, X1))",
     ),
     "H1 rewritten, 26": _rewrite(
-        "LS2, And(X1, Or(Or(X3, X2, X2), Or(X2, X1), Or(LS9, X2)))", "LS8"
+        "LS2.no, And(X1, Or(Or(X3, X2, X2), Or(X2, X1), Or(LS9.no, X2)))", "LS8.no"
     ),
     "H1 rewritten, 27": _rewrite(
-        "LS2, Or(Or(X4, Or(X1, X2, X3), Or(LS4, LS7, X2)), And(And(X4, X2, X2), Or(X4, X2, X3)))",
+        "LS2.no, Or(Or(X4, Or(X1, X2, X3), Or(LS4.no, LS7.no, X2)), And(And(X4, X2, X2), Or(X4, X2, X3)))",
         "Or(Or(X4, X3), X3, And(X2, X2, X4))",
     ),
     "H1 rewritten, 55": _rewrite(
-        "LS2, And(Or(And(X2, X4), Or(LS4, X4), Or(X4, LS9, X2)), X4)", "X4"
+        "LS2.no, And(Or(And(X2, X4), Or(LS4.no, X4), Or(X4, LS9.no, X2)), X4)", "X4"
     ),
 }
 """Rewrites of the rows of H1 and m3, where a search that kept one way to each place took a
@@ -601,7 +604,7 @@ ORACLE = {
     "a pin of a PLC that two sheets share, with a terminal into it": 'from ferrule import *\nfrom ferrule.hardware.generic import *\nfrom ferrule.hardware.automationdirect import *\nMAIN = Location("Main")\nP, N1, N2 = Rail.supply("P", "N1", "N2")\nPE = Rail.earth("PE")\nwith MAIN:\n    TB = Strip("TB", P=Bank(8), N=Bank(4))\n    TB2 = Strip("TB2", T=Terminals(8))\n    PLC1 = C0_10DD2E_D("PLC1", "PLC").pin(Earth, PE)\n    R1 = ControlRelay("R1").spare("contact")\n    R2 = ControlRelay("R2").spare("contact")\n    R3 = ControlRelay("R3").spare("contact")\nwith Sheet("S"):\n    with power(P): feed(TB.P)\n    with power(TB.P, ret=N1):\n        with wire(PLC1.y[1]): load(R1)\nwith Sheet("T"):\n    with power(TB.P, ret=N1):\n        with wire(PLC1.y[2]): load(R2)\n        with wire(TB2[1], PLC1.y[3]): load(R3)\n',
     # Page 2.1 draws TB-11 and V2 of PLC1, and the wire between them runs from TB-11 to the
     # arrow of the cut: V2 takes it on page 2.2. The page draws V2 for another wire.
-    "a wire from a terminal to a shared pin of a PLC on the next page": 'from ferrule.hardware.automationdirect import *\nfrom ferrule import *\nfrom ferrule.hardware.generic import *\nMAIN = Location("Main")\nP, N1, N2 = Rail.supply("P", "N1", "N2")\nwith MAIN:\n    TB = Strip("TB", P=Bank(80), N=Bank(4))\n    TB2 = Strip("TB2", T=Terminals(8))\n    PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n    R1 = ControlRelay("R1").spare("contact")\n    R2 = ControlRelay("R2").spare("contact")\n    R3 = ControlRelay("R3").spare("contact")\n    R4 = ControlRelay("R4").spare("contact")\n    R5 = ControlRelay("R5").spare("contact")\n    R6 = ControlRelay("R6").spare("contact")\n    R7 = ControlRelay("R7").spare("contact")\n    R8 = ControlRelay("R8").spare("contact")\n    R9 = ControlRelay("R9").spare("contact")\n    R10 = ControlRelay("R10").spare("contact")\n    R11 = ControlRelay("R11").spare("contact")\n    R12 = ControlRelay("R12").spare("contact")\n    R13 = ControlRelay("R13").spare("contact")\n    R14 = ControlRelay("R14").spare("contact")\n    R15 = ControlRelay("R15").spare("contact")\n    R16 = ControlRelay("R16").spare("contact")\n    R17 = ControlRelay("R17").spare("contact")\n    R18 = ControlRelay("R18").spare("contact")\n    R19 = ControlRelay("R19").spare("contact")\n    LS1 = LimitSwitch("LS1")\n    LS2 = LimitSwitch("LS2")\n    LS3 = LimitSwitch("LS3")\n    LS4 = LimitSwitch("LS4")\n    LS5 = LimitSwitch("LS5")\n    LS6 = LimitSwitch("LS6")\n    LS7 = LimitSwitch("LS7")\n    LS8 = LimitSwitch("LS8")\n    LS9 = LimitSwitch("LS9")\n    LS10 = LimitSwitch("LS10")\n    LS11 = LimitSwitch("LS11")\n    LS12 = LimitSwitch("LS12")\n    LS13 = LimitSwitch("LS13")\n    LS14 = LimitSwitch("LS14")\nwith Sheet("S"):\n    with power(P): feed(TB.P)\n    with power(TB.P, ret=N1):\n        with wire(TB2[1], PLC1.y[1]): load(R1)\n        with wire(TB2[2], PLC1.y[2]): load(R2)\n        load(R3)\n        with wire(PLC1.y[3]): load(R4)\n        sense(PLC1.x[1])\n        with wire(LS1): load(R5)\n        with power(TB.P):\n            with wire(LS2): load(R6)\n        with wire(LS3): load(R7)\n        with wire(Or(And(LS4, LS5), LS6, And(LS7, LS8))): load(R8)\n        with wire(LS9): load(R9)\n        with power(TB.P, ret=N2):\n            with wire(Or(LS10, LS11, LS12)): load(R10)\n            feed(TB2[3])\n        with power(TB.P):\n            with wire(TB2[4], PLC1.y[4]): load(R11)\n            with power(TB.P):\n                with wire(LS13): load(R12)\n                load(R13)\n            with wire(TB2[5], PLC1.y[5]): load(R14)\n        with power(TB.P, ret=N2):\n            with wire(PLC1.y[6]): load(R15)\n            with power(TB.P):\n                with wire(LS14): load(R16)\n                load(R17)\n        load(R18)\n        load(R19)\n',
+    "a wire from a terminal to a shared pin of a PLC on the next page": 'from ferrule.hardware.automationdirect import *\nfrom ferrule import *\nfrom ferrule.hardware.generic import *\nMAIN = Location("Main")\nP, N1, N2 = Rail.supply("P", "N1", "N2")\nwith MAIN:\n    TB = Strip("TB", P=Bank(80), N=Bank(4))\n    TB2 = Strip("TB2", T=Terminals(8))\n    PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n    R1 = ControlRelay("R1").spare("contact")\n    R2 = ControlRelay("R2").spare("contact")\n    R3 = ControlRelay("R3").spare("contact")\n    R4 = ControlRelay("R4").spare("contact")\n    R5 = ControlRelay("R5").spare("contact")\n    R6 = ControlRelay("R6").spare("contact")\n    R7 = ControlRelay("R7").spare("contact")\n    R8 = ControlRelay("R8").spare("contact")\n    R9 = ControlRelay("R9").spare("contact")\n    R10 = ControlRelay("R10").spare("contact")\n    R11 = ControlRelay("R11").spare("contact")\n    R12 = ControlRelay("R12").spare("contact")\n    R13 = ControlRelay("R13").spare("contact")\n    R14 = ControlRelay("R14").spare("contact")\n    R15 = ControlRelay("R15").spare("contact")\n    R16 = ControlRelay("R16").spare("contact")\n    R17 = ControlRelay("R17").spare("contact")\n    R18 = ControlRelay("R18").spare("contact")\n    R19 = ControlRelay("R19").spare("contact")\n    LS1 = LimitSwitch("LS1")\n    LS2 = LimitSwitch("LS2")\n    LS3 = LimitSwitch("LS3")\n    LS4 = LimitSwitch("LS4")\n    LS5 = LimitSwitch("LS5")\n    LS6 = LimitSwitch("LS6")\n    LS7 = LimitSwitch("LS7")\n    LS8 = LimitSwitch("LS8")\n    LS9 = LimitSwitch("LS9")\n    LS10 = LimitSwitch("LS10")\n    LS11 = LimitSwitch("LS11")\n    LS12 = LimitSwitch("LS12")\n    LS13 = LimitSwitch("LS13")\n    LS14 = LimitSwitch("LS14")\nwith Sheet("S"):\n    with power(P): feed(TB.P)\n    with power(TB.P, ret=N1):\n        with wire(TB2[1], PLC1.y[1]): load(R1)\n        with wire(TB2[2], PLC1.y[2]): load(R2)\n        load(R3)\n        with wire(PLC1.y[3]): load(R4)\n        sense(PLC1.x[1])\n        with wire(LS1.no): load(R5)\n        with power(TB.P):\n            with wire(LS2.no): load(R6)\n        with wire(LS3.no): load(R7)\n        with wire(Or(And(LS4.no, LS5.no), LS6.no, And(LS7.no, LS8.no))): load(R8)\n        with wire(LS9.no): load(R9)\n        with power(TB.P, ret=N2):\n            with wire(Or(LS10.no, LS11.no, LS12.no)): load(R10)\n            feed(TB2[3])\n        with power(TB.P):\n            with wire(TB2[4], PLC1.y[4]): load(R11)\n            with power(TB.P):\n                with wire(LS13.no): load(R12)\n                load(R13)\n            with wire(TB2[5], PLC1.y[5]): load(R14)\n        with power(TB.P, ret=N2):\n            with wire(PLC1.y[6]): load(R15)\n            with power(TB.P):\n                with wire(LS14.no): load(R16)\n                load(R17)\n        load(R18)\n        load(R19)\n',
     # Page 2.1 starts each return to N1 at a name that the cut added. Taking one of those
     # wires off the page's links leaves a run that still checks on the page alone; only the
     # count of its links over both pages finds it (`count_faults`).
@@ -652,7 +655,7 @@ with PANEL:
         text += f'with Sheet("Sheet {k}"{number}):\n    with power(P, ret=N):\n'
         for i, (on, point) in enumerate(rows):
             if on == k and point[0] == "X":
-                text += f"        with wire(S{i}): sense(PLC1.x[{point[1]}])\n"
+                text += f"        with wire(S{i}.no): sense(PLC1.x[{point[1]}])\n"
             elif on == k:
                 text += f"        with wire(PLC1.y[{point[1]}]): load(S{i})\n"
     return text + extra
@@ -723,8 +726,8 @@ with Sheet("Rows"{rows}):
     with power(P, ret=N):
 {first}{second}{last}
 """
-_ONE = "        with wire(TB1[1], W1[1], LS1, W1[2]): load(R1)\n"
-_TWO = "        with wire(TB1[2], W1[3], LS2, W1[4]): load(R2)\n"
+_ONE = "        with wire(TB1[1], W1[1], LS1.no, W1[2]): load(R1)\n"
+_TWO = "        with wire(TB1[2], W1[3], LS2.no, W1[4]): load(R2)\n"
 _AGAIN = '    pass\nwith Sheet("More"):\n    with power(P, ret=N):\n'
 _NOTE = '.spare(6, note="cut")'
 _SHOW = 'with Sheet("Cables", show=[W1]): ...'

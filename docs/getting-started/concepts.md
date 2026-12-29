@@ -129,14 +129,16 @@ A load with two pins can take both of its lines from the row, such as a 240 V he
 ```python
 with Sheet("Inputs"):
     with power(TB1.P, ret=DC_0V):
-        with wire(guard("101")) as GUARD_CLOSED:  sense(plc.x[1])
+        with wire(guard.no("101")) as GUARD_CLOSED:  sense(plc.x[1])
         comment("Box waiting at the stop")
-        with wire(photoeye, TB1[5]):              sense(plc.x[2])
+        with wire(photoeye, TB1[5]):                 sense(plc.x[2])
 ```
 
 `as` names the point at the end of the wire. `GUARD_CLOSED` is the wire between the guard switch and the PLC, and another row can start there, on this sheet or a later one.
 
-`guard("101")` gives that wire a number. Leave it out, and the build numbers the wire.
+The limit switch has an NO and an NC side, and `guard.no` says which one the wires land on. A row says so, with `.no` or `.nc`, for each contact that has both sides, such as that of an ice cube relay or an overload.
+
+`guard.no("101")` gives the wire a number. Leave it out, and the build numbers the wire.
 
 `comment()` describes the next row. The page prints it beside that row, and the I/O list prints it too. A `#` comment stays in your file.
 
@@ -165,7 +167,7 @@ A shop that uses black everywhere writes `"BLK"` for `power`, `ac_control` and `
 
 For a supply with other colors, state them where you declare it, such as `color="BRN,GRY"`. The list has one color for each line, in order, and the neutral comes last. With one color, the neutral keeps the color of your shop. The wires keep the color of their supply through contacts, fuses and terminals.
 
-For one wire that is different, state the color beside its number: `guard("101", color="VIO")`. Every wire with that number gets the color. On a wire that has the name of a supply, such as 0vdc, the color covers only the wire at that contact, and the rest of the supply keeps its color. On a `.pin()`, as in `CR1.pin("A1", DC_24V, color="VIO")`, it covers only the wires that this `.pin()` makes. The page draws a slash across the wire, with the color beside it. The pages don't print the colors of the table. A factory lead has the color that you state in `leads=` on its device, or in the class of the part, as in `leads = {"1": "WHT/BRN"}`. The [size and the kind](#the-size-and-the-kind-of-a-wire) of a wire go in the same place.
+For one wire that is different, state the color beside its number: `guard.no("101", color="VIO")`. Every wire with that number gets the color. On a wire that has the name of a supply, such as 0vdc, the color covers only the wire at that contact, and the rest of the supply keeps its color. On a `.pin()`, as in `CR1.pin("A1", DC_24V, color="VIO")`, it covers only the wires that this `.pin()` makes. The page draws a slash across the wire, with the color beside it. The pages don't print the colors of the table. A factory lead has the color that you state in `leads=` on its device, or in the class of the part, as in `leads = {"1": "WHT/BRN"}`. The [size and the kind](#the-size-and-the-kind-of-a-wire) of a wire go in the same place.
 
 ### Power that stays live
 
@@ -228,7 +230,7 @@ with Sheet("Outputs"):
 
 A relay is a coil and a contact, drawn apart. The bare name is the part that fits the place: `load(stop_relay)` is the coil, and `wire(stop_relay)` is the contact. Write the part's name when you mean another one, such as `pump_starter.aux` in the quickstart, or when there are several, such as `plc.y[1]`.
 
-`.nc` picks the normally closed contact. The plain name of a contact is the normally open one. The stop button in the quickstart is `stop.nc` because the button has a normally closed contact. When one contact has both sides, as on a changeover relay or an overload's trip, the row says which side it uses, `.no` or `.nc`.
+`.nc` picks the normally closed contact. The plain name of a contact with one side is the normally open one. The stop button in the quickstart is `stop.nc` because the button has a normally closed contact.
 
 Contacts in series are separated by commas. Contacts in parallel go in `Or(...)`. When two contacts switch one coil or input, write one row with an `Or`, not two rows. Python's `and`, `or` and `not` don't work on a device, and neither does `if contact:`. In a helper, write `if contact is not None:`.
 
@@ -299,8 +301,8 @@ with panel:
 
 with Sheet("Blower"):
     with power(DC_24V, ret=DC_0V):
-        with wire(Or(blower_mode.hand, And(blower_mode.auto, door))):  load(blower)
-        with wire(blower_mode.hand.nc):                                load(not_in_hand)
+        with wire(Or(blower_mode.hand, And(blower_mode.auto, door.no))):  load(blower)
+        with wire(blower_mode.hand.nc):                                   load(not_in_hand)
 ```
 
 ![The Blower sheet, with a contact of the selector switch in each of three branches](../images/concepts-blower.svg)
@@ -360,8 +362,8 @@ with panel:
 
 with Sheet("Oven"):
     with power(DC_24V, ret=DC_0V):
-        with wire(oven_hot(**OVEN)):              load(fan_relay)
-        with wire(oven_cold(**OVEN)):             load(heat_relay)
+        with wire(oven_hot.no(**OVEN)):           load(fan_relay)
+        with wire(oven_cold.no(**OVEN)):          load(heat_relay)
 ```
 
 ![The Oven sheet, with a slash and 14 AWG HIGH TEMP on the wire after each switch](../images/concepts-oven.svg)

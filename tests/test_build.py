@@ -276,11 +276,11 @@ with Location("Main"):
     R3 = ControlRelay("R3").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
         with wire(Or(X1, X1)): load(R2)
     with power(P, ret=N1):
-        with wire(Or(LS2, Or(X1, X1))): load(R3)
+        with wire(Or(LS2.no, Or(X1, X1))): load(R3)
 """,
         "panel.py",
     )
@@ -319,7 +319,7 @@ with Sheet("S"):
 def test_an_or_that_never_opens_builds_with_a_warning(tmp_path: Path) -> None:
     # Sam ruled on 2026-12-10, after pyrung's RUNG_TAUTOLOGY, that an Or whose every branch is
     # only terminals or cores builds and draws as written, with a warning.
-    path, built = build_text(tmp_path, OR_ALWAYS_CLOSED.format(header="LS1"), "panel.py")
+    path, built = build_text(tmp_path, OR_ALWAYS_CLOSED.format(header="LS1.no"), "panel.py")
     assert not built.errors, [str(f) for f in built.errors]
     closed = [(f.level, f.where.line) for f in built.findings if f.code == "or-always-closed"]
     # The Or inside the second one is part of its warning.
@@ -339,7 +339,7 @@ def test_a_branch_of_terminals_beside_a_part_is_bypassed_and_gets_no_warning(
 ) -> None:
     # The branch is the error `bypassed`, which the warning does not repeat.
     path, built = build_text(
-        tmp_path, OR_ALWAYS_CLOSED.format(header="Or(LS1, TB[11])"), "panel.py"
+        tmp_path, OR_ALWAYS_CLOSED.format(header="Or(LS1.no, TB[11])"), "panel.py"
     )
     assert found(built.findings, "bypassed", path, 18).level == "error"
     assert [f.where.line for f in built.findings if f.code == "or-always-closed"] == [14, 16]
@@ -359,8 +359,8 @@ with MAIN:
     R1 = ControlRelay("R1").pin(Return, DC_24V).spare("13", "14")
 with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1("1")): load(R1)
-        with wire(LS2("2")): load(R1)
+        with wire(LS1.no("1")): load(R1)
+        with wire(LS2.no("2")): load(R1)
 """,
         "panel.py",
     )
@@ -479,8 +479,10 @@ def test_single_phase_with_three_lines_names_the_option(tmp_path: Path) -> None:
 
 
 def test_parallel_contacts_share_one_number(tmp_path: Path) -> None:
-    text = rows(1, 2, 3).replace("wire(LS1): load(R1)", 'wire(Or(LS1, LS2("7"))): load(R1)')
-    text = text.replace("wire(LS2): load(R2)", "wire(R1.contact): load(R2)")
+    text = rows(1, 2, 3).replace(
+        "wire(LS1.no): load(R1)", 'wire(Or(LS1.no, LS2.no("7"))): load(R1)'
+    )
+    text = text.replace("wire(LS2.no): load(R2)", "wire(R1.contact): load(R2)")
     text = text.replace(
         'R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")',
         'R1 = ControlRelay("R1").pin(Return, DC_0V)',
@@ -516,9 +518,9 @@ with Sheet("S"):
 {rows}
 """
 ROW = {
-    1: "        with wire(LS1): load(R1)\n",
-    2: "        with wire(LS2): load(R2)\n",
-    3: "        with wire(LS3): load(R3)\n",
+    1: "        with wire(LS1.no): load(R1)\n",
+    2: "        with wire(LS2.no): load(R2)\n",
+    3: "        with wire(LS3.no): load(R3)\n",
 }
 
 
@@ -679,7 +681,7 @@ def test_an_error_of_the_pages_marks_the_pages_and_not_the_lists(tmp_path: Path)
         'P, N = Rail.supply("P", neutral="N", volts="24vdc")\nwith Location("Main"):\n'
         f'    R1 = ControlRelay("R1").spare("contact")\n{switches}'
         'with Sheet("S"):\n    with power(P, ret=N):\n'
-        f"        with wire(Or({', '.join(tags)})): load(R1)\n",
+        f"        with wire(Or({', '.join(f'{tag}.no' for tag in tags)})): load(R1)\n",
         encoding="utf-8",
     )
     built = ferrule.build(ferrule.record(path))
@@ -752,7 +754,7 @@ def test_build_with_errors_leaves_the_lock_alone_and_counts_the_errors(
         "    LS3 =",
         '    R4 = ControlRelay("R4").spare("13", "14")\n    LS4 = LimitSwitch("LS4")\n    LS3 =',
     )
-    text += "        with wire(LS4): load(R4)\n"
+    text += "        with wire(LS4.no): load(R4)\n"
     path.write_text(text, encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
     assert ferrule.new_numbers(built) == {"4": ("LS4:14", "R4:A1")}
@@ -846,7 +848,7 @@ def on_rail() -> str:
     its coil is between two supplies. The row bypasses no switch. LS1 shorts
     the supply when it closes, which is a second warning.
     """
-    text = rows(1, 2, 3).replace("wire(LS1)", 'wire(LS1("5"))')
+    text = rows(1, 2, 3).replace("wire(LS1.no)", 'wire(LS1.no("5"))')
     text = text.replace("pin(Return, DC_0V)", "pin(Return, DC_24V)", 1)
     return text + "    with power(DC_0V): load(R1)\n"
 
@@ -879,15 +881,15 @@ def test_check_strict_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[str
     [frame] = data[0]["frames"]
     assert (frame["line"], frame["col"], frame["label"]) == (
         14,
-        23,
+        26,
         "5 on a point of the rail DC_0V",
     )
     assert frame["file"] == str(path)
-    assert frame["lines"] == ['with wire(LS1("5")): load(R1)']
-    assert frame["caret"] == [0, 14, 3]
+    assert frame["lines"] == ['with wire(LS1.no("5")): load(R1)']
+    assert frame["caret"] == [0, 17, 3]
     assert main(["check", "--concise", str(path)]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0].endswith(":14:23: warning[number-on-rail]: 5 on a point of the rail DC_0V")
+    assert out[0].endswith(":14:26: warning[number-on-rail]: 5 on a point of the rail DC_0V")
     assert out[-1] == "0 errors, 2 warnings."
 
 
@@ -931,7 +933,7 @@ def test_a_removed_row_leaves_its_number_unused(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("order", [(1, 2, 3), (3, 2, 1)])
-@pytest.mark.parametrize("left", ["LS2", 'LS2("7")', None])
+@pytest.mark.parametrize("left", ["LS2.no", 'LS2.no("7")', None])
 def test_a_number_that_a_row_dropped_is_never_used_again(
     tmp_path: Path, left: str | None, order: tuple[int, ...]
 ) -> None:
@@ -939,15 +941,15 @@ def test_a_number_that_a_row_dropped_is_never_used_again(
 
     def built_with(ls2: str | None, *new: int) -> dict[str, str | None]:
         which = [n for n in order if n in (1, *new) or (n == 2 and ls2)]
-        text = rows(*which).replace("wire(LS1)", 'wire(LS1("1"))')
-        return numbers(build_and_write(path, text.replace("wire(LS2)", f"wire({ls2})")))
+        text = rows(*which).replace("wire(LS1.no)", 'wire(LS1.no("1"))')
+        return numbers(build_and_write(path, text.replace("wire(LS2.no)", f"wire({ls2})")))
 
-    assert built_with('LS2("50")') == {"LS1:14": "1", "LS2:14": "50"}
+    assert built_with('LS2.no("50")') == {"LS1:14": "1", "LS2:14": "50"}
     # The row then writes no number, writes 7, or is gone. The new row LS3 comes a build later.
     built_with(left)
     found = built_with(left, 3)
     assert found.pop("LS1:14") == "1"
-    if left == 'LS2("7")':
+    if left == 'LS2.no("7")':
         assert found.pop("LS2:14") == "7"
     assert sorted(found.values(), key=str) == [str(51 + n) for n in range(len(found))]
     assert found["LS3:14"]
@@ -973,13 +975,13 @@ def test_a_person_frees_a_number_by_two_lines_of_the_lock(tmp_path: Path) -> Non
 
 def test_a_derived_number_follows_the_highest_written_one(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    built = build_and_write(path, rows(1, 2).replace("wire(LS1)", 'wire(LS1("40"))'))
+    built = build_and_write(path, rows(1, 2).replace("wire(LS1.no)", 'wire(LS1.no("40"))'))
     assert numbers(built) == {"LS1:14": "40", "LS2:14": "41"}
 
 
 def test_a_hand_edit_that_contradicts_the_sheets(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    build_and_write(path, rows(1, 2).replace("wire(LS1)", 'wire(LS1("40"))'))
+    build_and_write(path, rows(1, 2).replace("wire(LS1.no)", 'wire(LS1.no("40"))'))
     lock = tmp_path / "ferrule.lock"
     text = lock.read_text(encoding="utf-8")
     lock.write_text(text + '"7" = ["LS1:14"]\n"8" = ["R1:A2"]\n', encoding="utf-8")
@@ -1007,12 +1009,12 @@ def test_a_hand_edit_that_contradicts_the_sheets(tmp_path: Path) -> None:
 def test_a_number_written_on_a_locked_point(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     build_and_write(path, rows(1, 2, 3))
-    built = build_and_write(path, rows(1, 2, 3).replace("wire(LS2)", 'wire(LS2("50"))'))
+    built = build_and_write(path, rows(1, 2, 3).replace("wire(LS2.no)", 'wire(LS2.no("50"))'))
     assert [(f.code, f.level) for f in built.findings] == [("lock-renumbered", "warning")]
     assert numbers(built) == {"LS1:14": "1", "LS2:14": "50", "LS3:14": "3"}
     assert ferrule.new_numbers(built) == {}
-    text = rows(1, 2, 3).replace("wire(LS2)", 'wire(LS2("50"))')
-    built = build_and_write(path, text.replace("wire(LS3)", "wire(LS3, R1.contact)"))
+    text = rows(1, 2, 3).replace("wire(LS2.no)", 'wire(LS2.no("50"))')
+    built = build_and_write(path, text.replace("wire(LS3.no)", "wire(LS3.no, R1.contact)"))
     # The lock keeps 2 under [removed], and the next number follows 50.
     assert ferrule.new_numbers(built) == {"51": ("R1:14", "R3:A1")}
 
@@ -1311,7 +1313,7 @@ with MAIN:
     C1 = Contactor("C1").mount(LS1).pin(Return, DC_0V).spare("1L1", "3L2", "5L3", "2T1", "4T2", "6T3")
 with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1): load(C1)
+        with wire(LS1.no): load(C1)
 """
 
 
@@ -1744,7 +1746,7 @@ BYPASS = (
     + """\
 with Sheet("S"):
     with power(L1):
-        with wire(LS1, Or(OL1.trip.nc, LS2)): load(C1)
+        with wire(LS1.no, Or(OL1.trip.nc, LS2.no)): load(C1)
 """
 )
 RETURN_SIDE = (
@@ -1752,7 +1754,7 @@ RETURN_SIDE = (
     + """\
 with Sheet("S1"):
     with power(L1):
-        with wire(LS1): load(C1)
+        with wire(LS1.no): load(C1)
 with Sheet("S2"):
     with power(N):
         with wire(OL1.trip.nc) as C1_RET: ...
@@ -1827,10 +1829,10 @@ with MAIN:
     LS2 = LimitSwitch("LS2")
 with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1): load(CR3)
+        with wire(LS1.no): load(CR3)
 {rows}"""
 CR3_LINE = 24
-R1_ROW = "        with wire(LS2): load(R1)\n"
+R1_ROW = "        with wire(LS2.no): load(R1)\n"
 NEVER_READ = UNREAD.format(decl="", rows=R1_ROW)
 SEVERAL_UNREAD = """\
 from ferrule import *
@@ -1844,17 +1846,17 @@ with Sheet("S"):
 """
 # Each way that a row uses CR3's contact, or a declaration names it: (decl, rows).
 READ = {
-    "plain name": ("", "        with wire(LS2, CR3.contact.no): load(R1)\n"),
-    ".nc": ("", "        with wire(LS2, CR3.contact.nc): load(R1)\n"),
-    "bare name": ("", "        with wire(LS2, CR3.no): load(R1)\n"),
-    "Or": ("", "        with wire(Or(LS2, CR3.contact.no)): load(R1)\n"),
+    "plain name": ("", "        with wire(LS2.no, CR3.contact.no): load(R1)\n"),
+    ".nc": ("", "        with wire(LS2.no, CR3.contact.nc): load(R1)\n"),
+    "bare name": ("", "        with wire(LS2.no, CR3.no): load(R1)\n"),
+    "Or": ("", "        with wire(Or(LS2.no, CR3.contact.no)): load(R1)\n"),
     "named point": (
         "",
         "        with wire(CR3.contact.no) as RUN: ...\n    with power(RUN):\n" + R1_ROW,
     ),
     "other sheet": (
         "",
-        'with Sheet("T"):\n    with power(DC_24V):\n        with wire(LS2, CR3.contact.no): load(R1)\n',
+        'with Sheet("T"):\n    with power(DC_24V):\n        with wire(LS2.no, CR3.contact.no): load(R1)\n',
     ),
     ".pin()": ('.pin("11", DC_24V)', R1_ROW),
     ".spare() on the part": ('.spare("contact")', R1_ROW),
@@ -1897,7 +1899,7 @@ def test_a_contact_used_or_marked_spare_gets_no_warning(
 
 def test_a_contact_that_another_finding_covers_is_not_reported_again(tmp_path: Path) -> None:
     # CR3's contact has no NC side, so the recorder reports the row's .nc as no-nc.
-    text = UNREAD.format(decl="", rows="        with wire(LS2, CR3.contact.nc): load(R1)\n")
+    text = UNREAD.format(decl="", rows="        with wire(LS2.no, CR3.contact.nc): load(R1)\n")
     path = tmp_path / "panel.py"
     path.write_text(text.replace('FormC("CR3")', 'ControlRelay("CR3")'), encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
@@ -1914,7 +1916,9 @@ def test_a_pin_that_the_coil_shares_does_not_use_the_contact(tmp_path: Path) -> 
 
 def test_a_device_whose_coil_is_in_no_row_is_not_reported(tmp_path: Path) -> None:
     # Only the .pin() uses CR3. Its unconnected pins are errors of their own.
-    path, built = build_text(tmp_path, NEVER_READ.replace("with wire(LS1): load(CR3)", "load(R1)"))
+    path, built = build_text(
+        tmp_path, NEVER_READ.replace("with wire(LS1.no): load(CR3)", "load(R1)")
+    )
     assert found(built.findings, "unconnected-pin", path, CR3_LINE)
     assert "contacts-unused" not in [f.code for f in built.findings]
 
@@ -2401,7 +2405,7 @@ def test_spare_connected_by_a_function_points_at_its_key(tmp_path: Path) -> None
 
 
 def test_a_rail_in_a_header_points_at_the_header_copy(tmp_path: Path) -> None:
-    line = "    with power(DC_24V), wire(LS2, DC_24V): load(R2)"
+    line = "    with power(DC_24V), wire(LS2.no, DC_24V): load(R2)"
     path = tmp_path / "panel.py"
     project = ferrule.record(path, source=rows(1) + line + "\n")
     finding = found(project.findings, "point-in-header", path, 16)

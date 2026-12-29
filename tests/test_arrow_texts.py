@@ -34,10 +34,10 @@ SHORT, LONG = "X", "GUARDS_CLOSED_AND_LOCKED"
 
 # The rows of the first sheet, with NAME for the name that goes on to the other sheets.
 HEAD = "    with power(P, ret=N1):\n"
-ROW = "        with wire(LS3) as NAME: ...\n"
+ROW = "        with wire(LS3.no) as NAME: ...\n"
 BEFORE, AFTER = (
-    "        with wire(LS1): load(R1)\n",
-    "        with wire(LS4): load(R4)\n",
+    "        with wire(LS1.no): load(R1)\n",
+    "        with wire(LS4.no): load(R4)\n",
 )
 ROWS = {
     "between two loads": HEAD + BEFORE + ROW + AFTER,
@@ -47,14 +47,14 @@ ROWS = {
     "a row that feeds a load too": HEAD + ROW.replace("...", "load(R1)") + AFTER,
     "three arrows side by side": HEAD
     + ROW
-    + "        with wire(LS5) as NAME_2: ...\n        with wire(LS6) as NAME_3: ...\n",
+    + "        with wire(LS5.no) as NAME_2: ...\n        with wire(LS6.no) as NAME_3: ...\n",
     "beside a motor": "    with power(L1, L2, L3):\n        with wire(CB1): load(MTR1)\n"
     + HEAD
     + ROW,
     "a color on the wire beside it": HEAD
-    + '        with wire(LS1("14", color="VIO")): load(R1)\n'
+    + '        with wire(LS1.no("14", color="VIO")): load(R1)\n'
     + ROW
-    + AFTER.replace("LS4", 'LS4("15", color="VIO")'),
+    + AFTER.replace("LS4.no", 'LS4.no("15", color="VIO")'),
     "a comment beside it": HEAD
     + BEFORE
     + '        comment("Test the guards once a week")\n'
@@ -62,7 +62,7 @@ ROWS = {
     + AFTER,
     "nine contacts": HEAD
     + BEFORE
-    + ROW.replace("LS3", ", ".join(f"LS{n}" for n in (2, 3, *range(5, 12))))
+    + ROW.replace("LS3.no", ", ".join(f"LS{n}.no" for n in (2, 3, *range(5, 12))))
     + AFTER,
 }
 THREE_LINES = (
@@ -71,7 +71,9 @@ THREE_LINES = (
     "        with wire(CB2): load(MTR1)\n"
 )
 # The PLC stands on the end of its cable, as one box over the rows after the arrow.
-INPUTS = HEAD + ROW + "".join(f"        with wire(LS{n}): sense(PLC1.x[{n}])\n" for n in (1, 2, 4))
+INPUTS = (
+    HEAD + ROW + "".join(f"        with wire(LS{n}.no): sense(PLC1.x[{n}])\n" for n in (1, 2, 4))
+)
 
 
 def goes_on(rows: str, sheets: int, name: str = SHORT) -> str:
@@ -151,7 +153,7 @@ def test_no_reference_stands_under_the_long_name_of_the_next_arrow(
     long = "REAR_GUARD_CLOSED_AND_LOCKED"
     names = [long, SHORT] if long_first else [SHORT, long]
     rows = HEAD + "".join(
-        f"        with wire(LS{n + 1}) as {x}: ...\n" for n, x in enumerate(names)
+        f"        with wire(LS{n + 1}.no) as {x}: ...\n" for n, x in enumerate(names)
     )
     text = shapes.drawing(rows + "# R1 R2\n")
     for n in range(sheets):

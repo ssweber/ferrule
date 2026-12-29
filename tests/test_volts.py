@@ -1100,7 +1100,7 @@ def test_a_load_beyond_a_contact_and_a_terminal_gets_the_voltage_of_its_source(
         'TB = Strip("TB", T=Terminals(2))\n'
         'SV1 = GasValve("SV1", watts=6, volts="24vdc")'
     )
-    sheet = 'with power(DC_24V, ret=DC_0V):\n    with wire(LS1("1"), TB[1]): load(SV1)'
+    sheet = 'with power(DC_24V, ret=DC_0V):\n    with wire(LS1.no("1"), TB[1]): load(SV1)'
     built = build(tmp_path, panel(devices, sheet))
     assert built.point("1").volts == dc(24)
     assert built.point("1").supplies == ("PWS1",)
@@ -1238,8 +1238,8 @@ SOURCES = (
 CONTACTS = "\n".join(f'S{n} = LimitSwitch("S{n}")' for n in range(1, 5))
 # Either supply can feed the load between A and B.
 EITHER = (
-    "with power(P):\n    with wire(S1) as A: ...\n"
-    "with power(N):\n    with wire(S2) as B: ...\n"
+    "with power(P):\n    with wire(S1.no) as A: ...\n"
+    "with power(N):\n    with wire(S2.no) as B: ...\n"
     "with power(A, ret=B): load(H1)\n"
     'S3.pin("13", Q).pin("14", A)\n'
     'S4.pin("13", Z).pin("14", B)'
@@ -1381,15 +1381,15 @@ RIGHT = {
         'T1 = Transformer("T1", primary="480vac", secondary="312vac")\n'
         f'{CONTACTS}\nM1 = Horn("M1", volts="480vac")',
         "with power(L1, L2): load(T1)\n"
-        "with power(L1):\n    with wire(S1) as A: ...\n"
-        "with power(L2):\n    with wire(S2) as B: ...\n"
+        "with power(L1):\n    with wire(S1.no) as A: ...\n"
+        "with power(L2):\n    with wire(S2.no) as B: ...\n"
         "with power(A, ret=B): load(M1)\n"
         'S3.pin("13", T1.x1("x1")).pin("14", A)\nS4.pin("13", T1.x2("x2")).pin("14", B)',
         "M1 is built for 480 VAC, but it can also get 312 VAC from T1",
     ),
     "high and low heat": (
         f'{S1_S2}\nH1 = Horn("H1", volts="480vac")',
-        "with power(L2):\n    with wire(S1) as B: ...\n"
+        "with power(L2):\n    with wire(S1.no) as B: ...\n"
         "with power(L1, ret=B): load(H1)\n"
         'S2.pin("13", N).pin("14", B)',
         "H1 is built for 480 VAC, but it can also get 277 VAC from L1 and N",
@@ -1551,7 +1551,7 @@ MIXED = [("x0", "x1", "24vac"), ("x0", "x2", "24vdc")]
 UNCHECKED = "the build can't check the voltage that it can get from T1"
 # S1 puts one output on the wire A of H1, and S2 puts another one there.
 SWITCHED = (
-    "with power(T1.{}):\n    with wire(S1) as A: ...\nwith power(A, ret=T1.{}): load(H1)\n"
+    "with power(T1.{}):\n    with wire(S1.no) as A: ...\nwith power(A, ret=T1.{}): load(H1)\n"
     'S2.pin("13", T1.{}).pin("14", A)'
 )
 
@@ -2453,7 +2453,7 @@ def test_the_order_of_rows_and_declarations_changes_no_voltage(tmp_path: Path) -
         'R9 = ControlRelay("R9", va=6, volts="24vac").spare("contact")',
     ]
     rows = [
-        "with power(DC_24V, ret=DC_0V):\n    with wire(LS1): load(SV1)",
+        "with power(DC_24V, ret=DC_0V):\n    with wire(LS1.no): load(SV1)",
         "with power(AC_A, ret=AC_B): load(R9)",
         "with power(L1, L2): load(T1)",
     ]

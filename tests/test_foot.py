@@ -246,7 +246,7 @@ def one(rows: str, style: Style = STYLE) -> Grid:
 
 
 def row(n: int) -> str:
-    return f"        with wire(LS{n}): load(R{n})\n"
+    return f"        with wire(LS{n}.no): load(R{n})\n"
 
 
 def returning(rows: dict[int, str]) -> str:
@@ -296,7 +296,7 @@ def test_two_blocks_with_one_return_have_a_rail_each() -> None:
 
 
 def test_a_circuit_too_long_for_the_foot_stands_its_rail_further_on_one_page() -> None:
-    long = ", ".join(f"LS{n}" for n in range(1, 9))
+    long = ", ".join(f"LS{n}.no" for n in range(1, 9))
     pages = package(
         build(drawing(f"    with power(P, ret=N1):\n        with wire({long}): load(R1)\n")), STYLE
     ).pages
@@ -372,7 +372,7 @@ def test_the_names_of_a_secondary_are_the_outputs_of_the_type(name: str) -> None
 
 def sensed(switches: int, screws: int) -> str:
     """Return a row of the input X1, through some limit switches and some terminals."""
-    parts = [f"LS{10 + n}" for n in range(switches)] + [f"TB[{n + 1}]" for n in range(screws)]
+    parts = [f"LS{10 + n}.no" for n in range(switches)] + [f"TB[{n + 1}]" for n in range(screws)]
     return f"    with power(P):\n        with wire({', '.join(parts)}): sense(PLC1.x[1])\n"
 
 

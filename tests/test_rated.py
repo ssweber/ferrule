@@ -507,7 +507,7 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str, str]]]] = {
         + 'H1 = Horn("H1", ma=6000)\nH2 = Horn("H2", ma=6000)\n'
         + 'LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")',
         "with power(X1, ret=X0):\n    with wire(R1) as A: ...\n"
-        "with power(A, ret=X0):\n    with wire(LS1): load(H1)\n    with wire(LS2): load(H2)",
+        "with power(A, ret=X0):\n    with wire(LS1.no): load(H1)\n    with wire(LS2.no): load(H2)",
         [pole("R1 may carry 12 A for H1 and H2", "warning")],
     ),
     "a Through part of the user's own": (

@@ -33,7 +33,7 @@ with MAIN:
 ROWS = """\
 with Sheet("S"):
     with power(DC_24V, ret=DC_0V):
-        with wire(LS1):
+        with wire(LS1.no):
             load(R1)
         with wire(R1.contact):
             load(R2)
@@ -76,11 +76,11 @@ CASES = {
     ),
     "a wire outside a power": (
         ROWS.replace(
-            "    with power(DC_24V, ret=DC_0V):\n        with wire(LS1):\n            load(R1)\n",
-            "    with wire(LS1):  # here\n        load(R1)\n    with power(DC_24V, ret=DC_0V):\n",
+            "    with power(DC_24V, ret=DC_0V):\n        with wire(LS1.no):\n            load(R1)\n",
+            "    with wire(LS1.no):  # here\n        load(R1)\n    with power(DC_24V, ret=DC_0V):\n",
         ),
         "wire-outside-power",
-        "wire(LS1)",
+        "wire(LS1.no)",
         "put it in one: with power(...), wire(...): ...",
     ),
     "an option value that the type does not allow": (
@@ -95,7 +95,7 @@ CASES = {
     "a voltage that fits no tap": (
         "with MAIN:\n    T1 = PH50MLI('T1', primary='600vac', secondary='120vac')  # here\n"
         + ROWS
-        + "    with power(T1.x1, ret=T1.x2):\n        with wire(LS1):\n            load(R1)\n",
+        + "    with power(T1.x1, ret=T1.x2):\n        with wire(LS1.no):\n            load(R1)\n",
         "option-value",
         "primary='600vac'",
         'give primary "480vac" or "460vac" or "440vac" or "240vac" or "230vac" or "220vac" '
@@ -104,7 +104,7 @@ CASES = {
     "a device outside a Location block": (
         "LS9 = LimitSwitch('LS9')  # here\n"
         + ROWS
-        + "    with power(DC_24V, ret=DC_0V):\n        with wire(LS9):\n            load(R1)\n",
+        + "    with power(DC_24V, ret=DC_0V):\n        with wire(LS9.no):\n            load(R1)\n",
         "outside-location",
         "LimitSwitch('LS9')",
         "declare it inside one, such as with MAIN: LS9 = LimitSwitch('LS9')",
@@ -170,7 +170,7 @@ def test_a_name_bound_to_a_left_out_wire_starts_nothing(tmp_path: Path) -> None:
         "        with wire(LS1.nope) as P:  # here\n"
         "            pass\n"
         "    with power(P):\n"
-        "        with wire(LS1):\n"
+        "        with wire(LS1.no):\n"
         "            load(R1)\n"
     )
     path, findings = build(tmp_path, body)
@@ -221,7 +221,7 @@ def test_the_command_reports_a_stand_in_and_goes_on(tmp_path: Path, capsys) -> N
 # Nothing else uses the item. Each case gives the declarations inside `with MAIN:`, the rows
 # after ROWS, and the codes that the item gets once the statement is gone, which the left-out
 # statement must hide.
-POINT = "    with power(DC_24V, ret=DC_0V):\n        with wire(LS3) as P: pass\n"
+POINT = "    with power(DC_24V, ret=DC_0V):\n        with wire(LS3.no) as P: pass\n"
 LS3 = 'LS3 = LimitSwitch("LS3")'
 R5 = 'R5 = ControlRelay("R5").spare("13", "14")'
 TB1 = 'TB1 = Strip("TB1", T=Terminals(2))'
@@ -236,17 +236,17 @@ BESIDE = {
     "a device in an And": (
         [LS3, R5],
         "    with power(DC_24V, ret=DC_0V):\n"
-        "        with wire(And(LS3, R1.nope)): load(R5)  # here\n",
+        "        with wire(And(LS3.no, R1.nope)): load(R5)  # here\n",
         {"device-unused", "unconnected-pin"},
     ),
     "a device in a header": (
         [LS3, R5],
-        "    with power(DC_24V, ret=DC_0V):\n        with wire(LS3, R1.nope): load(R5)  # here\n",
+        "    with power(DC_24V, ret=DC_0V):\n        with wire(LS3.no, R1.nope): load(R5)  # here\n",
         {"device-unused", "unconnected-pin"},
     ),
     "a device in a row": (
         [LS3, R5],
-        "    with power(DC_24V, ret=DC_0V):\n        with wire(LS3): load(R5, R1.nope)  # here\n",
+        "    with power(DC_24V, ret=DC_0V):\n        with wire(LS3.no): load(R5, R1.nope)  # here\n",
         {"device-unused", "unconnected-pin"},
     ),
     "a point that starts a power block": (

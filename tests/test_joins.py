@@ -196,7 +196,7 @@ RELAYS = (
     'R2 = ControlRelay("R2").pin(Return, N1).spare("contact")'
 )
 TWO_FEEDS = (
-    "with power(P):\n    with wire(LS1): feed(D1.a)\n    with wire(LS2): feed(D1.b)\n"
+    "with power(P):\n    with wire(LS1.no): feed(D1.a)\n    with wire(LS2.no): feed(D1.b)\n"
     "with power(D1.a): load(R1)\nwith power(D1.b): load(R2)"
 )
 AS_RET = "with power(N1):\n    with wire(TS1.nc) as RET: ...\n"
@@ -223,14 +223,14 @@ MIDDLE_SPARE = typed(f'{LS}\n{RELAYS}\nD1 = Bridge("D1").spare("3")', TWO_FEEDS)
 # A row through D1.a brings LS1's circuit to the load side 2, and the Joins connect 2 to 5.
 LOAD_SIDE = typed(
     f'{LS}\n{RELAYS}\nD1 = Tapped("D1")',
-    "with power(P):\n    with wire(LS1, D1.a): load(R1)\n    with wire(LS2): feed(D1.b)\n"
+    "with power(P):\n    with wire(LS1.no, D1.a): load(R1)\n    with wire(LS2.no): feed(D1.b)\n"
     "with power(D1.b): load(R2)",
 )
 # A row from LS1 lands on the line side 1, and the Joins connect 1 to the device's own source.
 SOURCE_END = typed(
     'LS1 = LimitSwitch("LS1")\nR1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'
     'D1 = Fed("D1")',
-    "with power(P):\n    with wire(LS1): feed(D1.a)\nwith power(D1.a): load(R1)",
+    "with power(P):\n    with wire(LS1.no): feed(D1.a)\nwith power(D1.a): load(R1)",
 )
 
 # Each drawing, the device whose Joins make a chain, and the findings that the build reports.
@@ -787,7 +787,7 @@ def test_a_wrong_name_in_what_define_returns_is_one_finding_for_a_class_and_its_
 
 def test_an_apart_group_names_its_points_in_one_order(tmp_path: Path) -> None:
     # The rows number the points, so a file with its rows in another order swaps the numbers.
-    rows = ["    with wire(LS1): feed(D1.a)", "    with wire(LS2): feed(D1.b)"]
+    rows = ["    with wire(LS1.no): feed(D1.a)", "    with wire(LS2.no): feed(D1.b)"]
     said = []
     for order in (rows, rows[::-1]):
         sheet = "\n".join(["with power(P):", *order])

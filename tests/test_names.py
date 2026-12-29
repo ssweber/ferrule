@@ -132,7 +132,7 @@ def test_the_drawings_compared_include_each_file() -> None:
 
 
 def test_a_list_of_the_places_is_the_count(tmp_path: Path) -> None:
-    row = "with power(P):\n    with wire(LS1, TB[9]): load(R1)"
+    row = "with power(P):\n    with wire(LS1.no, TB[9]): load(R1)"
     hints = []
     for items in ("P=Bank(2), T=Terminals(4)", "P=Bank(2), T=Terminals([3, 4, 5, 6])"):
         caught = refused(build_any(tmp_path, one(items, row)))
@@ -147,7 +147,7 @@ def test_rows_name_the_marking(tmp_path: Path) -> None:
     text = one(
         'T=Terminals([12, "GND", "BU/WH", "24V", "location", 31])',
         "with power(P):\n"
-        '    with wire(TB[12], TB.GND, TB.BU_WH, TB["24V"], LS1, TB["location"]): load(R1)\n',
+        '    with wire(TB[12], TB.GND, TB.BU_WH, TB["24V"], LS1.no, TB["location"]): load(R1)\n',
     )
     _, built = build_any(tmp_path, text)
     assert built.findings == []
@@ -209,14 +209,14 @@ def test_a_marking_with_a_colon_is_one_warning(tmp_path: Path, items: str) -> No
 
 TWO_ROWS = panel(
     f"{LISTED}\n{LS1}\n{LS2}\n{R1N}\n{R2N}",
-    "with power(P):\n    with wire(LS1, TB[12]): load(R1)\n"
-    "    with wire(TB[30], LS2, TB[31]): load(R2)",
+    "with power(P):\n    with wire(LS1.no, TB[12]): load(R1)\n"
+    "    with wire(TB[30], LS2.no, TB[31]): load(R2)",
 )
 # The bank P has the markings GND and 24V, and three wires to land.
 ON_A_BANK = panel(
     f'TB = Strip("TB", P=Bank(["GND", "24V"]))\n{LS1}\n{LS2}\n{R1N}\n{R2N}',
-    "with power(P): feed(TB.P)\nwith power(TB.P):\n    with wire(LS1): load(R1)\n"
-    "    with wire(LS2): load(R2)",
+    "with power(P): feed(TB.P)\nwith power(TB.P):\n    with wire(LS1.no): load(R1)\n"
+    "    with wire(LS2.no): load(R2)",
 )
 
 
@@ -250,7 +250,7 @@ def test_a_locked_marking_does_not_follow_its_place(tmp_path: Path) -> None:
 
 
 def test_the_wire_limit_of_a_list(tmp_path: Path) -> None:
-    rows = "with power(P):\n    with wire(LS1, TB.GND):\n        load(R1)\n        load(R2)"
+    rows = "with power(P):\n    with wire(LS1.no, TB.GND):\n        load(R1)\n        load(R2)"
     devices = f"{LISTED}\n{LS1}\n{R1N}\n{R2N}"
     path, built = build_any(tmp_path, panel(devices, rows))
     finding = found(built.findings, "terminal-full", path, 12)
@@ -266,7 +266,7 @@ ORDER = {
         'TB = Strip("TB", T=Terminals(["Z", "B/1", 7, "A"], wires=3), P=Bank(2), T2=Terminals(2))\n'
         f"{LS1}\n{LS2}\n{R1N}",
         "with power(P): feed(TB.P)\nwith power(TB.P):\n"
-        "    with wire(Or(And(LS1, TB.Z), And(LS2, TB.A)), TB[7], TB['B/1']): load(R1)",
+        "    with wire(Or(And(LS1.no, TB.Z), And(LS2.no, TB.A)), TB[7], TB['B/1']): load(R1)",
     ),
     "two circuits": panel(
         f"{LISTED}\n{R1N}",
@@ -287,7 +287,7 @@ def test_the_order_of_the_rows_changes_nothing(tmp_path: Path, name: str) -> Non
 TIE = panel(
     f'TB = Strip("TB", T=Terminals([10, 11, 12, 13, 14, 15, 16, "A", "B"], wires=3))\n'
     f"{LS1}\n{LS2}\n{R1N}",
-    "with power(P):\n    with wire(Or(And(LS1, TB.A), And(LS2, TB.B))): load(R1)",
+    "with power(P):\n    with wire(Or(And(LS1.no, TB.A), And(LS2.no, TB.B))): load(R1)",
 )
 
 
@@ -311,7 +311,7 @@ def test_a_wire_stays_on_its_marking_when_the_list_changes(
 
 def test_a_range_of_markings(tmp_path: Path) -> None:
     devices = f'TB = Strip("TB", T=Terminals(range(101, 121)))\n{LS1}\n{R1N}'
-    rows = "with power(P):\n    with wire(TB[120], LS1, TB[101]): load(R1)"
+    rows = "with power(P):\n    with wire(TB[120], LS1.no, TB[101]): load(R1)"
     _, built = build_any(tmp_path, panel(devices, rows))
     assert built.findings == []
     ends = {(a, b) for a, b, _ in wires(built)}
@@ -324,7 +324,7 @@ def test_a_range_of_markings(tmp_path: Path) -> None:
 def test_counted_terminals_are_numbered_by_place(tmp_path: Path) -> None:
     # The list has places 3 and 4, so the next bank starts at 5.
     items = 'P=Bank(2), T=Terminals([12, "GND"]), N=Bank(2), T2=Terminals(2)'
-    rows = "with power(P): feed(TB.N)\nwith power(TB.N):\n    with wire(TB[7], LS1, TB[12]): load(R1)\n"
+    rows = "with power(P): feed(TB.N)\nwith power(TB.N):\n    with wire(TB[7], LS1.no, TB[12]): load(R1)\n"
     _, built = build_any(tmp_path, one(items, rows))
     assert built.findings == []
     assert picks(built) == {"TB:N P": 5, "TB:N TB:7": 5}

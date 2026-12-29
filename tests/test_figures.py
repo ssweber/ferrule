@@ -455,12 +455,12 @@ with Location("Panel"):
     LS4 = LimitSwitch("LS4", "Guard closed, rear")
 with Sheet("Front"{front}):
     with power(P):
-        with wire(LS1): sense(PLC1.x[1])
-        with wire(LS2): sense(PLC1.x[2])
-        with wire(LS3): sense(PLC1.x[3])
+        with wire(LS1.no): sense(PLC1.x[1])
+        with wire(LS2.no): sense(PLC1.x[2])
+        with wire(LS3.no): sense(PLC1.x[3])
 with Sheet("Rear"{rear}):
     with power(P):
-        with wire(LS4): sense(PLC1.x[1])
+        with wire(LS4.no): sense(PLC1.x[1])
 """
 SHOW = ", show=[PLC1]"
 
@@ -510,7 +510,7 @@ with Location("Main"):
     PLC1 = C0_10DD2E_D("PLC1").pin("C1", N).pin(Earth, PE)
     PLC1.spare("X2", "X3", "X4", "X5", "X6", "X7", "X8", "C2", "V1", "V2", "C0", "24vdc", "0V")
     PLC1.spare("Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH")
-    LS = [LimitSwitch(f"LS{n}") for n in range(COUNT)]
+    LS = [LimitSwitch(f"LS{n}").no for n in range(COUNT)]
 with Sheet("Inputs"%s):
     with power(P):
         with wire(*LS): sense(PLC1.x[1])

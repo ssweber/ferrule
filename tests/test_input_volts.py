@@ -56,7 +56,7 @@ with Sheet("Control"):
 """
 
 CARD = 'DI1 = Card("DI1").pin("COM", {common}).spare("2")'
-ROW = "with power({start}), wire(door): sense(DI1.x[1])"
+ROW = "with power({start}), wire(door.no): sense(DI1.x[1])"
 CPU = (
     'DI1 = C0_10DD2E_D("PLC1").pin({{("C2", "0V"): M24, "24vdc": V24, Earth: PE, "C1": {common}}})'
     '.spare("X2..X8", "Y1..Y6", "V1", "C0", "V2", "ETH")'
@@ -113,7 +113,7 @@ def test_an_input_module_states_its_voltage_too(tmp_path: Path) -> None:
         'DI1 = C0_16ND3("DI1", cpu=PLC1).pin("C4", B)'
         '.spare("C1", "C2", "C3", "1..15")'
     )
-    built = build(tmp_path, device, "with power(A), wire(door): sense(DI1.x[16])")
+    built = build(tmp_path, device, "with power(A), wire(door.no): sense(DI1.x[16])")
     ((level, message),) = mismatches(built)
     assert level == "error"
     assert message.endswith("DI1.x[16] is wired across 24 VAC from T1")
@@ -147,7 +147,7 @@ def test_an_input_is_checked_against_the_voltage_or_the_range_that_it_states(
 
 def test_the_finding_on_a_class_with_no_part_number_points_at_its_volts(tmp_path: Path) -> None:
     device = 'DI1 = One("DI1").pin("6", N)'
-    built = build(tmp_path, device, "with power(L), wire(door): sense(DI1.run)", 'volts="24vdc"')
+    built = build(tmp_path, device, "with power(L), wire(door.no): sense(DI1.run)", 'volts="24vdc"')
     assert mismatches(built) == [
         ("error", "DI1 is built for 24 VDC but is wired across 120 VAC from L and N")
     ]
@@ -161,7 +161,7 @@ def test_the_finding_on_a_class_with_no_part_number_points_at_its_volts(tmp_path
 def test_an_input_of_two_pins_is_checked_between_them(
     tmp_path: Path, start: str, back: str, count: int
 ) -> None:
-    row = f"with power({start}), wire(door) as X: ...\n    with power(X, {back}): sense(DI1.run)"
+    row = f"with power({start}), wire(door.no) as X: ...\n    with power(X, {back}): sense(DI1.run)"
     assert len(mismatches(build(tmp_path, 'DI1 = Pair("DI1")', row))) == count
 
 
@@ -173,7 +173,7 @@ def test_an_input_gets_the_voltage_that_a_relay_contact_brings(
     device = f'CR1 = ControlRelay("CR1", volts="24vdc"); {CARD.format(common=common)}'
     row = (
         f"with power(V24, ret=M24): load(CR1)\n"
-        f"    with power({start}), wire(door, CR1): sense(DI1.x[1])"
+        f"    with power({start}), wire(door.no, CR1): sense(DI1.x[1])"
     )
     assert len(mismatches(build(tmp_path, device, row))) == count
 
@@ -194,8 +194,8 @@ def test_an_input_that_can_get_a_right_and_a_wrong_voltage_is_a_warning(tmp_path
     """Which of the two it gets depends on which contacts are closed."""
     device = 'S1, S2, S3 = (LimitSwitch(f"S{n}") for n in (1, 2, 3)); DI1 = Card("DI1").spare("2")'
     row = (
-        "with power(V24), wire(door) as X: ...\n"
-        "    with power(M24), wire(S1) as C: ...\n"
+        "with power(V24), wire(door.no) as X: ...\n"
+        "    with power(M24), wire(S1.no) as C: ...\n"
         "    with power(X): sense(DI1.x[1])\n"
         '    DI1.pin("COM", C)\n'
         '    S2.pin("13", L).pin("14", X)\n'
@@ -215,7 +215,7 @@ def test_two_commons_of_one_group_count_only_against_the_input(
     """120 VAC between two commons is no voltage across an input."""
     device = 'DI1 = Two("DI1").pin("C1", N)' + ("" if joined else '.pin("C2", L)')
     path = tmp_path / "panel.py"
-    text = PANEL.format(states="", device=device, row="with power(L), wire(door): sense(DI1.x1)")
+    text = PANEL.format(states="", device=device, row="with power(L), wire(door.no): sense(DI1.x1)")
     two = (
         "class Two(Device):\n"
         '    x1 = Input("X1", volts="24vdc")\n'
@@ -230,7 +230,7 @@ def test_two_commons_of_one_group_count_only_against_the_input(
 def test_two_commons_with_the_same_voltage_give_it_once(tmp_path: Path) -> None:
     """C1 is on N, and C2 is on N through a fuse."""
     device = 'FU1 = Fuse("FU1", amps=1)\n    DI1 = Two("DI1").pin("C1", N).pin("C2", FU1["2"])'
-    row = "with power(L), wire(door): sense(DI1.x1)\n    with power(N): feed(FU1)"
+    row = "with power(L), wire(door.no): sense(DI1.x1)\n    with power(N): feed(FU1)"
     text = PANEL.format(states="", device=device, row=row)
     two = (
         "from ferrule.hardware.generic import Fuse\n\n"

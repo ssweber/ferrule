@@ -259,7 +259,7 @@ JOINED: dict[str, tuple[str, str]] = {
     ),
     "a box after switches": (
         SWITCHES + '    K1 = Inputs("K1")',
-        "with wire(LS[{n} - 1]): sense(K1.x[{n}])",
+        "with wire(LS[{n} - 1].no): sense(K1.x[{n}])",
     ),
     "a box before lamps": (
         LAMPS + '    K1 = Outputs("K1").pin("V1", P)',
@@ -267,7 +267,7 @@ JOINED: dict[str, tuple[str, str]] = {
     ),
     "a card after switches": (
         SWITCHES + CPU.replace('"Y5"', '"Y1", "Y2", "Y3", "Y4", "Y5"'),
-        "with wire(LS[{n} - 1]): sense(K1.x[{n}])",
+        "with wire(LS[{n} - 1].no): sense(K1.x[{n}])",
     ),
     "a card before lamps": (
         LAMPS + CPU.replace('"X5"', '"X1", "X2", "X3", "X4", "X5"'),
@@ -354,12 +354,12 @@ BESIDE: dict[str, tuple[str, str]] = {
     "switches and relays": (
         "",
         "with power(P, ret=N):\n"
-        "    for switch, relay in zip(LS[8:], CR):\n        with wire(switch): load(relay)",
+        "    for switch, relay in zip(LS[8:], CR):\n        with wire(switch.no): load(relay)",
     ),
     "rows of a PLC": (
         'with MAIN: K1 = card("K1")',
         "with power(P):\n"
-        "    for n, switch in enumerate(LS[:8], 1):\n        with wire(switch): sense(K1.x[n])",
+        "    for n, switch in enumerate(LS[:8], 1):\n        with wire(switch.no): sense(K1.x[n])",
     ),
     "six terminals": ("", "with power(P):\n    for n in range(1, 7): feed(TB[n])"),
     "terminals and two PLCs": (
@@ -488,8 +488,8 @@ with Location("Field") as FIELD:
 W1 = Cable("W1", cores=4, ends=(MAIN, FIELD))
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(Or(*(And(TB[n], W1[n], PS) for n, PS in enumerate((PS1, PS2, PS3, PS4), 1)))):
-            with wire(LS1):
+        with wire(Or(*(And(TB[n], W1[n], PS.no) for n, PS in enumerate((PS1, PS2, PS3, PS4), 1)))):
+            with wire(LS1.no):
                 with power(L1, L2, L3): load(M1)
                 load(PL1)
 """,
@@ -561,7 +561,7 @@ def test_a_plc_beside_many_breakers_is_drawn_on_few_pages_issue_450(
     breakers: int, most: int, name: str
 ) -> None:
     """The eight rows of the PLC stand beside the breakers, so the sheet takes *most* pages at most."""
-    rows = "\n".join(" " * 20 + f"with wire(LS[{n - 1}]): sense(K1.x[{n}])" for n in range(1, 9))
+    rows = "\n".join(" " * 20 + f"with wire(LS[{n - 1}].no): sense(K1.x[{n}])" for n in range(1, 9))
     declared = """\
     LS = [LimitSwitch(f"LS{n}") for n in range(1, 9)]
     K1 = C0_10DD2E_D("K1").pin(

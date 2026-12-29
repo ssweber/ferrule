@@ -48,21 +48,21 @@ SUPPLY = panel(
     'with power(T1.x1("hot")): feed(HOT)\n'
     'with power(T1.x2("neutral")): feed(TB.N)\n'
     "with power(HOT, ret=TB.N):\n"
-    '    with wire(LS1("1"), TB[11]): load(R1)\n'
-    "    with wire(TB[12], LS2): feed(TB[13])\n"
+    '    with wire(LS1.no("1"), TB[11]): load(R1)\n'
+    "    with wire(TB[12], LS2.no): feed(TB[13])\n"
     "with power(TB[13], ret=TB.N): load(R2)",
 )
 # A row that passes through a terminal, and the same wires as two rows.
-THROUGH = panel(f"{TB}\n{LS1}\n{R1N}", "with power(P):\n    with wire(LS1, TB[2]): load(R1)")
+THROUGH = panel(f"{TB}\n{LS1}\n{R1N}", "with power(P):\n    with wire(LS1.no, TB[2]): load(R1)")
 TWO_ROWS = panel(
     f"{TB}\n{LS1}\n{R1N}",
-    "with power(P):\n    with wire(LS1): feed(TB[2])\nwith power(TB[2]): load(R1)",
+    "with power(P):\n    with wire(LS1.no): feed(TB[2])\nwith power(TB[2]): load(R1)",
 )
 # A row from one terminal to another, written before the row that feeds the first.
 CHAIN = panel(
     f"{TB}\n{LS1}\n{R1N}",
     "with power(TB[1]): feed(TB[2])\nwith power(TB[2]): load(R1)\n"
-    "with power(P):\n    with wire(LS1): feed(TB[1])",
+    "with power(P):\n    with wire(LS1.no): feed(TB[1])",
 )
 COMBED = panel(f"{COMB}\n{R1N}", "with power(P): feed(TB.A)\nwith power(TB.B): load(R1)")
 JOINED_BY_WIRE = panel(
@@ -77,12 +77,12 @@ ONE_CIRCUIT = panel(
 # Two switches land on terminals of their own and meet at the coil.
 AT_THE_COIL = panel(
     f"{TB}\n{LS1}\n{LS2}\n{R1N}",
-    "with power(P):\n    with wire(LS1, TB[1]): load(R1)\n    with wire(LS2, TB[2]): load(R1)",
+    "with power(P):\n    with wire(LS1.no, TB[1]): load(R1)\n    with wire(LS2.no, TB[2]): load(R1)",
 )
 # An Or joins two points that are both on terminals.
 OR_POINTS = panel(
     f"{TB}\n{LS1}\n{LS2}\n{TS1}\nTS2 = TempSwitch('TS2')\n{R1N}",
-    "with power(P):\n    with wire(LS1, TB[1]) as A: ...\n    with wire(LS2, TB[2]) as B: ...\n"
+    "with power(P):\n    with wire(LS1.no, TB[1]) as A: ...\n    with wire(LS2.no, TB[2]) as B: ...\n"
     "with power(A):\n    with wire(TS1.nc, TB[3]) as C: ...\n"
     "with power(C):\n    with wire(Or(And(B, TS2.nc), C)): load(R1)",
 )
@@ -98,30 +98,32 @@ def or_row(*branches: str, items: str = "T=Terminals(6)", after: str = "", more:
     strip = f'TB = Strip("TB", {items}, B=Bank(4))'
     return panel(
         "\n".join([strip, LS1, M1, START, more]).rstrip(),
-        f"with power(P):\n    with wire(TB[1], LS1, Or({', '.join(branches)})) as X: load(M1)\n"
+        f"with power(P):\n    with wire(TB[1], LS1.no, Or({', '.join(branches)})) as X: load(M1)\n"
         f"{after}",
     )
 
 
-START_4, SEAL_3 = 'And(START("4"), TB[4])', "And(TB[3], M1.contact)"
-START_END, SEAL_END = "And(START, TB[4])", "And(M1.contact, TB[2])"
+START_4, SEAL_3 = 'And(START.no("4"), TB[4])', "And(TB[3], M1.contact)"
+START_END, SEAL_END = "And(START.no, TB[4])", "And(M1.contact, TB[2])"
 THREE_WIRES = "T=Terminals(6, wires=3)"
 OR_GOOD = {
     "seal-in": or_row(START_4, SEAL_3),
     "seal-in, other order": or_row(SEAL_3, START_4),
-    "middle": or_row("And(START, TB[4], LS2)", "M1.contact", more=LS2),
-    "bank": or_row("And(START, TB.B)", "M1.contact"),
-    "nested": or_row("Or(And(START, TB[4]), And(LS2, TB[2]))", "M1.contact", more=LS2),
+    "middle": or_row("And(START.no, TB[4], LS2.no)", "M1.contact", more=LS2),
+    "bank": or_row("And(START.no, TB.B)", "M1.contact"),
+    "nested": or_row("Or(And(START.no, TB[4]), And(LS2.no, TB[2]))", "M1.contact", more=LS2),
     "nested in an And": or_row(
-        "M1.contact", "And(LS3, Or(And(LS2, TB[2]), And(START, TB[4])))", more=f"{LS2}\n{LS3}"
+        "M1.contact",
+        "And(LS3.no, Or(And(LS2.no, TB[2]), And(START.no, TB[4])))",
+        more=f"{LS2}\n{LS3}",
     ),
     "two ends": or_row(START_END, SEAL_END, items=THREE_WIRES),
     "room on one": or_row(
-        "And(START, TB[2])",
+        "And(START.no, TB[2])",
         "And(M1.contact, TB[4])",
         items="T=Terminals(3), T2=Terminals(3, wires=3)",
     ),
-    "three ends": or_row(START_END, SEAL_END, "And(LS2, TB[3])", items=THREE_WIRES, more=LS2),
+    "three ends": or_row(START_END, SEAL_END, "And(LS2.no, TB[3])", items=THREE_WIRES, more=LS2),
     "other row": or_row(
         START_4, SEAL_3, items=THREE_WIRES, more=R1N, after="with power(TB[4]): load(R1)"
     ),
@@ -228,7 +230,7 @@ def test_a_branch_may_be_a_point_on_a_terminal(tmp_path: Path) -> None:
         'C1 = Contactor("C1", aux="NO").pin(Return, N1)\n'
         'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")\nPE = Rail.earth("PE")\n'
         'MTR1 = Motor("MTR1").pin(Earth, PE)',
-        "with power(P):\n    with wire(PB, TB[3]) as B: ...\n"
+        "with power(P):\n    with wire(PB.no, TB[3]) as B: ...\n"
         "    with wire(Or(C1.aux, B)): load(C1)\n"
         "with power(L1, L2, L3):\n    with wire(C1): load(MTR1)",
     )
@@ -277,9 +279,9 @@ def test_the_wires_of_terminals_in_an_or(tmp_path: Path, name: str) -> None:
 OR_BRANCHES = [
     (START_4, SEAL_3),
     (START_END, SEAL_END),
-    ("And(START, TB.B)", SEAL_END),
-    ("START", SEAL_END, "And(LS2, TB[4])"),
-    ("START", "M1.contact", "And(LS2, TB[4])"),
+    ("And(START.no, TB.B)", SEAL_END),
+    ("START.no", SEAL_END, "And(LS2.no, TB[4])"),
+    ("START.no", "M1.contact", "And(LS2.no, TB[4])"),
 ]
 
 
@@ -324,7 +326,7 @@ def test_other_rows_count_against_a_terminal_in_an_or(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("branches", [(START_4, SEAL_3), (SEAL_3, START_4)], ids=" ".join)
 def test_another_circuit_on_a_terminal_in_an_or(tmp_path: Path, branches: tuple[str, str]) -> None:
-    after = "with power(P):\n    with wire(LS2): feed(TB[4])"
+    after = "with power(P):\n    with wire(LS2.no): feed(TB[4])"
     _, built = build_text(tmp_path, or_row(*branches, more=LS2, after=after), "panel.py")
     assert "rows-joined" not in {f.code for f in built.errors}
     (meet,) = [f for f in built.findings if f.code == "paths-meet"]
@@ -340,19 +342,23 @@ def test_another_circuit_on_a_terminal_in_an_or(tmp_path: Path, branches: tuple[
 # Two starters. Each writes the branches of its Or, and some have a row or two more.
 STARTERS = {
     "one terminal": (
-        ("And(START1, TB[4])", "M1.contact"),
-        ("And(START2, TB[4])", "M2.contact"),
+        ("And(START1.no, TB[4])", "M1.contact"),
+        ("And(START2.no, TB[4])", "M2.contact"),
         "",
     ),
-    "one bank": (("And(START1, TB.B)", "M1.contact"), ("And(START2, TB.B)", "M2.contact"), ""),
+    "one bank": (
+        ("And(START1.no, TB.B)", "M1.contact"),
+        ("And(START2.no, TB.B)", "M2.contact"),
+        "",
+    ),
     "seal-in branch": (
-        ("START1", "And(M1.contact, TB[4])"),
-        ("START2", "And(M2.contact, TB[4])"),
+        ("START1.no", "And(M1.contact, TB[4])"),
+        ("START2.no", "And(M2.contact, TB[4])"),
         "",
     ),
     "terminals that a row joins": (
-        ("And(START1, TB[4])", "M1.contact"),
-        ("And(START2, TB[5])", "M2.contact"),
+        ("And(START1.no, TB[4])", "M1.contact"),
+        ("And(START2.no, TB[5])", "M2.contact"),
         "with power(TB[4]): feed(TB[5])",
     ),
 }
@@ -370,7 +376,7 @@ def test_two_starters_on_one_terminal(tmp_path: Path, name: str, rail: str, flip
     rows = ""
     for n, start, branches in ((1, "P", first), (2, rail, second)):
         ors = ", ".join(branches[::-1] if flip else branches)
-        rows += f"with power({start}):\n    with wire(STOP{n}, Or({ors})): load(M{n})\n"
+        rows += f"with power({start}):\n    with wire(STOP{n}.no, Or({ors})): load(M{n})\n"
     text = panel("\n".join(devices), rows + more)
     _, built = build_text(tmp_path, text, "panel.py")
     if rail == "N2":
@@ -383,16 +389,16 @@ def test_two_starters_on_one_terminal(tmp_path: Path, name: str, rail: str, flip
     paths = meet.message.partition(": ")[2].split(" / ")
     assert len(paths) == 4
     for n in (1, 2):
-        assert any(p.endswith(f"STOP{n}, START{n}") for p in paths)
-        assert f"STOP{n}, M{n}.contact" in paths
+        assert any(p.endswith(f"STOP{n}.no, START{n}.no") for p in paths)
+        assert f"STOP{n}.no, M{n}.contact" in paths
 
 
 # Two branches of one Or end on one terminal or bank. They come from LS1 by two paths.
 OR_MEET = {
     "two branches on one terminal": or_row(
-        "And(START, TB[4])", "And(M1.contact, TB[4])", items=THREE_WIRES
+        "And(START.no, TB[4])", "And(M1.contact, TB[4])", items=THREE_WIRES
     ),
-    "two branches on one bank": or_row("And(START, TB.B)", "And(M1.contact, TB.B)"),
+    "two branches on one bank": or_row("And(START.no, TB.B)", "And(M1.contact, TB.B)"),
 }
 # A row of its own goes from the end of the Or back to TB[4], where a branch ends.
 OR_END = or_row(START_4, SEAL_3, after="with power(X): feed(TB[4])")
@@ -409,13 +415,13 @@ def test_a_row_from_the_end_of_an_or_back_to_a_branch(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, OR_END, "panel.py")
     (meet,) = built.findings
     assert meet.code == "paths-meet"
-    assert meet.problem == "2 paths from LS1:14 lead to TB:4: START / TB:3, M1.contact"
+    assert meet.problem == "2 paths from LS1:14 lead to TB:4: START.no / TB:3, M1.contact"
 
 
 # The terminal would join both sides of a contact in the row.
 OR_JOINED = {
     "two Ors in series": or_row(
-        "And(START, TB.B)", "M1.contact), Or(And(LS2, TB.B)", "LS3", more=f"{LS2}\n{LS3}"
+        "And(START.no, TB.B)", "M1.contact), Or(And(LS2.no, TB.B)", "LS3.no", more=f"{LS2}\n{LS3}"
     ),
 }
 
@@ -428,18 +434,18 @@ def test_one_row_that_brings_two_points_to_a_terminal(tmp_path: Path, text: str)
 
 # Two circuits meet at one terminal or bank, through the Ors of two rows.
 SHARED = {
-    "terminals only": "with power(P):\n    with wire(LS1, Or(TB[4], TB[5])): load(R1)\n"
-    "with power(N2):\n    with wire(LS2, Or(TB[6], TB[5])): load(R2)",
-    "terminals and a bank only": "with power(P):\n    with wire(LS1, Or(TB[4], TB.B)): load(R1)\n"
-    "with power(N2):\n    with wire(LS2, Or(TB[6], TB.B)): load(R2)",
-    "branches that start at a point": "with power(P):\n    with wire(LS1) as X: ...\n"
-    "with power(N2):\n    with wire(LS2) as Y: ...\n"
+    "terminals only": "with power(P):\n    with wire(LS1.no, Or(TB[4], TB[5])): load(R1)\n"
+    "with power(N2):\n    with wire(LS2.no, Or(TB[6], TB[5])): load(R2)",
+    "terminals and a bank only": "with power(P):\n    with wire(LS1.no, Or(TB[4], TB.B)): load(R1)\n"
+    "with power(N2):\n    with wire(LS2.no, Or(TB[6], TB.B)): load(R2)",
+    "branches that start at a point": "with power(P):\n    with wire(LS1.no) as X: ...\n"
+    "with power(N2):\n    with wire(LS2.no) as Y: ...\n"
     "with power(P):\n    with wire(Or(And(X, TB[4]), And(X, TB[5]))): load(R1)\n"
     "with power(N2):\n    with wire(Or(And(Y, TB[6]), And(Y, TB[5]))): load(R2)",
-    "contacts in one": "with power(P):\n    with wire(LS1, Or(TB[4], TB[5])): load(R1)\n"
-    "with power(N2):\n    with wire(LS2, Or(And(LS3, TB[5]), LS4)): load(R2)",
-    "points on terminals": "with power(P):\n    with wire(LS1) as X: ...\n"
-    "with power(N2):\n    with wire(LS2) as Y: ...\n"
+    "contacts in one": "with power(P):\n    with wire(LS1.no, Or(TB[4], TB[5])): load(R1)\n"
+    "with power(N2):\n    with wire(LS2.no, Or(And(LS3.no, TB[5]), LS4.no)): load(R2)",
+    "points on terminals": "with power(P):\n    with wire(LS1.no) as X: ...\n"
+    "with power(N2):\n    with wire(LS2.no) as Y: ...\n"
     "with power(X):\n    with wire(TB[5]) as B: ...\nwith power(Y): feed(TB[5])\n"
     "with power(P):\n    with wire(Or(X, B)): load(R1)\n"
     "with power(N2):\n    with wire(Or(Y, B)): load(R2)",
@@ -473,9 +479,9 @@ def test_the_wires_of_an_or_are_no_proof_of_one_circuit(tmp_path: Path, text: st
 # The Or joins Y to B, and the one row on TB[4] passes. So the rows on TB[2] are one circuit.
 # LS3 starts at another rail, so they are not two paths from one wire.
 PASSED_ROWS = (
-    "with power(P):\n    with wire(LS1) as X: ...\n"
+    "with power(P):\n    with wire(LS1.no) as X: ...\n"
     "with power(X):\n    with wire(TB[4]) as B: ...\n"
-    "with power(N2):\n    with wire(FU1, Or(LS3, B)) as Y: ...\n"
+    "with power(N2):\n    with wire(FU1, Or(LS3.no, B)) as Y: ...\n"
     "with power(X): feed(TB[2])\nwith power(Y): feed(TB[2])\nwith power(TB[2]): load(R1)"
 )
 PASSED_DEVICES = f"TB = Strip('TB', T=Terminals(4, wires=3))\n{LS1}\n{FU1}\n{LS3}\n{R1N}"
@@ -540,7 +546,7 @@ TWO_CIRCUITS = {
 PAST_A_PART = {
     "passing through": panel(
         f"{TB}\n{LS1}\n{R1N}\n{R2N}",
-        "with power(P):\n    with wire(LS1, TB[1]): load(R1)\n    with wire(TB[1]): load(R2)",
+        "with power(P):\n    with wire(LS1.no, TB[1]): load(R1)\n    with wire(TB[1]): load(R2)",
     ),
     "past a fuse": panel(
         f"{TB}\n{FU1}\n{R1N}",
@@ -563,7 +569,7 @@ def test_two_circuits_on_one_place(tmp_path: Path, name: str) -> None:
     assert all(len(p.rails) < 2 for p in built.points)
 
 
-@pytest.mark.parametrize(("name", "tag"), [("passing through", "LS1"), ("past a fuse", "FU1")])
+@pytest.mark.parametrize(("name", "tag"), [("passing through", "LS1.no"), ("past a fuse", "FU1")])
 def test_a_wire_past_a_part_is_a_bypass_at_a_terminal(tmp_path: Path, name: str, tag: str) -> None:
     _, built = build_text(tmp_path, PAST_A_PART[name], "panel.py")
     (bypassed,) = [f for f in built.errors if f.code == "bypassed"]
@@ -581,7 +587,7 @@ FORM_C = (
     "from ferrule.parts import Contact, Load\n"
 ) + panel(
     f'{TB}\n{LS1}\n{LS2}\nCR1 = FormC("CR1").pin(Return, N1)\n{R1N}\n{R2N}',
-    "with power(P):\n    load(CR1.coil)\n    with wire(LS1): feed(TB[1])\n"
+    "with power(P):\n    load(CR1.coil)\n    with wire(LS1.no): feed(TB[1])\n"
     "    with wire({other}): feed(CR1.contact.nc)\n"
     "with power(TB[1]): feed(CR1.contact.no)\n"
     "with power(CR1.contact.no): load(R1)\nwith power(CR1.contact.nc): load(R2)",
@@ -592,7 +598,7 @@ FORM_C = (
     '    contact = Contact(no=("11", "14"), nc=("11", "12"))\nMAIN = ',
     1,
 )
-OTHER_CIRCUIT = FORM_C.format(other="LS2")
+OTHER_CIRCUIT = FORM_C.format(other="LS2.no")
 SAME_CIRCUIT = FORM_C.replace("wire({other})", "power(TB[1])")
 
 
@@ -689,7 +695,7 @@ MISTAKES = {
     ),
     "bare strip of banks": (
         f'TB = Strip("TB", P=Bank(2))\n{LS1}\n{R1N}',
-        "with power(P):\n    with wire(LS1, TB): load(R1)",
+        "with power(P):\n    with wire(LS1.no, TB): load(R1)",
         "bare-strip",
         11,
         "TB",
@@ -697,7 +703,7 @@ MISTAKES = {
     ),
     "bare strip in a feed": (
         f"{TB}\n{LS1}",
-        "with power(P):\n    with wire(LS1): feed(TB)",
+        "with power(P):\n    with wire(LS1.no): feed(TB)",
         "bare-strip",
         10,
         "TB",
@@ -717,7 +723,7 @@ MISTAKES = {
         "label-point",
         10,
         'TB[1]("5")',
-        "LS1",
+        "PB1",
     ),
     "~ on a terminal": (
         f"{TB}\n{R1N}",
@@ -730,7 +736,7 @@ MISTAKES = {
     "load": (TB, "with power(P): load(TB[1])", "wrong-verb", 8, "TB[1]", "feed(TB[1])"),
     "bypass in an Or": (
         f"{TB}\n{LS1}\n{LS2}\n{R1N}",
-        "with power(P):\n    with wire(Or(And(LS1, LS2), And(TB[1], TB[2]))): load(R1)",
+        "with power(P):\n    with wire(Or(And(LS1.no, LS2.no), And(TB[1], TB[2]))): load(R1)",
         "bypassed",
         12,
         "TB[2]",
@@ -738,7 +744,7 @@ MISTAKES = {
     ),
     "bypass by the terminal before the Or": (
         f"{TB}\n{LS1}\n{LS2}\n{R1N}",
-        "with power(P):\n    with wire(TB[1], Or(And(LS1, LS2), TB[1])): load(R1)",
+        "with power(P):\n    with wire(TB[1], Or(And(LS1.no, LS2.no), TB[1])): load(R1)",
         "bypassed",
         12,
         "TB[1]",
@@ -746,11 +752,11 @@ MISTAKES = {
     ),
     "number on a terminal in an Or": (
         f"{TB}\n{LS1}\n{LS2}\n{R1N}",
-        "with power(P):\n    with wire(Or(LS1, And(LS2, TB[1]('5')))): load(R1)",
+        "with power(P):\n    with wire(Or(LS1.no, And(LS2.no, TB[1]('5')))): load(R1)",
         "label-point",
         12,
         "TB[1]('5')",
-        "LS1",
+        "PB1",
     ),
     "tag of a device": (
         f'TB = Strip("R1", T=Terminals(1))\n{R1N}',

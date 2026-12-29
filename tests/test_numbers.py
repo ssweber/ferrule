@@ -318,11 +318,11 @@ with Sheet("Inputs"):
 """
 )
 INPUT_ROWS = [
-    'with wire(LS1("21"), LS2("22")): sense(DI1.x[1])',
+    'with wire(LS1.no("21"), LS2.no("22")): sense(DI1.x[1])',
     'with wire(PS2.no("23")): sense(DI1.x[2])',
     'with wire(FS1.no("24")): sense(DI1.x[3])',
     'with wire(TS1.nc("25")): sense(DI1.x[4])',
-    'with wire(LS3("26")): sense(DI1.x[5])',
+    'with wire(LS3.no("26")): sense(DI1.x[5])',
     'with wire(PB1("27")): sense(DI1.x[6])',
 ]
 RELAYS = (
@@ -341,7 +341,7 @@ with Sheet("Control"):
 )
 RELAY_ROWS = [
     'with wire(PB1.nc("21"), Or(PB2("22"), CR1.contact[1])): load(CR1)',
-    'with wire(CR2.contact[1]("23"), LS1("24")): load(CR2)',
+    'with wire(CR2.contact[1]("23"), LS1.no("24")): load(CR2)',
     'with wire(CR1.contact[2].nc("25"), CR3.contact[2].nc("26"), FS1.no("27")): load(CR3)',
     'with wire(CR3.contact[1]("28")): load(PL1)',
     'with wire(CR2.contact[2].nc("29")): load(PL2)',
@@ -395,7 +395,7 @@ def test_the_order_of_the_rows_moves_no_number_along_its_line(
 
 
 ONE_LONG_ROW = [
-    'with wire(PB1.nc("21"), LS1("24"), FS1.no("27"), PB2("22"), CR1.contact[1]("23"), '
+    'with wire(PB1.nc("21"), LS1.no("24"), FS1.no("27"), PB2("22"), CR1.contact[1]("23"), '
     'CR2.contact[1]("28"), CR3.contact[1]("30")): load(CR1)',
     'with wire(CR1.contact[2].nc("25")): load(CR2)',
     'with wire(CR2.contact[2].nc("29")): load(CR3)',

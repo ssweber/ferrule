@@ -59,7 +59,7 @@ def where(skip: Collection[CodeType] = ()) -> Where:
     """Return the place of the drawing-file expression that is running.
 
     The place has the column and length of the expression, such as the call
-    `wire(LS1)` or `~HORN`, when the source can be read. The frames of the
+    `wire(PB1)` or `~HORN`, when the source can be read. The frames of the
     code in *skip* are passed over, as ferrule's own frames are.
     """
     frame = user_frame(skip)

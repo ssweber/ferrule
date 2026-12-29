@@ -113,12 +113,12 @@ GOOD = {
     ),
     "named point": drawing(
         f"{LS1}\n{R1N}",
-        "with power(P):\n    with wire(LS1, CBL1[5]) as A: ...\nwith power(A): load(R1)",
+        "with power(P):\n    with wire(LS1.no, CBL1[5]) as A: ...\nwith power(A): load(R1)",
     ),
     "or": drawing(
         f"{LS1}\n{LS2}\n{R1N}",
         "with power(P):\n"
-        "    with wire(Or(And(LS1, CBL1[1]), And(LS2, CBL1[2])), CBL1[3]): load(R1)",
+        "    with wire(Or(And(LS1.no, CBL1[1]), And(LS2.no, CBL1[2])), CBL1[3]): load(R1)",
     ),
     "or of three lines": drawing(
         f'C1, C2 = Contactor("C1"), Contactor("C2")\n{MTR1}.pin(Earth, PE)\n'
@@ -935,7 +935,13 @@ GROUPS = {
         "load((LS1, R1))",
         "write one load() for each",
     ),
-    "a device": (WIRE, "(TB[1], LS1, TB[2])", "bad-item", "LS1", "with power(A), wire(LS1): ..."),
+    "a device": (
+        WIRE,
+        "(TB[1], LS1, TB[2])",
+        "bad-item",
+        "LS1",
+        "with power(A), wire(LS1): ...",
+    ),
     "a device in feed": (FEED, "(TB[1], R1, TB[2])", "bad-item", "R1", "with power(A): feed(R1)"),
     "a rail and a core in power": (
         "with power({}): load(MTR1)\nwith power(L2): feed(CBL2[1])",
@@ -1148,7 +1154,7 @@ def test_a_message_prints_the_marking_and_a_hint_the_dot_name(tmp_path: Path) ->
     cable = 'C = Cable("C", cores=["BU/WH"], ends=(PANEL, FIELD))\n'
     two = drawing(
         f"{LS1}\n{LS2}\n{R1N}",
-        "with power(P):\n    with wire(LS1): feed(C.BU_WH)\n    with wire(LS2): feed(C.BU_WH)\n"
+        "with power(P):\n    with wire(LS1.no): feed(C.BU_WH)\n    with wire(LS2.no): feed(C.BU_WH)\n"
         "with power(C.BU_WH): load(R1)",
         cable,
     )
@@ -1161,7 +1167,7 @@ def test_a_message_prints_the_marking_and_a_hint_the_dot_name(tmp_path: Path) ->
 
 def test_the_lock_prints_the_marking(tmp_path: Path) -> None:
     cable = 'C = Cable("C", cores=["BU/WH"], ends=(PANEL, FIELD))\n'
-    row = "with power(P): feed(TB.P)\nwith power(TB.P):\n    with wire(C.BU_WH, LS1): load(R1)"
+    row = "with power(P): feed(TB.P)\nwith power(TB.P):\n    with wire(C.BU_WH, LS1.no): load(R1)"
     devices = f'TB = Strip("TB", P=Bank(2))\n{LS1}\n{R1N}'
     _, built = build_any(tmp_path, drawing(devices, row, cable))
     assert list(new_terminals(built)) == ["TB:P P", "TB:P C:BU/WH"]
@@ -1195,8 +1201,8 @@ WARNED = {
     "two paths to one core": (
         drawing(
             f"{LS1}\n{LS2}\n{R1N}",
-            "with power(P):\n    with wire(LS1): feed(CBL1[1])\n"
-            "    with wire(LS2): feed(CBL1[1])\nwith power(CBL1[1]): load(R1)",
+            "with power(P):\n    with wire(LS1.no): feed(CBL1[1])\n"
+            "    with wire(LS2.no): feed(CBL1[1])\nwith power(CBL1[1]): load(R1)",
         ),
         "paths-meet",
         "land the rows on terminals or cores that nothing joins",
@@ -1204,7 +1210,7 @@ WARNED = {
     "one rail on both sides of a coil": (
         drawing(
             f"{LS1}\n{R1}",
-            "with power(P, ret=P):\n    with wire(LS1, CBL1[1]): load(R1)",
+            "with power(P, ret=P):\n    with wire(LS1.no, CBL1[1]): load(R1)",
         ),
         "same-supply",
         "a terminal or core may lead off the drawing",
@@ -1450,14 +1456,17 @@ def test_following_a_hint_builds(tmp_path: Path, name: str, fixed: str) -> None:
 
 def test_a_bypassing_branch_that_holds_a_contact(tmp_path: Path) -> None:
     """The branch has its contact, so the hint does not ask for one."""
-    row = "with power(P):\n    with wire(TB[1], Or(And(LS1, TB[1]), LS2)): load(R1)"
+    row = "with power(P):\n    with wire(TB[1], Or(And(LS1.no, TB[1]), LS2.no)): load(R1)"
     devices = f"{TB.replace('(10)', '(10, wires=3)')}{LS1}\n{LS2}\n{R1N}"
     _, built = build_any(tmp_path, drawing(devices, row))
     (finding,) = [f for f in built.findings if f.code == "bypassed"]
     assert finding.hint == (
         "end the branch on another place than the one that it starts from, or remove the branch"
     )
-    for fixed in (row.replace("LS1, TB[1]", "LS1, TB[2]"), row.replace("And(LS1, TB[1])", "LS1")):
+    for fixed in (
+        row.replace("LS1.no, TB[1]", "LS1.no, TB[2]"),
+        row.replace("And(LS1.no, TB[1])", "LS1.no"),
+    ):
         _, built = build_any(tmp_path, drawing(devices, fixed))
         assert [f for f in built.findings if f.level == "error"] == []
 
@@ -1499,7 +1508,7 @@ def test_one_line_needs_no_parentheses(tmp_path: Path, item: str) -> None:
     [
         (
             "C2 = Contactor('C2').pin('A1', P).pin('A2', N1)",
-            "Or(And(C2, TB[8]), LS1)",
+            "Or(And(C2, TB[8]), LS1.no)",
             "L1, L2, L3",
         ),
         ("CB4 = Breaker('CB4', poles=2)", "Or(CB4, TB[2])", "L1, L2"),

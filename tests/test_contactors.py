@@ -24,8 +24,8 @@ REVERSE = "with power(L3, L2, L1):\n    with wire(C2): feed(OL1.poles)\n"
 POWER = FORWARD + REVERSE
 RUN = "with power(OL1.poles): load(MTR1)\n"
 DIRECT = (POWER + RUN).replace(RUN, "").replace("feed(OL1.poles)", "load(MTR1)")
-COILS = "with power(P, ret=N1):\n    with wire(LS1): load(C1)\n    with wire(LS2): load(C2)\n"
-CROSSED = COILS.replace("LS1", "LS1, C2.aux.nc").replace("LS2", "LS2, C1.aux.nc")
+COILS = "with power(P, ret=N1):\n    with wire(LS1.no): load(C1)\n    with wire(LS2.no): load(C2)\n"
+CROSSED = COILS.replace("LS1.no", "LS1.no, C2.aux.nc").replace("LS2.no", "LS2.no, C1.aux.nc")
 NOT_BOTH = "Make sure that they cannot be on at the same time."
 
 
@@ -99,7 +99,8 @@ def test_the_overload_may_be_mounted_on_one_contactor(tmp_path: Path) -> None:
 C3 = 'C3 = Contactor("C3")\n'
 THIRD = "with power(L1, L2, L3):\n    with wire(C3): feed(OL1.poles)\n"
 THREE = drawing(
-    POWER + THIRD + RUN + COILS + "with power(P, ret=N1):\n    with wire(LS3): load(C3)\n", more=C3
+    POWER + THIRD + RUN + COILS + "with power(P, ret=N1):\n    with wire(LS3.no): load(C3)\n",
+    more=C3,
 )
 
 
@@ -458,7 +459,7 @@ CASES = {
     # LS3 feeds the lamp behind C1, so it also feeds the load side of C1.
     "a contact behind a contactor": (
         (POWER + RUN).replace("wire(C1)", "wire(C1) as (A, B, C)")
-        + "with power(A, ret=L2): load(PL1)\nwith power(L1, ret=L2), wire(LS3): load(PL1)\n",
+        + "with power(A, ret=L2): load(PL1)\nwith power(L1, ret=L2), wire(LS3.no): load(PL1)\n",
         "CB1.spare()",
     ),
     "a contactor that another one feeds": (
@@ -518,20 +519,20 @@ def test_load_with_contacts_is_clean(tmp_path: Path) -> None:
 
 
 def test_one_missing_contact_is_the_only_one_named(tmp_path: Path) -> None:
-    rows = POWER + RUN + COILS.replace("LS1", "LS1, C2.aux.nc")
+    rows = POWER + RUN + COILS.replace("LS1.no", "LS1.no, C2.aux.nc")
     built = build(tmp_path, drawing(rows, options=AUX))
     finding = next(f for f in built.findings if f.code == "contactors-both-on")
     assert finding.hint == "put an NC contact of C1 in series with the coil of C2"
 
 
 def test_a_contact_beside_the_coil_circuit_does_not_count(tmp_path: Path) -> None:
-    rows = POWER + RUN + CROSSED.replace("LS1, C2.aux.nc", "Or(LS1, C2.aux.nc)")
+    rows = POWER + RUN + CROSSED.replace("LS1.no, C2.aux.nc", "Or(LS1.no, C2.aux.nc)")
     assert warned(build(tmp_path, drawing(rows, options=AUX))) == [PAIR]
 
 
 def test_a_coil_with_no_power_still_warns(tmp_path: Path) -> None:
     # C2's coil is spare, so only C1's circuit exists.
-    rows = POWER + RUN + "with power(P, ret=N1):\n    with wire(LS1, C2.aux.nc): load(C1)\n"
+    rows = POWER + RUN + "with power(P, ret=N1):\n    with wire(LS1.no, C2.aux.nc): load(C1)\n"
     text = drawing(rows, options=AUX) + 'C1.spare("aux")\nC2.spare("coil")\n'
     built = build(tmp_path, text)
     assert built.errors == []

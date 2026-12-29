@@ -282,9 +282,9 @@ LS1, LS2, LS3, LS4 = [LimitSwitch(f"LS{{n}}") for n in range(1, 5)]
     with power(Y):
         with wire(F2) as YF: ...
     with power(B):
-        with wire(Or(LS3, And(YF, LS4))) as BACK: ...
+        with wire(Or(LS3.no, And(YF, LS4.no))) as BACK: ...
     with power(A, ret=BACK):
-        with wire(Or(LS1, And(XF, LS2))): load(K2)
+        with wire(Or(LS1.no, And(XF, LS2.no))): load(K2)
 """
     )
     assert note(build(tmp_path, text)).problem == (

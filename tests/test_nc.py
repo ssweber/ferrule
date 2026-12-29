@@ -217,7 +217,7 @@ def test_a_variable_with_a_tilde_gives_one_finding_for_all_its_rows(tmp_path: Pa
             "with wire(~Or(start, C1.aux[1])): load(C1)",
             "nc-point",
             "~ on a group of contacts",
-            "write .nc on each contact that is normally closed, such as Or(LS1.nc, LS2.nc)",
+            "write .nc on each contact that is normally closed, such as Or(PB1.nc, PB2.nc)",
         ),
     ],
 )
@@ -345,7 +345,7 @@ def test_a_reference_prints_the_spelling() -> None:
         ('~C1.aux["21..22"]("5")', 'C1.aux["21..22"].nc("5")'),
         ('C1.nc("5").aux[2]', 'C1.aux[2].nc("5")'),
         ('relay("R1").contact("5").nc', 'relay("R1").contact.nc("5")'),
-        ("Or(LS1, LS2)", None),
+        ("Or(LS1.no, LS2.no)", None),
         ("a and b", None),
         ("estop(", None),
     ],

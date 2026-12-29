@@ -17,8 +17,8 @@ function: 3-4 for a NO contact and 1-2 for an NC contact. So "NO NC" is
 `AuxBlock` start at 5, so its "NO NC" is 53-54 and 61-62. A `ContactBlock`
 marks only the function digit. Once the block is mounted, the build prints
 its position on the operator in front of that digit. `FootSwitch` lists its
-contacts in `contacts=` too. `LimitSwitch` and
-`TempSwitch` have one contact, on 13-14 and on 11-12. A coil is A1-A2.
+contacts in `contacts=` too. `LimitSwitch` has an NO side on 13-14 and an NC
+side on 21-22. `TempSwitch` has one contact, on 11-12. A coil is A1-A2.
 
 A part class whose maker prints other numbers on the contacts writes a dict
 on its class line, from the two numbers of a contact to when it is closed:
@@ -1348,25 +1348,29 @@ class FlowSwitch(Device):
 
 @dataclass(kw_only=True)
 class LimitSwitch(Device):
-    """A limit switch with one NO contact on 13-14, the standard marking of EN 50005."""
+    """A limit switch with an NO side on 13-14 and an NC side on 21-22, as EN 50005 marks them (LS1).
 
-    contact = Contact(no=("13", "14"), symbol="limit_switch")
+    A row says which side it uses, `LS1.no` or `LS1.nc`. The other side can
+    stay unwired, with no `.spare()`.
+
+    A switch with one side is a class of your own, and `labels` changes the
+    marking:
+    `class OneSide(LimitSwitch): contact = Contact(no=("13", "14"), symbol="limit_switch")`.
+    """
+
+    contact = Contact(no=("13", "14"), nc=("21", "22"), symbol="limit_switch")
 
 
 @dataclass(kw_only=True)
 class HeldLimitSwitch(LimitSwitch):
     """A limit switch that the machine holds in the position that the page draws (LS1).
 
-    It is wired as a `LimitSwitch`. The US symbol of its NO contact is drawn
-    closed, and that of an NC contact is drawn open. The IEC symbol is the
+    It is wired as a `LimitSwitch`. The US symbol of its NO side is drawn
+    closed, and that of its NC side is drawn open. The IEC symbol is the
     one of a `LimitSwitch`.
-
-    A switch with an NC contact is a class of your own:
-    `class HeldOpen(HeldLimitSwitch): contact = Contact(nc=("11", "12"),
-    symbol="limit_switch_held")`.
     """
 
-    contact = Contact(no=("13", "14"), symbol="limit_switch_held")
+    contact = Contact(no=("13", "14"), nc=("21", "22"), symbol="limit_switch_held")
 
 
 @dataclass(kw_only=True)

@@ -166,8 +166,8 @@ def drawing(rows: str) -> str:
 # The rows that make the points that the items below name. X2 and X3 are one point each, and
 # T4 and T5 are three points each.
 NAMES = {
-    "X2": "    with power(P, ret=N1):\n        with wire(LS2) as X2: load(R2)\n",
-    "X3": "    with power(P, ret=N1):\n        with wire(LS8) as X3: load(R3)\n",
+    "X2": "    with power(P, ret=N1):\n        with wire(LS2.no) as X2: load(R2)\n",
+    "X3": "    with power(P, ret=N1):\n        with wire(LS8.no) as X3: load(R3)\n",
     "T4": "    with power(L1, L2, L3):\n        with wire(CB5) as T4: ...\n",
     "T5": "    with power(L1, L2, L3):\n        with wire(CB9) as T5: ...\n",
 }
@@ -191,7 +191,7 @@ SOURCES: dict[str, dict[int, tuple[str, str]]] = {
         3: ("    with power(L1, L2, L3): feed(CB1)\n", 'CB1["2", "4", "6"]'),
     },
     "a name of several points": {
-        1: ("    with power(P):\n        with wire(LS3) as X1: ...\n", "X1"),
+        1: ("    with power(P):\n        with wire(LS3.no) as X1: ...\n", "X1"),
         3: ("    with power(L1, L2, L3):\n        with wire(CB1) as T3: ...\n", "T3"),
     },
     "a supply output and screws": {
@@ -211,29 +211,29 @@ SOURCES: dict[str, dict[int, tuple[str, str]]] = {
 
 # Each item by its number of lines. The text of a nested block is what follows its source.
 ITEMS: dict[str, dict[int, str]] = {
-    "a part": {1: "LS4", 3: "CB2"},
+    "a part": {1: "LS4.no", 3: "CB2"},
     "a terminal group": {1: "TB[7]", 3: "TB[7, 8, 9]"},
-    "an or": {1: "Or(LS4, LS5)", 3: "Or(CB2, CB3)"},
-    "an or with a named branch": {1: "Or(LS4, X2)", 3: "Or(CB2, T4)"},
+    "an or": {1: "Or(LS4.no, LS5.no)", 3: "Or(CB2, CB3)"},
+    "an or with a named branch": {1: "Or(LS4.no, X2)", 3: "Or(CB2, T4)"},
     "an or of names": {1: "Or(X2, X3)", 3: "Or(T4, T5)"},
     "a nested and and or": {
-        1: "Or(LS4, And(LS5, Or(LS6, LS7)))",
+        1: "Or(LS4.no, And(LS5.no, Or(LS6.no, LS7.no)))",
         3: "Or(CB2, And(CB3, Or(CB6, CB7)))",
     },
     "a nested and and or with a name": {
-        1: "Or(LS4, And(X2, Or(LS6, LS7)))",
+        1: "Or(LS4.no, And(X2, Or(LS6.no, LS7.no)))",
         3: "Or(CB2, And(T4, Or(CB6, CB7)))",
     },
     # The branches bring different numbers of lines, so the build reports `line-count`.
-    "an or of different widths": {1: "Or(LS4, T4)", 3: "Or(CB2, LS4)"},
+    "an or of different widths": {1: "Or(LS4.no, T4)", 3: "Or(CB2, LS4.no)"},
     "a nested block": {1: "", 3: ""},
     # On three lines, `ret=` gives `ret-lines`.
     "a nested block with its own ret=": {1: ", ret=N2", 3: ", ret=N2"},
-    "an off-page end": {1: "LS4", 3: "CB2"},
-    "an off-page end after an or": {1: "Or(LS4, LS5)", 3: "Or(CB2, CB3)"},
+    "an off-page end": {1: "LS4.no", 3: "CB2"},
+    "an off-page end after an or": {1: "Or(LS4.no, LS5.no)", 3: "Or(CB2, CB3)"},
     # The pins of pre-made cables in each position: the outputs of a prox on a cordset, and
     # an output of a CPU on a ZIPLink. LS4 keeps the two outputs from being wired in parallel.
-    "both outputs of a prox on a cordset": {1: "Or(PX4.contact[1], And(PX4.contact[2], LS4))"},
+    "both outputs of a prox on a cordset": {1: "Or(PX4.contact[1], And(PX4.contact[2], LS4.no))"},
     "an output of a CPU on a ZIPLink": {1: "PLC1.y[1]"},
 }
 
@@ -280,7 +280,7 @@ def usual(name: str) -> bool:
 def _drawing(source: str, item: str, position: str, n: int) -> str:
     before, start = SOURCES[source][n]
     ret = ", ret=N1" if n == 1 else ""
-    part = "LS1" if n == 1 else "CB8"
+    part = "LS1.no" if n == 1 else "CB8"
 
     def load(k: int) -> str:
         return f"load(R{k + 4})" if n == 1 else f"load(MTR{k})"
@@ -319,14 +319,14 @@ def _drawing(source: str, item: str, position: str, n: int) -> str:
 UNDER_OTHER_ROWS = {
     "a block from the row's name under another switch": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
-        "            with wire(LS2):\n"
+        "        with wire(LS1.no) as X:\n"
+        "            with wire(LS2.no):\n"
         "                load(R1)\n"
         "                with power(X): load(R2)\n"
     ),
     "a block from the row's name under a block from another rail": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
+        "        with wire(LS1.no) as X:\n"
         "            load(R1)\n"
         "            with power(Q):\n"
         "                load(R3)\n"
@@ -334,25 +334,25 @@ UNDER_OTHER_ROWS = {
     ),
     "a block from the row's name under a switch in a block from it": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
+        "        with wire(LS1.no) as X:\n"
         "            with power(X):\n"
-        "                with wire(LS2):\n"
+        "                with wire(LS2.no):\n"
         "                    load(R1)\n"
         "                    with power(X): load(R2)\n"
     ),
     "a block from each of two names under another switch": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
-        "            with wire(LS2) as Y:\n"
-        "                with wire(LS3):\n"
+        "        with wire(LS1.no) as X:\n"
+        "            with wire(LS2.no) as Y:\n"
+        "                with wire(LS3.no):\n"
         "                    load(R1)\n"
         "                    with power(Y): load(R2)\n"
         "                    with power(X): load(R3)\n"
     ),
     "a block from a rail, the row's name and a rail under another switch": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
-        "            with wire(LS2):\n"
+        "        with wire(LS1.no) as X:\n"
+        "            with wire(LS2.no):\n"
         "                load(R1)\n"
         "                with power(L1, X, N1): load(MTR1)\n"
     ),
@@ -365,56 +365,56 @@ UNDER_OTHER_ROWS = {
     ),
     "the row's name in an or of a row under another switch": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
-        "            with wire(LS2):\n"
-        "                with wire(Or(LS3, X)): load(R2)\n"
+        "        with wire(LS1.no) as X:\n"
+        "            with wire(LS2.no):\n"
+        "                with wire(Or(LS3.no, X)): load(R2)\n"
     ),
     "the row's name before a part in an or of a row in it": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
-        "            with wire(LS2, Or(LS3, And(X, LS4))): load(R2)\n"
+        "        with wire(LS1.no) as X:\n"
+        "            with wire(LS2.no, Or(LS3.no, And(X, LS4.no))): load(R2)\n"
     ),
     # The terminal is on the row's own point. The wire of the block still starts at LS1.
     "a block from the row's name under a terminal on its point": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
+        "        with wire(LS1.no) as X:\n"
         "            with wire(TB[1]):\n"
         "                load(R1)\n"
         "                with power(X): load(R2)\n"
     ),
     "the row's name in an or after a terminal on its point": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
-        "            with wire(TB[1], Or(LS3, X)): load(R1)\n"
+        "        with wire(LS1.no) as X:\n"
+        "            with wire(TB[1], Or(LS3.no, X)): load(R1)\n"
     ),
     "the row's name twice in an or that ends a row with a name": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
+        "        with wire(LS1.no) as X:\n"
         "            with wire(TB[1], Or(X, X)) as Y: ...\n"
         "    with power(Y, ret=N1): load(R1)\n"
     ),
     "the row's name beside another name of its point": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS3) as Y: load(R1)\n"
+        "        with wire(LS3.no) as Y: load(R1)\n"
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
-        "            with wire(LS2, Or(Y, LS4)):\n"
+        "        with wire(LS1.no) as X:\n"
+        "            with wire(LS2.no, Or(Y, LS4.no)):\n"
         "                with wire(Or(X, Y)) as Z: ...\n"
         "    with power(Z, ret=N1): load(R2)\n"
     ),
     # The build rejects the breaker of three poles, so no wire after the `Or` shows the fault.
     "the row's name in an or before a part that the build rejects": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS3) as X: load(R1)\n"
+        "        with wire(LS3.no) as X: load(R1)\n"
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as Y:\n"
-        "            with wire(TB[1], Or(And(X, LS4), Y), CB1) as Z: ...\n"
+        "        with wire(LS1.no) as Y:\n"
+        "            with wire(TB[1], Or(And(X, LS4.no), Y), CB1) as Z: ...\n"
         "    with power(Z, ret=N1): load(R2)\n"
     ),
     "a ret= that names a row with a body": (
         "    with power(N1):\n"
-        "        with wire(LS1) as X:\n"
-        "            with wire(LS2): load(R2)\n"
+        "        with wire(LS1.no) as X:\n"
+        "            with wire(LS2.no): load(R2)\n"
         "    with power(P, ret=X): load(R1)\n"
         "    R2.pin(Return, N1)\n"
     ),
@@ -434,7 +434,7 @@ PAST_A_TERMINAL = {
         "        with wire(TB[1]):\n"
         "            load(R1)\n"
         "            with power(P):\n"
-        "                with wire(LS1, TB[2]):\n"
+        "                with wire(LS1.no, TB[2]):\n"
         "                    with power(P): load(R2)\n"
     ),
     "a block from three rails after three terminals": (
@@ -460,7 +460,7 @@ PAST_A_TERMINAL = {
     ),
     "a block from a pin after a terminal on its point": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1):\n"
+        "        with wire(LS1.no):\n"
         "            with wire(TB[1]):\n"
         "                load(R1)\n"
         '                with power(LS1["14"]): load(R2)\n'
@@ -480,8 +480,8 @@ PAST_A_TERMINAL = {
 LINE_STARTS: dict[str, tuple[str, list[str]]] = {
     "a block from a pin left of an or, first in the row of a terminal": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1):\n"
-        "            with wire(Or(LS2, LS3)):\n"
+        "        with wire(LS1.no):\n"
+        "            with wire(Or(LS2.no, LS3.no)):\n"
         "                with wire(TB[1]):\n"
         '                    with power(LS1["14"]): load(R1)\n'
         "                    load(R2)\n",
@@ -498,7 +498,7 @@ LINE_STARTS: dict[str, tuple[str, list[str]]] = {
     ),
     "a block from each of two names with a terminal between": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
+        "        with wire(LS1.no) as X:\n"
         "            with wire(TB[1]) as Y:\n"
         "                load(R1)\n"
         "                with power(Y):\n"
@@ -508,7 +508,7 @@ LINE_STARTS: dict[str, tuple[str, list[str]]] = {
     ),
     "a block from a pin in a block from a name after a terminal": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1):\n"
+        "        with wire(LS1.no):\n"
         "            with wire(TB[1]) as Y:\n"
         "                with power(Y):\n"
         "                    load(R1)\n"
@@ -528,14 +528,14 @@ LINE_STARTS: dict[str, tuple[str, list[str]]] = {
         "    with power(P, ret=N1):\n"
         "        with wire(TB[1]) as X:\n"
         "            with wire(TB[2]):\n"
-        "                with wire(Or(And(X, LS1), LS2), Or(LS3, LS4)): load(R1)\n",
+        "                with wire(Or(And(X, LS1.no), LS2.no), Or(LS3.no, LS4.no)): load(R1)\n",
         ["P", "X", "X"],
     ),
     "a row in the row of the same name, whose header starts from the outer row": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
-        "            with wire(LS6, Or(And(X, LS5), LS7)) as X:\n"
-        "                with wire(Or(And(X, LS8), LS9)): load(R6)\n",
+        "        with wire(LS1.no) as X:\n"
+        "            with wire(LS6.no, Or(And(X, LS5.no), LS7.no)) as X:\n"
+        "                with wire(Or(And(X, LS8.no), LS9.no)): load(R6)\n",
         ["P", "X", "X", "X"],
     ),
 }
@@ -559,7 +559,7 @@ ON_THE_LINE = {
     ),
     "a block from a row that ends at a terminal, after a second one": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1, TB[1]) as X:\n"
+        "        with wire(LS1.no, TB[1]) as X:\n"
         "            with wire(TB[2]):\n"
         "                load(R1)\n"
         "                with power(X): load(R2)\n"
@@ -599,20 +599,20 @@ ON_THE_LINE = {
 SHAPES = {
     # An odd return runs through contacts past the load.
     "odd return to a terminal": (
-        "    with power(P):\n        with wire(LS1): load(R1)\n    R1.pin(Return, And(LS2, N1))\n"
+        "    with power(P):\n        with wire(LS1.no): load(R1)\n    R1.pin(Return, And(LS2.no, N1))\n"
     ),
     "odd return to the right rail": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1): load(R2)\n"
+        "        with wire(LS1.no): load(R2)\n"
         "        load(R1)\n"
-        "        with wire(LS4): load(R3)\n"
-        "    R1.pin(Return, And(LS2, LS3, N1))\n"
+        "        with wire(LS4.no): load(R3)\n"
+        "    R1.pin(Return, And(LS2.no, LS3.no, N1))\n"
     ),
     # The Return pin of a 3-wire prox lands on ret= and draws as a stub.
     "prox under ret": (
         "    with power(P, ret=N1):\n"
         "        with wire(PX1): load(R1)\n"
-        "        with wire(LS1, PX2): load(R2)\n"
+        "        with wire(LS1.no, PX2): load(R2)\n"
     ),
     # Its pins print by color or by connector pin, as `Style.labels.leads` says.
     "prox on a cordset": "    with power(P, ret=N1):\n        with wire(PX3): load(R1)\n",
@@ -637,7 +637,7 @@ SHAPES = {
         "        with wire(PX4.contact[2]): load(R2)\n"
     ),
     "prox on an extension in a receptacle": (
-        "    with power(P, ret=N1):\n        with wire(LS1, PX5): load(R1)\n"
+        "    with power(P, ret=N1):\n        with wire(LS1.no, PX5): load(R1)\n"
     ),
     "prox on a cordset with a tag": (
         "    with power(P, ret=N1):\n        with wire(PX6): load(R1)\n"
@@ -654,7 +654,7 @@ SHAPES = {
     ),
     "inputs and outputs of a CPU on a ZIPLink, the outputs from one V1": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1): sense(PLC1.x[1])\n"
+        "        with wire(LS1.no): sense(PLC1.x[1])\n"
         "        with wire(PLC1.y[1]): load(R1)\n"
         "        with wire(PLC1.y[2]): load(R2)\n"
         '    PLC1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "C1 X1 V1 Y1 Y2")
@@ -684,29 +684,29 @@ SHAPES = {
     # and draws no wire.
     "a row from a limit switch to a ZIPLink's terminal beside the free pins": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1): sense(PLC1.x[1])\n"
-        "        with wire(LS2, ZL1.X2): load(R1)\n"
+        "        with wire(LS1.no): sense(PLC1.x[1])\n"
+        "        with wire(LS2.no, ZL1.X2): load(R1)\n"
         '    PLC1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "C1 X1 X2")
     ),
     # Only the free pin draws the wire from the row, whose line ends at the name of its point.
     "a row that only names its point, for a free pin of a ZIPLink": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1): sense(PLC1.x[1])\n"
-        "        with wire(LS2) as A: ...\n"
+        "        with wire(LS1.no): sense(PLC1.x[1])\n"
+        "        with wire(LS2.no) as A: ...\n"
         '    PLC1.pin("C1", N1).pin("X2", A)\n' + spare("PLC1", PLC1_PINS, "C1 X1 X2")
     ),
     # Only the return of a block uses the name.
     "a row that only names its point, for the return of a block": (
         "    with power(N1):\n"
-        "        with wire(LS2) as A: ...\n"
+        "        with wire(LS2.no) as A: ...\n"
         "    with power(P, ret=A):\n"
-        "        with wire(LS1): load(R1)\n"
+        "        with wire(LS1.no): load(R1)\n"
     ),
     # The row just fits on a sheet. With one switch more, a cut puts the module's terminals on one
     # page and the cores on the next (`tests/test_cable_drawing.py`).
     "a row of twelve limit switches into an input on a ZIPLink": (
         "    with power(P, ret=N1):\n"
-        f"        with wire({', '.join(f'LS{n}' for n in range(1, 13))}): sense(PLC1.x[1])\n"
+        f"        with wire({', '.join(f'LS{n}.no' for n in range(1, 13))}): sense(PLC1.x[1])\n"
         '    PLC1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "C1 X1")
     ),
     "prox under no ret": (
@@ -715,20 +715,20 @@ SHAPES = {
     ),
     "nested or in a block with ret, nested ret block with or": (
         "    with power(P, ret=N1):\n"
-        "        with wire(Or(LS1, And(LS2, Or(LS3, LS4)))) as X:\n"
+        "        with wire(Or(LS1.no, And(LS2.no, Or(LS3.no, LS4.no)))) as X:\n"
         "            load(R1)\n"
         "            with power(X, ret=N2):\n"
-        "                with wire(Or(LS5, LS6)): load(R2)\n"
+        "                with wire(Or(LS5.no, LS6.no)): load(R2)\n"
         "                load(R5)\n"
         "            load(R3)\n"
         "        load(R4)\n"
     ),
     "three nested rets": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
+        "        with wire(LS1.no) as X:\n"
         "            load(R1)\n"
         "            with power(X, ret=N2):\n"
-        "                with wire(LS2) as Y:\n"
+        "                with wire(LS2.no) as Y:\n"
         "                    load(R2)\n"
         "                    with power(Y, ret=N3):\n"
         "                        load(R3)\n"
@@ -750,22 +750,22 @@ SHAPES = {
     ),
     "wide part then narrow part then or": (
         "    with power(L1, L2, L3):\n"
-        "        with wire(CB1, LS1):\n"
+        "        with wire(CB1, LS1.no):\n"
         "            with wire(Or(CB2, CB3)): load(MTR1)\n"
         "            load(MTR2)\n"
     ),
     "one-line or after a three-line part": (
         "    with power(L1, L2, L3):\n"
-        "        with wire(CB1, Or(LS1, LS2)):\n"
+        "        with wire(CB1, Or(LS1.no, LS2.no)):\n"
         "            load(MTR1)\n"
         "            load(MTR2)\n"
     ),
     "off-page end inside a nested block": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
+        "        with wire(LS1.no) as X:\n"
         "            with power(X):\n"
-        "                with wire(LS2) as Y: ...\n"
-        "                with wire(LS3): load(R1)\n"
+        "                with wire(LS2.no) as Y: ...\n"
+        "                with wire(LS3.no): load(R1)\n"
         "            load(R2)\n"
         "    with power(Y, ret=N1):\n"
         "        load(R3)\n"
@@ -775,26 +775,26 @@ SHAPES = {
         "    with power(L1, L2):\n"
         "        with wire(CB4): feed((TB[1], TB[2]))\n"
         "    with power(DC, TB[1], TB[2]):\n"
-        "        with wire(LS1, LS2): load(R1)\n"
-        "        with wire(LS3): load(R2)\n"
+        "        with wire(LS1.no, LS2.no): load(R1)\n"
+        "        with wire(LS3.no): load(R2)\n"
     ),
     "block from terminals and a supply output": (
         "    with power(L1, L2, L3): load(PWS1)\n"
         "    with power(L1, L2):\n"
         "        with wire(CB4): feed((TB[1], TB[2]))\n"
         "    with power((TB[1], TB[2]), DC, ret=DC0):\n"
-        "        with wire(LS1): load(R1)\n"
+        "        with wire(LS1.no): load(R1)\n"
         "        load(R2)\n"
     ),
     "deep nesting": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as A:\n"
+        "        with wire(LS1.no) as A:\n"
         "            with power(A):\n"
-        "                with wire(LS2) as B:\n"
+        "                with wire(LS2.no) as B:\n"
         "                    with power(B):\n"
-        "                        with wire(LS3) as C:\n"
+        "                        with wire(LS3.no) as C:\n"
         "                            with power(C):\n"
-        "                                with wire(Or(LS4, LS5)): load(R1)\n"
+        "                                with wire(Or(LS4.no, LS5.no)): load(R1)\n"
         "                                load(R2)\n"
         "                            load(R3)\n"
         "                    load(R4)\n"
@@ -802,25 +802,25 @@ SHAPES = {
     ),
     "or of names in the body": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X: load(R2)\n"
+        "        with wire(LS1.no) as X: load(R2)\n"
         "    with power(P, ret=N1):\n"
-        "        with wire(LS2) as Y: load(R3)\n"
+        "        with wire(LS2.no) as Y: load(R3)\n"
         "    with power(Q, ret=N1):\n"
-        "        with wire(LS3):\n"
+        "        with wire(LS3.no):\n"
         "            with wire(Or(X, Y)): load(R1)\n"
         "            load(R4)\n"
     ),
     "or with a named branch and rows": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X: load(R2)\n"
+        "        with wire(LS1.no) as X: load(R2)\n"
         "    with power(Q, ret=N1):\n"
-        "        with wire(Or(LS3, X, LS4)):\n"
+        "        with wire(Or(LS3.no, X, LS4.no)):\n"
         "            load(R1)\n"
         "            load(R4)\n"
     ),
     "nested ret same as outer": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
+        "        with wire(LS1.no) as X:\n"
         "            load(R1)\n"
         "            with power(X, ret=N1):\n"
         "                load(R2)\n"
@@ -828,7 +828,7 @@ SHAPES = {
     ),
     "terminal column, first body item a nested block": (
         "    with power(P):\n"
-        "        with wire(LS1): feed(TB[1])\n"
+        "        with wire(LS1.no): feed(TB[1])\n"
         "    with power(TB[1], ret=N1):\n"
         "        with power(TB[1]):\n"
         "            load(R1)\n"
@@ -838,27 +838,27 @@ SHAPES = {
         "    with power(L1, L2):\n"
         "        with wire(CB4): feed((TB[1], TB[2]))\n"
         "    with power(TB[1], TB[2]):\n"
-        "        with wire(LS1) as X:\n"
+        "        with wire(LS1.no) as X:\n"
         "            with power(X, ret=N1):\n"
         "                load(R1)\n"
         "            load(R2)\n"
-        "        with wire(LS2): load(R3)\n"
+        "        with wire(LS2.no): load(R3)\n"
     ),
     "or whose first branch is a block-starting row": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
+        "        with wire(LS1.no) as X:\n"
         "            with power(X):\n"
-        "                with wire(Or(LS2, LS3)):\n"
+        "                with wire(Or(LS2.no, LS3.no)):\n"
         "                    load(R1)\n"
         "                    load(R2)\n"
-        "            with wire(Or(LS4, LS5)): load(R3)\n"
+        "            with wire(Or(LS4.no, LS5.no)): load(R3)\n"
         "            load(R4)\n"
     ),
     "inner or with a named branch": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X: load(R2)\n"
+        "        with wire(LS1.no) as X: load(R2)\n"
         "    with power(Q, ret=N1):\n"
-        "        with wire(Or(LS3, And(LS4, Or(X, LS5)))): load(R1)\n"
+        "        with wire(Or(LS3.no, And(LS4.no, Or(X, LS5.no)))): load(R1)\n"
     ),
     "a name of several points as a nested source": (
         "    with power(L1, L2, L3):\n"
@@ -878,7 +878,7 @@ SHAPES = {
     ),
     "two rows of an or, each with a ret= block": (
         "    with power(P, ret=N1):\n"
-        "        with wire(Or(LS1, LS2)) as X:\n"
+        "        with wire(Or(LS1.no, LS2.no)) as X:\n"
         "            with power(X, ret=N2):\n"
         "                load(R1)\n"
         "            with power(X, ret=N3):\n"
@@ -887,10 +887,10 @@ SHAPES = {
     ),
     "first body item an or with a named branch, and rows": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X: load(R2)\n"
+        "        with wire(LS1.no) as X: load(R2)\n"
         "    with power(Q, ret=N1):\n"
-        "        with wire(LS3):\n"
-        "            with wire(Or(LS4, X)): load(R1)\n"
+        "        with wire(LS3.no):\n"
+        "            with wire(Or(LS4.no, X)): load(R1)\n"
         "            load(R4)\n"
     ),
     "or of a name of three points and a breaker": (
@@ -939,9 +939,9 @@ SHAPES = {
     ),
     "off-page end inside a nested ret= block": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
+        "        with wire(LS1.no) as X:\n"
         "            with power(X, ret=N2):\n"
-        "                with wire(Or(LS2, LS3)) as Y: ...\n"
+        "                with wire(Or(LS2.no, LS3.no)) as Y: ...\n"
         "                load(R1)\n"
         "            load(R2)\n"
         "        load(R3)\n"
@@ -961,53 +961,53 @@ SHAPES = {
         "            load(MTR2)\n"
     ),
     "or after one terminal": (
-        "    with power(P, ret=N1):\n        with wire(LS1, TB[4], Or(LS2, LS3)): load(R1)\n"
+        "    with power(P, ret=N1):\n        with wire(LS1.no, TB[4], Or(LS2.no, LS3.no)): load(R1)\n"
     ),
     "or of names, first body item, no sibling": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X: load(R2)\n"
+        "        with wire(LS1.no) as X: load(R2)\n"
         "    with power(P, ret=N1):\n"
-        "        with wire(LS2) as Y: load(R3)\n"
+        "        with wire(LS2.no) as Y: load(R3)\n"
         "    with power(Q, ret=N1):\n"
-        "        with wire(LS3):\n"
+        "        with wire(LS3.no):\n"
         "            with wire(Or(X, Y)): load(R1)\n"
     ),
     "or after an or": (
         "    with power(P, ret=N1):\n"
-        "        with wire(Or(LS1, LS2)):\n"
-        "            with wire(Or(LS3, LS4)): load(R1)\n"
+        "        with wire(Or(LS1.no, LS2.no)):\n"
+        "            with wire(Or(LS3.no, LS4.no)): load(R1)\n"
         "            load(R2)\n"
     ),
     "a row of an or with a named branch inside a block with ret=": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X: load(R2)\n"
+        "        with wire(LS1.no) as X: load(R2)\n"
         "    with power(Q, ret=N1):\n"
-        "        with wire(LS3):\n"
-        "            with wire(Or(LS4, X)): load(R1)\n"
+        "        with wire(LS3.no):\n"
+        "            with wire(Or(LS4.no, X)): load(R1)\n"
         "        load(R4)\n"
     ),
     "a nested block whose row has an or with a named branch": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as X:\n"
+        "        with wire(LS1.no) as X:\n"
         "            load(R2)\n"
         "    with power(Q, ret=N1):\n"
-        "        with wire(LS3) as Y:\n"
+        "        with wire(LS3.no) as Y:\n"
         "            with power(Y):\n"
-        "                with wire(Or(LS4, X)): load(R1)\n"
+        "                with wire(Or(LS4.no, X)): load(R1)\n"
         "        load(R4)\n"
     ),
     "an or of a part and a name of three points": (
         "    with power(L1, L2, L3):\n"
         "        with wire(CB1) as T3: ...\n"
         "    with power(P, ret=N1):\n"
-        "        with wire(Or(LS1, T3)): load(R1)\n"
+        "        with wire(Or(LS1.no, T3)): load(R1)\n"
         "        load(R2)\n"
     ),
     "an or of a three-pole part and a one-line part, from a name of three points": (
         "    with power(L1, L2, L3):\n"
         "        with wire(CB1) as T3: ...\n"
         "    with power(T3, ret=N1):\n"
-        "        with wire(Or(CB2, LS1)): load(MTR1)\n"
+        "        with wire(Or(CB2, LS1.no)): load(MTR1)\n"
         "        load(R1)\n"
     ),
     "an or in an and in an or with a name of three points, then a part": (
@@ -1033,16 +1033,16 @@ SHAPES = {
     ),
     "an or of a name of three points and a one-line part": (
         NAMES["T4"] + "    with power(L1, L2, L3):\n"
-        "        with wire(Or(T4, LS4)): load(MTR1)\n"
+        "        with wire(Or(T4, LS4.no)): load(MTR1)\n"
         "        load(MTR2)\n"
     ),
     "an or of a name of three points and an and of one-line parts": (
         NAMES["T4"] + "    with power(L1, L2, L3):\n"
-        "        with wire(Or(T4, And(LS4, LS5))): load(MTR1)\n"
+        "        with wire(Or(T4, And(LS4.no, LS5.no))): load(MTR1)\n"
     ),
     "an or of a name of one point and a three-pole part, from a name of three points": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1) as Z: ...\n"
+        "        with wire(LS1.no) as Z: ...\n"
         "    with power(L1, L2, L3):\n"
         "        with wire(CB2) as Z2: ...\n"
         "    with power(Z2):\n"
@@ -1060,29 +1060,29 @@ SHAPES = {
     "an or of an and of names and a name, after a terminal": (
         NAMES["X2"]
         + NAMES["X3"]
-        + "    with power(P, ret=N1):\n        with wire(LS7) as X7: load(R7)\n"
+        + "    with power(P, ret=N1):\n        with wire(LS7.no) as X7: load(R7)\n"
         + "    with power(P, ret=N1):\n"
-        "        with wire(TB[1], Or(And(X2, Or(X3, LS3)), X7)) as Z1: ...\n"
+        "        with wire(TB[1], Or(And(X2, Or(X3, LS3.no)), X7)) as Z1: ...\n"
         "    with power(Z1, ret=N1): load(R1)\n"
     ),
     # The outer `Or` leaves the branch of the inner one out, so no join is on its terminals.
     "an or of terminals in a bypassing branch": (
-        "    with power(P, ret=N1):\n        with wire(Or(LS1, Or(TB[1], TB[2])), LS3): load(R1)\n"
+        "    with power(P, ret=N1):\n        with wire(Or(LS1.no, Or(TB[1], TB[2])), LS3.no): load(R1)\n"
     ),
     "an or of terminal groups in a branch dropped for its line count": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1, Or(LS2, And(CB3, Or(TB[1, 2, 3], TB[4, 5, 6])))): load(R1)\n"
+        "        with wire(LS1.no, Or(LS2.no, And(CB3, Or(TB[1, 2, 3], TB[4, 5, 6])))): load(R1)\n"
     ),
     "an or of terminals in an or of terminals in a bypassing branch": (
         "    with power(P, ret=N1):\n"
-        "        with wire(Or(LS1, Or(TB[1], Or(TB[2], TB[3]))), LS3): load(R1)\n"
+        "        with wire(Or(LS1.no, Or(TB[1], Or(TB[2], TB[3]))), LS3.no): load(R1)\n"
     ),
     # Hypothesis found the drawings from here on.
     # The stub from TB[1] is the only line at its join, and no line goes on from the join.
     "one stub at a join, then a name on its point and a part of three lines": (
-        "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
+        "    with power(P, ret=N1):\n        with wire(LS1.no) as X1: load(R1)\n"
         "    with power(P, ret=N1):\n"
-        "        with wire(Or(And(Or(X1, And(LS2, LS3)), TB[1]), CB1), X1, CB2) as Z1: ...\n"
+        "        with wire(Or(And(Or(X1, And(LS2.no, LS3.no)), TB[1]), CB1), X1, CB2) as Z1: ...\n"
         "    with power(Z1, ret=N1): load(R2)\n"
     ),
     # The row brings one line and its block has three. The other two lines drop from the
@@ -1091,7 +1091,7 @@ SHAPES = {
         "    with power(L1, L2, L3):\n        with wire(CB1) as T1: ...\n"
         "    with power(T1):\n        load(MTR1)\n"
         "    with power(T1):\n"
-        "        with wire(LS1):\n"
+        "        with wire(LS1.no):\n"
         "            with wire(TB[1, 2, 3]) as Z2: ...\n"
         "            load(MTR2)\n"
         "    with power(Z2): load(MTR3)\n"
@@ -1099,7 +1099,7 @@ SHAPES = {
     # The build names the wire LS1:14>LS2:14 at the joins of X2 and X1 in the inner `Or`. The
     # join of X1 stands below the join of X2, and no line of the wire runs between the two.
     "one wire at two joins of an or of names in an or": (
-        "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
+        "    with power(P, ret=N1):\n        with wire(LS1.no) as X1: load(R1)\n"
         + NAMES["X2"]
         + "    with power(P, ret=N1):\n"
         "        with wire(Or(X1, And(Or(X2, X1), Or(X2, X1)))) as Z1: ...\n"
@@ -1109,7 +1109,7 @@ SHAPES = {
     "an or whose line goes on to no part, before a block from another point": (
         "    with power(L1, L2, L3):\n        with wire(CB3) as T1: ...\n"
         "    with power(P, ret=N1):\n"
-        "        with wire(Or(And(LS5, TB[1]), TB[2])):\n"
+        "        with wire(Or(And(LS5.no, TB[1]), TB[2])):\n"
         "            with power(T1): load(MTR1)\n"
     ),
     **UNDER_OTHER_ROWS,
@@ -1122,40 +1122,38 @@ SHAPES = {
 # Drawings of several sheets. One sheet draws each thing that stands once for a cable or a device:
 # a free pin of a ZIPLink cable, the spares of a field cable and the note of a cordset.
 # A wire at a free pin's terminal does not say which sheet that is.
-_FIRST = (
-    '    with power(P, ret=N1):\n        with wire(LS1): sense(PLC1.x[1])\n    PLC1.pin("C1", N1)\n'
-)
+_FIRST = '    with power(P, ret=N1):\n        with wire(LS1.no): sense(PLC1.x[1])\n    PLC1.pin("C1", N1)\n'
 _NEXT = 'with Sheet("T"):\n    with power(P, ret=N1):\n'
 _TWO_INPUTS = spare("PLC1", PLC1_PINS, "C1 X1 X2")
 SHEETS = {
     "a field cable to a ZIPLink's terminal, a sheet after the free pins": (
         _FIRST
         + _NEXT
-        + "        with wire(TB[1], W1.BK, LS2, W1.WH, ZL1.X2): load(R1)\n"
+        + "        with wire(TB[1], W1.BK, LS2.no, W1.WH, ZL1.X2): load(R1)\n"
         + _TWO_INPUTS
     ),
     "a field cable to a pinned input, a sheet after the free pins": (
         _FIRST
         + _NEXT
-        + "        with wire(TB[1], W1.BK, LS2, W1.WH) as A: load(R1)\n"
+        + "        with wire(TB[1], W1.BK, LS2.no, W1.WH) as A: load(R1)\n"
         + '    PLC1.pin("X2", A)\n'
         + _TWO_INPUTS
     ),
     # The first sheet reaches the cable and draws no core of it that spares can stand under.
     "a load's return on a field cable, a sheet before the cable's rows": (
         "    with power(P):\n"
-        "        with wire(LS1): load(R1)\n"
+        "        with wire(LS1.no): load(R1)\n"
         "    R1.pin(Return, W1.BK)\n"
         + _NEXT
-        + "        with wire(LS2, W1.WH, TB[1]): load(R2)\n"
-        + "        with wire(LS3, W1.BK, TB[2]): load(R3)\n"
+        + "        with wire(LS2.no, W1.WH, TB[1]): load(R2)\n"
+        + "        with wire(LS3.no, W1.BK, TB[2]): load(R3)\n"
     ),
     "a block from a core of a field cable, a sheet before the cable's rows": (
         "    with power(W1.BK, ret=N1):\n"
-        "        with wire(LS1): load(R1)\n"
+        "        with wire(LS1.no): load(R1)\n"
         + _NEXT
-        + "        with wire(LS2, W1.WH, TB[1]): load(R2)\n"
-        + "        with wire(LS3, W1.BK, TB[2]): load(R3)\n"
+        + "        with wire(LS2.no, W1.WH, TB[1]): load(R2)\n"
+        + "        with wire(LS3.no, W1.BK, TB[2]): load(R3)\n"
     ),
     "a cordset to a ZIPLink's terminal, a sheet after the free pins": (
         _FIRST + _NEXT + "        with wire(PX3, ZL1.X2): load(R1)\n" + _TWO_INPUTS
@@ -1168,25 +1166,25 @@ SHEETS = {
         + _TWO_INPUTS
     ),
     "a limit switch to a ZIPLink's terminal, a sheet after the free pins": (
-        _FIRST + _NEXT + "        with wire(LS2, ZL1.X2): load(R1)\n" + _TWO_INPUTS
+        _FIRST + _NEXT + "        with wire(LS2.no, ZL1.X2): load(R1)\n" + _TWO_INPUTS
     ),
     "a row that only names its point, a sheet after the free pin of a ZIPLink": (
         _FIRST
         + _NEXT
-        + "        with wire(LS2) as A: ...\n"
+        + "        with wire(LS2.no) as A: ...\n"
         + '    PLC1.pin("X2", A)\n'
         + _TWO_INPUTS
     ),
     "a ret= that names a row with a body on another sheet": (
         "    with power(N1):\n"
-        "        with wire(LS1) as X:\n"
-        "            with wire(LS2): load(R2)\n"
+        "        with wire(LS1.no) as X:\n"
+        "            with wire(LS2.no): load(R2)\n"
         "    R2.pin(Return, N1)\n" + 'with Sheet("T"):\n' + "    with power(P, ret=X): load(R1)\n"
     ),
     "a ZIPLink with rows on three sheets": (
         _FIRST
         + _NEXT
-        + "        with wire(LS2): sense(PLC1.x[2])\n"
+        + "        with wire(LS2.no): sense(PLC1.x[2])\n"
         + _NEXT.replace('"T"', '"U"')
         + "        with wire(PLC1.y[1]): load(R1)\n"
         + "        with wire(PLC1.y[2]): load(R2)\n"
@@ -1194,12 +1192,12 @@ SHEETS = {
     ),
     "prox on a cordset with a tag into two loads and a second sheet": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1, PX6) as A:\n"
+        "        with wire(LS1.no, PX6) as A:\n"
         "            load(R1)\n"
         "            load(R2)\n"
         'with Sheet("T"):\n'
         "    with power(A, ret=N1):\n"
-        "        with wire(LS2): load(R3)\n"
+        "        with wire(LS2.no): load(R3)\n"
     ),
 }
 
@@ -1207,13 +1205,13 @@ SHEETS = {
 # they are on the sheet as it is first composed. In the `iec` preset the arrows of Z1 and Z2 on
 # page 2.1 stand in one zone, and each name refers to its own.
 ARROWS_IN_ONE_ZONE = (
-    "    with power(P, ret=N1):\n        with wire(LS2) as X1: load(R1)\n"
-    "    with power(P, ret=N1):\n        with wire(LS3) as X2: load(R2)\n"
-    "    with power(P, ret=N1):\n        with wire(LS4) as X3: load(R3)\n"
+    "    with power(P, ret=N1):\n        with wire(LS2.no) as X1: load(R1)\n"
+    "    with power(P, ret=N1):\n        with wire(LS3.no) as X2: load(R2)\n"
+    "    with power(P, ret=N1):\n        with wire(LS4.no) as X3: load(R3)\n"
     "    with power(P, ret=N1):\n"
-    "        with wire(LS1, Or(X1, And(X1, R1.contact)), Or(X2, X1, X3)) as Z1:\n"
+    "        with wire(LS1.no, Or(X1, And(X1, R1.contact)), Or(X2, X1, X3)) as Z1:\n"
     "            with power(Z1):\n"
-    "                with wire(Or(And(LS5, R2.contact), Z1, Z1), R3.contact) as Z2:\n"
+    "                with wire(Or(And(LS5.no, R2.contact), Z1, Z1), R3.contact) as Z2:\n"
     "                    with power(Z1): load(R4)\n"
     "        load(R6)\n"
     "        load(R7)\n"
@@ -1224,9 +1222,9 @@ SHAPES |= {
     # The build rejects this drawing, because Z1 ends at no pin of its own.
     "an as name after an Or of two names, at no pin": (
         "    with power(P, ret=N1):\n"
-        "        with wire(LS3) as X1: load(R1)\n"
-        "        with wire(LS4) as X2: load(R3)\n"
-        "        with wire(LS1, LS2, Or(X1, X1)) as Z1:\n"
+        "        with wire(LS3.no) as X1: load(R1)\n"
+        "        with wire(LS4.no) as X2: load(R3)\n"
+        "        with wire(LS1.no, LS2.no, Or(X1, X1)) as Z1:\n"
         "            with wire(Or(And(Z1, Or(X2, Z1)), Z1)) as Z2:\n"
         "                load(R4)\n"
     ),
@@ -1254,8 +1252,8 @@ def test_the_shape_draws_as_a_package_that_checks_clean(text: str) -> None:
 # on the page of PWS1, and cites no arrow. With the arrow, the sheet fits on one page.
 NAME_ON_AN_OUTPUT = (
     "    with power(L1, L2, L3): load(PWS1)\n"
-    "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
-    "    with power(P, ret=N1):\n        with wire(LS2) as X2: load(R3)\n"
+    "    with power(P, ret=N1):\n        with wire(LS1.no) as X1: load(R1)\n"
+    "    with power(P, ret=N1):\n        with wire(LS2.no) as X2: load(R3)\n"
     "    with power(DC, ret=DC0):\n        with wire(Or(X1, X1)) as Z1: ...\n"
     "    with power(DC, ret=DC0):\n        with wire(X2) as Z2_CALL_FOR_HEAT: ...\n"
     "    with power(Z1, ret=N1): load(R2)\n"
@@ -1263,7 +1261,7 @@ NAME_ON_AN_OUTPUT = (
 )
 # The same, with the block of the long name on the next page.
 NAME_ON_AN_OUTPUT_TWO_PAGES = NAME_ON_AN_OUTPUT.replace(
-    "Or(X1, X1)", "Or(X1, And(R1.contact, LS5))"
+    "Or(X1, X1)", "Or(X1, And(R1.contact, LS5.no))"
 )
 
 
@@ -1293,7 +1291,7 @@ BESIDE_THE_RAIL = {
         "    R3 = ControlRelay('R3').spare('contact')\n",
         "    with power(P, ret=N1):\n"
         "        load(R1)\n"
-        "        with wire(LS1) as {word}: ...\n"
+        "        with wire(LS1.no) as {word}: ...\n"
         "        load(R2)\n"
         "    with power({word}, ret=N1): load(R3)\n",
     ),
@@ -1301,7 +1299,7 @@ BESIDE_THE_RAIL = {
         "",
         "    MTR1 = Motor('MTR1', '{word}').pin(Earth, PE)\n",
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1):\n"
+        "        with wire(LS1.no):\n"
         "            load(R1)\n"
         "            with power(L1, L2, L3): load(MTR1)\n"
         "            load(R2)\n",
@@ -1310,7 +1308,7 @@ BESIDE_THE_RAIL = {
         "{word} = Rail.earth('{word}')\n",
         "    MTR1 = Motor('MTR1').pin(Earth, {word})\n",
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1):\n"
+        "        with wire(LS1.no):\n"
         "            load(R1)\n"
         "            with power(L1, L2, L3): load(MTR1)\n"
         "            load(R2)\n",
@@ -1319,7 +1317,7 @@ BESIDE_THE_RAIL = {
         "",
         "    CB1 = Breaker('CB1', poles=3)\n    MTR1 = Motor('MTR1').pin(Earth, PE)\n",
         "    with power(P, ret=N1):\n"
-        "        with wire(LS1):\n"
+        "        with wire(LS1.no):\n"
         "            load(R1)\n"
         "            with power(L1, L2, L3):\n"
         "                with wire(CB1) as {word}: ...\n"
@@ -1350,7 +1348,7 @@ def test_the_right_rail_past_a_row_too_long_for_the_sheet_stands_clear_of_the_pi
     # The rail of such a row stands past the frame, a short way right of the coil. The
     # row after it makes the rail run down past the name of the coil's pin, "A2".
     text = RAILS + 'with Location("Main"):\n'
-    text += '    S = [LimitSwitch(f"LS{n}") for n in range(1, 21)]\n'
+    text += '    S = [LimitSwitch(f"LS{n}").no for n in range(1, 21)]\n'
     text += "".join(f"    R{n} = ControlRelay('R{n}').spare('contact')\n" for n in (1, 2))
     text += 'with Sheet("S"):\n    with power(P, ret=N1):\n'
     text += "        with wire(*S):\n            load(R1)\n        load(R2)\n"
@@ -1580,9 +1578,9 @@ def test_a_bar_on_no_point_draws_as_a_package_that_checks_clean(items: str, n: i
 # The row starts at the name that its header uses in an `Or` in an `Or`. The name stands before the
 # run of line that has the wire number, and reaches past the start of the run.
 LONG_NAME_IN_NESTED_ORS = (
-    "    with power(P, ret=N1):\n        with wire(LS1) as Z1_CALL_FOR_HEAT: load(R1)\n"
+    "    with power(P, ret=N1):\n        with wire(LS1.no) as Z1_CALL_FOR_HEAT: load(R1)\n"
     "    with power(Z1_CALL_FOR_HEAT, ret=N1):\n"
-    "        with wire(Or(Or(And(Z1_CALL_FOR_HEAT, LS5), LS2), LS6)): load(R2)\n"
+    "        with wire(Or(Or(And(Z1_CALL_FOR_HEAT, LS5.no), LS2.no), LS6.no)): load(R2)\n"
 )
 
 

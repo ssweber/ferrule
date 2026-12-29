@@ -47,7 +47,7 @@ ROWS = "".join(
     f'with power(L, ret=NN): load(PS{k})\nwith power(PS{k}["+"], ret=PS{k}["-"]): load(LT{k})\n'
     for k in (1, 2, 3, 4)
 )
-ROWS += "with power(L, ret=NN), wire(LS1): load(R1)\n"
+ROWS += "with power(L, ret=NN), wire(LS1.no): load(R1)\n"
 # Each way to name the minus of supply {k} at the far end of a tie.
 NAMES = {"a pin": 'PS{k}["-"]', "a second screw": 'PS{k}["-2"]', "a name": "COM{k}"}
 # The supplies that the ties join, as the number of the tied one and of the one that it names.
@@ -398,7 +398,7 @@ with power(PS2.pos, ret=X1[5]): load(LT2)
 WRONG = {
     "a contact": (
         'LS1.pin("13", {far})',
-        "with power(PS2.neg), wire(LS1): feed(X1[5])",
+        "with power(PS2.neg), wire(LS1.no): feed(X1[5])",
         "LS1:13 is already on PS2:-",
     ),
     "a fuse": (

@@ -106,7 +106,7 @@ DRAWINGS: dict[str, tuple[str, str, list[float], list[tuple[str, str]]]] = {
         WYE.format("X0", "A")
         + "with power(X1, A): load(H1)\nwith power(X2, A): load(H2)\n"
         + "with power(X3, A): load(H3)\n"
-        + "with power(X1):\n    with wire(LS1) as D: ...\nwith power(D, A): load(H4)",
+        + "with power(X1):\n    with wire(LS1.no) as D: ...\nwith power(D, A): load(H4)",
         [12],
         over("12 A for H1 and H4"),
     ),
@@ -427,7 +427,7 @@ STATES: dict[str, tuple[str, str, dict[str, list[float]], list[tuple[str, str]]]
         'H1 = Heater("H1", fla=11)\nH2 = Heater("H2", fla=8)\nH3 = Heater("H3", fla=8)',
         "with power(Y1, Y2):\n    with wire(F1) as (A, B): ...\n"
         "with power(A, Y0): load(H1)\nwith power(B, Y0): load(H2)\n"
-        "with power(B):\n    with wire(LS1) as D: ...\nwith power(D, Y0): load(H3)",
+        "with power(B):\n    with wire(LS1.no) as D: ...\nwith power(D, Y0): load(H3)",
         {"F1": [11, 16]},
         errors("F1", text="may carry 16 A for H2 and H3, over its rating of 10 A"),
     ),
@@ -475,7 +475,7 @@ STATES: dict[str, tuple[str, str, dict[str, list[float]], list[tuple[str, str]]]
         SINGLE_ROWS
         + "with power(A, B, C):\n    with wire(K1): feed(TC[1, 2, 3])\n"
         + "LS2.pin({'13': B, '14': TC[2]})\nLS3.pin({'13': A, '14': TC[2]})\n"
-        + "with power(TC[2]):\n    with wire(LS4): feed(TC[4])\n"
+        + "with power(TC[2]):\n    with wire(LS4.no): feed(TC[4])\n"
         + "with power(TC[4], TC[2], C): load(H1)\nwith power(TC[3], B): load(H2)",
         {"F1": [6], "F2": [12], "F3": [12]},
         errors("F2", "F3", text="carries 12 A for H1 and H2, over its rating of 10 A"),
@@ -693,7 +693,7 @@ STATES: dict[str, tuple[str, str, dict[str, list[float]], list[tuple[str, str]]]
     },
     "a fuse behind either of two contacts": (
         FUSE + SWITCHES + 'H1 = Heater("H1", fla=12)',
-        "with power(P):\n    with wire(Or(LS1, LS2), F1) as A: ...\nwith power(A, N): load(H1)",
+        "with power(P):\n    with wire(Or(LS1.no, LS2.no), F1) as A: ...\nwith power(A, N): load(H1)",
         {"F1": [12]},
         errors("F1", text="carries 12 A for H1, over its rating of 10 A"),
     ),
@@ -763,7 +763,7 @@ STATES: dict[str, tuple[str, str, dict[str, list[float]], list[tuple[str, str]]]
     "a contact beside a fuse that is behind a contactor": (
         # With LS1 closed, LS1 takes some of the 12 A.
         FUSE + SWITCHES + 'H1 = Heater("H1", fla=12)',
-        "with power(P):\n    with wire(LS2) as B: ...\nwith power(B):\n    with wire(F1): feed(TB[1])\n"
+        "with power(P):\n    with wire(LS2.no) as B: ...\nwith power(B):\n    with wire(F1): feed(TB[1])\n"
         "LS1.pin({'13': B, '14': TB[1]})\nwith power(TB[1], N): load(H1)",
         {"F1": [12]},
         over("12 A for H1"),
@@ -1101,7 +1101,7 @@ def test_the_same_file_gives_the_same_findings_past_the_limit_of_tries() -> None
     devices = FUSE + HEATERS.replace("AMPS", "6")
     devices += "".join(f'{x} = ControlRelay("{x}", contacts="NO NO")\n' for x in relays)
     devices += "".join(f'LS{x} = LimitSwitch("LS{x}")\n' for x in relays)
-    steps = ", ".join(f"Or({x}.contact[1], LS{x})" for x in relays)
+    steps = ", ".join(f"Or({x}.contact[1], LS{x}.no)" for x in relays)
     row = ", ".join(f"{x}.contact[2]" for x in relays)
     rows = ON_DC + (
         f"with power(A):\n    with wire({steps}) as B: ...\n    with wire({row}) as C: ...\n"
@@ -1177,7 +1177,7 @@ def test_a_load_that_runs_through_another_load_counts() -> None:
     devices = FUSE + SWITCHES + 'H1 = Heater("H1", fla=12)\nH2 = Heater("H2")'
     rows = (
         "with power(P):\n    with wire(F1) as A: ...\nwith power(A):\n"
-        "    with wire(LS1): feed(TB[1])\nwith power(A, TB[1]): load(H1)\n"
+        "    with wire(LS1.no): feed(TB[1])\nwith power(A, TB[1]): load(H1)\n"
         "with power(TB[1], N): load(H2)"
     )
     (guard,) = build(drawing(devices, rows)).protections

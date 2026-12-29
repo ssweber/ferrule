@@ -438,10 +438,10 @@ with MAIN:
     R1 = ControlRelay("R1")
 with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1) as A, wire(LS2) as B, wire(R1.contact):
+        with wire(LS1.no) as A, wire(LS2.no) as B, wire(R1.contact):
             ...
         with wire(
-            LS2,
+            LS2.no,
         ) as (C,):
             ...
     with power(A, B, C):

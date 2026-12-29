@@ -76,7 +76,7 @@ def ends(built: BuiltProject) -> set[tuple[str, str]]:
 def test_a_step_between_two_tied_pins_builds_no_wire(tmp_path: Path) -> None:
     # The row passes from F1:2 to D1:X1, and mounting ties the two. They are one point
     # already, so the step lands no wire and the build reports nothing.
-    _, built = build_all(tmp_path, tied("D1.mount(F1)", "with wire(LS1, F1): sense(D1)"))
+    _, built = build_all(tmp_path, tied("D1.mount(F1)", "with wire(LS1.no, F1): sense(D1)"))
     assert built.findings == []
     assert ends(built) == {("P", "LS1:13"), ("LS1:14", "F1:1"), ("N", "D1:C1")}
 
@@ -84,7 +84,8 @@ def test_a_step_between_two_tied_pins_builds_no_wire(tmp_path: Path) -> None:
 def test_a_step_through_a_piece_with_two_plugs_builds_no_wire(tmp_path: Path) -> None:
     # L1 ties D1:X1 to F1:2 through its pin A, and the step from F1:2 to D1:X1 lands nothing.
     _, built = build_all(
-        tmp_path, tied('L1 = Lead("L1")\n    D1.mount([L1, F1])', "with wire(LS1, F1): sense(D1)")
+        tmp_path,
+        tied('L1 = Lead("L1")\n    D1.mount([L1, F1])', "with wire(LS1.no, F1): sense(D1)"),
     )
     assert built.findings == []
     assert ends(built) == {("P", "LS1:13"), ("LS1:14", "F1:1"), ("N", "D1:C1")}
@@ -93,7 +94,7 @@ def test_a_step_through_a_piece_with_two_plugs_builds_no_wire(tmp_path: Path) ->
 def test_a_wire_to_a_plug_pin_lands_on_the_last_socket_under_it(tmp_path: Path) -> None:
     # D1:X1 sits in L1's socket, and L1:A sits in F1's. The wire lands on F1:2.
     _, built = build_all(
-        tmp_path, tied('L1 = Lead("L1")\n    D1.mount([L1, F1])', "with wire(LS1): sense(D1)")
+        tmp_path, tied('L1 = Lead("L1")\n    D1.mount([L1, F1])', "with wire(LS1.no): sense(D1)")
     )
     # Nothing passes through F1, so its pin 1 is the one finding.
     assert [f.message for f in built.findings] == ["F1:1 is unconnected"]
@@ -261,8 +262,8 @@ with MACH:
     LS2 = LimitSwitch("LS2")
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1): sense(PLC1.x[1])
-        with wire(LS2, {second}): sense(PLC1.x[2])
+        with wire(LS1.no): sense(PLC1.x[1])
+        with wire(LS2.no, {second}): sense(PLC1.x[2])
     PLC1.pin("C1", N)
 """
 
@@ -377,7 +378,7 @@ def test_a_ziplink_to_a_module_in_another_box_is_no_mount_location(tmp_path: Pat
 def test_a_cpu_whose_connector_holds_no_cable_is_fine(tmp_path: Path) -> None:
     # cordset-missing is for a sensor's connector only. The CPU's screws take the wires.
     text = zip_text().replace('    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])\n', "")
-    text = text.replace("with wire(LS2, ZL1[13])", "with wire(LS2)")
+    text = text.replace("with wire(LS2.no, ZL1[13])", "with wire(LS2.no)")
     assert "ZL1" not in text
     _, built = build_all(tmp_path, text)
     assert built.findings == []
@@ -498,7 +499,7 @@ CARDS = {
         "C2 5 6 7 8 C4 13 14 15 16 C1 1 2 3 4 C3 9 10 11 12",
         '"x[2..16]", "C2..C4"',
         'LS1 = LimitSwitch("LS1")',
-        "with wire(LS1): sense(D1.x[1])",
+        "with wire(LS1.no): sense(D1.x[1])",
         ("LS1:14", "ZL1:1"),
     ),
     "C0_16TD2": (

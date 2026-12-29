@@ -102,7 +102,7 @@ ALL_THREE = [meet(f"TB:{n}", f"G{n}", f"L{n}") for n in (1, 2, 3)]
 PP2 = meet("TB:1", "P", "P2")
 HJ = meet("TB:1", "H", "J")
 CHANGEOVER = onto("TB[1]", "P: K1.contact[1]", "P2: K1.contact[2].nc")
-STAGES = ", ".join(f"Or(LS{n}, LS{n + 1})" for n in (1, 3, 5, 7))
+STAGES = ", ".join(f"Or(LS{n}.no, LS{n + 1}.no)" for n in (1, 3, 5, 7))
 LAMP = (
     "with power(TB[1], ret={0}), wire(PB1.contact[2].nc): load(H1)\n"
     "with power({1}, ret={0}), wire(PB1.contact[1]): load(H1)\n"
@@ -112,21 +112,25 @@ LAMP = (
 # messages that they get. When there are fewer messages, the contacts on the rows of the other
 # place are never closed together.
 PLACES: dict[str, tuple[str, int, list[str]]] = {
-    "two switches": (onto("TB[1]", "P: LS1", "P2: LS2"), 1, [PP2]),
-    "a switch and a wire": (onto("TB[1]", "P: LS1", "P2"), 1, [PP2]),
+    "two switches": (onto("TB[1]", "P: LS1.no", "P2: LS2.no"), 1, [PP2]),
+    "a switch and a wire": (onto("TB[1]", "P: LS1.no", "P2"), 1, [PP2]),
     "two AC supplies at a core": (
-        onto("W1[1]", "H: LS1, FU1", "J: LS2"),
+        onto("W1[1]", "H: LS1.no, FU1", "J: LS2.no"),
         1,
         [meet("W1:1", "H", "J")],
     ),
     "two AC supplies on two banks that a comb joins": (
-        onto("BK.A", "H: LS1, FU1") + onto("BK.B", "J"),
+        onto("BK.A", "H: LS1.no, FU1") + onto("BK.B", "J"),
         1,
         [meet("BK:A and BK:B", "H", "J")],
     ),
     # A chain of switches in parallel, and one wrong wire.
     "a chain of Ors": (onto("TB[1]", f"P: {STAGES}", "P2"), 1, [PP2]),
-    "two Ors": (onto("TB[1]", "P: Or(LS1, LS2, LS3)", "P2: Or(LS4, LS5, LS6)"), 1, [PP2]),
+    "two Ors": (
+        onto("TB[1]", "P: Or(LS1.no, LS2.no, LS3.no)", "P2: Or(LS4.no, LS5.no, LS6.no)"),
+        1,
+        [PP2],
+    ),
     "one relay that joins two pairs of supplies": (
         onto("TB[1]", "P: K1.contact[1]", "P2: K1.contact[3]")
         + onto("TB[2]", "H: K1.contact[4]", "J"),
@@ -149,9 +153,9 @@ PLACES: dict[str, tuple[str, int, list[str]]] = {
         3,
         ALL_THREE,
     ),
-    "a switch and a fuse": (onto("TB[1]", "H: LS1, FU1", "J"), 1, [HJ]),
+    "a switch and a fuse": (onto("TB[1]", "H: LS1.no, FU1", "J"), 1, [HJ]),
     "a relay and a breaker": (onto("TB[1]", "H: K1.contact[1], CB1", "J"), 1, [HJ]),
-    "a switch and a part that passes current": (onto("TB[1]", "H: LS1, D1", "J"), 1, [HJ]),
+    "a switch and a part that passes current": (onto("TB[1]", "H: LS1.no, D1", "J"), 1, [HJ]),
     "two contacts of one relay": (
         onto("TB[1]", "H: K1.contact[1], K1.contact[3]", "J"),
         1,
@@ -163,33 +167,34 @@ PLACES: dict[str, tuple[str, int, list[str]]] = {
         [HJ],
     ),
     "a relay that shorts the two at another place": (
-        onto("TB[1]", "H: K1.contact[1], LS2", "J: LS3") + onto("TB[2]", "H: K1.contact[3]", "J"),
+        onto("TB[1]", "H: K1.contact[1], LS2.no", "J: LS3.no")
+        + onto("TB[2]", "H: K1.contact[3]", "J"),
         2,
         [HJ, meet("TB:2", "H", "J")],
     ),
     "a contact each way between two places": (
-        onto("TB[1]", "P", "P2: LS6") + onto("TB[2]", "P2", "P: LS5"),
+        onto("TB[1]", "P", "P2: LS6.no") + onto("TB[2]", "P2", "P: LS5.no"),
         2,
         [PP2, meet("TB:2", "P", "P2")],
     ),
     "a contact each way, and fuses": (
-        onto("TB[1]", "P: FU1", "P2: LS6") + onto("TB[2]", "P2: FU2", "P: LS5"),
+        onto("TB[1]", "P: FU1", "P2: LS6.no") + onto("TB[2]", "P2: FU2", "P: LS5.no"),
         2,
         [PP2, meet("TB:2", "P", "P2")],
     ),
     "two terminals on one supply": (
-        onto("TB[1]", "P", "P2: LS1") + onto("TB[2]", "P", "P2: LS2"),
+        onto("TB[1]", "P", "P2: LS1.no") + onto("TB[2]", "P", "P2: LS2.no"),
         2,
         [PP2, meet("TB:2", "P", "P2")],
     ),
     "two terminals on one supply, and two others": (
-        onto("TB[1]", "P", "P2: LS1") + onto("TB[2]", "P", "H: LS2"),
+        onto("TB[1]", "P", "P2: LS1.no") + onto("TB[2]", "P", "H: LS2.no"),
         2,
         [PP2, meet("TB:2", "H", "P")],
     ),
     "both throws of a changeover contact": (CHANGEOVER, 1, []),
     "a mistake behind a changeover contact": (
-        CHANGEOVER + onto("TB[9]", "TB[1]: LS5", "P2: LS6"),
+        CHANGEOVER + onto("TB[9]", "TB[1]: LS5.no", "P2: LS6.no"),
         2,
         [meet("TB:9", "P", "P2")],
     ),
@@ -199,7 +204,7 @@ PLACES: dict[str, tuple[str, int, list[str]]] = {
         [meet("TB:9", "P", "P2")],
     ),
     "two breakers onto one terminal, and a mistake behind it": (
-        onto("TB[1]", "P: CB1", "P2: FU1") + onto("TB[9]", "TB[1]: LS5", "P2: LS6"),
+        onto("TB[1]", "P: CB1", "P2: FU1") + onto("TB[9]", "TB[1]: LS5.no", "P2: LS6.no"),
         2,
         [PP2, meet("TB:9", "P", "P2")],
     ),
@@ -214,7 +219,7 @@ PLACES: dict[str, tuple[str, int, list[str]]] = {
         [meet("TB:1", "L1", "P")],
     ),
     "a power meter on AC, and a switch from DC": (
-        onto(THREE, "L1, L2, L3: PM1") + onto("TB[1]", "P: LS1"),
+        onto(THREE, "L1, L2, L3: PM1") + onto("TB[1]", "P: LS1.no"),
         1,
         [meet("TB:1", "L1", "P")],
     ),
@@ -224,7 +229,7 @@ PLACES: dict[str, tuple[str, int, list[str]]] = {
         [meet("TB:1", "HN", "L1")],
     ),
     "a line on a bus behind two diodes": (
-        onto("TB[1]", "P: D1", "P2: D2", "H: LS1"),
+        onto("TB[1]", "P: D1", "P2: D2", "H: LS1.no"),
         1,
         [meet("TB:1", "H", "P", "P2")],
     ),
@@ -240,9 +245,9 @@ PLACES: dict[str, tuple[str, int, list[str]]] = {
         2,
         [meet("TB:1", "L1", "P2"), meet("TB:2", "L2", "P2")],
     ),
-    "HAND and AUTO": (onto("TB[1]", "P: S1.hand, LS1", "P2: LS2, S1.auto"), 1, []),
+    "HAND and AUTO": (onto("TB[1]", "P: S1.hand, LS1.no", "P2: LS2.no, S1.auto"), 1, []),
     "HAND and AUTO, and a third supply": (
-        onto("TB[1]", "P: S1.hand", "P2: S1.auto", "H: LS1"),
+        onto("TB[1]", "P: S1.hand", "P2: S1.auto", "H: LS1.no"),
         1,
         [meet("TB:1", "H", "P", "P2")],
     ),
@@ -254,8 +259,8 @@ PLACES: dict[str, tuple[str, int, list[str]]] = {
     # P also comes through LS3, so S1.hand is not on every way.
     "HAND behind a point that two rows feed": (
         "with power(P), wire(S1.hand) as A: ...\n"
-        "with power(P), wire(LS3) as B: ...\n"
-        "with power(P), wire(Or(A, B), LS1): feed(TB[1])\n" + onto("TB[1]", "P2: S1.auto"),
+        "with power(P), wire(LS3.no) as B: ...\n"
+        "with power(P), wire(Or(A, B), LS1.no): feed(TB[1])\n" + onto("TB[1]", "P2: S1.auto"),
         1,
         [PP2],
     ),
@@ -313,7 +318,7 @@ def test_the_warning_shows_the_rows_and_says_what_to_do(tmp_path: Path) -> None:
     [
         (onto("TB[1]", "P", "P2"), "P and P2", "TB:1"),
         # LS1 is on the way of a third supply, and the two wires still join the others.
-        (onto("TB[1]", "P", "P2", "H: LS1"), "P and P2", "TB:1"),
+        (onto("TB[1]", "P", "P2", "H: LS1.no"), "P and P2", "TB:1"),
         (onto("W1[1]", "H", "J"), "H and J", "W1:1"),
         (onto("BK.A", "H") + onto("BK.B", "J"), "H and J", "BK:A and BK:B"),
     ],
@@ -333,17 +338,17 @@ ONE_SUPPLY = "start the branches from one supply"
 IN_OR = "The branches come from P and P2, and this Or can connect them."
 K1_COIL = meet("K1:A1", "P", "P2")
 FUSED = (", wire(FU1)", ", wire(FU2)")
-POINTS = "with power(P), wire(LS1) as X: ...\nwith power(P2), wire(LS2) as Y: ...\n"
+POINTS = "with power(P), wire(LS1.no) as X: ...\nwith power(P2), wire(LS2.no) as Y: ...\n"
 
 # The rows, and the message and the start of the hint of each warning. The rows meet at a load, in
 # an `Or`, or at two places that a wire joins.
 ANYWHERE: dict[str, tuple[str, list[tuple[str, str]]]] = {
     "two switches": (
-        "with power(P), wire(LS1): load(K1)\nwith power(P2), wire(LS2): load(K1)\n",
+        "with power(P), wire(LS1.no): load(K1)\nwith power(P2), wire(LS2.no): load(K1)\n",
         [(K1_COIL, A_LOAD)],
     ),
     "a switch and a wire": (
-        "with power(P), wire(LS1): load(K1)\nwith power(P2): load(K1)\n",
+        "with power(P), wire(LS1.no): load(K1)\nwith power(P2): load(K1)\n",
         [(K1_COIL, A_LOAD)],
     ),
     "a main breaker each": (
@@ -353,9 +358,9 @@ ANYWHERE: dict[str, tuple[str, list[tuple[str, str]]]] = {
     # K2 and K3 are on in AUTO only, but the rule doesn't look at what feeds their coils.
     "HAND, and AUTO with an Or": (
         "with power(P), wire(S1.auto) as A: ...\n"
-        "with power(A), wire(LS1): load(K2)\nwith power(A), wire(LS2): load(K3)\n"
+        "with power(A), wire(LS1.no): load(K2)\nwith power(A), wire(LS2.no): load(K3)\n"
         "with power(P2), wire(S1.hand): load(K1)\n"
-        "with power(P), wire(Or(K2.contact[1], K3.contact[1]), LS3): load(K1)\n",
+        "with power(P), wire(Or(K2.contact[1], K3.contact[1]), LS3.no): load(K1)\n",
         [(K1_COIL, A_LOAD)],
     ),
     "HAND and AUTO": (
@@ -365,22 +370,22 @@ ANYWHERE: dict[str, tuple[str, list[tuple[str, str]]]] = {
     "an Or": (f"{POINTS}with power(P), wire(Or(X, Y)): load(K1)\n", [(IN_OR, ONE_SUPPLY)]),
     "two Ors": (
         f"{POINTS}with power(P), wire(Or(X, Y)): load(K1)\n"
-        "with power(P), wire(LS3) as V: ...\nwith power(P2), wire(LS4) as W: ...\n"
+        "with power(P), wire(LS3.no) as V: ...\nwith power(P2), wire(LS4.no) as W: ...\n"
         "with power(P), wire(Or(V, W)): load(K2)\n",
         [(IN_OR, ONE_SUPPLY)] * 2,
     ),
     "an Or of three branches, one with a terminal": (
-        f"{POINTS}with power(P), wire(Or(And(X, TB[1]), LS3, Y)): load(K1)\n",
+        f"{POINTS}with power(P), wire(Or(And(X, TB[1]), LS3.no, Y)): load(K1)\n",
         [(PP2, A_TERMINAL)],
     ),
     "a terminal and the coil that it feeds": (
-        onto("TB[1]", "P: LS1", "P: LS2")
-        + "with power(TB[1]): load(K1)\nwith power(P2), wire(LS3): load(K1)\n",
+        onto("TB[1]", "P: LS1.no", "P: LS2.no")
+        + "with power(TB[1]): load(K1)\nwith power(P2), wire(LS3.no): load(K1)\n",
         [(K1_COIL, A_LOAD)],
     ),
     "a terminal with the same supplies as the coil that it feeds": (
-        onto("TB[1]", "P: LS1", "P2: LS2")
-        + "with power(TB[1]): load(K1)\nwith power(P2), wire(LS3): load(K1)\n",
+        onto("TB[1]", "P: LS1.no", "P2: LS2.no")
+        + "with power(TB[1]): load(K1)\nwith power(P2), wire(LS3.no): load(K1)\n",
         # LS3 joins P2 to P without the row from P2 to the terminal.
         [(PP2, A_TERMINAL), (K1_COIL, A_LOAD)],
     ),
@@ -401,16 +406,16 @@ ANYWHERE: dict[str, tuple[str, list[tuple[str, str]]]] = {
     # P and P2 leave TB[1] by two ways, and no position of K1 brings both of them there.
     "one changeover, and two ways to a coil": (
         CHANGEOVER
-        + "with power(TB[1]), wire(LS1): load(R7)\nwith power(TB[1]), wire(LS2): load(R7)\n",
+        + "with power(TB[1]), wire(LS1.no): load(R7)\nwith power(TB[1]), wire(LS2.no): load(R7)\n",
         [],
     ),
     "a row that no supply reaches": (
-        "with power(P), wire(LS1): load(K1)\nwith power(P2), wire(LS2): load(K1)\n"
-        "with power(TB[7]), wire(LS3): load(K1)\nTB.spare(7)\n",
+        "with power(P), wire(LS1.no): load(K1)\nwith power(P2), wire(LS2.no): load(K1)\n"
+        "with power(TB[7]), wire(LS3.no): load(K1)\nTB.spare(7)\n",
         [(K1_COIL, A_LOAD)],
     ),
     "a .pin() and a row": (
-        'LS1.pin("13", P).pin("14", TB[1])\n' + onto("TB[1]", "P2: LS2"),
+        'LS1.pin("13", P).pin("14", TB[1])\n' + onto("TB[1]", "P2: LS2.no"),
         [(PP2, A_TERMINAL)],
     ),
     "two .pin()s": (
@@ -420,45 +425,45 @@ ANYWHERE: dict[str, tuple[str, list[tuple[str, str]]]] = {
     ),
     "a mistake behind two diodes": (
         onto("TB[1]", "P: D1", "P2: D2")
-        + "with power(TB[1]): load(K1)\nwith power(P2), wire(LS3): load(K1)\n",
+        + "with power(TB[1]): load(K1)\nwith power(P2), wire(LS3.no): load(K1)\n",
         [(PP2, A_TERMINAL), (K1_COIL, A_LOAD)],
     ),
     "an input": (
-        "with power(P), wire(LS1): sense(PLC1.x[1])\nwith power(P2), wire(LS2): sense(PLC1.x[1])\n",
+        "with power(P), wire(LS1.no): sense(PLC1.x[1])\nwith power(P2), wire(LS2.no): sense(PLC1.x[1])\n",
         [(meet("PLC1:X1", "P", "P2"), AN_INPUT)],
     ),
     # Both branches come from P. The names of the relays don't change the place.
     **{
         f"an Or of one supply, and another supply at {tag}": (
-            f"with power(P), wire(Or(LS1, LS2)): load({tag})\n"
-            f"with power(P2), wire(LS3): load({tag})\n",
+            f"with power(P), wire(Or(LS1.no, LS2.no)): load({tag})\n"
+            f"with power(P2), wire(LS3.no): load({tag})\n",
             [(meet(f"{tag}:A1", "P", "P2"), A_LOAD)],
         )
         for tag in ("K1", "R7")
     },
     "an Or of one supply, and another supply at two loads": (
-        "with power(P), wire(Or(LS1, LS2)):\n    load(K1)\n    load(R7)\n"
-        "with power(P2), wire(LS3): load(K1)\nwith power(P2), wire(LS4): load(R7)\n",
+        "with power(P), wire(Or(LS1.no, LS2.no)):\n    load(K1)\n    load(R7)\n"
+        "with power(P2), wire(LS3.no): load(K1)\nwith power(P2), wire(LS4.no): load(R7)\n",
         [(K1_COIL, A_LOAD), (meet("R7:A1", "P", "P2"), A_LOAD)],
     ),
     "an Or of one supply at a terminal, and another supply at the coil": (
-        onto("TB[1]", "P: Or(LS1, LS2)")
-        + "with power(TB[1]): load(K1)\nwith power(P2), wire(LS3): load(K1)\n",
+        onto("TB[1]", "P: Or(LS1.no, LS2.no)")
+        + "with power(TB[1]): load(K1)\nwith power(P2), wire(LS3.no): load(K1)\n",
         [(K1_COIL, A_LOAD)],
     ),
     "HAND and AUTO, and an Or after AUTO": (
         "with power(P), wire(S1.hand): load(K1)\n"
-        "with power(P2), wire(S1.auto, Or(LS1, LS2)): load(K1)\n",
+        "with power(P2), wire(S1.auto, Or(LS1.no, LS2.no)): load(K1)\n",
         [],
     ),
     "HAND and AUTO, and an Or before AUTO": (
         "with power(P), wire(S1.hand): load(K1)\n"
-        "with power(P2), wire(Or(LS1, LS2), S1.auto): load(K1)\n",
+        "with power(P2), wire(Or(LS1.no, LS2.no), S1.auto): load(K1)\n",
         [],
     ),
     "a terminal, and a coil behind a switch": (
-        onto("TB[1]", "P: LS1", "P2: LS2")
-        + "with power(TB[1]), wire(LS4): load(K1)\nwith power(P2), wire(LS3): load(K1)\n",
+        onto("TB[1]", "P: LS1.no", "P2: LS2.no")
+        + "with power(TB[1]), wire(LS4.no): load(K1)\nwith power(P2), wire(LS3.no): load(K1)\n",
         [(PP2, A_TERMINAL), (K1_COIL, A_LOAD)],
     ),
 }
@@ -527,7 +532,7 @@ def test_a_load_has_no_direction(tmp_path: Path, to: str, ahead: str) -> None:
 
 
 def test_a_shunt_in_the_0v_hides_no_supply(tmp_path: Path) -> None:
-    rows = 'D1.pin("1", N).pin("2", TB[1])\nwith power(P2), wire(LS1): feed(TB[1])\n'
+    rows = 'D1.pin("1", N).pin("2", TB[1])\nwith power(P2), wire(LS1.no): feed(TB[1])\n'
     for built in build(tmp_path, rows):
         found = [f.message for f in built.findings if f.code == "supplies-meet"]
         assert found == [meet("TB:1", "N", "P2")]
@@ -543,7 +548,7 @@ def test_a_minus_shorted_to_a_grounded_plus_is_an_error(tmp_path: Path) -> None:
         assert found == ["FU1:2 on the earth rail PE"]
 
 
-@pytest.mark.parametrize("parts", ["CB1", "LS1", "FU1", ""])
+@pytest.mark.parametrize("parts", ["CB1", "LS1.no", "FU1", ""])
 @pytest.mark.parametrize("start", ["PE", "N"])
 def test_a_power_meter_ahead_hides_no_supply_at_earth_or_0v(
     tmp_path: Path, start: str, parts: str
@@ -556,7 +561,7 @@ def test_a_power_meter_ahead_hides_no_supply_at_earth_or_0v(
 
 def test_two_supplies_through_switches_meet_at_a_coil_that_0v_is_wired_to(tmp_path: Path) -> None:
     rows = "".join(
-        f"with power({way}): load(K1)\n" for way in ("N", "H), wire(LS1", "J), wire(LS2")
+        f"with power({way}): load(K1)\n" for way in ("N", "H), wire(LS1.no", "J), wire(LS2.no")
     )
     for built in build(tmp_path, rows):
         found = [f.message for f in built.findings if f.code == "supplies-meet"]
@@ -565,13 +570,15 @@ def test_two_supplies_through_switches_meet_at_a_coil_that_0v_is_wired_to(tmp_pa
 
 def test_two_minus_outputs_that_are_tied_at_the_earth_are_one_point(tmp_path: Path) -> None:
     supplies = 'with TUBE: PS1, PS2 = PowerSupply("PS1").pin("-", PE), PowerSupply("PS2")\n'
-    rows = "with power(PS1.neg), wire(LS1): load(H1)\nwith power(PS2.neg), wire(LS2): load(H1)\n"
+    rows = (
+        "with power(PS1.neg), wire(LS1.no): load(H1)\nwith power(PS2.neg), wire(LS2.no): load(H1)\n"
+    )
     for bond, expected in (("with power(PS2.neg): feed(PE)\n", 0), ("", 1)):
         for built in build(tmp_path, supplies + bond + rows):
             assert [f.code for f in built.findings].count("supplies-meet") == expected
 
 
-@pytest.mark.parametrize(("part", "pin"), [("LS1", "LS1:14"), ("FU1", "FU1:2")])
+@pytest.mark.parametrize(("part", "pin"), [("LS1.no", "LS1:14"), ("FU1", "FU1:2")])
 @pytest.mark.parametrize("place", ["TB[1]", "PE", "a terminal to PE"])
 def test_a_supply_through_a_part_to_earth_has_one_error(
     tmp_path: Path, place: str, part: str, pin: str
@@ -588,7 +595,7 @@ def test_a_supply_through_a_part_to_earth_has_one_error(
         ]
 
 
-@pytest.mark.parametrize("part", ["LS1", "FU1"])
+@pytest.mark.parametrize("part", ["LS1.no", "FU1"])
 def test_a_supply_through_a_part_to_a_terminal_of_0v(tmp_path: Path, part: str) -> None:
     for built in build(tmp_path, onto("TB[1]", "N", f"H: {part}")):
         found = [f.message for f in built.findings if f.code == "supplies-meet"]
@@ -598,8 +605,8 @@ def test_a_supply_through_a_part_to_a_terminal_of_0v(tmp_path: Path, part: str) 
 MAINS, GENERATOR = "L1, L2, L3", "G1, G2, G3"
 LOAD = "with power({0}), wire({1}): load(M1)\nwith power({2}), wire({3}): load(M1)\n"
 BY_NC = (
-    "with power(P), wire(LS5, C6.aux[2].nc): load(C5)\n"
-    "with power(P), wire(LS6, C5.aux[2].nc): load(C6)\n"
+    "with power(P), wire(LS5.no, C6.aux[2].nc): load(C5)\n"
+    "with power(P), wire(LS6.no, C5.aux[2].nc): load(C6)\n"
 )
 G1_L1 = [meet("M1:T1", "G1", "L1")]
 # The rows of two contactors, and the messages. MI1 is a mechanical interlock on C3 and C4.
@@ -607,16 +614,16 @@ INTERLOCKED: dict[str, tuple[str, list[str]]] = {
     "a transfer at a motor": (LOAD.format(MAINS, "C3, DS1", GENERATOR, "C4, DS2"), []),
     "a transfer at terminals": (onto(THREE, f"{MAINS}: C3, DS1", f"{GENERATOR}: C4, DS2"), []),
     "aux contacts at a coil": (
-        "with power(P), wire(C3.aux[1], LS1): load(K1)\nwith power(P2), wire(C4.aux[1]): load(K1)\n",
+        "with power(P), wire(C3.aux[1], LS1.no): load(K1)\nwith power(P2), wire(C4.aux[1]): load(K1)\n",
         [],
     ),
-    "aux contacts at a terminal": (onto("TB[1]", "P: C3.aux[1], LS1", "P2: C4.aux[1]"), []),
+    "aux contacts at a terminal": (onto("TB[1]", "P: C3.aux[1], LS1.no", "P2: C4.aux[1]"), []),
     # C4 is off when C3 is on, so its NC contact is closed.
     "an aux contact and an NC one": (onto("TB[1]", "P: C3.aux[1]", "P2: C4.aux[2].nc"), [PP2]),
     # The contact of the timer stays closed for 5 s after C3 drops out.
     "a contact with an off delay": (onto("TB[1]", "P: C3.timed", "P2: C4.aux[1]"), [PP2]),
     "a third supply": (
-        onto("TB[1]", "P: C3.aux[1]", "P2: C4.aux[1]", "H: LS1"),
+        onto("TB[1]", "P: C3.aux[1]", "P2: C4.aux[1]", "H: LS1.no"),
         [meet("TB:1", "H", "P", "P2")],
     ),
     "two contactors with no interlock": (
@@ -695,9 +702,9 @@ def test_starters_that_may_meet_get_no_finding_about_supplies(tmp_path: Path, na
 
 # A contact behind the terminal of two starters that can close by itself.
 BEHIND = {
-    "a line, on the terminal": LAMP.format("L2", "L1").replace("PB1.contact[2].nc", "LS1"),
+    "a line, on the terminal": LAMP.format("L2", "L1").replace("PB1.contact[2].nc", "LS1.no"),
     "a line, on the load side of a contactor": (
-        "with power(C1['2T1'], ret=L2): load(H1)\nwith power(L1, ret=L2), wire(LS3): load(H1)\n"
+        "with power(C1['2T1'], ret=L2): load(H1)\nwith power(L1, ret=L2), wire(LS3.no): load(H1)\n"
     ),
 }
 

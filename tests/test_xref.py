@@ -230,9 +230,9 @@ with Location("Main"):
 
 with Sheet("Coils"):
     with power(P, ret=N1):
-        with wire(LS1): load(R1)
+        with wire(LS1.no): load(R1)
     with power(P, ret=N1):
-        with wire(LS2): load(R2)
+        with wire(LS2.no): load(R2)
 
 with Sheet("Contacts"):
     with power(P, ret=N1):
@@ -306,7 +306,7 @@ def test_the_contact_of_an_aux_block_is_drawn_and_cited_as_its_hosts(tmp_path: P
 
 def test_a_contact_whose_coil_no_row_draws_reads_not_drawn(tmp_path: Path) -> None:
     text = RELAYS.replace('R1 = ControlRelay("R1")', 'R1 = ControlRelay("R1").spare("A1", "A2")')
-    text = text.replace("    with power(P, ret=N1):\n        with wire(LS1): load(R1)\n", "")
+    text = text.replace("    with power(P, ret=N1):\n        with wire(LS1.no): load(R1)\n", "")
     text = text.replace('    LS1 = LimitSwitch("LS1")\n', "")
     built = build_text(tmp_path, text, "panel.py")[1]
     found = package(built)
@@ -328,12 +328,12 @@ with Location("Main"):
 
 with Sheet("One"):
     with power(P, ret=N1):
-        with wire(LS1) as GO:
+        with wire(LS1.no) as GO:
             load(R1)
 
 with Sheet("Two"):
     with power(GO, ret=N1):
-        with wire(LS2): load(R2)
+        with wire(LS2.no): load(R2)
 """
 
 
@@ -372,7 +372,7 @@ with Location("Main"):
 
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1): load(K1.one)
+        with wire(LS1.no): load(K1.one)
         with wire(K1.first): load(K1.two)
         with wire(K1.second): load(AS1)
 """
@@ -492,7 +492,7 @@ with Location("Main"):
 
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1): load(R1)
+        with wire(LS1.no): load(R1)
     with power(Q, ret=N1): load(R2)
 """
 

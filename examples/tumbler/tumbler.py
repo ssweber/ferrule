@@ -15,7 +15,7 @@ from ferrule.hardware.automationdirect import C0_04THM, C0_10DD2E_D, PH50MLI, PS
 from ferrule.hardware.generic import (
     HMI, AuxBlock, Breaker, Contactor, ControlRelay, Fuse, GasValve, Horn, IgnitionControl, LimitSwitch,
     Motor, Overload, Sensor, TempSwitch, Thermocouple)
-from ferrule.parts import Load, Pin
+from ferrule.parts import Contact, Load, Pin
 from ferrule.quantities import VA
 
 # ── Parts in the box ───────────────────────────────────────────────────
@@ -65,8 +65,8 @@ class TumblerFuse(Fuse):                    # FU1, sheet 4
 class TumblerMotor(Motor):                  # MTR1 and MTR2, sheet 2
     labels = {"T1": "U", "T2": "V", "T3": "W", "PE": "E"}
 
-class TumblerLimitSwitch(LimitSwitch):      # LS1 to LS3, sheets 4 and 8
-    labels = {"13": "1", "14": "2"}
+class TumblerLimitSwitch(LimitSwitch):      # LS1 to LS3, sheets 4 and 8. The PDF draws one NO contact.
+    contact = Contact(no=("1", "2"), symbol="limit_switch")
 class TumblerTempSwitch(TempSwitch):        # TS1 and TS2, sheet 8
     labels = {"11": "1", "12": "2"}
 class TumblerThermocouple(Thermocouple):    # TH1, sheet 5. The PDF draws pins 1 to 4. Its wires land on 1 and 2.

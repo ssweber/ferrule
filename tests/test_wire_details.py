@@ -36,9 +36,9 @@ OVEN = """\
 OVEN = dict(gauge="14 AWG", kind="high temp")
 with Sheet("Oven"):
     with power(DC_24V, ret=DC_0V):
-        with wire(LS1("22", **OVEN)):               load(R1)
-        with wire(LS2("23", gauge="14 AWG")):       load(R2)
-    with power(DC_24V), wire(LS3("24")):            load(R3)
+        with wire(LS1.no("22", **OVEN)):               load(R1)
+        with wire(LS2.no("23", gauge="14 AWG")):       load(R2)
+    with power(DC_24V), wire(LS3.no("24")):            load(R3)
 R3.pin("A2", DC_0V, color="ORG", gauge="16 AWG")
 """
 
@@ -117,9 +117,9 @@ def test_each_place_that_takes_a_color_takes_all_three(tmp_path: Path, case: str
 
 
 PARTS = {
-    "a device": ("", 'LS1("7", {})'),
-    "a device, with no number": ("", "LS1({})"),
-    "a part": ("", 'LS1.contact("7", {})'),
+    "a device": ("", 'LS1.no("7", {})'),
+    "a device, with no number": ("", "LS1.no({})"),
+    "a part": ("", 'LS1.contact.no("7", {})'),
     "a normally closed contact": (
         'with MAIN: R9 = ControlRelay("R9", contacts="DPDT")\n',
         'R9.contact[1].nc("7", {})',
@@ -134,7 +134,7 @@ PARTS = {
         "R5, R6, R7, R8 = MOD.relays\n",
         'R5("7", {})',
     ),
-    "a detail in each of two calls": ("", 'LS1("7", color="VIO", kind="MTW")({})'),
+    "a detail in each of two calls": ("", 'LS1.no("7", color="VIO", kind="MTW")({})'),
 }
 
 
@@ -150,8 +150,8 @@ def test_a_part_that_a_row_names_takes_all_three(tmp_path: Path, case: str) -> N
 
 
 def test_each_detail_can_come_from_a_call_of_its_own(tmp_path: Path) -> None:
-    text = 'with wire(LS1("22", kind="high temp")(gauge="14 AWG")):'
-    built = oven(tmp_path, 'with wire(LS1("22", **OVEN)):', text)
+    text = 'with wire(LS1.no("22", kind="high temp")(gauge="14 AWG")):'
+    built = oven(tmp_path, 'with wire(LS1.no("22", **OVEN)):', text)
     assert details(built)["LS1:14", "R1:A1"] == ("BLU", "14 AWG", "HIGH TEMP")
 
 
@@ -201,7 +201,7 @@ W1 = Cable("W1", cores=["BN", 2], ends=(MAIN, FIELD))
 with MAIN: TB = Strip("TB", T=Terminals(4))
 with Sheet("S"):
     with power(DC_24V, ret=DC_0V):
-        with wire(LS1("4", {0}), TB[1], W1.BN, LS2("5", {0}), W1[2], TB[2]): load(R1)
+        with wire(LS1.no("4", {0}), TB[1], W1.BN, LS2.no("5", {0}), W1[2], TB[2]): load(R1)
 """
 
 
@@ -222,7 +222,7 @@ def test_no_detail_reaches_a_core_of_a_cable(tmp_path: Path) -> None:
 def test_a_supply_states_nothing_for_a_factory_lead(tmp_path: Path) -> None:
     text = PANEL.replace('LimitSwitch("LS2")', 'LimitSwitch("LS2", leads={"14": "BU"})')
     text = text.replace('pos("24vdc")', 'pos("24vdc", gauge="16 AWG", kind="MTW")')
-    row = 'with Sheet("S"):\n    with power(DC_24V, ret=DC_0V), wire(LS2("1")): load(R2)\n'
+    row = 'with Sheet("S"):\n    with power(DC_24V, ret=DC_0V), wire(LS2.no("1")): load(R2)\n'
     built = built_of(tmp_path, text + row)
     assert details(built)["LS2:14", "R2:A1"] == ("BLU", "", "")
     assert detail_codes(built) == []
@@ -234,7 +234,7 @@ def test_a_detail_that_reaches_only_a_factory_lead_is_a_warning(
 ) -> None:
     lead = f'LimitSwitch("LS2", leads={{"14": "{marking}"}})'
     text = PANEL.replace('LimitSwitch("LS2")', lead)
-    row = 'with Sheet("S"):\n    with power(DC_24V, ret=DC_0V), wire(LS2("1", {})): load(R2)\n'
+    row = 'with Sheet("S"):\n    with power(DC_24V, ret=DC_0V), wire(LS2.no("1", {})): load(R2)\n'
     built = built_of(tmp_path, text + row.format(ALL))
     assert details(built)["LS2:14", "R2:A1"][1:] == ("", "")
     unused = [f for f in built.findings if f.code.endswith("-unused") and f.code not in SPARE]
@@ -253,7 +253,7 @@ LEADS = PANEL.replace('LimitSwitch("LS1")', 'LimitSwitch("LS1", leads={"13": "BN
 ON_LEADS = """\
 with Sheet("S"):
     with power(DC_24V, ret=DC_0V):
-        with wire(LS1): load(R1)
+        with wire(LS1.no): load(R1)
 """
 
 
@@ -274,7 +274,7 @@ def test_a_supply_that_reaches_only_leads_has_no_use_for_a_detail(
     why = f"PS1:+ reaches only factory leads and cable cores, such as LS1:13, so {said} has no effect."
     assert unused(built_of(tmp_path, text + ON_LEADS)) == [(f"{detail}-unused", said, why)]
     # A wire that the shop makes takes the detail, before the leads or after them.
-    plain = "        with wire(LS2): load(R2)\n"
+    plain = "        with wire(LS2.no): load(R2)\n"
     head = ON_LEADS[: ON_LEADS.index("        with wire")]
     for rows in (ON_LEADS + plain, head + plain + ON_LEADS[len(head) :]):
         assert unused(built_of(tmp_path, text + rows)) == []
@@ -315,8 +315,8 @@ def test_a_call_that_states_a_detail_for_a_supply_that_uses_it_is_no_finding(
 with FIELD: LS1, LS2 = LimitSwitch("LS1", leads={"13": "BN", "14": "BU"}), LimitSwitch("LS2")
 with FIELD: SV1, SV2 = (GasValve(f"SV{i}", leads={"1": "BK", "2": "BK"}) for i in (1, 2))
 with Sheet("S"):
-    with power(L1, ret=N1), wire(LS1): load(SV1)
-    with power(L2, ret=N2), wire(LS2): load(SV2)
+    with power(L1, ret=N1), wire(LS1.no): load(SV1)
+    with power(L2, ret=N2), wire(LS2.no): load(SV2)
 """
     assert unused(built_of(tmp_path, HEAD + text)) == []
 
@@ -324,7 +324,7 @@ with Sheet("S"):
 def test_two_kinds_on_a_supply_that_reaches_only_leads_are_one_finding(tmp_path: Path) -> None:
     rows = ON_LEADS.replace("DC_24V", 'PS1.pos("24vdc", kind="{}")')
     more = "    with power(" + rows.split("    with power(")[1].replace(
-        "LS1): load(R1)", "LS1): ..."
+        "LS1.no): load(R1)", "LS1.no): ..."
     )
     built = built_of(tmp_path, LEADS + rows.format("MTW") + more.format("THHN"))
     assert [f.code for f in built.findings if "kind" in f.code] == ["two-kinds"]
@@ -353,8 +353,8 @@ def test_two_kinds_for_a_number_that_is_only_a_lead_are_unused_and_no_conflict(
 with FIELD: SV1 = GasValve("SV1", leads={"1": "BK", "2": "BK"})
 with Sheet("S"):
     with power(DC_24V, ret=DC_0V):
-        with wire(LS1("6", kind="a")): load(SV1)
-        with wire(LS2("6", kind="b")): load(SV1)
+        with wire(LS1.no("6", kind="a")): load(SV1)
+        with wire(LS2.no("6", kind="b")): load(SV1)
 """
     assert [code for code, _ in detail_codes(built_of(tmp_path, PANEL + text))] == [
         "kind-unused",
@@ -364,12 +364,12 @@ with Sheet("S"):
 
 def test_no_fuse_check_reads_a_gauge_on_a_core(tmp_path: Path) -> None:
     text = PANEL.replace('Fuse("FU1")', 'Fuse("FU1", amps=10)')
-    rows = MADE.replace("LS1(", "FU1(").replace('LS2("5", {0})', 'LS2("5")')
+    rows = MADE.replace("LS1.no(", "FU1(").replace('LS2.no("5", {0})', 'LS2.no("5")')
     built = built_of(tmp_path, text + rows.format('gauge="18 AWG"'))
     # The wire from FU1 to the terminal is on the same point as core BN.
     assert detail_codes(built) == [("wire-gauge", "error")]
     text = text.replace('LimitSwitch("LS2")', 'LimitSwitch("LS2", leads={"13": "BN"})')
-    row = 'with wire(FU1("4", gauge="18 AWG"), LS2("5")): load(R1)'
+    row = 'with wire(FU1("4", gauge="18 AWG"), LS2.no("5")): load(R1)'
     rows = f'with Sheet("S"):\n    with power(DC_24V, ret=DC_0V):\n        {row}\n'
     assert detail_codes(built_of(tmp_path, text + rows)) == [("gauge-unused", "warning")]
 
@@ -386,8 +386,8 @@ W2 = Tray("W2", ends=(MAIN, FIELD))
 with MAIN: TB = Strip("TB", T=Terminals(8))
 with Sheet("S"):
     with power(DC_24V, ret=DC_0V), wire(FU1("5")):
-        with wire(TB[1], W1.BN, LS1("6"), W1.BU, TB[2]): load(R1)
-        with wire(TB[3], W2.BN, LS2("7"), W2.BU, TB[4]): load(R2)
+        with wire(TB[1], W1.BN, LS1.no("6"), W1.BU, TB[2]): load(R1)
+        with wire(TB[3], W2.BN, LS2.no("7"), W2.BU, TB[4]): load(R2)
 """
 
 
@@ -414,7 +414,7 @@ def test_a_wire_on_a_core_has_the_size_that_the_class_of_the_cable_states(tmp_pa
 
 
 def test_a_size_that_a_row_states_on_a_core_alone_is_a_warning(tmp_path: Path) -> None:
-    old, new = 'LS1("6"), W1.BU, TB[2]', 'LS1("6", gauge="16 AWG"), W1.BU'
+    old, new = 'LS1.no("6"), W1.BU, TB[2]', 'LS1.no("6", gauge="16 AWG"), W1.BU'
     built = sized(tmp_path, "18 AWG", 5, old, new)
     # The wire from W1:BU to R1 is on the core too.
     assert [problem for _, _, problem in unused(built)] == [
@@ -447,7 +447,7 @@ BOX = Location("Box")
 W1 = Thin("W1", cores=["BN"], ends=(MAIN, BOX))
 W2 = Thick("W2", cores=["BN"], ends=(BOX, FIELD))
 with Sheet("S"):
-    with power(DC_24V, ret=DC_0V), wire(FU1("5"), W1.BN, W2.BN, LS1("6")): load(R1)
+    with power(DC_24V, ret=DC_0V), wire(FU1("5"), W1.BN, W2.BN, LS1.no("6")): load(R1)
 """
     fused = PANEL.replace('Fuse("FU1")', 'Fuse("FU1", amps=8)')
     built = built_of(tmp_path, fused + text)
@@ -509,7 +509,7 @@ with MAIN:
     PLC1.spare("Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6", "C0")
     ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])
 with Sheet("S"):
-    with power(DC_24V), wire(FU1("9"), LS1("10")): sense(PLC1.x[1])
+    with power(DC_24V), wire(FU1("9"), LS1.no("10")): sense(PLC1.x[1])
 """
 
 
@@ -527,7 +527,7 @@ def test_the_fuse_check_reads_a_cable_that_plugs_in_at_both_ends(
     (finding,) = [f for f in built.findings if f.code == code]
     assert caret_text(finding) == caret
     # A row that no fuse protects gives no finding.
-    row = text.replace('FU1("5")', 'LS3("5")').replace('FU1("9")', 'LS3("9")')
+    row = text.replace('FU1("5")', 'LS3.no("5")').replace('FU1("9")', 'LS3.no("9")')
     assert detail_codes(built_of(tmp_path, fused + row)) == []
 
 
@@ -539,7 +539,7 @@ def test_a_thin_core_gets_the_note_and_no_warning(tmp_path: Path) -> None:
 
 
 def test_a_core_that_no_fuse_protects_gets_no_finding(tmp_path: Path) -> None:
-    built = sized(tmp_path, "22 AWG", 2, 'wire(FU1("5"))', 'wire(LS3("5"))')
+    built = sized(tmp_path, "22 AWG", 2, 'wire(FU1("5"))', 'wire(LS3.no("5"))')
     assert detail_codes(built) == []
 
 
@@ -667,7 +667,7 @@ def test_an_annotated_size_in_a_class_raises(base: type) -> None:
 def test_a_pin_keeps_the_details_of_the_number_that_it_does_not_state(tmp_path: Path) -> None:
     rows = """\
 with Sheet("S"):
-    with power(DC_24V, ret=DC_0V), wire(LS1("1", color="VIO", gauge="14 AWG")) as ONE: load(R1)
+    with power(DC_24V, ret=DC_0V), wire(LS1.no("1", color="VIO", gauge="14 AWG")) as ONE: load(R1)
 R2.pin("A1", ONE, gauge="16 AWG")
 R2.pin("A2", DC_0V)
 """
@@ -695,8 +695,8 @@ def test_a_drawing_that_states_none_has_two_empty_columns(tmp_path: Path) -> Non
 TWICE = """\
 with Sheet("S"):
     with power(DC_24V, ret=DC_0V):
-        with wire(LS1("1", {})): load(R1)
-        with wire(LS2("1", {})): load(R1)
+        with wire(LS1.no("1", {})): load(R1)
+        with wire(LS2.no("1", {})): load(R1)
 """
 TWO = {
     "gauge": ("error", 'gauge="14 AWG"', 'gauge="16 AWG"', ("14 AWG", "16 AWG")),
@@ -851,8 +851,8 @@ def test_two_supplies_that_one_place_declares_are_two_supplies(
 def test_one_supply_output_that_states_two_sizes_is_one_finding(tmp_path: Path) -> None:
     rows = """\
 with Sheet("S"):
-    with power(PS1.pos("24vdc", gauge="14 AWG"), ret=DC_0V), wire(LS1("1")): load(R1)
-    with power(PS1.pos("24vdc", gauge="16 AWG"), ret=DC_0V), wire(LS2("2")): load(R2)
+    with power(PS1.pos("24vdc", gauge="14 AWG"), ret=DC_0V), wire(LS1.no("1")): load(R1)
+    with power(PS1.pos("24vdc", gauge="16 AWG"), ret=DC_0V), wire(LS2.no("2")): load(R2)
 """
     built = built_of(tmp_path, PANEL + rows)
     (found,) = [f for f in built.findings if f.code == "two-gauges"]
@@ -863,7 +863,7 @@ with Sheet("S"):
 def test_a_loop_that_states_two_sizes_for_one_number_is_a_finding(tmp_path: Path) -> None:
     rows = """\
 with Sheet("S"):
-    for switch, size in ((LS1, "14 AWG"), (LS2, "16 AWG")):
+    for switch, size in ((LS1.no, "14 AWG"), (LS2.no, "16 AWG")):
         with power(DC_24V, ret=DC_0V), wire(switch("1", gauge=size)): load(R1)
 """
     built = built_of(tmp_path, PANEL + rows)
@@ -887,9 +887,9 @@ def test_a_row_decides_the_details_of_a_wire_that_two_supplies_feed(tmp_path: Pa
 
 def test_two_supplies_that_meet_on_two_wires_are_one_finding(tmp_path: Path) -> None:
     text = MEET.format(', gauge="16 AWG"', ', gauge="14 AWG"')
-    rows = "".join(MEETING).replace('FU1("5")', 'FU1("5"), LS1("6")')
+    rows = "".join(MEETING).replace('FU1("5")', 'FU1("5"), LS1.no("6")')
     rows = rows.replace('FU2("5")', 'FU2("6")')
-    rows += '    with power(L1, ret=N1), wire(FU1("5"), LS1("6"), LS2("7")): load(R2)\n'
+    rows += '    with power(L1, ret=N1), wire(FU1("5"), LS1.no("6"), LS2.no("7")): load(R2)\n'
     more = 'with FIELD: LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")\n'
     more += 'with MAIN: R2 = ControlRelay("R2")\nwith Sheet('
     built = built_of(tmp_path, HEAD + (text + rows).replace("with Sheet(", more))
@@ -1023,7 +1023,7 @@ def test_a_pin_that_states_the_value_of_its_number_is_no_finding(
     same = TWO[detail][1]
     rows = f"""\
 with Sheet("S"):
-    with power(DC_24V, ret=DC_0V), wire(LS1("1", {same})) as ONE: ...
+    with power(DC_24V, ret=DC_0V), wire(LS1.no("1", {same})) as ONE: ...
 R1.pin("A1", ONE, {same})
 R1.pin("A2", DC_0V)
 """
@@ -1040,7 +1040,7 @@ SIZES = (
     "wrong", ['"14"', "14", '"17 AWG"', '"5/0 AWG"', '"14 AWG,16 AWG"', '"2.5 mm2"', '""', "True"]
 )
 def test_a_wrong_size_is_an_error_that_lists_the_sizes(tmp_path: Path, wrong: str) -> None:
-    built = oven(tmp_path, 'LS2("23", gauge="14 AWG")', f'LS2("23", gauge={wrong})')
+    built = oven(tmp_path, 'LS2.no("23", gauge="14 AWG")', f'LS2.no("23", gauge={wrong})')
     (error,) = [f for f in built.findings if "gauge" in f.code]
     assert (error.code, error.level) == ("gauge-unknown", "error")
     assert caret_text(error) == f"gauge={wrong}"
@@ -1050,8 +1050,8 @@ def test_a_wrong_size_is_an_error_that_lists_the_sizes(tmp_path: Path, wrong: st
 
 
 def test_a_wrong_size_in_a_dict_has_its_caret_on_the_dict_of_its_own_call(tmp_path: Path) -> None:
-    two = 'with wire(LS1("22", **OVEN), LS2("25", gauge="16 AWG")):'
-    rows = OVEN.replace('with wire(LS1("22", **OVEN)):', two).replace("14 AWG", "17 AWG", 1)
+    two = 'with wire(LS1.no("22", **OVEN), LS2.no("25", gauge="16 AWG")):'
+    rows = OVEN.replace('with wire(LS1.no("22", **OVEN)):', two).replace("14 AWG", "17 AWG", 1)
     built = built_of(tmp_path, PANEL + rows)
     (error,) = [f for f in built.findings if f.code == "gauge-unknown"]
     assert caret_text(error) == "**OVEN"
@@ -1071,25 +1071,25 @@ def test_a_wrong_size_in_a_dict_has_its_caret_on_the_dict_of_its_own_call(tmp_pa
 def test_the_caret_of_a_wrong_size_is_on_the_dict_that_has_it(
     tmp_path: Path, dicts: str, call: str, caret: str
 ) -> None:
-    text = f'with wire(LS1("22", {call})):'
-    rows = OVEN.replace('with wire(LS1("22", **OVEN)):', text)
+    text = f'with wire(LS1.no("22", {call})):'
+    rows = OVEN.replace('with wire(LS1.no("22", **OVEN)):', text)
     built = built_of(tmp_path, PANEL + dicts + "\n" + rows)
     (error,) = [f for f in built.findings if f.code == "gauge-unknown"]
-    assert caret_text(error) == (f'LS1("22", {call})' if caret == "call" else caret)
+    assert caret_text(error) == (f'LS1.no("22", {call})' if caret == "call" else caret)
 
 
 @pytest.mark.parametrize(
     ("contact", "caret"),
     [
-        ('LS1("22", gauge="14 AWG")(gauge="17 AWG")', 'gauge="17 AWG"'),
-        ('LS1("22", gauge="17 AWG")(gauge="14 AWG")', 'gauge="17 AWG"'),
-        ('LS1("22", gauge="14 AWG")(**B)', "**B"),
+        ('LS1.no("22", gauge="14 AWG")(gauge="17 AWG")', 'gauge="17 AWG"'),
+        ('LS1.no("22", gauge="17 AWG")(gauge="14 AWG")', 'gauge="17 AWG"'),
+        ('LS1.no("22", gauge="14 AWG")(**B)', "**B"),
         # The source shows no key of `C`, and the second call has nothing else.
-        ('LS1("22", **A)(**C)', "**C"),
-        ('LS1("22", gauge="17 AWG")(\n            gauge="14 AWG")', 'gauge="17 AWG"'),
-        ('LS1("22")(\n            gauge="17 AWG")', 'gauge="17 AWG"'),
+        ('LS1.no("22", **A)(**C)', "**C"),
+        ('LS1.no("22", gauge="17 AWG")(\n            gauge="14 AWG")', 'gauge="17 AWG"'),
+        ('LS1.no("22")(\n            gauge="17 AWG")', 'gauge="17 AWG"'),
         # The place of a call over several lines has only its first line, so both calls fit it.
-        ('LS1("22",\n            gauge="17 AWG")(\n            gauge="14 AWG")', 'LS1("22",'),
+        ('LS1.no("22",\n            gauge="17 AWG")(\n            gauge="14 AWG")', 'LS1.no("22",'),
     ],
 )
 def test_the_caret_of_a_wrong_size_is_on_the_call_that_states_it(
@@ -1100,7 +1100,7 @@ A = dict(gauge="14 AWG")
 B = dict(gauge="17 AWG")
 C = dict([("gauge", "17 AWG")])
 """
-    rows = OVEN.replace('LS1("22", **OVEN)', contact)
+    rows = OVEN.replace('LS1.no("22", **OVEN)', contact)
     built = built_of(tmp_path, PANEL + dicts + rows)
     (error,) = [f for f in built.findings if f.code == "gauge-unknown"]
     assert caret_text(error) == caret
@@ -1130,7 +1130,7 @@ def test_a_kind_that_is_blank_or_no_text_is_a_warning(tmp_path: Path, wrong: str
 
 PLACES = {
     "a rail": ("power(DC_24V,", "power(PE({}),"),
-    "a group": ('LS1("22", **OVEN)', "Or(LS1, LS2)({})"),
+    "a group": ('LS1.no("22", **OVEN)', "Or(LS1.no, LS2.no)({})"),
     "the end of a row": ("load(R3)", "load(R3({}))"),
 }
 
@@ -1163,7 +1163,7 @@ def test_a_number_whose_only_wire_has_the_value_of_a_pin_is_a_warning(
     _, one, two, (first, second) = TWO[detail]
     rows = f"""\
 with Sheet("S"):
-    with power(DC_24V, ret=DC_0V), wire(LS1("1", {one})) as ONE: ...
+    with power(DC_24V, ret=DC_0V), wire(LS1.no("1", {one})) as ONE: ...
 R1.pin("A1", ONE, {two})
 R1.pin("A2", DC_0V)
 """
@@ -1182,8 +1182,8 @@ def test_code_that_ferrule_writes_has_each_detail_as_the_file_states_it() -> Non
 
 
 def test_a_hint_writes_the_dict_that_the_row_writes(tmp_path: Path) -> None:
-    # LS1 has no normally closed side.
-    built = oven(tmp_path, 'LS1("22", **OVEN)', 'LS1.nc("22", **OVEN)')
+    panel = PANEL.replace('LimitSwitch("LS1")', 'Pushbutton("LS1", contacts="NO")')
+    built = built_of(tmp_path, panel + OVEN.replace('LS1.no("22", **OVEN)', 'LS1.nc("22", **OVEN)'))
     (error,) = [f for f in built.findings if f.code == "no-nc"]
     assert error.hint.startswith('write LS1("22", **OVEN) for its normally open side')
 

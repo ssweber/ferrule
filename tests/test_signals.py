@@ -361,7 +361,7 @@ SERIES = {
         False,
     ),
     # The contact may be open, so the check doesn't look past it.
-    "a contact": ('LS1 = LimitSwitch("LS1")', "with wire(PT1, LS1):", False, False),
+    "a contact": ('LS1 = LimitSwitch("LS1")', "with wire(PT1, LS1.no):", False, False),
 }
 WRONG_CURRENT = "PT1 is set to 0..24 mA, which runs outside the 0..20 mA that AI1.ch[1] reads"
 WRONG_VOLTAGE = "AI1.ch[1] reads 0..20 mA, and PT1 is set to 0..10 VDC"

@@ -14,27 +14,27 @@ from ferrule.built import BuiltProject
 
 _FEW = "A=Bank(4)"
 _LOADS = "TB.A > N / load(R1) / load(R2) / load(R3) / load(R4)"
-_AFTER = "P > N / with wire(TB.A, LS1): load(R1) / with wire"
+_AFTER = "P > N / with wire(TB.A, LS1.no): load(R1) / with wire"
 # The strip TB, the rows of a sheet, and the pins that the wires at each name go to.
 ROWS: dict[str, tuple[str, str, list[str]]] = {
     "a row below as many loads as terminals": (
         _FEW,
-        f"{_LOADS} / P > N / with wire(LS1, TB.A): load(R5)",
+        f"{_LOADS} / P > N / with wire(LS1.no, TB.A): load(R5)",
         ["LS1:14 R5:A1"],
     ),
     "a row below two loads on two terminals": (
         "A=Bank(2)",
-        "TB.A > N / load(R1) / load(R2) / P > N / with wire(LS1, TB.A): load(R5)",
+        "TB.A > N / load(R1) / load(R2) / P > N / with wire(LS1.no, TB.A): load(R5)",
         ["LS1:14 R5:A1"],
     ),
     "a row from the rail to an Or, below the loads": (
         _FEW,
-        f"{_LOADS} / P > N / with wire(TB.A, Or(LS1, LS2)): load(R5)",
+        f"{_LOADS} / P > N / with wire(TB.A, Or(LS1.no, LS2.no)): load(R5)",
         ["P LS1:13"],
     ),
     "a second row from the rail, to an Or": (
         _FEW,
-        f"{_AFTER}(TB.A, Or(LS3, LS4)): load(R2)",
+        f"{_AFTER}(TB.A, Or(LS3.no, LS4.no)): load(R2)",
         ["P LS1:13", "LS3:13 LS4:13"],
     ),
     "a second row from the rail, to two loads": (
@@ -44,61 +44,61 @@ ROWS: dict[str, tuple[str, str, list[str]]] = {
     ),
     "a third row from the rail, whose wire lands at the first": (
         "A=Bank(7)",
-        "P > N / with wire(TB[5], LS7): load(R7) / with wire(TB.A, LS1): load(R1)"
-        " / with wire(TB.A, Or(LS3, LS4)): load(R2)",
+        "P > N / with wire(TB[5], LS7.no): load(R7) / with wire(TB.A, LS1.no): load(R1)"
+        " / with wire(TB.A, Or(LS3.no, LS4.no)): load(R2)",
         ["P LS7:13", "LS3:13 LS4:13"],
     ),
     "a row from the rail beside a feed": (
         "A=Bank(4, wires=3)",
-        "P > N / feed(TB.A) / with wire(TB.A, Or(LS3, LS4)): load(R2)",
+        "P > N / feed(TB.A) / with wire(TB.A, Or(LS3.no, LS4.no)): load(R2)",
         ["P LS3:13 LS4:13"],
     ),
     "a row in a block from the bank": (
         _FEW,
-        "P > N / feed(TB.A) / TB.A > N / with wire(TB.A, LS1): load(R1)"
-        " / with wire(TB.A, Or(LS3, LS4)): load(R2)",
+        "P > N / feed(TB.A) / TB.A > N / with wire(TB.A, LS1.no): load(R1)"
+        " / with wire(TB.A, Or(LS3.no, LS4.no)): load(R2)",
         ["LS3:13 LS4:13"],
     ),
     "terminals with unequal room": (
         "A=Bank(2, wires=4)",
-        "P > N / feed(TB[2]) / P > N / with wire(LS1, TB.A): load(R1)"
-        " / P > N / with wire(LS2, TB.A): load(R2)"
-        " / P > N / with wire(LS9, TB.A, Or(LS3, LS4)): load(R3)",
+        "P > N / feed(TB[2]) / P > N / with wire(LS1.no, TB.A): load(R1)"
+        " / P > N / with wire(LS2.no, TB.A): load(R2)"
+        " / P > N / with wire(LS9.no, TB.A, Or(LS3.no, LS4.no)): load(R3)",
         ["LS1:14 R1:A1", "LS2:14 R2:A1", "LS9:14 LS3:13 LS4:13"],
     ),
     "room that only a joined bank has": (
         "A=Bank(2), J=Comb(), B=Bank(2)",
         "TB.A > N / load(R2) / load(R3) / P > N / feed(TB[1])"
-        " / P > N / with wire(LS1, TB.A): load(R1)",
+        " / P > N / with wire(LS1.no, TB.A): load(R1)",
         ["LS1:14 R1:A1"],
     ),
     "a joined bank that accepts more wires": (
         "A=Bank(4, wires=1), J=Comb(), B=Bank(2, wires=3)",
-        "P > N / with wire(LS1, TB.A): load(R1)",
+        "P > N / with wire(LS1.no, TB.A): load(R1)",
         ["LS1:14 R1:A1"],
     ),
     "two rows that go on to one terminal": (
         _FEW,
-        "TB.A > N / load(R9) / P > N / with wire(TB.A, TC[1], LS1): load(R1)"
-        " / with wire(TB.A, TC[1], LS2): load(R2)",
+        "TB.A > N / load(R9) / P > N / with wire(TB.A, TC[1], LS1.no): load(R1)"
+        " / with wire(TB.A, TC[1], LS2.no): load(R2)",
         ["P TC:1"],
     ),
     "two rows that go on to one switch": (
         _FEW,
-        "TB.A > N / load(R9) / P > N / with wire(TB.A, LS7, LS1): load(R1)"
-        " / with wire(TB.A, LS7, LS2): load(R2)",
+        "TB.A > N / load(R9) / P > N / with wire(TB.A, LS7.no, LS1.no): load(R1)"
+        " / with wire(TB.A, LS7.no, LS2.no): load(R2)",
         ["P LS7:13"],
     ),
     "two rows that arrive from one switch and go on to another": (
         _FEW,
-        "TB.A > N / load(R9) / P > N / with wire(LS8, TB.A, LS7, LS1): load(R1)"
-        " / with wire(LS8, TB.A, LS7, LS2): load(R2)",
+        "TB.A > N / load(R9) / P > N / with wire(LS8.no, TB.A, LS7.no, LS1.no): load(R1)"
+        " / with wire(LS8.no, TB.A, LS7.no, LS2.no): load(R2)",
         ["LS8:14 LS7:13"],
     ),
     "wires from three terminals of the bank before": (
         "A=Bank(4), B=Bank(2, wires=3)",
         "P > N / feed(TB[4]) / TB[1] > N / feed(TB.B) / TB[2] > N / feed(TB.B)"
-        " / TB[3] > N / with wire(TB.B, Or(LS1, LS2)): load(R1)",
+        " / TB[3] > N / with wire(TB.B, Or(LS1.no, LS2.no)): load(R1)",
         ["LS1:13 LS2:13"],
     ),
 }
@@ -141,14 +141,14 @@ def test_a_random_bank_draws_a_terminal_beside_a_row_once(tmp_path: Path) -> Non
     [
         (
             "A=Bank(4, wires=4), B=Bank(1, wires=2)",
-            "TB.B > N / load(R5) / TB[3] > N / with wire(TB.B, Or(LS1, LS2)): load(R1)",
+            "TB.B > N / load(R5) / TB[3] > N / with wire(TB.B, Or(LS1.no, LS2.no)): load(R1)",
             {"TB:A": "5", "R5:A1": "5", "LS1:13": "2", "LS2:13": "2"},
             ("TB:3", "TB:B"),
             {"strip-too-small", "lock-stale"},
         ),
         (
             "A=Bank(4), B=Bank(1)",
-            "TB[4] > N / with wire(TB.B, LS1): load(R1)",
+            "TB[4] > N / with wire(TB.B, LS1.no): load(R1)",
             {"LS1:13": "2"},
             ("TB:4", "TB:5"),
             set(),

@@ -111,7 +111,7 @@ def ends_meet(model: Model, found: Sequence[Finding]) -> list[Finding]:
             problem += f" One wire joins these rows, so each of their contacts switches {text} too."
         hint = _one_header(ways) or (
             "write one header with an Or that has a branch for each of these rows, such as "
-            "Or(LS1, And(A, LS2)), and put each of their rows in it once. Begin a branch with a name "
+            "Or(PB1, And(A, PB2)), and put each of their rows in it once. Begin a branch with a name "
             "from `as` when its row starts at another point, or when other rows use that point too"
         )
         second = next(end for end, blocks in rows if blocks[-1] is not ways[0][-1])

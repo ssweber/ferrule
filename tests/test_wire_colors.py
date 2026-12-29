@@ -55,9 +55,9 @@ with Sheet("Power"):
 ROWS = """\
 with Sheet("Control"):
     with power(DC_24V, ret=DC_0V), wire(FU1("10")):
-        with wire(LS1("1")): load(R1)
-        with wire(LS2("14", color="ORG")): load(R2)
-        with wire(LS3("3")): load(R3)
+        with wire(LS1.no("1")): load(R1)
+        with wire(LS2.no("14", color="ORG")): load(R2)
+        with wire(LS3.no("3")): load(R3)
 """
 
 
@@ -181,7 +181,7 @@ SMALL = """\
 with MAIN: R1 = ControlRelay("R1").spare("13", "14")
 with FIELD: LS1 = LimitSwitch("LS1")
 with Sheet("S"):
-    with power(A, ret=B), wire(LS1("1")): load(R1)
+    with power(A, ret=B), wire(LS1.no("1")): load(R1)
 """
 
 
@@ -247,7 +247,7 @@ with FIELD:
     LS4 = LimitSwitch("LS4")
 with Sheet("S"):
     with power(A, B, C), wire(C1("5,6,7")): load(M1)
-    with power(A, ret=NN), wire(LS4("4")): load(K1)
+    with power(A, ret=NN), wire(LS4.no("4")): load(K1)
 """,
         # Line A feeds the relay too, and it is still a power conductor.
         {
@@ -273,8 +273,8 @@ with FIELD: LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
 with Sheet("S"):
     with power(A, ret=B):
         with wire(FU1("1")): load(PS1)
-        with wire(LS1("2")): load(R1)
-    with power(DC_24V, ret=DC_0V), wire(LS2("3")): load(R2)
+        with wire(LS1.no("2")): load(R1)
+    with power(DC_24V, ret=DC_0V), wire(LS2.no("3")): load(R2)
 """,
         {"1": "BLK", "2": "RED", "3": "BLU", "A": "BLK", "B": "WHT", "24vdc": "BLU"},
     ),
@@ -290,7 +290,7 @@ with MAIN: R1 = ControlRelay("R1")
 with FIELD: LS1, M1 = LimitSwitch("LS1"), DcMotor("M1")
 with Sheet("S"):
     with power(A, ret=B):
-        with wire(LS1("1")): load(R1)
+        with wire(LS1.no("1")): load(R1)
         with wire(R1("2")): load(M1)
 """,
         {"1": "BLU", "2": "BLK", "A": "BLK", "B": "BLK"},
@@ -327,7 +327,7 @@ with FIELD: LS1 = LimitSwitch("LS1")
 with Sheet("S"):
     with power(A, B): load(T1)
     with power(X1, ret=X2):
-        with wire(LS1("1")): load(R1)
+        with wire(LS1.no("1")): load(R1)
         with wire(FU1("2")): load(PS1)
     with power(DC_24V, ret=DC_0V): load(R2)
 """,
@@ -352,8 +352,8 @@ A, B, X = Rail.supply("A", "B", neutral="X", volts="120/240vac", color="BLK,RED"
 with MAIN: R1 = ControlRelay("R1").spare("13", "14")
 with FIELD: LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
 with Sheet("S"):
-    with power(A, ret=X), wire(LS1("1")) as LAMP: load(R1)
-    with power(B), wire(LS2): feed(LAMP)
+    with power(A, ret=X), wire(LS1.no("1")) as LAMP: load(R1)
+    with power(B), wire(LS2.no): feed(LAMP)
 """
     built = built_of(tmp_path, HEAD + text.replace("feed(LAMP)", "load(R1)"))
     assert colors(built)["1"] == {""}
@@ -374,7 +374,7 @@ def test_an_exception_does_not_go_on_past_the_next_contact(tmp_path: Path) -> No
     rows = """\
 with Sheet("Control"):
     with power(DC_24V, ret=DC_0V):
-        with wire(LS1("1", color="ORG"), LS2("2")): load(R1)
+        with wire(LS1.no("1", color="ORG"), LS2.no("2")): load(R1)
 """
     listed = colors(built_of(tmp_path, PANEL + rows))
     assert (listed["1"], listed["2"]) == ({"ORG"}, {"BLU"})
@@ -385,7 +385,7 @@ with Sheet("Control"):
 )
 def test_with_no_number_the_build_picks_one(tmp_path: Path, part: str) -> None:
     text = PANEL + 'with MAIN: R9 = ControlRelay("R9", contacts="SPDT")\n' + ROWS
-    built = built_of(tmp_path, text.replace('LS3("3")', f'{part}(color="orange")'))
+    built = built_of(tmp_path, text.replace('LS3.no("3")', f'{part}(color="orange")'))
     (row,) = [row for row in wire_list(built) if row.end == "R3:A1"]
     assert (row.number, row.color) == ("15", "ORG")
     assert not [f for f in built.findings if f.code.startswith(("label", "color"))]
@@ -494,7 +494,7 @@ def test_a_core_of_a_cable_has_its_own_color(tmp_path: Path) -> None:
     rows = """\
 with Sheet("Control"):
     with power(DC_24V, ret=DC_0V):
-        with wire(TB[1], W1.BN, LS1("1"), W1[2], TB[2]): load(R1)
+        with wire(TB[1], W1.BN, LS1.no("1"), W1[2], TB[2]): load(R1)
 """
     by_end = {(r.start, r.end): r.color for r in wire_list(built_of(tmp_path, text + rows))}
     assert by_end["TB:1", "W1:BN"] == "BRN"
@@ -554,7 +554,12 @@ with Sheet("S"):
         ('"ORG"', '"ORG,BLU"', "color-count", "2 colors for 1 line"),
         ("load(R2)", 'load(R2(color="ORG"))', "color-place", "color on the part that ends"),
         ("power(DC_24V,", 'power(PE(color="ORG"),', "color-place", "color on a rail"),
-        ("wire(FU1", 'wire(Or(LS1, LS2)(color="ORG"), FU1', "color-place", "color on a group"),
+        (
+            "wire(FU1",
+            'wire(Or(LS1.no, LS2.no)(color="ORG"), FU1',
+            "color-place",
+            "color on a group",
+        ),
         (
             "with Sheet(",
             'R1.pin({"A1": DC_24V, "A2": DC_0V}, color="BRN,VIO")\nwith Sheet(',
@@ -633,21 +638,22 @@ def test_a_list_of_the_wrong_length_on_a_supply_is_a_warning(tmp_path: Path) -> 
 
 def test_a_color_that_no_wire_takes_is_a_warning_that_says_why(tmp_path: Path) -> None:
     text = PANEL.replace('LimitSwitch("LS2")', 'Sensor2W("LS2")')
-    path, built = build_any(tmp_path, text + ROWS)
+    rows = ROWS.replace("LS2.no(", "LS2(")
+    path, built = build_any(tmp_path, text + rows)
     line = PANEL.count("\n") + 4
     warning = found(built.findings, "color-unused", path, line)
     assert warning.level == "warning"
     assert warning.problem == "Wire 14 is BLU and not ORG, because it is the lead LS2:BU."
     assert caret_text(warning) == 'color="ORG"'
     # The lead has the color that the drawing states, so nothing is wrong.
-    built = built_of(tmp_path, text + ROWS.replace("ORG", "Blue"))
+    built = built_of(tmp_path, text + rows.replace("ORG", "Blue"))
     assert color_codes(built) == []
 
 
 def test_a_number_whose_only_wire_has_the_color_of_a_pin_is_a_warning(tmp_path: Path) -> None:
     rows = """\
 with Sheet("Control"):
-    with power(DC_24V, ret=DC_0V), wire(LS1("1", color="ORG")) as ONE: ...
+    with power(DC_24V, ret=DC_0V), wire(LS1.no("1", color="ORG")) as ONE: ...
 R1.pin("A1", ONE, color="BRN")
 R1.pin("A2", DC_0V)
 """
@@ -675,8 +681,8 @@ def test_none_is_a_color_only_in_the_shop_table(tmp_path: Path) -> None:
 TWICE = """\
 with Sheet("Control"):
     with power(DC_24V, ret=DC_0V):
-        with wire(LS1("1", color="ORG")): load(R1)
-        with wire(LS2("1", color="{}")): load(R1)
+        with wire(LS1.no("1", color="ORG")): load(R1)
+        with wire(LS2.no("1", color="{}")): load(R1)
 """
 
 
@@ -791,8 +797,8 @@ SPARE = {"device-unused", "unconnected-pin"}
 
 RETURNS = """\
 with Sheet("S"):
-    with power(DC_24V, ret=DC_0V), wire(LS2("2")): load(R2)
-    with power(DC_24V), wire(LS1("1")): load(R1)
+    with power(DC_24V, ret=DC_0V), wire(LS2.no("2")): load(R2)
+    with power(DC_24V), wire(LS1.no("1")): load(R1)
 R1.pin("A2", {})
 """
 UNNAMED = RETURNS.replace("DC_24V", "PS1.pos").replace("DC_0V", "PS1.neg")
@@ -807,7 +813,7 @@ REACHES = {
         ("0vdc", "BLU"),
     ),
     "the last of two contacts": (
-        RETURNS.format('And(R9.contact, LS3(color="VIO"), DC_0V)'),
+        RETURNS.format('And(R9.contact, LS3.no(color="VIO"), DC_0V)'),
         {("0vdc", "LS3:14")},
         ("0vdc", "BLU"),
     ),
@@ -817,7 +823,7 @@ REACHES = {
         ("N", "WHT"),
     ),
     "the last of two contacts to a neutral": (
-        ON_AC.format('And(R9.contact, LS3(color="VIO"), N)'),
+        ON_AC.format('And(R9.contact, LS3.no(color="VIO"), N)'),
         {("N", "LS3:14")},
         ("N", "WHT"),
     ),
@@ -832,7 +838,7 @@ REACHES = {
         ("0vdc", "BLU"),
     ),
     "a contact before the last one": (
-        RETURNS.format('And(R9.contact(color="VIO"), LS3, DC_0V)'),
+        RETURNS.format('And(R9.contact(color="VIO"), LS3.no, DC_0V)'),
         {("R9:14", "LS3:13")},
         ("0vdc", "BLU"),
     ),
@@ -898,11 +904,11 @@ VALVES = """\
 with MAIN: MCR1 = Contactor("MCR1").pin("A1", DC_24V).pin("A2", DC_0V)
 with FIELD: V1, V2 = GasValve("V1"), GasValve("V2")
 with Sheet("S"):
-    with power(DC_24V, ret=DC_0V), wire(LS1("1")): load(R1)
+    with power(DC_24V, ret=DC_0V), wire(LS1.no("1")): load(R1)
     with power(DC_24V, DC_24V, DC_24V), wire(MCR1("31,32,33")) as (A, B, C): ...
-    with power(A, ret=DC_0V), wire(LS2("2")): load(V1)
-    with power(B, ret=DC_0V), wire(LS3("3")): load(R2)
-    with power(C, ret=DC_0V), wire(LS4("4")): load(V2)
+    with power(A, ret=DC_0V), wire(LS2.no("2")): load(V1)
+    with power(B, ret=DC_0V), wire(LS3.no("3")): load(R2)
+    with power(C, ret=DC_0V), wire(LS4.no("4")): load(V2)
 """
 VALVES_ON_AC = (
     'with MAIN: X1, X2 = Rail.supply("X1", neutral="X2", volts="120vac")\n'
@@ -931,7 +937,7 @@ with MAIN: SSR1 = SolidStateRelay("SSR1", volts="24vdc", amps=25)
 with Sheet("S"):
     with power(P1), wire(FU1("50"), SSR1("51")): feed(TB[1])
     with power(TB[1], P2): load(H1)
-    with power(DC_24V, ret=DC_0V), wire(LS1("1")): load(SSR1)
+    with power(DC_24V, ret=DC_0V), wire(LS1.no("1")): load(SSR1)
 """,
         {"P1": "BLK", "P2": "BLK", "50": "BLK", "51": "BLK", "1": "BLU", "24vdc": "BLU"},
     ),
@@ -964,7 +970,7 @@ with Sheet("S"):
         """\
 with MAIN: P1, P2 = Rail.supply("P1", "P2", volts="480vac")
 with Sheet("S"):
-    with power(P1, ret=P2), wire(LS1("50")): load(R1)
+    with power(P1, ret=P2), wire(LS1.no("50")): load(R1)
 """,
         {"P1": "BLK", "P2": "BLK", "50": "BLK"},
     ),
@@ -977,7 +983,7 @@ with Sheet("S"):
 with Sheet("S"):
     with power(P1), wire(FU1("50")): feed(TB[1])
     with power(TB[1], P2): load(H1)
-    with power(P1, ret=PN), wire(LS1("60")): load(R1)
+    with power(P1, ret=PN), wire(LS1.no("60")): load(R1)
 """,
         {"P1": "BLK", "P2": "BLK", "50": "BLK", "60": "RED", "PN": "WHT"},
     ),
@@ -985,7 +991,7 @@ with Sheet("S"):
         """\
 with MAIN: P1, P2 = Rail.supply("P1", "P2", volts="250vdc")
 with Sheet("S"):
-    with power(P1, ret=P2), wire(LS1("50")): load(R1)
+    with power(P1, ret=P2), wire(LS1.no("50")): load(R1)
 """,
         {"P1": "BLU", "50": "BLU"},
     ),
@@ -993,7 +999,7 @@ with Sheet("S"):
         """\
 with MAIN: P1, P2 = Rail.supply("P1", "P2", volts="300vdc")
 with Sheet("S"):
-    with power(P1, ret=P2), wire(LS1("50")): load(R1)
+    with power(P1, ret=P2), wire(LS1.no("50")): load(R1)
 """,
         {"P1": "BLK", "50": "BLK"},
     ),
@@ -1002,7 +1008,7 @@ with Sheet("S"):
         """\
 with MAIN: P1, P2 = Rail.supply("P1", "P2", volts="480vac")
 with Sheet("S"):
-    with power(P1), wire(LS1("50")): load(R1)
+    with power(P1), wire(LS1.no("50")): load(R1)
 """,
         {"50": "BLK"},
     ),
@@ -1175,7 +1181,7 @@ PS1.pin("-", PE, color="GRN/YEL")
 
 
 def test_a_ground_wire_past_a_contact_can_be_green(tmp_path: Path) -> None:
-    rows = 'with Sheet("S"):\n    with power(PE), wire(LS1("5", color="GRN")): load(R1)\n'
+    rows = 'with Sheet("S"):\n    with power(PE), wire(LS1.no("5", color="GRN")): load(R1)\n'
     assert green(tmp_path, PANEL + rows) == []
 
 
@@ -1188,8 +1194,8 @@ W1 = Cable("W1", cores=["GN", "BN"], ends=(MAIN, FIELD))
 with MAIN: TB = Strip("TB", T=Terminals(4))
 with Sheet("S"):
     with power(DC_24V, ret=DC_0V):
-        with wire(LS1("1")): load(R1)
-        with wire(TB[1], W1.GN, LS2("2"), W1.BN, TB[2]): load(R2)
+        with wire(LS1.no("1")): load(R1)
+        with wire(TB[1], W1.GN, LS2.no("2"), W1.BN, TB[2]): load(R2)
 """
     built = built_of(tmp_path, text + rows)
     assert "GRN" in {row.color for row in wire_list(built) if "W1:GN" in (row.start, row.end)}
@@ -1214,7 +1220,7 @@ def test_a_line_of_the_shop_table_that_makes_wires_green_is_one_warning(tmp_path
 
 
 def test_the_order_of_the_rows_changes_no_warning_about_a_green_wire(tmp_path: Path) -> None:
-    rows = ROWS.replace("ORG", "GRN").replace('LS1("1")', 'LS1("1", color="GRN")')
+    rows = ROWS.replace("ORG", "GRN").replace('LS1.no("1")', 'LS1.no("1", color="GRN")')
     head, first, second, third = rows.rstrip("\n").rsplit("\n", 3)
     turned = "\n".join([head, third, second, first]) + "\n"
     each = [sorted(green(tmp_path, PANEL + text)) for text in (rows, turned)]

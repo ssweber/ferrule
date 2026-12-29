@@ -41,7 +41,7 @@ with Location("Main"):
     R3 = ControlRelay("R3").spare("contact")
 with Sheet("Pumps"):
     with power(P, ret=N):
-        with wire(LS1): load(R1)
+        with wire(LS1.no): load(R1)
         load(R2)
         load(R3)
 """
@@ -185,7 +185,7 @@ with Location("Main"):
     R2 = ControlRelay("R2").spare("contact")
 with Sheet("Pumps"):
     with power(P, ret=N):
-        with wire(LS1) as X: load(R1)
+        with wire(LS1.no) as X: load(R1)
         load(R2)
     with power(P): feed(FU1)
 FU1.pin("2", X)
@@ -246,7 +246,7 @@ with Location("Main"):
     R3 = ControlRelay("R3").pin("A1", P).pin("A2", N)
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1, R3.contact, TB[2]) as X1: load(R1)
+        with wire(LS1.no, R3.contact, TB[2]) as X1: load(R1)
 with Sheet("T"):
     with power(X1, ret=N): load(R2)
 """
@@ -386,7 +386,7 @@ def test_a_supply_that_two_sheets_name_has_one_figure(tmp_path: Path, style: Sty
         'with Sheet("Power"):\n    with power(L, ret=N): load(PS1)\n'
         "    with power(PS1.pos), wire(FU1) as F24: ...\n"
         'with Sheet("Control"):\n    with power(F24, ret=PS1.neg):\n'
-        "        for i in range(12):\n            with wire(LS[i]): load(R[i])\n"
+        "        for i in range(12):\n            with wire(LS[i].no): load(R[i])\n"
     )
     built = build_text(tmp_path, text, "panel.py")[1]
     assert built.errors == []
@@ -434,7 +434,7 @@ LT1.pin("X2", And(R1.contact, R2.contact, N))
 with Sheet("S"):
     with power(P, ret=N):
         load(R2)
-        with wire(LS1) as X:
+        with wire(LS1.no) as X:
             load(R1)
 """
     built = build_text(tmp_path, text + 'LT1.pin("X1", X)\n', "panel.py")[1]
@@ -469,7 +469,7 @@ PX1.pin("BN", P).pin("BU", And(R1.contact, R2.contact, N))
 with Sheet("S"):
     with power(P, ret=N):
         load(R2)
-        with wire(LS1) as X:
+        with wire(LS1.no) as X:
             load(R1)
 PX1.pin("BK", X)
 """
@@ -531,8 +531,8 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(4, wires=4))
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1%s) as X1: load(R1)
-        with wire(LS2%s) as X2: load(R2)
+        with wire(LS1.no%s) as X1: load(R1)
+        with wire(LS2.no%s) as X2: load(R2)
 with Sheet("Two"):
     with power(%s, ret=N):
         with wire(Or(X1, X2)): load(R3)
@@ -601,11 +601,11 @@ with Location("Main"):
     TB = Strip("TB", T=Bank(4))
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1%s) as X1: load(R1)
-        with wire(LS3, TB[3]): load(R4)
+        with wire(LS1.no%s) as X1: load(R1)
+        with wire(LS3.no, TB[3]): load(R4)
 with Sheet("Two"):
     with power(P, ret=N):
-        with wire(LS2, TB[2]) as X2: load(R2)
+        with wire(LS2.no, TB[2]) as X2: load(R2)
         with wire(Or(X2, X1)): load(R3)
 """
 # What the row of X1 has after the switch.
@@ -678,9 +678,9 @@ with Location("Main"):
     R = [ControlRelay(f"R{n}").spare("contact") for n in range(2, 50)]
 with Sheet("A"):
     with power(P, ret=N):
-        with wire(LS1) as X:
+        with wire(LS1.no) as X:
             for s, r in zip(LS, R):
-                with wire(s): load(r)
+                with wire(s.no): load(r)
 """
 
 
@@ -689,7 +689,7 @@ WIDE = """from ferrule import *
 from ferrule.hardware.generic import *
 P, N = Rail.supply("P", "N")
 with Location("Main"):
-    LS = [LimitSwitch(f"LS{n}") for n in range(1, 41)]
+    LS = [LimitSwitch(f"LS{n}").no for n in range(1, 41)]
     R1 = ControlRelay("R1").spare("contact")
 with Sheet("A"):
     with power(P, ret=N):
@@ -854,10 +854,10 @@ with Location("Main"):
     TB = Strip("TB", A=Bank(4))
 with Sheet("A"):
     with power(P, ret=N):
-        with wire(TB.A, LS1): load(R1)
+        with wire(TB.A, LS1.no): load(R1)
 with Sheet("B"):
     with power(P, ret=N):
-        with wire(TB.A, LS2): load(R2)
+        with wire(TB.A, LS2.no): load(R2)
 """
 
 
@@ -883,7 +883,7 @@ with Location("Main"):
     R = [ControlRelay(f"R{n}").spare("contact") for n in range(1, 6)]
 with Sheet("A"):
     with power(P, ret=N):
-        with wire(LS1):
+        with wire(LS1.no):
             for r in R:
                 load(r)
 """
@@ -921,11 +921,11 @@ with Location("Main"):
     R = [ControlRelay(f"R{n}").spare("contact") for n in range(1, 5)]
 with Sheet("A"):
     with power(P, ret=N):
-        with wire(LS[0]): load(R[0])
-        with wire(LS[1]): load(R[1])
+        with wire(LS[0].no): load(R[0])
+        with wire(LS[1].no): load(R[1])
     with power(P2, ret=N2): load(R[2])
     with power(P, ret=N):
-        with wire(LS[3]): load(R[3])
+        with wire(LS[3].no): load(R[3])
 """
 
 
@@ -974,7 +974,7 @@ def test_a_part_that_is_drawn_once_of_two_times_is_not_called_undrawn(tmp_path: 
 
 
 def test_a_name_that_lost_its_line_is_said_to_have_none(tmp_path: Path) -> None:
-    text = PANEL.replace("with wire(LS1): load(R1)", "with wire(LS1) as X1: load(R1)")
+    text = PANEL.replace("with wire(LS1.no): load(R1)", "with wire(LS1.no) as X1: load(R1)")
     text += "    with power(X1, ret=N): load(R4)\n"
     text = text.replace("    R3 = ", '    R4 = ControlRelay("R4").spare("contact")\n    R3 = ')
     built = build_text(tmp_path, text, "panel.py")[1]

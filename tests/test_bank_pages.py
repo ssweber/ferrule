@@ -69,7 +69,7 @@ PAST = {
     "a row and an Or that starts at a terminal": _drawing(
         "A=Bank(8)",
         _sheets(
-            "P > N / with wire(TB.A, LS1): load(R1) / with wire(Or(And(TB.A, LS2), LS3)): load(R2)"
+            "P > N / with wire(TB.A, LS1.no): load(R1) / with wire(Or(And(TB.A, LS2.no), LS3.no)): load(R2)"
         ),
     ),
     # The row draws the wire between the banks, so the page leaves out the block of the feed.
@@ -77,7 +77,7 @@ PAST = {
         "A=Bank(4), B=Bank(4)",
         _sheets(
             "P > N / feed(TB.A) / TB.A > N / feed(TB.B)"
-            " / P > N / with wire(TB.A, TB.B, LS1): load(R1)"
+            " / P > N / with wire(TB.A, TB.B, LS1.no): load(R1)"
         ),
     ),
     # TC feeds one terminal of TB, and P has no wire to TB.
@@ -85,28 +85,30 @@ PAST = {
         "A=Bank(8)",
         _sheets(
             "P > N / feed(TC.A) / TC.A > N / feed(TB.A)",
-            "P > N / with power(TB[1], ret=N): /     with wire(TB[2], LS1): load(R1)"
+            "P > N / with power(TB[1], ret=N): /     with wire(TB[2], LS1.no): load(R1)"
             " /     load(R2) / load(R3)",
         ),
     ).replace("    TB = ", '    TC = Strip("TC", A=Bank(8))\n    TB = '),
     "two rows behind one switch": _drawing(
         "A=Bank(8)",
         _sheets(
-            "P > N / with wire(LS9):"
-            " /     with wire(TB.A, LS1): load(R1)"
-            " /     with wire(Or(And(TB.A, LS2), LS3)): load(R2)"
+            "P > N / with wire(LS9.no):"
+            " /     with wire(TB.A, LS1.no): load(R1)"
+            " /     with wire(Or(And(TB.A, LS2.no), LS3.no)): load(R2)"
         ),
     ),
     "a comb, and a block that a row of the other bank is in": _drawing(
         "A=Bank(5), J=Comb(), B=Bank(8)",
-        _sheets("P > N / feed(TB.A) / TB.B > N / with wire(TB[4], LS1): load(R1) / load(R2)"),
+        _sheets("P > N / feed(TB.A) / TB.B > N / with wire(TB[4], LS1.no): load(R1) / load(R2)"),
     ),
 }
 DRAWINGS = {**BANKS, **COMBS, **PAST}
 # Two rows bring TB:1 a wire each: the first from P, and the second from TB:3.
 TWO_WIRES = _drawing(
     "A=Bank(6)",
-    _sheets("P > N / with wire(TB[1], LS1): load(R1) / with wire(TB[3], TB[1], LS2): load(R2)"),
+    _sheets(
+        "P > N / with wire(TB[1], LS1.no): load(R1) / with wire(TB[3], TB[1], LS2.no): load(R2)"
+    ),
 )
 # The bank of TC feeds the bank of TB. The wire from TC lands on TB:2, and LS3 uses TB:1.
 TWO_STRIPS = """from ferrule import *
@@ -122,18 +124,18 @@ with Sheet("A"):
         feed(TC.A)
         feed(TD.A)
     with power(TC.A, ret=N):
-        with wire(TB[2], LS1): load(R1)
+        with wire(TB[2], LS1.no): load(R1)
 with Sheet("B"):
     with power(TB[2], ret=N): load(R2)
     with power(TC.A, ret=N):
-        with wire(TB.A, LS3): load(R3)
+        with wire(TB.A, LS3.no): load(R3)
 """
 # Three rows go through a bank of one terminal, so two of them find it full.
 FULL = _drawing(
     "A=Bank(1)",
     _sheets(
-        "P > N / with wire(LS1, TB.A, LS2): load(R1) / with wire(LS3, TB.A, LS4): load(R2)"
-        " / with wire(LS5, TB.A, LS6): load(R3)"
+        "P > N / with wire(LS1.no, TB.A, LS2.no): load(R1) / with wire(LS3.no, TB.A, LS4.no): load(R2)"
+        " / with wire(LS5.no, TB.A, LS6.no): load(R3)"
     ),
 )
 
@@ -349,8 +351,8 @@ def test_the_user_is_told_when_only_a_feed_draws_the_terminal_that_a_branch_goes
 def test_the_user_is_told_of_each_symbol_of_a_full_bank_that_is_lost(kind: str) -> None:
     """The row brings the bank a wire. Each of the feeds stands for another terminal."""
     rows = (
-        "P > N / with wire(TB[1], LS1): load(R1) / TB[1] > N / feed(TB.A) / feed(TB.A)"
-        " / with wire(TB.A, LS2): load(R2)"
+        "P > N / with wire(TB[1], LS1.no): load(R1) / TB[1] > N / feed(TB.A) / feed(TB.A)"
+        " / with wire(TB.A, LS2.no): load(R2)"
     )
     built = _built(_drawing("A=Bank(1, wires=1)", _sheets(rows)))
     ((sheet, page),) = _pages(built)
@@ -430,12 +432,12 @@ def test_the_pages_of_random_rows_after_a_switch_match_the_wiring(first: int, st
 @pytest.mark.parametrize("style", ["us", "iec"])
 def test_the_name_of_a_bank_gives_no_terminal_that_the_sheet_does_not_show(style: str) -> None:
     """Sheet A brings the wire to TB:1, and sheet B draws only TB:2 and TB:3."""
-    first = "P > N / with wire(LS9, TB[1]): load(R9)"
-    bank = "TB.A > N / with wire(TB[3], LS1): load(R1)"
+    first = "P > N / with wire(LS9.no, TB[1]): load(R9)"
+    bank = "TB.A > N / with wire(TB[3], LS1.no): load(R1)"
     built = _built(
         _drawing(
             "A=Bank(6)",
-            _sheets(first, f"{bank} / TB[2] > N / with wire(TB[3], LS2): load(R2)"),
+            _sheets(first, f"{bank} / TB[2] > N / with wire(TB[3], LS2.no): load(R2)"),
         )
     )
     *_, (_, page) = _pages(built, style)
@@ -492,10 +494,10 @@ def test_an_or_of_a_bank_splits_before_the_terminals() -> None:
     ((_, page),) = _pages(_built(BANKS[name]))
     rows = [line.split("row", 1)[1].split() for line in dump(page).splitlines() if " row " in line]
     assert [" ".join(row) for row in rows] == [
-        "├ P:-TB[2]- ┬ ─ P:-LS1[13|14]- ┬ 1:-R1[A1|A2]- ─ ┤",
-        "│ └ ─ P:-LS2[13|14]- ┤ │",
-        "├ P:-TB[1]- ─ ─ P:-LS3[13|14]- ┘ │",
-        "└ P:-TB[3]- ─ ─ P:-LS4[13|14]- ─ 2:-R2[A1|A2]- ─ ┘",
+        "├ P:-TB[2]- ┬ ─ P:-LS1.no[13|14]- ┬ 1:-R1[A1|A2]- ─ ┤",
+        "│ └ ─ P:-LS2.no[13|14]- ┤ │",
+        "├ P:-TB[1]- ─ ─ P:-LS3.no[13|14]- ┘ │",
+        "└ P:-TB[3]- ─ ─ P:-LS4.no[13|14]- ─ 2:-R2[A1|A2]- ─ ┘",
     ]
 
 
@@ -505,22 +507,22 @@ def test_an_or_of_a_bank_splits_before_the_terminals() -> None:
         (
             "an Or of the bank in a row under a switch",
             [
-                "└ P:-LS9[13|14]- ┬ 1:-TB[1]- ─ 1:-LS1[13|14]- ┬ 2:-R1[A1|A2]- ─ ┘",
-                "└ -TB-2[2]- ─ 1:-LS2[13|14]- ┘",
+                "└ P:-LS9.no[13|14]- ┬ 1:-TB[1]- ─ 1:-LS1.no[13|14]- ┬ 2:-R1[A1|A2]- ─ ┘",
+                "└ -TB-2[2]- ─ 1:-LS2.no[13|14]- ┘",
             ],
         ),
         (
             "an Or of the bank in a row under an Or",
             [
-                "└ ─ ┬ P:-LS8[13|14]- ┬ ─ ┬ 1:-TB[1]- ─ 1:-LS1[13|14]- ┬ 2:-R1[A1|A2]- ─ ┘",
-                "└ P:-LS9[13|14]- ┘ └ -TB-2[2]- ─ 1:-LS2[13|14]- ┘",
+                "└ ─ ┬ P:-LS8.no[13|14]- ┬ ─ ┬ 1:-TB[1]- ─ 1:-LS1.no[13|14]- ┬ 2:-R1[A1|A2]- ─ ┘",
+                "└ P:-LS9.no[13|14]- ┘ └ -TB-2[2]- ─ 1:-LS2.no[13|14]- ┘",
             ],
         ),
         (
             "an Or of the bank in a row that names the bank again",
             [
-                "└ P:-TB[1]- ─ P:-TB[2]- ┬ P:-LS1[13|14]- ┬ 1:-R1[A1|A2]- ─ ┘",
-                "└ P:-LS2[13|14]- ┘",
+                "└ P:-TB[1]- ─ P:-TB[2]- ┬ P:-LS1.no[13|14]- ┬ 1:-R1[A1|A2]- ─ ┘",
+                "└ P:-LS2.no[13|14]- ┘",
             ],
         ),
     ],
@@ -539,9 +541,9 @@ def test_the_rows_of_a_body_split_before_the_terminals() -> None:
     ((_, page),) = _pages(_built(BANKS["bank, a body whose last row names the bank again"]))
     rows = [line.split("row", 1)[1].split() for line in dump(page).splitlines() if " row " in line]
     assert [" ".join(row) for row in rows] == [
-        "├ P:-TB[1]- ─ ─ P:-LS1[13|14]- ─ 1:-R1[A1|A2]- ─ ┤",
-        "│ ┌ ─ P:-LS2[13|14]- ─ 2:-R2[A1|A2]- ─ ┤",
-        "└ P:-TB[2]- ┴ ─ P:-LS3[13|14]- ─ 3:-R3[A1|A2]- ─ ┘",
+        "├ P:-TB[1]- ─ ─ P:-LS1.no[13|14]- ─ 1:-R1[A1|A2]- ─ ┤",
+        "│ ┌ ─ P:-LS2.no[13|14]- ─ 2:-R2[A1|A2]- ─ ┤",
+        "└ P:-TB[2]- ┴ ─ P:-LS3.no[13|14]- ─ 3:-R3[A1|A2]- ─ ┘",
     ]
 
 
@@ -604,26 +606,26 @@ AFTER = {
 FED = {
     "a feed, from the bank": ("P > N / feed(TB.A) / ", "TB.A"),
     "a feed, from the rail": ("P > N / feed(TB.A) / ", "P"),
-    "a feed through a switch": ("P > N / with wire(LS9): feed(TB.A) / ", "TB.A"),
+    "a feed through a switch": ("P > N / with wire(LS9.no): feed(TB.A) / ", "TB.A"),
     "no feed, from the bank": ("", "TB.A"),
     "no feed, from the rail": ("", "P"),
 }
-_BOTH = "Or(And(TB.A, LS1), And(TB.A, LS2))"
+_BOTH = "Or(And(TB.A, LS1.no), And(TB.A, LS2.no))"
 NAMES = {
     "both branches": f"with wire({{0}}, {_BOTH}): load(R1)",
-    "the first branch": "with wire({0}, Or(And(TB.A, LS1), LS2)): load(R1)",
-    "the last branch": "with wire({0}, Or(LS1, And(TB.A, LS2))): load(R1)",
-    "both rows of a body": "with wire({0}): /     with wire(TB.A, LS1): load(R1)"
-    " /     with wire(TB.A, LS2): load(R2)",
-    "the first row of a body": "with wire({0}): /     with wire(TB.A, LS1): load(R1)"
-    " /     with wire(LS2): load(R2)",
-    "the last row of a body": "with wire({0}): /     with wire(LS1): load(R1)"
-    " /     with wire(TB.A, LS2): load(R2)",
-    "a row below": "with wire({0}, LS1): load(R1) / with wire(TB.A, LS2): load(R2)",
+    "the first branch": "with wire({0}, Or(And(TB.A, LS1.no), LS2.no)): load(R1)",
+    "the last branch": "with wire({0}, Or(LS1.no, And(TB.A, LS2.no))): load(R1)",
+    "both rows of a body": "with wire({0}): /     with wire(TB.A, LS1.no): load(R1)"
+    " /     with wire(TB.A, LS2.no): load(R2)",
+    "the first row of a body": "with wire({0}): /     with wire(TB.A, LS1.no): load(R1)"
+    " /     with wire(LS2.no): load(R2)",
+    "the last row of a body": "with wire({0}): /     with wire(LS1.no): load(R1)"
+    " /     with wire(TB.A, LS2.no): load(R2)",
+    "a row below": "with wire({0}, LS1.no): load(R1) / with wire(TB.A, LS2.no): load(R2)",
 }
 ABOVE = {
     "nothing above": "",
-    "a row above": "with wire(TB[1], LS3): load(R3) / ",
+    "a row above": "with wire(TB[1], LS3.no): load(R3) / ",
     "a load above": "load(R3) / ",
 }
 
@@ -648,7 +650,7 @@ def test_a_bank_that_a_row_names_again_loses_no_wire(
     if built.errors:
         assert _lost(built) == []
         return
-    back = header == "TB.B" and "wire({0}, LS1)" not in rows
+    back = header == "TB.B" and "wire({0}, LS1.no)" not in rows
     wires = {str(wire.id) for wire in built.wires}
     onward = {wire.split(">")[0] for wire in wires if wire.endswith((">LS1:13", ">LS2:13"))}
     known = [
@@ -663,9 +665,9 @@ def test_a_bank_that_a_row_names_again_loses_no_wire(
 
 # What each row goes through, and the pins whose wires stay on its one terminal.
 WHOLE = {
-    "a row that arrives from a switch": ("LS8, TB.A", ("LS8:14", "R9:A1")),
-    "a row that arrives from the rail": ("TB.A, LS8", ("P", "LS8:13")),
-    "a row that goes on to an Or": ("TB.A, Or(LS7, LS8)", ("P", "LS7:13")),
+    "a row that arrives from a switch": ("LS8.no, TB.A", ("LS8:14", "R9:A1")),
+    "a row that arrives from the rail": ("TB.A, LS8.no", ("P", "LS8:13")),
+    "a row that goes on to an Or": ("TB.A, Or(LS7.no, LS8.no)", ("P", "LS7:13")),
 }
 
 
@@ -979,10 +981,10 @@ def test_the_rows_of_two_blocks_from_a_bank_each_draw_the_terminal_that_they_sha
 @pytest.mark.parametrize(
     "rows",
     [
-        "P > N / with wire(TB[1], LS1): load(R1) / with wire(TB[3], TB[1], LS2): load(R2)"
+        "P > N / with wire(TB[1], LS1.no): load(R1) / with wire(TB[3], TB[1], LS2.no): load(R2)"
         " / TB.A > N / with wire(TB[1]): load(R3)",
-        "P > N / feed(TB[1]) / TB.A > N / with wire(TB[3], TB[1], LS1): load(R1)"
-        " / with wire(TB[4], TB[1], LS2): load(R2)",
+        "P > N / feed(TB[1]) / TB.A > N / with wire(TB[3], TB[1], LS1.no): load(R1)"
+        " / with wire(TB[4], TB[1], LS2.no): load(R2)",
     ],
     ids=["two rows of the rail", "two rows of the bank"],
 )
@@ -1002,7 +1004,7 @@ def test_two_rows_that_end_at_one_coil_through_one_terminal_draw_a_wire_twice(
     tag: str, style: str
 ) -> None:
     """The page draws the rows as written, so the wire from the terminal to the coil stands twice (#568)."""
-    rows = f"P > N / with wire(LS1, {tag}): load(R1) / with wire(LS2, {tag}): load(R1)"
+    rows = f"P > N / with wire(LS1.no, {tag}): load(R1) / with wire(LS2.no, {tag}): load(R1)"
     built = _built(_drawing("A=Bank(6)", _sheets(rows)))
     number = tag[3]
     assert faults(built, STYLES[style]) == [("repeated", f"TB:{number}>R1:A1 into R1:A1")]
@@ -1152,59 +1154,59 @@ def test_the_check_reports_each_symbol_and_name_lost_at_a_bank(name: str) -> Non
 # a row goes on from. The page draws no line that leaves the other terminals of the rows.
 _LINED = "A=Bank(6), N=Bank(4)"
 LEAVES: dict[str, tuple[str, str, set[str]]] = {
-    "a row of one line": (_LINED, "P > N / with wire(TB[1], LS1): load(R1)", {"1"}),
+    "a row of one line": (_LINED, "P > N / with wire(TB[1], LS1.no): load(R1)", {"1"}),
     "a row of one line that goes on in its body": (
         _LINED,
-        "P > N / with wire(TB[1]): /     with wire(LS1): load(R1)",
+        "P > N / with wire(TB[1]): /     with wire(LS1.no): load(R1)",
         {"1"},
     ),
     "a row that goes on along the bar": (
         _LINED,
-        "P > N / with wire(TB[1]): /     with wire(TB[4], LS1): load(R1)",
+        "P > N / with wire(TB[1]): /     with wire(TB[4], LS1.no): load(R1)",
         {"1", "4"},
     ),
     "a row that ends at an `as` name": (
         _LINED,
-        "P > N / with wire(TB[1]) as X: ... / X > N / with wire(LS1): load(R1)",
+        "P > N / with wire(TB[1]) as X: ... / X > N / with wire(LS1.no): load(R1)",
         {"1"},
     ),
     "a row that ends at an `as` name that nothing uses": (
         _LINED,
-        "P > N / with wire(LS1, TB[1]) as X: /     with power(P, ret=N): load(R1)",
+        "P > N / with wire(LS1.no, TB[1]) as X: /     with power(P, ret=N): load(R1)",
         set(),
     ),
     "a row that ends at an `as` name, and only a block from the rail is in it": (
         _LINED,
-        "P > N / with wire(LS1, TB[1]) as X: /     with power(X, ret=N):"
+        "P > N / with wire(LS1.no, TB[1]) as X: /     with power(X, ret=N):"
         " /         with power(P, ret=N): load(R1)",
         set(),
     ),
     "a row that goes on through a block at its `as` name": (
         _LINED,
-        "P > N / with wire(LS1, TB[1]) as X: /     with power(X, ret=N):"
+        "P > N / with wire(LS1.no, TB[1]) as X: /     with power(X, ret=N):"
         " /         with power(P, ret=N): load(R1) /         load(R2)",
         {"1"},
     ),
     "a row that goes on along the bar through a block at its `as` name": (
         _LINED,
-        "P > N / with wire(LS1, TB[1]) as X: /     with power(X, ret=N):"
-        " /         with wire(TB[4], LS2): load(R2)",
+        "P > N / with wire(LS1.no, TB[1]) as X: /     with power(X, ret=N):"
+        " /         with wire(TB[4], LS2.no): load(R2)",
         {"1", "4"},
     ),
     "a row whose `as` name starts a block in it and a block below it": (
         _LINED,
-        "P > N / with wire(LS1, TB[1]) as X: /     with power(X, ret=N):"
+        "P > N / with wire(LS1.no, TB[1]) as X: /     with power(X, ret=N):"
         " /         with power(P, ret=N): load(R1) / X > N / load(R2)",
         {"1"},
     ),
     "a row that a `ret=` names, with a block from the rail inside": (
         _LINED,
-        "N > N / with wire(LS1, TB[1]) as X: /     with power(P, ret=X): load(R1)",
+        "N > N / with wire(LS1.no, TB[1]) as X: /     with power(P, ret=X): load(R1)",
         {"1"},
     ),
     "an Or whose branches start at terminals of their own": (
         _LINED,
-        "P > N / with wire(TB.A, Or(And(TB.A, LS1), And(TB.A, LS2), LS3)): load(R1)",
+        "P > N / with wire(TB.A, Or(And(TB.A, LS1.no), And(TB.A, LS2.no), LS3.no)): load(R1)",
         {"1", "2"},
     ),
     "a row of two lines": (
@@ -1255,7 +1257,7 @@ def test_a_line_may_end_at_a_terminal_of_a_bar_only_when_another_one_goes_on() -
 
     The comb and R4 leave room for one more wire on each terminal of the strip.
     """
-    rows = "TB[3] > N / load(R4) / P > N / with wire(TB.B, LS2): load(R2)"
+    rows = "TB[3] > N / load(R4) / P > N / with wire(TB.B, LS2.no): load(R2)"
     built = _built(_drawing("A=Bank(1), J=Comb(), B=Bank(2)", _sheets(rows)))
     ((sheet, page),) = _pages(built)
     symbols = {
@@ -1272,7 +1274,7 @@ def test_a_line_may_end_at_a_terminal_of_a_bar_only_when_another_one_goes_on() -
 
 def test_a_line_that_runs_along_the_bars_to_the_next_terminal_is_needed() -> None:
     """The feed ends at TB:1, so nothing else on the page leads to TB:2, or to TB:3 and LS4."""
-    rows = "P > N / feed(TB.A) / P > N / with wire(TB.B, TB.A, LS4): load(R4)"
+    rows = "P > N / feed(TB.A) / P > N / with wire(TB.B, TB.A, LS4.no): load(R4)"
     strip = "A=Bank(6, wires=1), J=Comb(), B=Bank(6, wires=1)"
     built = _built(_drawing(strip, _sheets(rows)))
     ((sheet, page),) = _pages(built)
@@ -1309,7 +1311,7 @@ def test_a_branch_with_a_terminal_of_another_bank_takes_no_terminal_of_the_row()
 
 def test_two_items_that_name_one_terminal_in_two_ways_need_one_symbol() -> None:
     """The bank of the first row lands on the terminal that the second row names."""
-    rows = "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB[1], LS2): load(R2)"
+    rows = "P > N / with wire(TB.A, LS1.no): load(R1) / with wire(TB[1], LS2.no): load(R2)"
     built = _built(_drawing("A=Bank(4)", _sheets(rows)))
     ((sheet, page),) = _pages(built)
     pins = [c.w.pin for c in page.cells.values() if c.token == "screw" and c.w is not None]
@@ -1346,8 +1348,8 @@ def test_each_branch_starts_at_the_terminal_that_its_wire_leaves(style: str) -> 
 _TWO_BANKS = _drawing(
     "A=Bank(4), B=Bank(4)",
     _sheets(
-        "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.B, LS2): load(R2)",
-        "P > N / with wire(TB.A, LS3): load(R3)",
+        "P > N / with wire(TB.A, LS1.no): load(R1) / with wire(TB.B, LS2.no): load(R2)",
+        "P > N / with wire(TB.A, LS3.no): load(R3)",
     ),
 )
 
@@ -1566,7 +1568,7 @@ def _strayed(pages: list[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[
                 "A=Bank(4)",
                 _sheets(
                     "P > N / with wire(TB[1]) as X: load(R9)",
-                    "X > N / with wire(LS1): load(R2)",
+                    "X > N / with wire(LS1.no): load(R2)",
                 ),
             ),
             "B",
@@ -1588,20 +1590,20 @@ def test_a_line_from_what_feeds_a_bar_is_right_at_each_terminal(text: str, title
 # Rows that use the bar at another terminal than the one that the wire from P lands on.
 FED = {
     "two rows, each at a terminal of its own": (
-        "P > N / with wire(TB[2], LS1): load(R1)",
-        "P > N / with wire(TB[1], LS3): load(R3) / with wire(TB[3], LS4): load(R4)",
+        "P > N / with wire(TB[2], LS1.no): load(R1)",
+        "P > N / with wire(TB[1], LS3.no): load(R3) / with wire(TB[3], LS4.no): load(R4)",
     ),
     "two rows at a terminal that the bar feeds": (
-        "P > N / with wire(TB[2], LS1): load(R1)",
-        "P > N / with wire(TB.A, LS3): load(R3) / with wire(TB.A, LS4): load(R4)",
+        "P > N / with wire(TB[2], LS1.no): load(R1)",
+        "P > N / with wire(TB.A, LS3.no): load(R3) / with wire(TB.A, LS4.no): load(R4)",
     ),
     "a row below a block that starts at the terminal of the wire": (
-        "P > N / with wire(TB[2], LS1): load(R1)",
-        "TB[2] > N / load(R2) / P > N / with wire(TB.A, LS3): load(R3) / load(R4)",
+        "P > N / with wire(TB[2], LS1.no): load(R1)",
+        "TB[2] > N / load(R2) / P > N / with wire(TB.A, LS3.no): load(R3) / load(R4)",
     ),
     "one sheet": (
-        "P > N / with wire(TB[2], LS1): load(R1)"
-        " / TB[2] > N / load(R2) / P > N / with wire(TB[3], LS3): load(R3)",
+        "P > N / with wire(TB[2], LS1.no): load(R1)"
+        " / TB[2] > N / load(R2) / P > N / with wire(TB[3], LS3.no): load(R3)",
     ),
 }
 
@@ -1683,8 +1685,8 @@ def test_a_place_that_two_sheets_use_may_reach_the_bar_at_any_terminal(
     text = _drawing(
         "A=Bank(6)",
         _sheets(
-            f"P > N / with wire({place}, TB[1], LS1): load(R1)",
-            f"P > N / with wire({place}, TB.A, LS2): load(R2)",
+            f"P > N / with wire({place}, TB[1], LS1.no): load(R1)",
+            f"P > N / with wire({place}, TB.A, LS2.no): load(R2)",
         ),
     )
     strips = '    TT = Strip("TT", T=Terminals(8, wires=4))\n    TU = Strip("TU", A=Bank(4))\n'
@@ -1706,8 +1708,8 @@ def test_a_place_that_two_sheets_use_may_reach_the_bar_at_any_terminal(
 def test_a_device_in_a_row_must_reach_the_terminal_of_its_wire() -> None:
     """The page draws TB:3 in place of TB:2. The line from LS9 is wrong, and one from P is not."""
     for row, wires in (
-        ("with wire(TB[2], LS1): load(R1)", ["TB:2>LS1:13"]),
-        ("with wire(LS9, TB[2], LS1): load(R1)", ["LS9:14>TB:2", "TB:2>LS1:13"]),
+        ("with wire(TB[2], LS1.no): load(R1)", ["TB:2>LS1:13"]),
+        ("with wire(LS9.no, TB[2], LS1.no): load(R1)", ["LS9:14>TB:2", "TB:2>LS1:13"]),
     ):
         built = _built(_drawing("A=Bank(4)", _sheets(f"P > N / {row}")))
         ((sheet, page),) = _pages(built)
@@ -1721,16 +1723,16 @@ PASSING = {
     "a terminal of another sheet": _drawing(
         "A=Bank(8)",
         _sheets(
-            "TB.A > N / with wire(TB.A, LS1): load(R1)"
-            " / P > N / with wire(TB.A, TB[3], Or(LS2, LS3)): load(R2)",
-            "TB[2] > N / with wire(LS4): load(R3) / with wire(LS5): load(R4)",
+            "TB.A > N / with wire(TB.A, LS1.no): load(R1)"
+            " / P > N / with wire(TB.A, TB[3], Or(LS2.no, LS3.no)): load(R2)",
+            "TB[2] > N / with wire(LS4.no): load(R3) / with wire(LS5.no): load(R4)",
         ),
     ),
     # The arrow of X leaves the line from TB:1 to TB:3.
     "a terminal of another sheet, and an arrow on the line": _drawing(
         "A=Bank(4)",
         _sheets(
-            "P > N / with wire(TB[1]) as X: /     with wire(TB.A, LS1): load(R1)",
+            "P > N / with wire(TB[1]) as X: /     with wire(TB.A, LS1.no): load(R1)",
             "TB[2] > N / load(R2) / load(R4) / X > N / load(R3)",
         ),
     ),

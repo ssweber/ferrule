@@ -261,7 +261,7 @@ with FIELD:
 
 with Sheet("S"):
     with power(P):
-        with wire(TB[1], LS1, TB[2]): sense(PLC1.x[1])
+        with wire(TB[1], LS1.no, TB[2]): sense(PLC1.x[1])
         with wire(CBL3.BN, PRS1, CBL3.BK, TB9[1]): sense(PLC1.x[2])
     with power(N): feed(CBL3.BU)
     with power(P, ret=N):
@@ -340,7 +340,7 @@ with FIELD:
 
 with Sheet("S"):
     with power(P):
-        with wire(CBL1["1"], CBL2["1"], LS1, CBL2["2"], CBL1["2"]): sense(PLC1.x[1])
+        with wire(CBL1["1"], CBL2["1"], LS1.no, CBL2["2"], CBL1["2"]): sense(PLC1.x[1])
 """
 
 
@@ -374,7 +374,7 @@ with FIELD:
     LS9 = LimitSwitch("LS9", "Field switch")
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS9): load(CR1)
+        with wire(LS9.no): load(CR1)
 """
 
 
@@ -464,7 +464,7 @@ with MAIN:
     R1 = ControlRelay("R1", "Run").spare("contact")
 with Sheet("S"):
     with power(Q, ret=N):
-        with wire(T[1], LS1): load(R1)
+        with wire(T[1], LS1.no): load(R1)
 """
 
 
@@ -711,7 +711,7 @@ with MAIN:
     IO1 = Card("IO1")
 with Sheet("S"):
     with power(DC_24V, ret=DC_0V):
-        with wire(LS1): sense(IO1.x)
+        with wire(LS1.no): sense(IO1.x)
         with wire(IO1.y): load(CR1)
 """
 

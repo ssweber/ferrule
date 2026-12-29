@@ -35,7 +35,7 @@ EVERY_VERB = panel(
     f"{LS1}\n{R1}\n{R2}\nR2.pin(Return, TB.N2)",
     "with power(P): feed(TB[1])\n"
     "with power(TB[2], ret=TB.N1):\n"
-    "    with wire(LS1, TB.B1): load(R1)\n"
+    "    with wire(LS1.no, TB.B1): load(R1)\n"
     "with power(TB.B2): load(R2)\n"
     "with power(N1): feed(TB.N2)",
 )
@@ -75,11 +75,11 @@ def or_ends(*branches: str) -> str:
     """Return a drawing whose Or has *branches*, which end on the terminals of the bank B."""
     return panel(
         f'TB = Strip("TB", T=Terminals(2), B=Bank(["B1", "B2"]))\n{LS1}\n{M1}\n{START}',
-        f"with power(P):\n    with wire(TB[1], LS1, Or({', '.join(branches)})): load(M1)",
+        f"with power(P):\n    with wire(TB[1], LS1.no, Or({', '.join(branches)})): load(M1)",
     )
 
 
-START_B2, SEAL_B1 = "And(START, TB.B2)", "And(M1.contact, TB.B1)"
+START_B2, SEAL_B1 = "And(START.no, TB.B2)", "And(M1.contact, TB.B1)"
 # Two branches of one Or meet at the bank B, as they do in test_strips.py when the rows name TB.B.
 OR_ENDS = {
     "or": or_ends(START_B2, SEAL_B1),
@@ -391,10 +391,10 @@ def test_an_or_whose_branches_end_on_one_bank(tmp_path: Path, text: str) -> None
 def test_an_or_that_ends_on_a_bank_terminal_and_a_separate_one(tmp_path: Path, order: int) -> None:
     # The seal-in ends on TB:1 and START on TB:B2. The joining wire and the wire that
     # leaves the Or go to the bank, so B2 keeps room and nothing is full.
-    branches = ", ".join(["And(START, TB.B2)", "And(M1.contact, TB[1])"][::order])
+    branches = ", ".join(["And(START.no, TB.B2)", "And(M1.contact, TB[1])"][::order])
     text = panel(
         f'TB = Strip("TB", T=Terminals(3), B=Bank(["B1", "B2", "B3"]))\n{LS1}\n{M1}\n{START}',
-        f"with power(P):\n    with wire(TB[3], LS1, Or({branches})): load(M1)",
+        f"with power(P):\n    with wire(TB[3], LS1.no, Or({branches})): load(M1)",
     )
     _, built = build_any(tmp_path, text)
     assert built.findings == []
@@ -406,10 +406,10 @@ def test_an_or_that_ends_on_a_bank_terminal_and_a_separate_one(tmp_path: Path, o
 def test_an_or_that_ends_on_a_bank_terminal_and_a_part(tmp_path: Path, order: int) -> None:
     # START ends on TB:B2 and the seal-in on M1.contact. The wire that joins them goes
     # to the bank, so B2 has only the two wires that the drawing puts on it.
-    branches = ", ".join(["And(START, TB.B2)", "M1.contact"][::order])
+    branches = ", ".join(["And(START.no, TB.B2)", "M1.contact"][::order])
     text = panel(
         f'TB = Strip("TB", T=Terminals(3), B=Bank(["B1", "B2", "B3"]))\n{LS1}\n{M1}\n{START}\n{R2}',
-        f"with power(P):\n    with wire(TB[3], LS1, Or({branches})): load(M1)\n"
+        f"with power(P):\n    with wire(TB[3], LS1.no, Or({branches})): load(M1)\n"
         "with power(TB.B2, ret=N1): load(R2)",
     )
     _, built = build_any(tmp_path, text)

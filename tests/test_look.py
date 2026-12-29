@@ -186,8 +186,8 @@ with Location("Main"):
     R4 = ControlRelay("DOORRELAY104", "Westernmost entrances closed").spare("contact")
 with Sheet("One"):
     with power(P, ret=N):
-        with wire(LS1("WIRENUMBER101"), LS2("WIRENUMBER102"), LS3("WIRENUMBER103")): load(R1)
-        with wire(LS4) as ENTRANCES: ...
+        with wire(LS1.no("WIRENUMBER101"), LS2.no("WIRENUMBER102"), LS3.no("WIRENUMBER103")): load(R1)
+        with wire(LS4.no) as ENTRANCES: ...
         with wire(K1.a("WIRENUMBER104")): load(R2)
         load(M1)
 with Sheet("Two"):
@@ -867,8 +867,8 @@ with Sheet("One"):
         with wire(CB2, M2): load(MTR2)
 with Sheet("Two"):
     with power(P, ret=N):
-        with wire(LS1): load(M1)
-        with wire(M1, LS2): load(M2)
+        with wire(LS1.no): load(M1)
+        with wire(M1, LS2.no): load(M2)
 """
 """Parts of one line and of three, each with a short description and a long one."""
 

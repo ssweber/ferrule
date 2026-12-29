@@ -109,7 +109,7 @@ from ferrule.strips import Strip, strip_method
 _Item = Element | Lines | Rail | Point
 
 
-_EACH_NC = "write .nc on each contact that is normally closed, such as Or(LS1.nc, LS2.nc)"
+_EACH_NC = "write .nc on each contact that is normally closed, such as Or(PB1.nc, PB2.nc)"
 
 
 class _Group(NoParts):
@@ -137,7 +137,7 @@ class _Group(NoParts):
         current().report(
             "label-point",
             site(where(), "wire number on a group of contacts"),
-            hint='number the wire where it leaves a contact, such as Or(LS1("1"), LS2)',
+            hint='number the wire where it leaves a contact, such as Or(PB1("1"), PB2)',
         )
         return self
 
@@ -545,7 +545,7 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
 
 
 class wire(_Block):  # noqa: N801 (a word of the drawing language)
-    """`with wire(LS1("1")):` the devices that current passes through, in order.
+    """`with wire(PB1("1")):` the devices that current passes through, in order.
 
     The body is what the wire feeds. `as NAME` names the point at the end of
     the wire, and `as (A, B, C)` names each line of a three-line wire. Items
@@ -582,7 +582,7 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
             project.report(
                 "wire-empty",
                 site(self.where, "names no device"),
-                hint="list the devices that the current passes through, such as wire(LS1)",
+                hint="list the devices that the current passes through, such as wire(PB1)",
             )
         header: list[Element | Lines | Windows | Or | And] = []
         for item, arg in zip(self._items, self._args, strict=True):
@@ -1642,7 +1642,7 @@ def _bad_item(
     if isinstance(item, RefList):
         _bare_family(project, item, at)
         return
-    hint: Words = _BAD_ITEM_FIX.get(verb, "name a device or one of its parts, such as wire(LS1)")
+    hint: Words = _BAD_ITEM_FIX.get(verb, "name a device or one of its parts, such as wire(PB1)")
     if isinstance(item, Cable):
         hint = item._bare(verb, hint)
     label = "not a device or one of its parts"
@@ -2406,7 +2406,7 @@ def _tied_parts(project: RecordedProject, rec: DeviceRec) -> set[str]:
 def _near(project: RecordedProject, rec: DeviceRec, tied: set[str], at: Where) -> str | None:
     """Return the terminal of *rec* that `.mount()` ties to an end of the row at *at*, or None.
 
-    A row `with wire(LS2, ZL1): sense(PLC1.x[2])` means `ZL1.X2`, the
+    A row `with wire(PB2, ZL1): sense(PLC1.x[2])` means `ZL1.X2`, the
     terminal that the cable ties to that input. The ends of the row are the
     items of its header and the ends in its body. Return None when no
     terminal in *tied* reaches one of them through the mounts.

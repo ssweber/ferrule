@@ -115,7 +115,7 @@ CASES: dict[str, Case] = {
         f"{TB}\n{LS1}\n{R1}\n{R2}",
         "with power(P): feed(TB[1])\n"
         "with power(TB[1], ret=N1):\n"
-        '    with wire(LS1("10")):\n'
+        '    with wire(LS1.no("10")):\n'
         "        load(R1)\n"
         '        with power(R1["A1"]):\n'
         "            load(R2)",
@@ -125,9 +125,9 @@ CASES: dict[str, Case] = {
     "the input side of a contact": (
         f"{LS1}\n{LS2}\n{R1}\n{R2}",
         "with power(P, ret=N1):\n"
-        "    with wire(LS1): load(R1)\n"
+        "    with wire(LS1.no): load(R1)\n"
         'with power(LS1["13"], ret=N1):\n'
-        "    with wire(LS2): load(R2)",
+        "    with wire(LS2.no): load(R2)",
         {'LS1["13"]': "P"},
         {("LS1:13", "LS2:13")},
     ),
@@ -135,7 +135,7 @@ CASES: dict[str, Case] = {
         f"{LS1}\n{R1}\n{R2}",
         "with power(P, ret=N1): load(R1)\n"
         'with power(R1["A2"], ret=P):\n'
-        "    with wire(LS1): load(R2)",
+        "    with wire(LS1.no): load(R2)",
         {'R1["A2"]': "N1"},
         {("R1:A2", "LS1:13")},
     ),
@@ -296,8 +296,8 @@ CASES: dict[str, Case] = {
     ),
     "a loop of contacts through a terminal": (
         f"{TB}\n{LS1}\n{LS2}\n{R1}\n{R2}",
-        "with power(P): feed(TB[1])\nwith power(TB[1], ret=N1):\n    with wire(LS1): load(R1)\n"
-        'with power(LS1["13"], ret=N1):\n    with wire(LS2): load(R2)\n'
+        "with power(P): feed(TB[1])\nwith power(TB[1], ret=N1):\n    with wire(LS1.no): load(R1)\n"
+        'with power(LS1["13"], ret=N1):\n    with wire(LS2.no): load(R2)\n'
         'with power(LS2["13"]): feed(TB[1])',
         {'LS1["13"]': "TB[1]", 'with power(LS2["13"]): feed(TB[1])': ""},
         {("LS1:13", "LS2:13"), ("LS2:13", "TB:1")},
@@ -883,7 +883,7 @@ MISTAKES: dict[str, tuple[str, str, int, str, str]] = {
     "a screw in an Or": (
         panel(
             f"{LS1}\n{LS2}\n{R1}",
-            'with power(P, ret=N1):\n    with wire(Or(LS1["13"], LS2)): load(R1)',
+            'with power(P, ret=N1):\n    with wire(Or(LS1["13"], LS2.no)): load(R1)',
         ),
         "bad-item",
         11,
@@ -983,7 +983,7 @@ def test_the_hint_names_the_part_to_feed(tmp_path: Path) -> None:
     text = MISTAKE_TEXTS["the load side of a contact that only a .pin() feeds"]
     path, built = build_any(tmp_path, text)
     hint = found(built.findings, "not-fed", path, 10).hint
-    assert hint == "end a row on the part with feed(LS1)"
+    assert hint == "end a row on the part with feed(LS1.no)"
 
 
 CB1 = 'CB1 = Breaker("CB1", poles=1)'

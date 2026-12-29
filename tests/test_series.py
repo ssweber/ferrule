@@ -41,7 +41,7 @@ with Location("Main"):
 """
 FUSE = 'F1 = Fuse("F1")'
 BREAKERS = "\n".join(f'CB{i} = Breaker("CB{i}", poles=3, amps=20)' for i in (1, 2))
-SWITCHED = ["with power(L, ret=N), wire(LS1): load(CR1)"]
+SWITCHED = ["with power(L, ret=N), wire(LS1.no): load(CR1)"]
 
 
 def star(a: str, b: str, c: str, load: str = "H") -> list[str]:
@@ -110,7 +110,7 @@ DRAWINGS: dict[str, tuple[str, list[str], tuple[str, ...]]] = {
     ),
     "snubber across a contact": (
         'R1 = Resistor("R1").pin("1", P)\nC1 = Capacitor("C1").pin({"1": R1["2"], "2": CR1["A1"]})',
-        ["with power(P, ret=M), wire(LS1): load(CR1)"],
+        ["with power(P, ret=M), wire(LS1.no): load(CR1)"],
         (),
     ),
     "three resisting parts in a chain": (

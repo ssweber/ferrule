@@ -134,10 +134,10 @@ def test_outputs_with_no_voltage_between_them_may_both_go_to_earth(
 
 # The wrong place that the .pin() of a 0 V names, and the row that feeds the place through LS1.
 LIVE = {
-    "a coil": ('R1["A1"]', "with power(L, ret=NN), wire(LS1): load(R1)"),
+    "a coil": ('R1["A1"]', "with power(L, ret=NN), wire(LS1.no): load(R1)"),
     "a terminal": (
         "X1[2]",
-        "with power(L), wire(LS1): feed(X1[2])\nwith power(X1[2], ret=NN): load(R1)",
+        "with power(L), wire(LS1.no): feed(X1[2])\nwith power(X1[2], ret=NN): load(R1)",
     ),
 }
 
@@ -171,7 +171,7 @@ def two_supplies(ties: str, start: str, supply: str = POWER) -> str:
     rows = f"""\
 {fed}: load(PS1)
 with power(L, ret=NN): load(PS2)
-with power(L, ret=NN), wire(LS1): load(R1)
+with power(L, ret=NN), wire(LS1.no): load(R1)
 with power(PS1["+"], ret=PS1["-"]): load(LT1)
 {start}
 with power(PS2["+"], ret=X1[1]): load(LT2)"""

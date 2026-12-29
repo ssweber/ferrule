@@ -1468,10 +1468,10 @@ ORDER_CASES = {
 @pytest.mark.parametrize(
     ("header", "code"),
     [
-        ('Or(LS1, K1.contact)("3")', "label-point"),
-        ('And(LS1, K1.contact)("3")', "label-point"),
-        ("~Or(LS1, K1.contact)", "nc-point"),
-        ("~And(LS1, K1.contact)", "nc-point"),
+        ('Or(LS1.no, K1.contact)("3")', "label-point"),
+        ('And(LS1.no, K1.contact)("3")', "label-point"),
+        ("~Or(LS1.no, K1.contact)", "nc-point"),
+        ("~And(LS1.no, K1.contact)", "nc-point"),
     ],
 )
 def test_a_label_or_a_not_on_a_group_of_contacts(tmp_path: Path, header: str, code: str) -> None:

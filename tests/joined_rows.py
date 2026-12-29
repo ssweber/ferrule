@@ -131,7 +131,7 @@ APART = {
         "with power(A, B, C), wire(M2): load(MTR2.ends)\n"
     ),
     "two control rows of one line": (
-        "with power(P):\n    with wire(LS1): load(R1)\n    with wire(LS2): load(R1)\n"
+        "with power(P):\n    with wire(LS1.no): load(R1)\n    with wire(LS2.no): load(R1)\n"
     ),
 }
 

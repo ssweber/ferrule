@@ -35,7 +35,7 @@ with Location("Machine"):
 
 WORDS = (
     "write one header with an Or that has a branch for each of these rows, such as "
-    "Or(LS1, And(A, LS2)), and put each of their rows in it once. Begin a branch with a name "
+    "Or(PB1, And(A, PB2)), and put each of their rows in it once. Begin a branch with a name "
     "from `as` when its row starts at another point, or when other rows use that point too"
 )
 
@@ -44,99 +44,99 @@ WORDS = (
 # the hint says. With no header, the hint is in words.
 MEET = {
     "two rows of one block": (
-        "with power(P, ret=N):\n    with wire(LS1): load(R1)\n    with wire(LS2): load(R1)",
+        "with power(P, ret=N):\n    with wire(LS1.no): load(R1)\n    with wire(LS2.no): load(R1)",
         ("R1", None),
         [3, 2],
-        "wire(Or(LS1, LS2))",
-        "with power(P, ret=N):\n    with wire(Or(LS1, LS2)): load(R1)",
+        "wire(Or(LS1.no, LS2.no))",
+        "with power(P, ret=N):\n    with wire(Or(LS1.no, LS2.no)): load(R1)",
     ),
     "three rows with several places, a wire number and an Or": (
-        "with power(P, ret=N):\n    with wire(LS1, R2.contact[1]): load(R1)\n"
-        '    with wire(LS2("7")): load(R1)\n    with wire(Or(LS3, LS4)): load(R1)',
+        "with power(P, ret=N):\n    with wire(LS1.no, R2.contact[1]): load(R1)\n"
+        '    with wire(LS2.no("7")): load(R1)\n    with wire(Or(LS3.no, LS4.no)): load(R1)',
         ("R1", None),
         [3, 2, 4],
-        'wire(Or(And(LS1, R2.contact[1]), LS2("7"), Or(LS3, LS4)))',
+        'wire(Or(And(LS1.no, R2.contact[1]), LS2.no("7"), Or(LS3.no, LS4.no)))',
         "with power(P, ret=N):\n"
-        '    with wire(Or(And(LS1, R2.contact[1]), LS2("7"), Or(LS3, LS4))): load(R1)',
+        '    with wire(Or(And(LS1.no, R2.contact[1]), LS2.no("7"), Or(LS3.no, LS4.no))): load(R1)',
     ),
     "elements of a list": (
-        "SW = [LS1, LS2]\nwith power(P, ret=N):\n    with wire(SW[0]): load(R1)\n"
-        "    with wire(SW[1]): load(R1)",
+        "SW = [LS1, LS2]\nwith power(P, ret=N):\n    with wire(SW[0].no): load(R1)\n"
+        "    with wire(SW[1].no): load(R1)",
         ("R1", None),
         [4, 3],
-        "wire(Or(SW[0], SW[1]))",
-        "SW = [LS1, LS2]\nwith power(P, ret=N):\n    with wire(Or(SW[0], SW[1])): load(R1)",
+        "wire(Or(SW[0].no, SW[1].no))",
+        "SW = [LS1, LS2]\nwith power(P, ret=N):\n    with wire(Or(SW[0].no, SW[1].no)): load(R1)",
     ),
     "an input": (
-        "with power(P):\n    with wire(LS1): sense(PLC1.x[1])\n    with wire(LS2): sense(PLC1.x[1])",
+        "with power(P):\n    with wire(LS1.no): sense(PLC1.x[1])\n    with wire(LS2.no): sense(PLC1.x[1])",
         ("PLC1.x[1]", None),
         [3, 2],
-        "wire(Or(LS1, LS2))",
-        "with power(P):\n    with wire(Or(LS1, LS2)): sense(PLC1.x[1])",
+        "wire(Or(LS1.no, LS2.no))",
+        "with power(P):\n    with wire(Or(LS1.no, LS2.no)): sense(PLC1.x[1])",
     ),
     "a relay and its lamp": (
-        "with power(P, ret=N):\n    with wire(LS1):\n        load(R1)\n        load(PL1)\n"
-        "    with wire(LS2):\n        load(R1)\n        load(PL1)",
+        "with power(P, ret=N):\n    with wire(LS1.no):\n        load(R1)\n        load(PL1)\n"
+        "    with wire(LS2.no):\n        load(R1)\n        load(PL1)",
         ("R1 and PL1", None),
         [6, 3, 4, 7],
-        "wire(Or(LS1, LS2))",
-        "with power(P, ret=N):\n    with wire(Or(LS1, LS2)):\n        load(R1)\n        load(PL1)",
+        "wire(Or(LS1.no, LS2.no))",
+        "with power(P, ret=N):\n    with wire(Or(LS1.no, LS2.no)):\n        load(R1)\n        load(PL1)",
     ),
     "a load in one header only": (
-        "with power(P, ret=N):\n    with wire(LS1): load(R1)\n"
-        "    with wire(LS2):\n        load(R1)\n        load(R2)",
+        "with power(P, ret=N):\n    with wire(LS1.no): load(R1)\n"
+        "    with wire(LS2.no):\n        load(R1)\n        load(R2)",
         ("R1", "R2"),
         [4, 2],
-        "wire(Or(LS1, LS2))",
-        "with power(P, ret=N):\n    with wire(Or(LS1, LS2)):\n        load(R1)\n        load(R2)",
+        "wire(Or(LS1.no, LS2.no))",
+        "with power(P, ret=N):\n    with wire(Or(LS1.no, LS2.no)):\n        load(R1)\n        load(R2)",
     ),
     "a header with a comment for each row": (
-        "with power(P, ret=N):\n    comment('one')\n    with wire(LS1): load(R1)\n"
-        "    comment('two')\n    with wire(LS2): load(R1)",
+        "with power(P, ret=N):\n    comment('one')\n    with wire(LS1.no): load(R1)\n"
+        "    comment('two')\n    with wire(LS2.no): load(R1)",
         ("R1", None),
         [5, 3],
-        "wire(Or(LS1, LS2))",
-        "with power(P, ret=N):\n    comment('one, two')\n    with wire(Or(LS1, LS2)): load(R1)",
+        "wire(Or(LS1.no, LS2.no))",
+        "with power(P, ret=N):\n    comment('one, two')\n    with wire(Or(LS1.no, LS2.no)): load(R1)",
     ),
     "two rows in one header": (
-        "with power(P, ret=N), wire(LS3):\n    with wire(LS1): load(R1)\n"
-        "    with wire(LS4):\n        with wire(LS2): load(R1)",
+        "with power(P, ret=N), wire(LS3.no):\n    with wire(LS1.no): load(R1)\n"
+        "    with wire(LS4.no):\n        with wire(LS2.no): load(R1)",
         ("R1", None),
         [4, 2],
         None,
-        "with power(P, ret=N), wire(LS3):\n    with wire(Or(LS1, And(LS4, LS2))): load(R1)",
+        "with power(P, ret=N), wire(LS3.no):\n    with wire(Or(LS1.no, And(LS4.no, LS2.no))): load(R1)",
     ),
     "a contact that another row needs": (
-        "with power(P, ret=N):\n    with wire(LS1): load(R1)\n    with wire(LS2):\n"
-        "        load(R2)\n        with wire(LS3): load(R1)",
+        "with power(P, ret=N):\n    with wire(LS1.no): load(R1)\n    with wire(LS2.no):\n"
+        "        load(R2)\n        with wire(LS3.no): load(R1)",
         ("R1", None),
         [5, 2],
         None,
-        "with power(P, ret=N):\n    with wire(LS2) as A: load(R2)\n"
-        "    with wire(Or(LS1, And(A, LS3))): load(R1)",
+        "with power(P, ret=N):\n    with wire(LS2.no) as A: load(R2)\n"
+        "    with wire(Or(LS1.no, And(A, LS3.no))): load(R1)",
     ),
     "rows that a loop writes with one line": (
-        "with power(P, ret=N):\n    for switch in (LS1, LS2):\n        with wire(switch): load(R1)",
+        "with power(P, ret=N):\n    for switch in (LS1, LS2):\n        with wire(switch.no): load(R1)",
         ("R1", None),
         [3],
         None,
-        "with power(P, ret=N):\n    with wire(Or(LS1, LS2)): load(R1)",
+        "with power(P, ret=N):\n    with wire(Or(LS1.no, LS2.no)): load(R1)",
     ),
     "one name for two devices": (
-        "with power(P, ret=N):\n    s = LS1\n    with wire(s): load(R1)\n    s = LS2\n"
-        "    with wire(s): load(R1)",
+        "with power(P, ret=N):\n    s = LS1\n    with wire(s.no): load(R1)\n    s = LS2\n"
+        "    with wire(s.no): load(R1)",
         ("R1", None),
         [5, 3],
         None,
-        "with power(P, ret=N):\n    with wire(Or(LS1, LS2)): load(R1)",
+        "with power(P, ret=N):\n    with wire(Or(LS1.no, LS2.no)): load(R1)",
     ),
     "one name for two devices, before two terminals": (
-        "with power(P, ret=N):\n    s = LS1\n    with wire(s, TB[1]): load(R1)\n    s = LS2\n"
-        "    with wire(s, TB[2]): load(R1)",
+        "with power(P, ret=N):\n    s = LS1\n    with wire(s.no, TB[1]): load(R1)\n    s = LS2\n"
+        "    with wire(s.no, TB[2]): load(R1)",
         ("R1", None),
         [5, 3],
         None,
-        "with power(P, ret=N):\n    with wire(Or(And(LS1, TB[1]), And(LS2, TB[2]))): load(R1)",
+        "with power(P, ret=N):\n    with wire(Or(And(LS1.no, TB[1]), And(LS2.no, TB[2]))): load(R1)",
     ),
     "one name for two relays, with two contacts": (
         "with power(P, ret=N):\n    r = R2\n    with wire(r.contact[1]): load(R1)\n    r = R3\n"
@@ -147,11 +147,11 @@ MEET = {
         "with power(P, ret=N):\n    with wire(Or(R2.contact[1], R3.contact[2].nc)): load(R1)",
     ),
     "a relay that holds itself": (
-        "with power(P, ret=N):\n    with wire(LS1): load(R1)\n    with wire(R1): load(R1)",
+        "with power(P, ret=N):\n    with wire(LS1.no): load(R1)\n    with wire(R1): load(R1)",
         ("R1", None),
         [3, 2],
-        "wire(Or(LS1, R1))",
-        "with power(P, ret=N):\n    with wire(Or(LS1, R1)): load(R1)",
+        "wire(Or(LS1.no, R1))",
+        "with power(P, ret=N):\n    with wire(Or(LS1.no, R1)): load(R1)",
     ),
     "contacts of the relays in a list": (
         "RS = [R2, R3]\nwith power(P, ret=N):\n    with wire(RS[0].contact[1]): load(R1)\n"
@@ -165,80 +165,80 @@ MEET = {
     "a start at two fuses that feed other loads too": (
         "with power(P, ret=N):\n    with wire(FU1) as A: load(R2)\n"
         "    with wire(FU2) as B: load(PL1)\n"
-        "with power(A, ret=N), wire(LS1): load(R1)\nwith power(B, ret=N), wire(LS2): load(R1)",
+        "with power(A, ret=N), wire(LS1.no): load(R1)\nwith power(B, ret=N), wire(LS2.no): load(R1)",
         ("R1", None),
         [5, 4],
         None,
         "with power(P, ret=N):\n    with wire(FU1) as A: load(R2)\n"
         "    with wire(FU2) as B: load(PL1)\n"
-        "    with wire(Or(And(A, LS1), And(B, LS2))): load(R1)",
+        "    with wire(Or(And(A, LS1.no), And(B, LS2.no))): load(R1)",
     ),
     "a sensor at the end of a header": (
-        "with power(P, ret=N):\n    with wire(LS1, CS1.line): load(R1)\n"
-        "    with wire(LS2): load(R1)",
+        "with power(P, ret=N):\n    with wire(LS1.no, CS1.line): load(R1)\n"
+        "    with wire(LS2.no): load(R1)",
         ("R1", None),
         [3, 2],
         None,
-        "with power(P, ret=N):\n    with wire(Or(And(CS1.line, LS1), LS2)): load(R1)",
+        "with power(P, ret=N):\n    with wire(Or(And(CS1.line, LS1.no), LS2.no)): load(R1)",
     ),
     "a sensor before a contact": (
-        "with power(P, ret=N):\n    with wire(CS1.line, LS1): load(R1)\n"
-        "    with wire(LS2): load(R1)",
+        "with power(P, ret=N):\n    with wire(CS1.line, LS1.no): load(R1)\n"
+        "    with wire(LS2.no): load(R1)",
         ("R1", None),
         [3, 2],
-        "wire(Or(And(CS1.line, LS1), LS2))",
-        "with power(P, ret=N):\n    with wire(Or(And(CS1.line, LS1), LS2)): load(R1)",
+        "wire(Or(And(CS1.line, LS1.no), LS2.no))",
+        "with power(P, ret=N):\n    with wire(Or(And(CS1.line, LS1.no), LS2.no)): load(R1)",
     ),
     "two blocks": (
-        "with power(P, ret=N), wire(LS1): load(R1)\nwith power(P, ret=N), wire(LS2): load(R1)",
+        "with power(P, ret=N), wire(LS1.no): load(R1)\nwith power(P, ret=N), wire(LS2.no): load(R1)",
         ("R1", None),
         [2, 1],
         None,
-        "with power(P, ret=N), wire(Or(LS1, LS2)): load(R1)",
+        "with power(P, ret=N), wire(Or(LS1.no, LS2.no)): load(R1)",
     ),
     "a start at two terminals": (
         "with power(P):\n    feed(TB[1])\n    feed(TB[2])\n"
-        "with power(TB[1], ret=N), wire(LS1): load(R1)\n"
-        "with power(TB[2], ret=N), wire(LS2): load(R1)",
+        "with power(TB[1], ret=N), wire(LS1.no): load(R1)\n"
+        "with power(TB[2], ret=N), wire(LS2.no): load(R1)",
         ("R1", None),
         [5, 4],
         None,
         "with power(P):\n    feed(TB[1])\n    feed(TB[2])\n"
-        "with power(TB[1], ret=N), wire(LS1) as A: ...\n"
-        "with power(TB[2], ret=N), wire(Or(A, LS2)): load(R1)",
+        "with power(TB[1], ret=N), wire(LS1.no) as A: ...\n"
+        "with power(TB[2], ret=N), wire(Or(A, LS2.no)): load(R1)",
     ),
     "a header with a name": (
-        "with power(P, ret=N):\n    with wire(LS1): load(R1)\n"
-        "    with wire(LS2) as A: load(R1)\nwith power(A, ret=N): load(R2)",
+        "with power(P, ret=N):\n    with wire(LS1.no): load(R1)\n"
+        "    with wire(LS2.no) as A: load(R1)\nwith power(A, ret=N): load(R2)",
         ("R1", None),
         [3, 2],
         None,
-        "with power(P, ret=N):\n    with wire(LS2) as A: ...\n    with wire(Or(LS1, A)): load(R1)\n"
+        "with power(P, ret=N):\n    with wire(LS2.no) as A: ...\n    with wire(Or(LS1.no, A)): load(R1)\n"
         "with power(A, ret=N): load(R2)",
     ),
     "a start at a contact, and at a named point": (
-        "with power(P):\n    feed(R2.contact[1])\n    with wire(LS1) as A: ...\n"
+        "with power(P):\n    feed(R2.contact[1])\n    with wire(LS1.no) as A: ...\n"
         "with power(R2.contact[1], ret=N): load(R1)\nwith power(A, ret=N): load(R1)",
         ("R1", None),
         [5, 4],
         None,
-        "with power(P, ret=N):\n    with wire(Or(R2.contact[1], LS1)): load(R1)",
+        "with power(P, ret=N):\n    with wire(Or(R2.contact[1], LS1.no)): load(R1)",
     ),
     "a row that the drawing has twice": (
-        "with power(P, ret=N):\n    with wire(LS1): load(R1)\n    with wire(LS2):\n"
+        "with power(P, ret=N):\n    with wire(LS1.no): load(R1)\n    with wire(LS2.no):\n"
         "        load(R1)\n        load(R1)",
         ("R1", None),
         [4, 2, 5],
-        "wire(Or(LS1, LS2))",
-        "with power(P, ret=N):\n    with wire(Or(LS1, LS2)): load(R1)",
+        "wire(Or(LS1.no, LS2.no))",
+        "with power(P, ret=N):\n    with wire(Or(LS1.no, LS2.no)): load(R1)",
     ),
 }
 
 # The rows, and the finding that they have in place of `ends-meet`.
 OTHERS = {
-    "an Or": ("with power(P, ret=N), wire(Or(LS1, LS2)): load(R1)", None),
+    "an Or": ("with power(P, ret=N), wire(Or(LS1.no, LS2.no)): load(R1)", None),
     "an Or whose branches end at terminals": (
-        "with power(P, ret=N), wire(Or(And(LS1, TB[1]), And(LS2, TB[2]))): load(R1)",
+        "with power(P, ret=N), wire(Or(And(LS1.no, TB[1]), And(LS2.no, TB[2]))): load(R1)",
         None,
     ),
     "a reversing pair": (
@@ -246,13 +246,13 @@ OTHERS = {
         "contactors-both-on",
     ),
     "rows to a terminal": (
-        "with power(P):\n    with wire(LS1): feed(TB[1])\n    with wire(LS2): feed(TB[1])\n"
+        "with power(P):\n    with wire(LS1.no): feed(TB[1])\n    with wire(LS2.no): feed(TB[1])\n"
         "with power(TB[1], ret=N): load(R1)",
         "paths-meet",
     ),
     "rows through one terminal": (
-        "with power(P, ret=N):\n    with wire(LS1, TB[1]): load(R1)\n"
-        "    with wire(LS2, TB[1]): load(R1)",
+        "with power(P, ret=N):\n    with wire(LS1.no, TB[1]): load(R1)\n"
+        "    with wire(LS2.no, TB[1]): load(R1)",
         "paths-meet",
     ),
     "one row twice": ("with power(P, ret=N):\n    load(R1)\n    load(R1)", "row-twice"),
@@ -261,11 +261,11 @@ OTHERS = {
         None,
     ),
     "one contact in both rows": (
-        "with power(P, ret=N):\n    with wire(LS1): load(R1)\n    with wire(LS1): load(R1)",
+        "with power(P, ret=N):\n    with wire(LS1.no): load(R1)\n    with wire(LS1.no): load(R1)",
         "contact-twice",
     ),
     "a wire past the contact": (
-        "with power(P, ret=N):\n    with wire(LS1): load(R1)\n    load(R1)",
+        "with power(P, ret=N):\n    with wire(LS1.no): load(R1)\n    load(R1)",
         "bypassed",
     ),
     "two sensors at one input": (
@@ -273,11 +273,11 @@ OTHERS = {
         "rows-joined",
     ),
     "two sensors, and a switch after one of them": (
-        "with power(P), wire(PX1): sense(PLC1.x[1])\nwith power(P), wire(PX2, LS1): sense(PLC1.x[1])",
+        "with power(P), wire(PX1): sense(PLC1.x[1])\nwith power(P), wire(PX2, LS1.no): sense(PLC1.x[1])",
         "outputs-both-on",
     ),
     "both sides of a supply": (
-        "with power(P), wire(LS1): load(R1)\nwith power(N), wire(LS2): load(R1)",
+        "with power(P), wire(LS1.no): load(R1)\nwith power(N), wire(LS2.no): load(R1)",
         "short-when-closed",
     ),
     "both sides of a supply, by contacts that never close together": (
@@ -290,11 +290,11 @@ OTHERS = {
         None,
     ),
     "a wire past a contact, behind another one": (
-        "with power(P, ret=N), wire(LS3):\n    with wire(LS1): load(R1)\n    load(R1)",
+        "with power(P, ret=N), wire(LS3.no):\n    with wire(LS1.no): load(R1)\n    load(R1)",
         "bypassed",
     ),
     "two supplies": (
-        "with power(P, ret=N), wire(LS1): load(R1)\nwith power(P2, ret=N), wire(LS2): load(R1)",
+        "with power(P, ret=N), wire(LS1.no): load(R1)\nwith power(P2, ret=N), wire(LS2.no): load(R1)",
         None,
     ),
 }

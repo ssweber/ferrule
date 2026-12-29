@@ -40,7 +40,7 @@ class BuiltPoint:
     `origin` says where the name came from:
 
     - `"rail"`: a Rail, or a supply output labeled with its name.
-    - `"inline"`: a number written in a row, such as `LS1("1")`.
+    - `"inline"`: a number written in a row, such as `PB1("1")`.
     - `"lock"`: an entry in `ferrule.lock`.
     - `"derived"`: a number that this build gave the point.
 

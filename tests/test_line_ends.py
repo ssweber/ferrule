@@ -32,11 +32,9 @@ from ferrule.ids import PinId
 from ferrule.style import Style
 
 A, B, C = (f'with Sheet("{name}"):\n' for name in "ABC")
-ON_A = A + "    with power(L, ret=N), wire(LS1, LS2): load(R1)\n"
-ON_ONE = A + "    with power(L), wire(LS1): load(R1)\n"
-RETURNED = (
-    "    with power(L), wire(LS3): load(R2)\n    with power(L, ret=TB[1]), wire(LS4): load(R1)\n"
-)
+ON_A = A + "    with power(L, ret=N), wire(LS1.no, LS2.no): load(R1)\n"
+ON_ONE = A + "    with power(L), wire(LS1.no): load(R1)\n"
+RETURNED = "    with power(L), wire(LS3.no): load(R2)\n    with power(L, ret=TB[1]), wire(LS4.no): load(R1)\n"
 SUPPLY = A + "    with power(L, ret=N): load(PS1)\n"
 
 MADE = {
@@ -54,59 +52,59 @@ MADE = {
 
 ONE_PIN = {
     "a block from a screw of a switch": (
-        ON_A + B + '    with power(LS1["14"], ret=N), wire(LS3): load(R2)\n'
+        ON_A + B + '    with power(LS1["14"], ret=N), wire(LS3.no): load(R2)\n'
     ),
     "a block from the same point by its other screw": (
-        ON_A + B + '    with power(LS2["13"], ret=N), wire(LS3): load(R2)\n'
+        ON_A + B + '    with power(LS2["13"], ret=N), wire(LS3.no): load(R2)\n'
     ),
     "a block from the coil of a relay": (
-        ON_A + B + '    with power(R1["A1"], ret=N), wire(LS3): load(R2)\n'
+        ON_A + B + '    with power(R1["A1"], ret=N), wire(LS3.no): load(R2)\n'
     ),
     "a block from a branch of an Or": (
         A
-        + "    with power(L, ret=N), wire(Or(LS1, LS2)), wire(LS4): load(R1)\n"
+        + "    with power(L, ret=N), wire(Or(LS1.no, LS2.no)), wire(LS4.no): load(R1)\n"
         + B
-        + '    with power(LS2["14"], ret=N), wire(LS3): load(R2)\n'
+        + '    with power(LS2["14"], ret=N), wire(LS3.no): load(R2)\n'
     ),
     "a block from one pole of three": (
         A
         + "    with power(L1, L2, L3), wire(CB1): load(M1)\n"
         + B
-        + '    with power(CB1["4"], ret=N), wire(LS3): load(R2)\n'
+        + '    with power(CB1["4"], ret=N), wire(LS3.no): load(R2)\n'
     ),
     "a load that a pin() returns to an as name": (
         A
-        + "    with power(N), wire(LS1) as X, wire(LS2): feed(TB[1])\n"
+        + "    with power(N), wire(LS1.no) as X, wire(LS2.no): feed(TB[1])\n"
         + B
         + RETURNED
         + "R2.pin(Return, X)\n"
     ),
     "a load that a pin() returns to a screw": (
         A
-        + "    with power(N), wire(LS1): feed(TB[1])\n"
+        + "    with power(N), wire(LS1.no): feed(TB[1])\n"
         + B
         + RETURNED
         + 'R2.pin(Return, LS1["14"])\n'
     ),
     "a sensor that a pin() returns to a screw": (
         A
-        + "    with power(N), wire(LS1): feed(TB[1])\n"
+        + "    with power(N), wire(LS1.no): feed(TB[1])\n"
         + B
         + "    with power(L), wire(PX1): load(R2)\n"
-        + "    with power(L, ret=TB[1]), wire(LS4): load(R1)\n"
+        + "    with power(L, ret=TB[1]), wire(LS4.no): load(R1)\n"
         + 'PX1.pin(Return, LS1["14"])\nR2.pin(Return, N)\n'
     ),
     "a right rail that is an as name": (
         A
-        + "    with power(N), wire(LS1) as X: ...\n"
+        + "    with power(N), wire(LS1.no) as X: ...\n"
         + B
-        + "    with power(L, ret=X), wire(LS3): load(R2)\n"
+        + "    with power(L, ret=X), wire(LS3.no): load(R2)\n"
     ),
     "a right rail that is an as name after a terminal": (
         A
-        + "    with power(N), wire(LS1, TB[1]) as X: ...\n"
+        + "    with power(N), wire(LS1.no, TB[1]) as X: ...\n"
         + B
-        + "    with power(L, ret=X), wire(LS3): load(R2)\n"
+        + "    with power(L, ret=X), wire(LS3.no): load(R2)\n"
     ),
 }
 """Drawings with one name on sheet B that stands for a place on sheet A."""
@@ -115,16 +113,16 @@ MORE = {
     "blocks of two sheets from one point": (
         ON_A
         + B
-        + '    with power(LS1["14"], ret=N), wire(LS3): load(R2)\n'
+        + '    with power(LS1["14"], ret=N), wire(LS3.no): load(R2)\n'
         + C
-        + '    with power(LS2["13"], ret=N), wire(LS4): load(R3)\n'
+        + '    with power(LS2["13"], ret=N), wire(LS4.no): load(R3)\n'
     ),
     "a rail and a block from one as name": (
         A
-        + "    with power(N), wire(LS1) as X: ...\n"
+        + "    with power(N), wire(LS1.no) as X: ...\n"
         + B
-        + "    with power(L, ret=X), wire(LS3): load(R2)\n"
-        + "    with power(X), wire(LS4): load(R3)\n"
+        + "    with power(L, ret=X), wire(LS3.no): load(R2)\n"
+        + "    with power(X), wire(LS4.no): load(R3)\n"
         + "R3.pin(Return, L)\n"
     ),
     "three poles": (
@@ -137,23 +135,23 @@ MORE = {
         SUPPLY
         + B
         + "    with power(PS1.pos):\n"
-        + "".join(f"        with wire(LS{n}): load(RD{n})\n" for n in range(1, 9))
+        + "".join(f"        with wire(LS{n}.no): load(RD{n})\n" for n in range(1, 9))
         + "".join(f"RD{n}.pin(Return, PS1.neg)\n" for n in range(1, 9))
     ),
     "a return to the return of a load with a contact": (
         A
-        + "    with power(L), wire(LS1): load(R1)\nR1.pin(Return, And(LS2, N))\n"
+        + "    with power(L), wire(LS1.no): load(R1)\nR1.pin(Return, And(LS2.no, N))\n"
         + B
-        + '    with power(L), wire(LS3): load(R2)\nR2.pin(Return, R1["A2"])\n'
+        + '    with power(L), wire(LS3.no): load(R2)\nR2.pin(Return, R1["A2"])\n'
     ),
     "a supply and two sheets on a transformer": (
         A
         + "    with power(L1, L2): load(T1)\n"
         + 'PS1.pin("L", T1["X1"]).pin("N", T1["X2"])\n'
         + B
-        + "    with power(PS1.pos, ret=PS1.neg), wire(LS1): load(RD1)\n"
+        + "    with power(PS1.pos, ret=PS1.neg), wire(LS1.no): load(RD1)\n"
         + C
-        + '    with power(T1["X1"], ret=T1["X2"]), wire(LS2): load(R1)\n'
+        + '    with power(T1["X1"], ret=T1["X2"]), wire(LS2.no): load(R1)\n'
     ),
     "a sensor that returns to a supply": (
         SUPPLY
@@ -166,83 +164,84 @@ MORE = {
 
 SHEETS = {
     "an as name that the sheet later gives to a row of its own": (
-        A + "    with power(L, ret=N), wire(LS1) as X: load(R1)\n",
+        A + "    with power(L, ret=N), wire(LS1.no) as X: load(R1)\n",
         B
-        + "    with power(X, ret=N), wire(LS2): load(R2)\n"
-        + "    with power(L, ret=N), wire(LS3) as X: load(R3)\n"
-        + "    with power(X, ret=N), wire(LS4): load(R4)\n",
+        + "    with power(X, ret=N), wire(LS2.no): load(R2)\n"
+        + "    with power(L, ret=N), wire(LS3.no) as X: load(R3)\n"
+        + "    with power(X, ret=N), wire(LS4.no): load(R4)\n",
     ),
     "a block from a contact in the return of a load": (
-        ON_ONE + "R1.pin(Return, And(LS2, N))\n",
-        B + '    with power(LS2["13"], ret=N), wire(LS3): load(R2)\n',
+        ON_ONE + "R1.pin(Return, And(LS2.no, N))\n",
+        B + '    with power(LS2["13"], ret=N), wire(LS3.no): load(R2)\n',
     ),
     "a block from a trip in the return of a load": (
-        A + "    with power(L), wire(LS1): load(LT1)\nLT1.pin(Return, And(OL1.trip.nc, N))\n",
-        B + '    with power(OL1["95"], ret=N), wire(LS3): load(R2)\n',
+        A + "    with power(L), wire(LS1.no): load(LT1)\nLT1.pin(Return, And(OL1.trip.nc, N))\n",
+        B + '    with power(OL1["95"], ret=N), wire(LS3.no): load(R2)\n',
     ),
     "a return to a contact in the return of a load": (
-        ON_ONE + "R1.pin(Return, And(LS2, N))\n",
-        B + '    with power(L), wire(LS3): load(R2)\nR2.pin(Return, LS2["13"])\n',
+        ON_ONE + "R1.pin(Return, And(LS2.no, N))\n",
+        B + '    with power(L), wire(LS3.no): load(R2)\nR2.pin(Return, LS2["13"])\n',
     ),
     "an as name, and the next screw of its point": (
-        A + "    with power(L, ret=N):\n        with wire(LS1) as X: load(R1)\n",
-        B + "    with power(X, ret=N), wire(LS2): load(R2)\n",
-        C + '    with power(LS2["13"], ret=N), wire(LS3): load(R3)\n',
+        A + "    with power(L, ret=N):\n        with wire(LS1.no) as X: load(R1)\n",
+        B + "    with power(X, ret=N), wire(LS2.no): load(R2)\n",
+        C + '    with power(LS2["13"], ret=N), wire(LS3.no): load(R3)\n',
     ),
     "an as name after another one on its point": (
         A
         + '    with power(LS1["14"]), wire(TB[1]) as W: ...\n'
-        + "    with power(L, ret=N):\n        with wire(LS1) as X: load(R1)\n"
-        + "    with power(W, ret=N), wire(LS4): load(R4)\n",
-        B + "    with power(X, ret=N), wire(LS2): load(R2)\n",
-        C + '    with power(LS1["14"], ret=N), wire(LS3): load(R3)\n',
+        + "    with power(L, ret=N):\n        with wire(LS1.no) as X: load(R1)\n"
+        + "    with power(W, ret=N), wire(LS4.no): load(R4)\n",
+        B + "    with power(X, ret=N), wire(LS2.no): load(R2)\n",
+        C + '    with power(LS1["14"], ret=N), wire(LS3.no): load(R3)\n',
     ),
     "an as name after two contacts, and the screw between them": (
-        A + "    with power(L, ret=N):\n        with wire(And(LS1, LS2)) as X: load(R1)\n",
-        B + "    with power(X, ret=N), wire(LS3): load(R2)\n",
-        C + '    with power(LS1["14"], ret=N), wire(LS4): load(R3)\n',
+        A + "    with power(L, ret=N):\n        with wire(And(LS1.no, LS2.no)) as X: load(R1)\n",
+        B + "    with power(X, ret=N), wire(LS3.no): load(R2)\n",
+        C + '    with power(LS1["14"], ret=N), wire(LS4.no): load(R3)\n',
     ),
     "an as name, and its own screw": (
-        A + "    with power(L, ret=N):\n        with wire(LS1) as X: load(R1)\n",
-        B + "    with power(X, ret=N), wire(LS2): load(R2)\n",
-        C + '    with power(LS1["14"], ret=N), wire(LS3): load(R3)\n',
+        A + "    with power(L, ret=N):\n        with wire(LS1.no) as X: load(R1)\n",
+        B + "    with power(X, ret=N), wire(LS2.no): load(R2)\n",
+        C + '    with power(LS1["14"], ret=N), wire(LS3.no): load(R3)\n',
     ),
     "an as name and its own screw on one sheet": (
-        A + "    with power(L, ret=N):\n        with wire(LS1) as X: load(R1)\n",
+        A + "    with power(L, ret=N):\n        with wire(LS1.no) as X: load(R1)\n",
         B + "    with power(X, ret=N): load(R2)\n" + '    with power(LS1["14"], ret=N): load(R3)\n',
     ),
     "returns to an as name and to its own screw on one sheet": (
-        A + "    with power(N), wire(LS1) as X: load(R1)\nR1.pin(Return, L)\n",
+        A + "    with power(N), wire(LS1.no) as X: load(R1)\nR1.pin(Return, L)\n",
         B + "    with power(L, ret=X): load(R2)\n" + '    with power(L, ret=LS1["14"]): load(R3)\n',
     ),
     "an as name in an or of another sheet": (
-        A + "    with power(L, ret=N):\n        with wire(LS1) as X: load(R1)\n",
-        B + "    with power(L, ret=N), wire(Or(X, LS3)): load(R2)\n",
+        A + "    with power(L, ret=N):\n        with wire(LS1.no) as X: load(R1)\n",
+        B + "    with power(L, ret=N), wire(Or(X, LS3.no)): load(R2)\n",
     ),
     "an as name in an and in an or, and a block from it": (
-        A + "    with power(L, ret=N):\n        with wire(LS1) as X: load(R1)\n",
-        B + "    with power(L, ret=N), wire(Or(LS3, And(X, LS4))): load(R2)\n",
-        C + "    with power(X, ret=N), wire(LS5): load(R3)\n",
+        A + "    with power(L, ret=N):\n        with wire(LS1.no) as X: load(R1)\n",
+        B + "    with power(L, ret=N), wire(Or(LS3.no, And(X, LS4.no))): load(R2)\n",
+        C + "    with power(X, ret=N), wire(LS5.no): load(R3)\n",
     ),
     "screw after screw": (
         ON_ONE + "R1.pin(Return, N)\n",
-        B + '    with power(LS1["14"], ret=N), wire(LS2): load(R2)\n',
-        C + '    with power(LS2["13"], ret=N), wire(LS3): load(R3)\n',
+        B + '    with power(LS1["14"], ret=N), wire(LS2.no): load(R2)\n',
+        C + '    with power(LS2["13"], ret=N), wire(LS3.no): load(R3)\n',
     ),
     "a right rail that is an as name, and a rail from its load": (
-        A + "    with power(N), wire(LS1) as X: ...\n",
-        B + "    with power(L, ret=X), wire(LS2): load(R2)\n",
-        C + '    with power(L, ret=R2["A2"]), wire(LS3): load(R3)\n',
+        A + "    with power(N), wire(LS1.no) as X: ...\n",
+        B + "    with power(L, ret=X), wire(LS2.no): load(R2)\n",
+        C + '    with power(L, ret=R2["A2"]), wire(LS3.no): load(R3)\n',
     ),
     "a return to the return of another load": (
-        A + "    with power(N), wire(LS1): feed(TB[1])\n",
-        B + '    with power(L), wire(LS2): load(R2)\nR2.pin(Return, LS1["14"])\n',
+        A + "    with power(N), wire(LS1.no): feed(TB[1])\n",
+        B + '    with power(L), wire(LS2.no): load(R2)\nR2.pin(Return, LS1["14"])\n',
         C
-        + "    with power(L), wire(LS3): load(R3)\n    with power(L, ret=TB[1]), wire(LS4): load(R1)\n"
+        + "    with power(L), wire(LS3.no): load(R3)\n    with power(L, ret=TB[1]), wire(LS4.no): load(R1)\n"
         + 'R3.pin(Return, R2["A2"])\n',
     ),
     "one screw of each of three rows": (
-        A + "".join(f"    with power(L{n}, ret=N), wire(LS{n}): load(R{n})\n" for n in (1, 2, 3)),
+        A
+        + "".join(f"    with power(L{n}, ret=N), wire(LS{n}.no): load(R{n})\n" for n in (1, 2, 3)),
         B + '    with power(LS1["14"], LS2["14"], LS3["14"]), wire(CB2): load(M2)\n',
     ),
 }
@@ -365,9 +364,9 @@ def test_a_name_and_the_place_on_another_page_of_the_sheet_refer_to_each_other(
 
 
 FROM_A_COIL = """\
-    with power(L, ret=N), wire(LS1): load(R1)
+    with power(L, ret=N), wire(LS1.no): load(R1)
 {}\
-    with power(R1["A1"], ret=N), wire(LS2): load(R2)
+    with power(R1["A1"], ret=N), wire(LS2.no): load(R2)
 """
 
 
@@ -385,12 +384,12 @@ def test_each_of_two_as_names_at_one_pin_cites_its_own_arrow(between: str) -> No
     """An `Or` with one name as both branches puts its own name on the same pin."""
     rows = """\
     with power(L, ret=N):
-        with wire(LS1) as X: load(R1)
+        with wire(LS1.no) as X: load(R1)
     with power(L, ret=N):
         with wire(Or(X, X)) as Y: ...
 {}\
-    with power(X, ret=N), wire(LS2): load(R2)
-    with power(Y, ret=N), wire(LS3): load(R3)
+    with power(X, ret=N), wire(LS2.no): load(R2)
+    with power(Y, ret=N), wire(LS3.no): load(R3)
 """
     built = recorded(A + rows.format(between or filler(10)))
     assert [f.code for f in built.findings if f.level != "info"] == ["branch-twice"]
@@ -442,9 +441,9 @@ def test_a_sheet_that_needs_many_arrows_settles(monkeypatch: pytest.MonkeyPatch)
         again.append(len(found))
         return found
 
-    first = [f"    with power(L, ret=N), wire(LS{n}): load(R{n})\n" for n in range(8)]
+    first = [f"    with power(L, ret=N), wire(LS{n}.no): load(R{n})\n" for n in range(8)]
     second = [
-        f'    with power(R{n}["A1"], ret=N), wire(LS{n + 8}): load(R{n + 8})\n' for n in range(8)
+        f'    with power(R{n}["A1"], ret=N), wire(LS{n + 8}.no): load(R{n + 8})\n' for n in range(8)
     ]
     built = recorded(A + "".join(first + second))
     monkeypatch.setattr(ferrule.grid.page, "_composed_again", counted)
@@ -494,7 +493,7 @@ def test_a_stub_stands_for_no_pin_that_only_another_sheet_wires(style: Style) ->
     sheets = (
         SUPPLY,
         B + "    with power(PS1.pos), wire(PX1): load(RD1)\n",
-        C + '    with power(PX1["BU"]), wire(LS2): load(RD2)\n',
+        C + '    with power(PX1["BU"]), wire(LS2.no): load(RD2)\n',
     )
     pins = "".join(f"{tag}.pin(Return, PS1.neg)\n" for tag in ("PX1", "RD1"))
     for rows in orders(sheets):
@@ -505,13 +504,13 @@ def test_a_stub_stands_for_no_pin_that_only_another_sheet_wires(style: Style) ->
         assert page_checks.package_faults(built, found, style) == []
 
 
-ON_CONTROL = '    with power(T1["X1"], ret=T1["X2"]), wire(LS1): load(R1)\n'
+ON_CONTROL = '    with power(T1["X1"], ret=T1["X2"]), wire(LS1.no): load(R1)\n'
 
 
 @pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
 @pytest.mark.parametrize(
     "on",
-    ["", B, B + "    with power(L), wire(LS2): load(LT2)\n" + C],
+    ["", B, B + "    with power(L), wire(LS2.no): load(LT2)\n" + C],
     ids=["same sheet", "second sheet", "third sheet"],
 )
 @pytest.mark.parametrize("pins", [("PS1:L", "PS1:N"), ("LT1:X1", "LT1:X2")], ids=["supply", "lamp"])
@@ -523,7 +522,7 @@ def test_a_wire_to_a_figure_has_one_arrow(pins: tuple[str, str], on: str, style:
         rows += f'{tag}.pin("{name}", T1["{output}"])\n'
     rows += "LT2.pin(Return, N)\n" if "LT2" in rows else ""
     if "PS1" in rows:
-        rows += 'with Sheet("D"):\n    with power(PS1.pos, ret=PS1.neg), wire(LS3): load(RD1)\n'
+        rows += 'with Sheet("D"):\n    with power(PS1.pos, ret=PS1.neg), wire(LS3.no): load(RD1)\n'
     ends = [end for page in drawn(rows, style).pages for end in page_checks.line_ends(page)]
     given = [str(pin) for end in ends for pin in end.pins if str(pin) in pins]
     assert sorted(given) == sorted(pins)
@@ -532,11 +531,11 @@ def test_a_wire_to_a_figure_has_one_arrow(pins: tuple[str, str], on: str, style:
 @pytest.mark.parametrize("starts", ["X, Y", 'LS1["14"], LS2["14"]'], ids=["names", "screws"])
 def test_the_check_of_a_sheet_finds_two_arrows_with_each_other_s_pin(starts: str) -> None:
     rows = A + "".join(
-        f"    with power(L, ret=N):\n        with wire(LS{n}) as {name}: load(R{n})\n"
+        f"    with power(L, ret=N):\n        with wire(LS{n}.no) as {name}: load(R{n})\n"
         for n, name in ((1, "X"), (2, "Y"))
     )
     rows += B + "".join(
-        f"    with power({start}, ret=N), wire(LS{n}): load(R{n})\n"
+        f"    with power({start}, ret=N), wire(LS{n}.no): load(R{n})\n"
         for n, start in enumerate(starts.split(", "), 3)
     )
     built = boxed(recorded(rows))[0]
@@ -564,8 +563,8 @@ def test_the_poles_that_a_block_starts_from_share_an_arrow() -> None:
 def test_a_name_whose_two_ends_stand_on_one_page_prints_no_reference() -> None:
     rows = (
         A
-        + "    with power(L, ret=N):\n        with wire(LS1) as X: load(R1)\n"
-        + "    with power(X, ret=N), wire(LS3): load(R2)\n"
+        + "    with power(L, ret=N):\n        with wire(LS1.no) as X: load(R1)\n"
+        + "    with power(X, ret=N), wire(LS3.no): load(R2)\n"
     )
     (page,) = drawn(rows, WAYS["us"]).pages
     assert [end.words for end in page_checks.line_ends(page) if end.text == "X"] == [(), ()]
@@ -607,10 +606,10 @@ def test_a_cut_through_a_row_keeps_the_names_at_its_end(after: str, refer: str, 
         assert [end.text for end in page_checks.line_ends(page) if end.words] == [*refer]
 
 
-FROM_X = "    with power(X, ret=N), wire(LS{0}): load(R{0})\n"
+FROM_X = "    with power(X, ret=N), wire(LS{0}.no): load(R{0})\n"
 X_ON_TWO_SHEETS = (
-    A + "    with power(L, ret=N), wire(LS1) as X: load(R1)\n" + FROM_X.format(2),
-    B + "    with power(L, ret=N), wire(LS3) as X: load(R3)\n" + FROM_X.format(4),
+    A + "    with power(L, ret=N), wire(LS1.no) as X: load(R1)\n" + FROM_X.format(2),
+    B + "    with power(L, ret=N), wire(LS3.no) as X: load(R3)\n" + FROM_X.format(4),
     C + FROM_X.format(5),
 )
 
@@ -660,7 +659,7 @@ NAMES_ON_RAILS = (
         with wire(CB2, CB3, TB[1, 2, 3]) as Z1_LATCHED:
             with wire(Or(T1, TB[4, 5, 6], Or(CB4, And(CB5, CB6))), TB[7, 8, 9]):
                 load(MTR1)
-                with wire(LS1) as Z2:
+                with wire(LS1.no) as Z2:
                     load(MTR2)
                     load(MTR3)
         with wire(Or(T2, And(Or(And(T1, CB8), CB9), TB[10, 11, 12]), And(T1, TB[13, 14, 15]))) as Z3: ...

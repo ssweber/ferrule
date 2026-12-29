@@ -222,7 +222,7 @@ def test_the_wire_to_the_coil_of_a_relay_has_the_color_of_its_number() -> None:
     declared = f'{MODULE}\n{NAMES}\nwith Location("Field"): LS1 = LimitSwitch("LS1")'
     text = drawing(
         declared,
-        'with wire(LS1("9", color="VIO")): load(R5)',
+        'with wire(LS1.no("9", color="VIO")): load(R5)',
         "with wire(R5): load(L1)",
     )
     assert findings(text) == []
@@ -308,7 +308,7 @@ def test_the_io_list_names_the_relay_as_the_page_does() -> None:
 def test_the_field_list_names_the_relay_as_the_page_does() -> None:
     text = drawing(
         f'{MODULE}\n{NAMES}\nwith Location("Field"): LS1 = LimitSwitch("LS1")',
-        "with wire(LS1): load(R5)",
+        "with wire(LS1.no): load(R5)",
         "with wire(R5): load(L1)",
     )
     assert [row[6] for row in field_list(built(text)) if row[4] == "R5-8:5"] == ["R5"]

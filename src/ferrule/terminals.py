@@ -13,7 +13,7 @@ A field wire leaves the location of the strip, or ends at a cable core. Every
 other wire is a panel wire, also one to a rail outside every `Location` block.
 
 The build picks by line. A line is the wires that arrive at one name in a
-`wire()` header, as in `wire(LS1, TB2.P, LS2)`, with the wires that leave from
+`wire()` header, as in `wire(PB1, TB2.P, PB2)`, with the wires that leave from
 that name. When several field wires leave, only the first is in the line. Every
 other wire is a line of its own. A single wire is one whose end at the bank is
 in no `wire()` header, such as each one from `power(TB2.P)`. The lines go in

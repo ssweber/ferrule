@@ -538,7 +538,7 @@ def test_a_rail_whose_own_pin_takes_no_wire_prints_the_zone_of_its_output() -> N
 
 OTHER_SHEET = probes.panel(
     f'{probes._R1}\n{probes._R2}\nLS1 = LimitSwitch("LS1")',
-    "with power(P, ret=N1), wire(LS1):\n    load(R1)\n"
+    "with power(P, ret=N1), wire(LS1.no):\n    load(R1)\n"
     'with Sheet("T"):\n    with power(LS1["14"], ret=N1): load(R2)',
 )
 
@@ -575,7 +575,9 @@ def test_a_name_of_a_pin_of_another_sheet_without_a_reference_is_reported(
 def test_an_arrow_to_a_box_with_another_reference_or_none_is_reported(text: str, said: str) -> None:
     lamp = 'LT1 = PilotLight("LT1").pin("X1", LS1["14"]).pin("X2", N1)'
     rows = f'LS1 = LimitSwitch("LS1")\n{probes._R1}\n{lamp}'
-    built = ferrule.build(_record(probes.panel(rows, "with power(P, ret=N1), wire(LS1): load(R1)")))
+    built = ferrule.build(
+        _record(probes.panel(rows, "with power(P, ret=N1), wire(LS1.no): load(R1)"))
+    )
     found = package(built)
     assert page_checks.package_faults(built, found) == []
 

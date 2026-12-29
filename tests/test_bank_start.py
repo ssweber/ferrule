@@ -53,12 +53,12 @@ def bank(items: str, rows: str, n: int) -> str:
 ISSUE = panel(
     f'TB = Strip("TB", P=Bank(4), N=Bank(8))\n{SWITCHES}\n{coils(1, 3)}',
     FEEDS + 'with power(TB.P, ret=TB["6.."]):\n'
-    "    with wire(LS1): load(R1)\n    with wire(LS2): load(R2)\n    with wire(LS3): load(R3)",
+    "    with wire(LS1.no): load(R1)\n    with wire(LS2.no): load(R2)\n    with wire(LS3.no): load(R3)",
 )
 LEVELED = panel(
     f"{LEVELS}\n{SWITCHES}\n{coils(1, 3)}",
     FEEDS + 'with power(TB.P, ret=TB["6.2.."]):\n'
-    "    with wire(LS1): load(R1)\n    with wire(LS2): load(R2)\n    with wire(LS3): load(R3)",
+    "    with wire(LS1.no): load(R1)\n    with wire(LS2.no): load(R2)\n    with wire(LS3.no): load(R3)",
 )
 FEED_N = "with power(N1): feed(TB.N)\n"
 WRAPS = bank("N=Bank(4)", FEED_N + block('TB["3.."]', 1, 4), 4)
@@ -108,8 +108,8 @@ def test_the_count_follows_the_file_for_field_wires_and_panel_wires(tmp_path: Pa
 def test_rows_count_in_the_order_of_the_file_then_returns_then_pins(tmp_path: Path) -> None:
     start = 'TB["6.."]'
     row = f"with power({start}): load(R1)\n"
-    row += f"with power({start}), wire(LS1): load(R2)\n"
-    row += f"with power(P), wire({start}, LS2): load(R3)\n"
+    row += f"with power({start}), wire(LS1.no): load(R2)\n"
+    row += f"with power(P), wire({start}, LS2.no): load(R3)\n"
     devices = f'TB = Strip("TB", P=Bank(12))\n{SWITCHES}\n{coils(1, 3)}'
     text = panel(devices, f"with power(P): feed({start})\n{row}")
     _, built = build_any(tmp_path, text)
@@ -181,19 +181,21 @@ def machine(rows: str) -> str:
         ),
         # The field wires that leave one name get a terminal each. The first shares the feed's.
         (
-            machine('with power(P):\n    with wire(TB["4.."], Or(LS1, LS2, LS3)): load(R1)'),
+            machine(
+                'with power(P):\n    with wire(TB["4.."], Or(LS1.no, LS2.no, LS3.no)): load(R1)'
+            ),
             {"P": 4, "LS1:13": 4, "LS2:13": 5, "LS3:13": 6},
         ),
         # The wire that arrives and the wire that leaves are at one terminal.
         (
-            machine('with power(P):\n    with wire(LS1, TB["5.."]): load(R1)'),
+            machine('with power(P):\n    with wire(LS1.no, TB["5.."]): load(R1)'),
             {"LS1:14": 5, "R1:A1": 5},
         ),
         # Each row that writes the name goes on with the count.
         (
             machine(
                 "with power(P): feed(TB.A)\nwith power(P):\n"
-                '    with wire(Or(And(TB["4.."], LS1), And(TB["4.."], LS2), And(TB["4.."], LS3))): '
+                '    with wire(Or(And(TB["4.."], LS1.no), And(TB["4.."], LS2.no), And(TB["4.."], LS3.no))): '
                 "load(R1)"
             ),
             {"LS1:13": 4, "LS2:13": 5, "LS3:13": 6},
@@ -202,7 +204,7 @@ def machine(rows: str) -> str:
         (
             machine(
                 "with power(P):\n"
-                '    with wire(Or(And(LS1, TB["3.."]), And(LS2, TB["3.."]))): load(R1)'
+                '    with wire(Or(And(LS1.no, TB["3.."]), And(LS2.no, TB["3.."]))): load(R1)'
             ),
             {"LS1:14": 3, "R1:A1": 3, "LS2:14": 4},
         ),

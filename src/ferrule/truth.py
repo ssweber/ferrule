@@ -68,9 +68,9 @@ def _hint(asked: Asked) -> str:
 
 _TEST = "test whether there is one, write `is not None`"
 _WAYS = {
-    ast.And: "write contacts in series with commas, as in wire(LS1, LS2)",
-    ast.Or: "write contacts in parallel as Or(LS1, LS2)",
-    ast.Not: "pick a normally closed contact with .nc, as in LS1.nc",
+    ast.And: "write contacts in series with commas, as in wire(PB1, PB2)",
+    ast.Or: "write contacts in parallel as Or(PB1, PB2)",
+    ast.Not: "pick a normally closed contact with .nc, as in PB1.nc",
 }
 _IN_CALL = {
     **{verb: f"write one {verb}() for each" for verb in ("load", "sense", "feed")},

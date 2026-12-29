@@ -89,7 +89,7 @@ TYPES = {
         True,
     ),
     "maintained": ('X = MaintainedPushbutton("X1", contacts="NO")', "wire(X)", False),
-    "held": ('X = HeldLimitSwitch("X1")', "wire(X)", False),
+    "held": ('X = HeldLimitSwitch("X1")', "wire(X.no)", False),
     "resistor": ('X = Resistor("X1")', "wire(X)", False),
     "capacitor": ('X = Capacitor("X1")', "wire(X)", False),
     "reactor": ('X = Reactor("X1", poles=1)', "wire(X)", False),
@@ -128,7 +128,7 @@ def test_a_reactor_hides_no_short(tmp_path: Path, way: str) -> None:
         return
     # The reactor stands behind a contact, and the contact closes the way to the neutral.
     declared = f'{declared}.pin("A2", N)\nLS1 = LimitSwitch("LS1")'
-    built = build(tmp_path, declared, f"{LAMP_ROW}with power(P), wire(LS1): feed(X)")
+    built = build(tmp_path, declared, f"{LAMP_ROW}with power(P), wire(LS1.no): feed(X)")
     assert said(built) == [("warning", "short-when-closed")]
 
 

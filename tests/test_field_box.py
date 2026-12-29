@@ -806,16 +806,16 @@ with Location("Machine"):
     BOX1 = Box2("BOX1").mount(port1=[M12Ext(), SV1], port2=[M12Ext(), SV2])
 with Sheet("Valves"):
     with power(P, ret=N):
-        with wire(LS1): load(SV1)
-        with wire(LS2): load(SV2)
+        with wire(LS1.no): load(SV1)
+        with wire(LS2.no): load(SV2)
 """
 
 
 def _swapped(text: str) -> str:
     """Return *text* with the rows of LS1 and LS2 in the other order."""
     lines = text.splitlines(keepends=True)
-    (one,) = [k for k, line in enumerate(lines) if "wire(LS1)" in line]
-    (two,) = [k for k, line in enumerate(lines) if "wire(LS2)" in line]
+    (one,) = [k for k, line in enumerate(lines) if "wire(LS1.no)" in line]
+    (two,) = [k for k, line in enumerate(lines) if "wire(LS2.no)" in line]
     lines[one], lines[two] = lines[two], lines[one]
     return "".join(lines)
 

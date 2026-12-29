@@ -36,8 +36,8 @@ BANK = panel(
 # Two banks on one point. The second group says how they are joined.
 SPILL = (
     "with power(P): feed(TB.A)\n{join}"
-    "with power(TB.A):\n    load(R1)\n    load(R2)\n    with wire(LS1): load(R3)\n"
-    "    with wire(LS2): load(R3)"
+    "with power(TB.A):\n    load(R1)\n    load(R2)\n    with wire(LS1.no): load(R3)\n"
+    "    with wire(LS2.no): load(R3)"
 )
 COMBED = strip("A=Bank(2), J=Comb(), B=Bank(2)", SPILL.format(join=""))
 WIRED = strip("A=Bank(2), B=Bank(2)", SPILL.format(join="with power(TB.A): feed(TB.B)\n"))
@@ -46,13 +46,13 @@ SEPARATE = strip("A=Bank(2), B=Bank(2)", SPILL.format(join=""))
 THROUGH = panel(
     f'TA, TB, TC = [Strip(t, T=Terminals(2), P=Bank(2)) for t in ("TA", "TB", "TC")]\n{LS1}\n{R1N}',
     "with power(P): feed(TB.P)\nwith power(TB.P):\n"
-    "    with wire(LS1, TA[1], TB[1], TC[1]): load(R1)",
+    "    with wire(LS1.no, TA[1], TB[1], TC[1]): load(R1)",
 )
 # The rows name the separate terminals 3 and 4 beside the bank.
 NAMED = strip(
     "P=Bank(2), T=Terminals(2)",
-    "with power(P): feed(TB.P)\nwith power(TB.P):\n    with wire(LS1, TB[3]): load(R1)\n"
-    "    with wire(LS2, TB[4]): load(R2)\n    load(R3)",
+    "with power(P): feed(TB.P)\nwith power(TB.P):\n    with wire(LS1.no, TB[3]): load(R1)\n"
+    "    with wire(LS2.no, TB[4]): load(R2)\n    load(R3)",
 )
 GOOD = {
     "bank": BANK,
@@ -106,7 +106,7 @@ SPACES = panel(
     'SOL1 = ControlRelay("SOL 1").pin(Return, N1).spare("contact")\n'
     f'LS1 = LimitSwitch("LS 1")\n{R1N}\n{R2N}\n{R3N}',
     "with power(P): feed(TB1.P)\nwith power(P): feed(TB.P)\n"
-    "with power(TB1.P):\n    load(SOL1)\n    with wire(LS1): load(R1)\n"
+    "with power(TB1.P):\n    load(SOL1)\n    with wire(LS1.no): load(R1)\n"
     "with power(TB.P):\n    load(R2)\n    load(R3)",
 )
 
@@ -355,18 +355,18 @@ def test_build_writes_the_terminals_only_without_errors(
 # ── a row that names a whole strip ──────────────────────────────────────
 
 # The second row names TB[4], so the hint of the first leaves it out.
-NAMES_4 = "with wire(LS2, TB[4]): load(R2)\n    load(R3)"
+NAMES_4 = "with wire(LS2.no, TB[4]): load(R2)\n    load(R3)"
 STRIP_ROWS = {
     "wire": (
-        "with wire(LS1, TB): load(R1)",
+        "with wire(LS1.no, TB): load(R1)",
         "names a strip, and a row names one terminal or a bank",
     ),
     "feed": (
-        "with wire(LS1): feed(TB)\n    load(R1)",
+        "with wire(LS1.no): feed(TB)\n    load(R1)",
         "names a strip, and a row ends on one terminal",
     ),
     "Or": (
-        "with wire(Or(LS1, TB)): load(R1)",
+        "with wire(Or(LS1.no, TB)): load(R1)",
         "names a strip, and a row names one terminal or a bank",
     ),
     "parentheses": (
@@ -404,7 +404,7 @@ def test_a_power_that_names_a_whole_strip_is_an_error(
 
 
 def test_the_hint_leaves_out_a_spare_terminal_and_cuts_a_long_list(tmp_path: Path) -> None:
-    text = strip("T=Terminals(12)).spare(1", f"{HEAD}    with wire(LS1, TB): load(R1)")
+    text = strip("T=Terminals(12)).spare(1", f"{HEAD}    with wire(LS1.no, TB): load(R1)")
     path, built = build_any(tmp_path, text)
     finding = found(built.findings, "bare-strip", path, 14)
     listed = ", ".join(f"TB[{n}]" for n in range(2, 10))
@@ -412,7 +412,7 @@ def test_the_hint_leaves_out_a_spare_terminal_and_cuts_a_long_list(tmp_path: Pat
 
 
 def test_the_hint_for_a_strip_whose_terminals_are_all_named(tmp_path: Path) -> None:
-    text = strip("T=Terminals(1)", f"{HEAD}    with wire(LS1, TB): load(R1)\n    {NAMES_4}")
+    text = strip("T=Terminals(1)", f"{HEAD}    with wire(LS1.no, TB): load(R1)\n    {NAMES_4}")
     path, built = build_any(tmp_path, text.replace("TB[4]", "TB[1]"))
     finding = found(built.findings, "bare-strip", path, 14)
     assert (
@@ -429,7 +429,7 @@ def test_the_hint_for_a_strip_whose_terminals_are_all_named(tmp_path: Path) -> N
     ids=["a terminal of the bank", "a terminal outside the bank"],
 )
 def test_an_index_after_a_bank(tmp_path: Path, ref: str, hint: str) -> None:
-    text = strip("P=Bank(2), T=Terminals(2)", f"{HEAD}    with wire(LS1, {ref}): load(R1)")
+    text = strip("P=Bank(2), T=Terminals(2)", f"{HEAD}    with wire(LS1.no, {ref}): load(R1)")
     path, built = build_any(tmp_path, text)
     finding = found(built.findings, "unknown-part", path, 14)
     assert (caret_text(finding), finding.frames[0].label) == (ref, "TB.P takes no index")
@@ -438,7 +438,7 @@ def test_an_index_after_a_bank(tmp_path: Path, ref: str, hint: str) -> None:
 
 def test_an_index_after_a_core(tmp_path: Path) -> None:
     cable = 'CBL3 = Cable("CBL3", cores=["BN", "BU"], ends=(MAIN, MAIN))\n'
-    text = strip("T=Terminals(2)", f"{HEAD}    with wire(LS1, CBL3.BN[2]): load(R1)")
+    text = strip("T=Terminals(2)", f"{HEAD}    with wire(LS1.no, CBL3.BN[2]): load(R1)")
     path, built = build_any(tmp_path, text.replace("with MAIN:\n", f"{cable}with MAIN:\n", 1))
     finding = found(built.findings, "unknown-part", path, 15)
     assert (caret_text(finding), finding.frames[0].label) == (
@@ -450,7 +450,7 @@ def test_an_index_after_a_core(tmp_path: Path) -> None:
 
 def test_the_hint_names_the_terminal_of_a_group_of_one_by_the_group(tmp_path: Path) -> None:
     text = strip(
-        "P=Bank(2), V24=Terminals(1), T=Terminals(2)", f"{HEAD}    with wire(LS1, TB): load(R1)"
+        "P=Bank(2), V24=Terminals(1), T=Terminals(2)", f"{HEAD}    with wire(LS1.no, TB): load(R1)"
     )
     path, built = build_any(tmp_path, text)
     finding = found(built.findings, "bare-strip", path, 14)
@@ -459,7 +459,7 @@ def test_the_hint_names_the_terminal_of_a_group_of_one_by_the_group(tmp_path: Pa
 
 def test_a_terminal_that_a_row_with_a_mistake_names_is_not_free(tmp_path: Path) -> None:
     # Once TB[99] is fixed, the second row lands on TB[2] again.
-    rows = "with wire(LS1, TB): load(R1)\n    with wire(LS2, TB[2], TB[99]): load(R2)\n    load(R3)"
+    rows = "with wire(LS1.no, TB): load(R1)\n    with wire(LS2.no, TB[2], TB[99]): load(R2)\n    load(R3)"
     path, built = build_any(tmp_path, strip("T=Terminals(4)", f"{HEAD}    {rows}"))
     finding = found(built.findings, "bare-strip", path, 14)
     assert finding.hint == "name a free terminal: TB[1], TB[3], TB[4]"
@@ -476,7 +476,7 @@ def test_a_terminal_that_a_row_with_a_mistake_names_is_not_free(tmp_path: Path) 
 def test_a_mistake_on_a_whole_strip_never_says_to_write_it(
     tmp_path: Path, item: str, code: str, hint: str
 ) -> None:
-    text = strip("T=Terminals(2)", f"{HEAD}    with wire(LS1, {item}): load(R1)")
+    text = strip("T=Terminals(2)", f"{HEAD}    with wire(LS1.no, {item}): load(R1)")
     path, built = build_any(tmp_path, text)
     assert found(built.findings, code, path, 14).hint.startswith(hint)
     assert (

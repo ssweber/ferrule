@@ -49,7 +49,7 @@ with PANEL:
     LT1 = PilotLight("LT1")
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1, TB.A, Or(PB1, R1.contact[1])): load(R1)
+        with wire(LS1.no, TB.A, Or(PB1, R1.contact[1])): load(R1)
         with wire(R1.contact[2]): load(LT1)
 """,
     "a relay in a socket": """\
@@ -411,40 +411,40 @@ def test_a_closed_contact_has_no_open_side_to_write(tmp_path: Path) -> None:
     assert codes_of(found) == []
 
 
-EACH_NC = "write .nc on each contact that is normally closed, such as Or(LS1.nc, LS2.nc)"
+EACH_NC = "write .nc on each contact that is normally closed, such as Or(PB1.nc, PB2.nc)"
 
 
 @pytest.mark.parametrize(
     ("row", "label", "hint"),
     [
         (
-            "wire(Or(PB1.nc, LS2).no): load(R1)",
+            "wire(Or(PB1.nc, LS2.no).no): load(R1)",
             "a group of contacts has no part 'no'",
             "leave out .no",
         ),
         (
-            "wire(And(PB1.nc, LS2).no): load(R1)",
+            "wire(And(PB1.nc, LS2.no).no): load(R1)",
             "a group of contacts has no part 'no'",
             "leave out .no",
         ),
-        ("wire(Or(PB1.nc, LS2).nc): load(R1)", "a group of contacts has no part 'nc'", EACH_NC),
+        ("wire(Or(PB1.nc, LS2.no).nc): load(R1)", "a group of contacts has no part 'nc'", EACH_NC),
         (
-            "wire(PB1.nc, LS2): sense(PLC1.x.no)",
+            "wire(PB1.nc, LS2.no): sense(PLC1.x.no)",
             "PLC1.x has no part 'no'",
             "name one of its parts: PLC1.x[1] to PLC1.x[8]",
         ),
         (
-            "wire(PB1.nc, LS2, TB.A.no): load(R1)",
+            "wire(PB1.nc, LS2.no, TB.A.no): load(R1)",
             "TB.A is a terminal, not a contact",
             "remove .no and write TB.A",
         ),
         (
-            "wire(TB[1, 2].no, PB1.nc, LS2): load(R1)",
+            "wire(TB[1, 2].no, PB1.nc, LS2.no): load(R1)",
             "a list of terminals or cores has no part 'no'",
             "leave out .no",
         ),
         (
-            'wire(TB["1..2"].no, PB1.nc, LS2): load(R1)',
+            'wire(TB["1..2"].no, PB1.nc, LS2.no): load(R1)',
             "a list of terminals or cores has no part 'no'",
             "leave out .no",
         ),

@@ -70,31 +70,31 @@ TAPS = {
         "with power(P, ret=TC.P):\n    with power(TC.P, ret=N1): load(R1)"
     ),
     "a name from a row": (
-        "with power(P, ret=N1):\n    with wire(LS1) as A: ...\n    with power(A): load(R1)"
+        "with power(P, ret=N1):\n    with wire(LS1.no) as A: ...\n    with power(A): load(R1)"
     ),
     "the end of the row around it": (
         "with power(P, ret=N1):\n"
-        "    with wire(LS1) as A:\n        load(R2)\n        with power(A): load(R1)"
+        "    with wire(LS1.no) as A:\n        load(R2)\n        with power(A): load(R1)"
     ),
     "a name that is a branch of a row's Or": (
-        "with power(P, ret=N1):\n    with wire(LS1) as A: load(R1)\n"
+        "with power(P, ret=N1):\n    with wire(LS1.no) as A: load(R1)\n"
         "with power(P, ret=N1):\n"
-        "    with wire(Or(A, LS2)): load(R2)\n    with power(A): load(R3)"
+        "    with wire(Or(A, LS2.no)): load(R2)\n    with power(A): load(R3)"
     ),
     "a screw of a part in a row": (
-        "with power(P, ret=N1):\n    with wire(LS1):\n"
+        "with power(P, ret=N1):\n    with wire(LS1.no):\n"
         '        load(R1)\n        with power(R1["A1"]): load(R2)'
     ),
     "the far side of a fuse": "with power(P, ret=N1):\n    feed(FU1)\n    with power(FU1): load(R1)",
     "a terminal that a row feeds": (
-        "with power(P, ret=N1):\n    with wire(LS1): feed(TC[5])\n    with power(TC[5]): load(R1)"
+        "with power(P, ret=N1):\n    with wire(LS1.no): feed(TC[5])\n    with power(TC[5]): load(R1)"
     ),
     "what a nested block carries": (
         "with power(P, ret=N1):\n"
-        "    with power(P):\n        with wire(LS1) as A: load(R2)\n    with power(A): load(R1)"
+        "    with power(P):\n        with wire(LS1.no) as A: load(R2)\n    with power(A): load(R1)"
     ),
     "the outer of two blocks": (
-        "with power(P, ret=N1):\n    with wire(LS1) as A:\n"
+        "with power(P, ret=N1):\n    with wire(LS1.no) as A:\n"
         "        with power(A):\n            with power(P): load(R1)\n        load(R2)"
     ),
 }
@@ -153,41 +153,41 @@ APART = {
         ": with power(TC.P, ret=P): ...",
     ),
     "in a row": (
-        "with power(P, ret=N1):\n    with wire(LS1):\n        load(R2)\n"
+        "with power(P, ret=N1):\n    with wire(LS1.no):\n        load(R2)\n"
         "        with power(N2): load(R1)",
         "N2 starts a circuit that the block around it doesn't feed",
         f"{NOTE}: with power(N2, ret=N1): ...",
     ),
     "two lines": (
-        "with power(N1):\n    with wire(LS1): feed(TC[5])\n    with power(P, N2): load(T1)",
+        "with power(N1):\n    with wire(LS1.no): feed(TC[5])\n    with power(P, N2): load(T1)",
         "P and N2 start a circuit that the block around it doesn't feed",
         ": with power(P, N2): ...",
     ),
     "one of two lines": (
-        "with power(P):\n    with wire(LS1): feed(TC[5])\n    with power(P, N2): load(T1)",
+        "with power(P):\n    with wire(LS1.no): feed(TC[5])\n    with power(P, N2): load(T1)",
         "N2 starts a circuit that the block around it doesn't feed",
         ": with power(P, N2): ...",
     ),
     "one line of a breaker of two poles, and one line of the block": (
         "with power(P, N1): feed(CB1)\n"
-        "with power(N2):\n    with wire(LS1): feed(TC[5])\n    with power(CB1, N2): load(MTR1)",
+        "with power(N2):\n    with wire(LS1.no): feed(TC[5])\n    with power(CB1, N2): load(MTR1)",
         "CB1 starts a circuit that the block around it doesn't feed",
         ": with power(CB1, N2): ...",
     ),
     "one of two places in parentheses": (
-        "with power(TB.P):\n    with wire(LS1): feed(TC[5])\n    with power((TB.Q, TC.P)): load(T1)",
+        "with power(TB.P):\n    with wire(LS1.no): feed(TC[5])\n    with power((TB.Q, TC.P)): load(T1)",
         "TC.P starts a circuit that the block around it doesn't feed",
         ": with power((TB.Q, TC.P)): ...",
     ),
     "a name from another block": (
-        "with power(N2, ret=N1):\n    with wire(LS1) as A: load(R2)\n"
+        "with power(N2, ret=N1):\n    with wire(LS1.no) as A: load(R2)\n"
         "with power(P, ret=N1):\n    with power(A): load(R1)",
         "A starts a circuit that the block around it doesn't feed",
         f"{NOTE}: with power(A, ret=N1): ...",
     ),
     "a block whose own nested block taps it": (
         "with power(P, ret=N1):\n    load(R2)\n    with power(N2):\n"
-        "        with wire(LS1) as A: ...\n        with power(A): load(R1)",
+        "        with wire(LS1.no) as A: ...\n        with power(A): load(R1)",
         "N2 starts a circuit that the block around it doesn't feed",
         f"{NOTE}: with power(N2, ret=N1): ...",
     ),
@@ -207,7 +207,7 @@ def test_a_nested_block_that_taps_nothing_is_a_warning(
 def test_a_block_taps_the_outermost_block_through_a_block_that_taps_nothing(tmp_path: Path) -> None:
     rows = (
         "with power(P, ret=N1):\n    with power(TC.P):\n        load(R1)\n"
-        "        with power(P):\n            with wire(LS1): feed(TC[5])\n"
+        "        with power(P):\n            with wire(LS1.no): feed(TC[5])\n"
         "    with power(TC[5]): load(R3)"
     )
     (found,) = apart(build_any(tmp_path, drawing(rows))[1])
@@ -217,7 +217,7 @@ def test_a_block_taps_the_outermost_block_through_a_block_that_taps_nothing(tmp_
 FEED = "with power(P): feed(TB.P)\n"
 IN = "\n    with power(P, ret=N1): load(R2)"
 SUPPLIED = "\n    with power(PWS1.pos, ret=PWS1.neg): load(R2)"
-NAMED = "with power(P, ret=N1):\n    with wire(LS1) as A: load(R1)\n"
+NAMED = "with power(P, ret=N1):\n    with wire(LS1.no) as A: load(R1)\n"
 # The rows of a sheet with one mistake, the codes of its errors, the rows with the mistake fixed,
 # and whether the nested block is in the wrong place.
 MISTAKES = {
@@ -279,19 +279,19 @@ MISTAKES = {
     "an unknown part in a header": (
         "with power(N2, ret=N1):\n    with wire(LS1.coyl): load(R1)" + IN,
         {"unknown-part"},
-        "with power(N2, ret=N1):\n    with wire(LS1): load(R1)" + IN,
+        "with power(N2, ret=N1):\n    with wire(LS1.no): load(R1)" + IN,
         True,
     ),
     "an unknown part that a name comes from": (
         "with power(P, ret=N1):\n    with wire(LS1.coyl) as A: ...\n    with power(A): load(R1)",
         {"unknown-part"},
-        "with power(P, ret=N1):\n    with wire(LS1) as A: ...\n    with power(A): load(R1)",
+        "with power(P, ret=N1):\n    with wire(LS1.no) as A: ...\n    with power(A): load(R1)",
         False,
     ),
     "an unknown part at the end of a row": (
-        "with power(N2, ret=N1):\n    with wire(LS1): load(R1.coyl)" + IN,
+        "with power(N2, ret=N1):\n    with wire(LS1.no): load(R1.coyl)" + IN,
         {"unknown-part"},
-        "with power(N2, ret=N1):\n    with wire(LS1): load(R1)" + IN,
+        "with power(N2, ret=N1):\n    with wire(LS1.no): load(R1)" + IN,
         True,
     ),
     "two items in a load": (
@@ -313,24 +313,24 @@ MISTAKES = {
         False,
     ),
     "a point in a header": (
-        NAMED + "with power(P, ret=N1):\n    with wire(LS2, A): load(R3)\n"
+        NAMED + "with power(P, ret=N1):\n    with wire(LS2.no, A): load(R3)\n"
         "    with power(A): load(R2)",
         {"point-in-header"},
-        NAMED + "with power(P, ret=N1):\n    with wire(Or(A, LS2)): load(R3)\n"
+        NAMED + "with power(P, ret=N1):\n    with wire(Or(A, LS2.no)): load(R3)\n"
         "    with power(A): load(R2)",
         False,
     ),
     "a rail in a header": (
-        "with power(P, ret=N1):\n    with wire(LS1, N2): load(R1)\n    with power(N2): load(R2)",
+        "with power(P, ret=N1):\n    with wire(LS1.no, N2): load(R1)\n    with power(N2): load(R2)",
         {"point-in-header"},
-        "with power(P, ret=N1):\n    with wire(LS1): load(R1)\n    with power(N2): load(R2)",
+        "with power(P, ret=N1):\n    with wire(LS1.no): load(R1)\n    with power(N2): load(R2)",
         True,
     ),
     "a point between the contacts of an And": (
-        NAMED + "with power(P, ret=N1):\n    with wire(And(LS2, A, LS3)): load(R3)\n"
+        NAMED + "with power(P, ret=N1):\n    with wire(And(LS2.no, A, LS3.no)): load(R3)\n"
         "    with power(A): load(R2)",
         {"point-in-header"},
-        NAMED + "with power(P, ret=N1):\n    with wire(Or(LS2, And(A, LS3))): load(R3)\n"
+        NAMED + "with power(P, ret=N1):\n    with wire(Or(LS2.no, And(A, LS3.no))): load(R3)\n"
         "    with power(A): load(R2)",
         False,
     ),
@@ -370,7 +370,7 @@ def test_a_block_carries_a_ret_that_no_load_uses(tmp_path: Path, ret: str) -> No
     fed = "with power(P): feed(TB.P)\nwith power(N1): feed(TC[6])\n"
     loads = "with power(P, ret=N1):\n    load(R1)\n    load(PWS1)\n"
     loads += "with power(PWS1.pos, ret=PWS1.neg): load(R3)\n"
-    outer = f"with power(P, ret={ret}):\n    with wire(LS1): feed(TC[5])\n"
+    outer = f"with power(P, ret={ret}):\n    with wire(LS1.no): feed(TC[5])\n"
     _, built = build_any(tmp_path, sheet(f"{fed}{loads}{outer}    with power(N2, ret=P): load(R2)"))
     assert built.errors == []
     (found,) = apart(built)
@@ -412,9 +412,7 @@ def test_the_hint_keeps_the_return_of_the_rows(tmp_path: Path) -> None:
 
 def test_a_nested_block_taps_a_terminal_that_a_later_row_feeds(tmp_path: Path) -> None:
     # The order of the rows never changes which findings the build reports.
-    rows = (
-        "with power(P, ret=N1):\n    with power(TC[5]): load(R1)\n    with wire(LS1): feed(TC[5])"
-    )
+    rows = "with power(P, ret=N1):\n    with power(TC[5]): load(R1)\n    with wire(LS1.no): feed(TC[5])"
     assert apart(build_any(tmp_path, drawing(rows))[1]) == []
 
 

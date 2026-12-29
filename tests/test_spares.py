@@ -110,7 +110,7 @@ with FIELD:
     PX1 = Prox18("PX1", "Part").mount(M12Cord()).spare("WH", note="cut")
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(W4.BK, LS1, W4.WH): sense(PLC1.x[1])
+        with wire(W4.BK, LS1.no, W4.WH): sense(PLC1.x[1])
         with wire(PX1): sense(PLC1.x[2])
         load(R1)
     PLC1.pin("C1", N).pin("X3", P)
@@ -394,23 +394,24 @@ with Sheet("S"):
 
 
 @pytest.mark.parametrize(
-    ("more", "open_pins"),
+    ("more", "open_pins", "spare"),
     [
-        ("", []),
-        ('.spare("two")', []),
-        ('.pin("21", P)', ["R1:22", "R1:24"]),
-        ('.pin("24", P)', ["R1:21", "R1:22"]),
+        ("", [], "R1:21 R1:22 R1:24"),
+        ('.spare("two")', [], "R1:21 R1:22 R1:24"),
+        ('.pin("21", P)', ["R1:22", "R1:24"], ""),
+        # 24 is on the NO side alone, so the drawing uses that side, and 22 is spare.
+        ('.pin("24", P)', ["R1:21"], "R1:22"),
     ],
     ids=["nothing written", "marked", "its common wired", "its NO pin wired"],
 )
 def test_only_a_contact_set_with_a_wire_needs_its_other_pins_marked(
-    tmp_path: Path, more: str, open_pins: list[str]
+    tmp_path: Path, more: str, open_pins: list[str], spare: str
 ) -> None:
     built = build_any(tmp_path, RELAY.format(more=more))[1]
     found = [f.message.split()[0] for f in built.findings if f.code == "unconnected-pin"]
     assert sorted(found) == open_pins
     spares = {str(pin) for pin in built.spares}
-    assert ({"R1:21", "R1:22", "R1:24"} <= spares) is (not open_pins)
+    assert spares & {"R1:21", "R1:22", "R1:24"} == {*spare.split()}
 
 
 def test_a_coil_and_a_plc_point_still_need_a_connection_or_a_spare(tmp_path: Path) -> None:

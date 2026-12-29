@@ -346,11 +346,11 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS2) as X2: load(R3)
+        with wire(LS2.no) as X2: load(R3)
     with power(P, ret=N1):
-        with wire(LS5) as X3: load(R6)
+        with wire(LS5.no) as X3: load(R6)
     with power(P, ret=N1):
         with wire(X1, TB[1]):
             load(R2)
@@ -358,7 +358,7 @@ with Sheet("S"):
         with wire(CB1, X2):
             with wire(R1.contact) as Z1:
                 load(R4)
-            with wire(Or(And(LS3, CB2), X1, X1), LS4, Or(X3, R2.contact)) as Z2: ...
+            with wire(Or(And(LS3.no, CB2), X1, X1), LS4.no, Or(X3, R2.contact)) as Z2: ...
     with power(Z1, ret=N1): load(R5)
     with power(Z2, ret=N1): load(R7)
 """

@@ -41,7 +41,7 @@ def panel(strip: str, ret: str, loads: int, feed: str = "TB1.N", apart: bool = F
         f"    with power(N): feed({feed})",
         *(['with Sheet("Loads"):'] if apart else []),
         f"    with power(P, ret={ret}):",
-        *(f"        with wire(LS{n}): load(R{n})" for n in tags),
+        *(f"        with wire(LS{n}.no): load(R{n})" for n in tags),
     ]
     return "\n".join(lines) + "\n"
 
@@ -195,7 +195,7 @@ def test_a_line_to_a_rail_keeps_off_the_symbol_of_a_strips_line(tmp_path: Path, 
     text = panel("N=Bank(2)", "TB1.N", 2).replace(
         'with Sheet("Feed"):',
         '    LS3 = LimitSwitch("LS3")\n'
-        '    R3 = ControlRelay("R3").pin(Return, And(LS3, TB1.N)).spare("contact")\n'
+        '    R3 = ControlRelay("R3").pin(Return, And(LS3.no, TB1.N)).spare("contact")\n'
         'with Sheet("Feed"):',
     )
     _, built = build_any(tmp_path, f"{text}    with power(P, ret=N): load(R3)\n")
@@ -208,10 +208,10 @@ def test_a_line_to_a_rail_keeps_off_the_symbol_of_a_strips_line(tmp_path: Path, 
 
 
 TWO = {
-    "two loads on one terminal": "P > N / with wire(LS1): load(R1) / with wire(LS2): load(R2)",
-    "two rows at one load": "P > N / with wire(LS1): load(R1) / with wire(LS2): load(R1)",
+    "two loads on one terminal": "P > N / with wire(LS1.no): load(R1) / with wire(LS2.no): load(R2)",
+    "two rows at one load": "P > N / with wire(LS1.no): load(R1) / with wire(LS2.no): load(R1)",
     "a row in a block of the strip and one in a block of the rail": (
-        "P > TB[1] / with wire(LS1): load(R1) / P > N / with wire(LS2): load(R1)"
+        "P > TB[1] / with wire(LS1.no): load(R1) / P > N / with wire(LS2.no): load(R1)"
     ),
 }
 
@@ -234,7 +234,7 @@ def test_two_lines_to_a_rail_still_join_at_their_terminal(
 
 def test_two_returns_that_join_before_one_symbol_are_a_fault(tmp_path: Path) -> None:
     # The two rows of R1 share the return wire and the symbol, and R2 has a wire and a symbol.
-    rows = "with wire(LS1): load(R1) / with wire(LS2): load(R1) / load(R2)"
+    rows = "with wire(LS1.no): load(R1) / with wire(LS2.no): load(R1) / load(R2)"
     text = _drawing("T=Terminals(3, wires=6)", _sheets(f"N > N / feed(TB[1]) / P > TB[1] / {rows}"))
     _, built = build_any(tmp_path, text)
     (sheet,) = ladders(built)
@@ -264,7 +264,7 @@ def test_two_rows_of_a_block_that_each_draw_their_one_terminal_are_a_fault(
 ) -> None:
     # The page has a row at TB:2 and one at TB:3. In the other build both rows start at TB:2, so
     # the page with TB:2 in place of TB:3 draws a symbol for each of them.
-    rows = " / ".join(f"with wire(LS{n}): load(R{n})" for n in range(1, 5))
+    rows = " / ".join(f"with wire(LS{n}.no): load(R{n})" for n in range(1, 5))
     text = _drawing("N=Bank(4, wires=4)", _sheets(f"P > N / feed(TB.N) / TB.N > N / {rows}"))
     _, built = build_any(tmp_path, text)
     (sheet,) = ladders(built)
@@ -296,7 +296,7 @@ def test_two_rows_of_a_block_that_each_draw_their_one_terminal_are_a_fault(
 def test_the_one_return_wire_of_two_rows_shows_its_terminal_once(
     tmp_path: Path, strip: str, ret: str, first: str, style: Style
 ) -> None:
-    rows = "with wire(LS1): load(R1) / load(R2) / with wire(LS2): load(R1)"
+    rows = "with wire(LS1.no): load(R1) / load(R2) / with wire(LS2.no): load(R1)"
     _, built = build_any(
         tmp_path, _drawing(strip, _sheets(f"N > N / feed({ret}) / P > {ret} / {rows}"))
     )
@@ -310,8 +310,8 @@ def test_the_one_return_wire_of_two_rows_shows_its_terminal_once(
 def test_a_return_wire_on_a_second_sheet_is_reported(tmp_path: Path) -> None:
     head = "P > TB[2] / with wire"
     sheets = _sheets(
-        f"N > N / feed(TB[2]) / {head}(LS1): load(R1) / load(R2)",
-        f"{head}(LS2): load(R1) / load(R3)",
+        f"N > N / feed(TB[2]) / {head}(LS1.no): load(R1) / load(R2)",
+        f"{head}(LS2.no): load(R1) / load(R3)",
     )
     _, built = build_any(tmp_path, _drawing("T=Terminals(3, wires=6)", sheets))
     grids = {sheet.number: composed(built, sheet, WAYS["us"]) for sheet in ladders(built)}

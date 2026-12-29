@@ -119,10 +119,10 @@ with power(SR1.s21), wire(ES1.contact[2].nc): sense(SR1.s22)
         """
 with power(SR1.s11):
     sense(SR1.s52)
-    with wire(LS1):
+    with wire(LS1.no):
         sense(SR1.s12)
         with wire(K1.aux[1].nc, K1.aux[2].nc): sense(SR1.reset)
-with power(SR1.s21), wire(LS2): sense(SR1.s22)
+with power(SR1.s21), wire(LS2.no): sense(SR1.s22)
 """,
         relay=WITH_RESET,
     ),
@@ -174,16 +174,16 @@ with power(SR1.s21), wire(GS1.contact[2].nc, ES1.contact[2].nc): sense(SR1.s22)
     "an e-stop in both channels and two switches on one gate": drawing(
         ES1 + LS1 + LS2,
         """
-with power(SR1.s11), wire(ES1.contact[1].nc, LS1): sense(SR1.s12)
-with power(SR1.s21), wire(ES1.contact[2].nc, LS2): sense(SR1.s22)
+with power(SR1.s11), wire(ES1.contact[1].nc, LS1.no): sense(SR1.s12)
+with power(SR1.s21), wire(ES1.contact[2].nc, LS2.no): sense(SR1.s22)
 """,
     ),
     # The build can't tell which of LS1 and LS3 is on the gate of LS2.
     "two switches in one channel and one in the other": drawing(
         LS1 + LS2 + LS3,
         """
-with power(SR1.s11), wire(LS1, LS3): sense(SR1.s12)
-with power(SR1.s21), wire(LS2): sense(SR1.s22)
+with power(SR1.s11), wire(LS1.no, LS3.no): sense(SR1.s12)
+with power(SR1.s21), wire(LS2.no): sense(SR1.s22)
 """,
     ),
     "contact blocks on the e-stop": drawing(
@@ -476,8 +476,8 @@ with power(SR1.s21), wire(ES2.nc): sense(SR1.s22)
         drawing(
             ES1_ONE + LS1 + LS2,
             """
-with power(SR1.s11), wire(ES1.nc, LS1): sense(SR1.s12)
-with power(SR1.s21), wire(LS2): sense(SR1.s22)
+with power(SR1.s11), wire(ES1.nc, LS1.no): sense(SR1.s12)
+with power(SR1.s21), wire(LS2.no): sense(SR1.s22)
 """,
         ),
         [
@@ -593,13 +593,13 @@ with power(SR1.s21), wire(ES1.contact[2].nc, K1.aux[2].nc): sense(SR1.s22)
             GS1 + LS1 + KS1,
             """
 with power(SR1.s11), wire(Or(GS1.contact[1].nc, KS1)): sense(SR1.s12)
-with power(SR1.s21), wire(GS1.contact[2].nc, LS1): sense(SR1.s22)
+with power(SR1.s21), wire(GS1.contact[2].nc, LS1.no): sense(SR1.s22)
 """,
         ),
         [
             (
                 only("S22", "S12", tag="LS1"),
-                ["LS1", "SR1.s12"],
+                ["LS1.no", "SR1.s12"],
                 way("NO", "LS1", "a device", "SR1.s12"),
             )
         ],
@@ -743,12 +743,12 @@ TWO_NO = '    R1 = ControlRelay("R1", contacts="NO NO")\n'
         *(
             (
                 f'    R1 = {kind}("R1")\n',
-                "R1",
+                used,
                 "a device",
                 '    R1 = Twin("R1")\n',
                 "R1.one R1.two",
             )
-            for kind in ("LimitSwitch", "Sensor2W")
+            for kind, used in (("LimitSwitch", "R1.no"), ("Sensor2W", "R1"))
         ),
         (
             '    R1 = MyStop("R1")\n',

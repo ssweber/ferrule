@@ -39,8 +39,8 @@ with MAIN: CR1 = ControlRelay("CR1").spare("contact")
 with FIELD: LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
 with Sheet("S"):
     with power(L1, ret=N):
-        with wire(LS1): load(CR1)
-        with wire(LS2): load(CR1)
+        with wire(LS1.no): load(CR1)
+        with wire(LS2.no): load(CR1)
 """,
     ),
     (
@@ -147,7 +147,7 @@ with Sheet("S"):
 with MAIN: CR1 = ControlRelay("CR1")
 with FIELD: LS1 = LimitSwitch("LS1")
 with Sheet("S"):
-    with power(L1, ret=N), wire(LS1("7", color="ORNGE")): load(CR1)
+    with power(L1, ret=N), wire(LS1.no("7", color="ORNGE")): load(CR1)
 """,
     ),
     (
@@ -157,7 +157,7 @@ with Sheet("S"):
 with MAIN: CR1 = ControlRelay("CR1")
 with FIELD: LS1 = LimitSwitch("LS1", leads={"14": "ORNGE"})
 with Sheet("S"):
-    with power(L1, ret=N), wire(LS1("7")): load(CR1)
+    with power(L1, ret=N), wire(LS1.no("7")): load(CR1)
 """,
     ),
     (
@@ -855,8 +855,8 @@ with MAIN:
     CR2 = ControlRelay("CR2")
 with Sheet("S"):
     with power(L1, ret=N):
-        with wire(LS1): load(CR1)
-        with wire(LS1): load(CR2)
+        with wire(LS1.no): load(CR1)
+        with wire(LS1.no): load(CR2)
 """,
     ),
     (
@@ -871,7 +871,7 @@ with MAIN:
     CR4 = ControlRelay("CR4")
     CR5 = ControlRelay("CR5")
 with Sheet("S"):
-    with power(L1, ret=N), wire(LS1):
+    with power(L1, ret=N), wire(LS1.no):
         for relay in (CR1, CR2, CR3, CR4, CR5): load(relay)
 """,
     ),
@@ -985,7 +985,7 @@ with FIELD:
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
 with Sheet("S"):
-    with power(L1, ret=N), wire(Or(LS1, LS2), TB.A): load(CR1)
+    with power(L1, ret=N), wire(Or(LS1.no, LS2.no), TB.A): load(CR1)
 """,
     ),
     (
@@ -1013,7 +1013,7 @@ with MAIN:
     LS2 = LimitSwitch("LS2")
     CR1 = ControlRelay("CR1")
 with Sheet("S"):
-    with power(L1, ret=N), wire(Or(And(TB[2], LS1), And(TB[2], LS2))): load(CR1)
+    with power(L1, ret=N), wire(Or(And(TB[2], LS1.no), And(TB[2], LS2.no))): load(CR1)
 """,
     ),
     (
@@ -1034,7 +1034,7 @@ with MAIN:
     LS1 = LimitSwitch("LS1")
     CR1 = ControlRelay("CR1")
 with Sheet("S"):
-    with wire(LS1): load(CR1)
+    with wire(LS1.no): load(CR1)
 """,
     ),
     (
@@ -1046,7 +1046,7 @@ with MAIN:
     CR1 = ControlRelay("CR1")
 with Sheet("S"):
     with power(L1, ret=N):
-        wire(LS1); load(CR1)
+        wire(LS1.no); load(CR1)
 """,
     ),
     (

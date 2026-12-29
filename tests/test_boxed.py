@@ -32,15 +32,15 @@ with Location("Main"):
 """
 ROWS = """with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1) as X: load(R1)
+        with wire(LS1.no) as X: load(R1)
 """
 TWO = """    LS2, R2 = LimitSwitch("LS2"), ControlRelay("R2").spare("contact")
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1) as X: load(R1)
+        with wire(LS1.no) as X: load(R1)
 with Sheet("T"%s):
     with power(P, ret=N):
-        with wire(LS2) as Y: load(R2)
+        with wire(LS2.no) as Y: load(R2)
 """
 R3 = 'R3 = ControlRelay("R3", "Run signal").spare("contact")'
 LT1 = 'LT1 = PilotLight("LT1", "Power on")'
@@ -50,7 +50,7 @@ class Meter(Device):
     current = Input("I1", "I2")
 P, N"""
 BANK = f'{HEAD}    {LT1}\n    TB = Strip("TB", C=Bank(2), J=Comb(), D=Bank(2))\n' + ROWS.replace(
-    "wire(LS1)", "wire(LS1, %s)"
+    "wire(LS1.no)", "wire(LS1.no, %s)"
 )
 
 THREE = HEAD.replace(
@@ -77,8 +77,8 @@ with Location("Field"):
     BOX1 = Box2("BOX1").mount(port1=PX1, port2=PX2)
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1) as X: load(R1)
-        with wire(LS2) as Y: load(R2)
+        with wire(LS1.no) as X: load(R1)
+        with wire(LS2.no) as Y: load(R2)
     with power(P), wire(FU1) as F: ...
 PX1.pin("BN", F).pin("BU", N).pin("BK", X)
 PX2.pin("BN", F).pin("BU", N).pin("BK", Y)
@@ -93,7 +93,7 @@ with Location("Main"):
 with Sheet("S"):
     with power(L1, ret=N): load(PS1)
     with power(PS1["+"], ret=PS1["-"]):
-        with wire(LS1): load(R1)
+        with wire(LS1.no): load(R1)
 """
 
 # Each case is a drawing, the arrows of each sheet that it writes, and the texts of each figure. The
@@ -136,7 +136,7 @@ CASES: dict[str, tuple[str, list[list[str]], list[str]]] = {
         f"{HEAD}    {LT1}\n"
         '    LS2, TB = LimitSwitch("LS2"), Strip("TB", T=Terminals(2, wires=4))\n'
         'with Sheet("S"):\n    with power(P, ret=N):\n'
-        '        with wire(LS1, TB[2], LS2): load(R1)\nLT1.pin("X1", TB[2]).pin("X2", N)\n',
+        '        with wire(LS1.no, TB[2], LS2.no): load(R1)\nLT1.pin("X1", TB[2]).pin("X2", N)\n',
         [["LT1-X1"]],
         ["X1 TB-2 / 1 X2 N LT1 Power on"],
     ),
@@ -145,7 +145,7 @@ CASES: dict[str, tuple[str, list[list[str]], list[str]]] = {
         f"{HEAD}    {R3}\n    {LT1}\n"
         '    LS2, TB = LimitSwitch("LS2"), Strip("TB", T=Terminals(2, wires=4))\n'
         'with Sheet("S"):\n    with power(P, ret=N):\n'
-        "        with wire(Or(LS1, LS2), TB[1]) as X: load(R1)\n"
+        "        with wire(Or(LS1.no, LS2.no), TB[1]) as X: load(R1)\n"
         'LT1.pin("X1", X).pin("X2", N)\nR3.pin("A1", LS1["14"]).pin("A2", N)\n',
         [["LT1-X1", "R3-A1"]],
         ["A1 LS1-14 / 1 A2 N R3 Run signal", "X1 TB-1 / 1 X2 N LT1 Power on"],
@@ -160,7 +160,7 @@ CASES: dict[str, tuple[str, list[list[str]], list[str]]] = {
         f"{HEAD}    {LT1}\n"
         '    R2, TB = ControlRelay("R2").spare("contact"), Strip("TB", T=Terminals(2, wires=4))\n'
         'with Sheet("S"):\n    with power(P, ret=N):\n'
-        "        with wire(LS1, TB[2]) as X: load(R1)\n"
+        "        with wire(LS1.no, TB[2]) as X: load(R1)\n"
         'with Sheet("T"):\n    with power(X, ret=N): load(R2)\n'
         'LT1.pin("X1", TB[2]).pin("X2", N)\n',
         [["LT1-X1", "X"], ["X"]],
@@ -187,7 +187,7 @@ CASES: dict[str, tuple[str, list[list[str]], list[str]]] = {
         f"{HEAD}    {LT1}\n"
         '    TB = Strip("TB", T=Terminals(2, wires=4))\n'
         'with Sheet("S"):\n    with power(P, ret=N):\n'
-        "        with wire(LS1):\n            with wire(TB[1]): load(R1)\n"
+        "        with wire(LS1.no):\n            with wire(TB[1]): load(R1)\n"
         'LT1.pin("X1", R1["A1"]).pin("X2", N)\n',
         [["LT1-X1"]],
         ["X1 R1-A1 / 1 X2 N LT1 Power on"],
@@ -197,8 +197,8 @@ CASES: dict[str, tuple[str, list[list[str]], list[str]]] = {
         f"{HEAD}    {LT1}\n"
         '    LS2, LS3 = LimitSwitch("LS2"), LimitSwitch("LS3")\n'
         '    TB = Strip("TB", T=Terminals(2, wires=4))\n'
-        'with Sheet("S"):\n    with power(P):\n        with wire(LS1): feed(TB[1])\n'
-        "    with power(TB[1], ret=N):\n        with wire(Or(LS2, LS3)): load(R1)\n"
+        'with Sheet("S"):\n    with power(P):\n        with wire(LS1.no): feed(TB[1])\n'
+        "    with power(TB[1], ret=N):\n        with wire(Or(LS2.no, LS3.no)): load(R1)\n"
         'LT1.pin("X1", TB[1]).pin("X2", N)\n',
         [["LT1-X1"]],
         ["X1 TB-1 / 1 X2 N LT1 Power on"],
@@ -206,7 +206,7 @@ CASES: dict[str, tuple[str, list[list[str]], list[str]]] = {
     "a lamp on a current transformer": (
         HEAD.replace("P, N", METER, 1) + f"    {LT1}\n"
         '    CT1, PM1 = CurrentTransformer("CT1"), Meter("PM1")\n'
-        'with Sheet("S"):\n    with power(P, ret=N), wire(CT1, LS1): load(R1)\n'
+        'with Sheet("S"):\n    with power(P, ret=N), wire(CT1, LS1.no): load(R1)\n'
         "    with power(CT1): sense(PM1.current)\n"
         'LT1.pin("X1", CT1["X2"]).pin("X2", N)\n',
         [["LT1-X1"]],
@@ -285,7 +285,7 @@ with Sheet("Power"):
 T1.pin("H1", A).pin("H2", B)
 with Sheet("Control"):
     with power(T1["X1"], ret=T1["X2"]):
-        with wire(LS1): load(R1)
+        with wire(LS1.no): load(R1)
 """,
         [["T1-H1", "T1-H2"], []],
         ["H1 CB1-2 / 4 H2 CB1-4 / 5 X1 1 X2 3 T1"],
@@ -304,7 +304,7 @@ with Sheet("Power"):
     with power(L1), wire(FU1) as F1: ...
 with Sheet("Control"):
     with power(P24, ret=N24):
-        with wire(LS1): load(R1)
+        with wire(LS1.no): load(R1)
 PS1.pin("L", F1)
 """,
         [["PS1-L"], []],
@@ -368,10 +368,10 @@ T1.pin("H1", A).pin("H2", B)
     ),
     # The row draws the wire to the lead BN at PX1, so the box of PX2 gives only its number.
     "a sensor that shares a lead with one in a row": (
-        BOX.replace("        with wire(LS1) as X: load(R1)\n", "")
+        BOX.replace("        with wire(LS1.no) as X: load(R1)\n", "")
         .replace(
             "wire(FU1) as F: ...",
-            "wire(FU1, LS1) as F: ...\n    with power(F, ret=N), wire(PX1): load(R1)",
+            "wire(FU1, LS1.no) as F: ...\n    with power(F, ret=N), wire(PX1): load(R1)",
         )
         .replace('PX1.pin("BN", F).pin("BU", N).pin("BK", X)\n', ""),
         [["PX2-BK"]],

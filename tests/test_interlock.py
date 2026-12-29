@@ -86,8 +86,8 @@ HOST = '    {tag} = SideContactor("{tag}").mount({fitted}).pin(Return, DC_0V).sp
 
 
 def pair(
-    row1: str = "LS1, C2.aux.nc",
-    row2: str = "LS2, C1.aux.nc",
+    row1: str = "LS1.no, C2.aux.nc",
+    row2: str = "LS2.no, C1.aux.nc",
     *,
     interlock: str = "HelperInterlock",
     fitted1: str = "MI1",
@@ -116,13 +116,13 @@ def pair(
     )
 
 
-NO_NC = {"row1": "LS1", "row2": "LS2", "spare1": '"poles", "aux"', "spare2": '"poles", "aux"'}
+NO_NC = {"row1": "LS1.no", "row2": "LS2.no", "spare1": '"poles", "aux"', "spare2": '"poles", "aux"'}
 C3 = 'with MAIN:\n    C3 = SideContactor("C3").mount(MI1).spare()\n'
 AUX1 = '    AUX1 = SideAux("AUX1").spare()\n'
 
 CLEAN = pair()
 NONE = pair(**NO_NC)
-ONE_MISSING = pair(row2="LS2", spare1='"poles", "aux"')
+ONE_MISSING = pair(row2="LS2.no", spare1='"poles", "aux"')
 ONE_HOST = pair(fitted2="")
 THREE_HOSTS = pair() + C3
 TAKEN = pair(fitted2="MI1, AUX1", extra=AUX1)
@@ -133,7 +133,7 @@ TWO_PLACES = pair().replace(
 )
 ONE_KIND_TWICE = pair(interlock="OddInterlock")
 ON_A_BLOCK = pair(
-    row1="LS1, C2.block.nc",
+    row1="LS1.no, C2.block.nc",
     fitted2="MI1, NC2",
     spare2='"poles", "aux"',
     extra='    NC2 = FrontNC("NC2")\n',
@@ -194,8 +194,8 @@ def test_the_generic_interlock_on_the_generic_contactor(tmp_path: Path) -> None:
         '    C2 = Contactor("C2", aux="NO").mount(MI1).pin(Return, DC_0V).spare("poles", "aux")\n'
         'with Sheet("S"):\n'
         "    with power(DC_24V):\n"
-        "        with wire(LS1): load(C1)\n"
-        "        with wire(LS2): load(C2)\n"
+        "        with wire(LS1.no): load(C1)\n"
+        "        with wire(LS2.no): load(C2)\n"
     )
     _, built = build_text(tmp_path, text, "panel.py")
     assert [f.message for f in built.findings] == [
@@ -385,10 +385,8 @@ def host(tag: str, fitted: str, spare: str = '"poles", "aux"', more: str = "") -
     return HOST.format(tag=tag, fitted=fitted, spare=spare).replace("\n", more + "\n")
 
 
-ROWS = "        with wire(LS1): load(C1)\n        with wire(LS2): load(C2)\n"
-CROSS = (
-    "        with wire(LS1, C2.block.nc): load(C1)\n        with wire(LS2, C1.block.nc): load(C2)\n"
-)
+ROWS = "        with wire(LS1.no): load(C1)\n        with wire(LS2.no): load(C2)\n"
+CROSS = "        with wire(LS1.no, C2.block.nc): load(C1)\n        with wire(LS2.no, C1.block.nc): load(C2)\n"
 TWO = {"C1": host("C1", "NC1"), "C2": host("C2", "NC1")}
 C3_LINE = '    C3 = SideContactor("C3").mount(MI1).spare()\n'
 PERMUTED = {
@@ -413,8 +411,8 @@ PERMUTED = {
             "PB1": '    PB1 = Operator("PB1").mount(B2)\n',
             "PB2": '    PB2 = Operator("PB2").mount(B3)\n',
         },
-        "        with wire(LS1, PB1.block[1].nc, PB1.block[2].nc): load(C1)\n"
-        "        with wire(LS2, PB2.block.nc): load(C2)\n",
+        "        with wire(LS1.no, PB1.block[1].nc, PB1.block[2].nc): load(C1)\n"
+        "        with wire(LS2.no, PB2.block.nc): load(C2)\n",
     ),
 }
 

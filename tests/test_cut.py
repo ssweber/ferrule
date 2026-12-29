@@ -1016,7 +1016,7 @@ with Sheet("S"):
     with power(P, ret=N1):
         with wire(CB1):
             with wire(CB2):
-                with wire(LS1):
+                with wire(LS1.no):
                     feed(TB[1])
                     feed(TB[2])
 """
@@ -1071,9 +1071,9 @@ BANKS = {
             "with power(TB.P):\n"
             "    load(R1)\n"
             "    load(R2)\n"
-            "    with wire(LS1): load(R3)\n"
+            "    with wire(LS1.no): load(R3)\n"
             "with power(TB.P):\n"
-            "    with wire(Or(And(LS2, LS3), LS4, LS5)): load(R4)\n"
+            "    with wire(Or(And(LS2.no, LS3.no), LS4.no, LS5.no)): load(R4)\n"
             "    load(R5)\n"
             "    load(R6)\n"
             "load(R7)\n"
@@ -1091,19 +1091,19 @@ BANKS = {
             "with power(TB.P):\n"
             "    feed(TB2[2])\n"
             "feed(TB2[3])\n"
-            "with wire(Or(And(LS6, LS7), LS8, And(LS9, LS10))): load(R10)\n"
+            "with wire(Or(And(LS6.no, LS7.no), LS8.no, And(LS9.no, LS10.no))): load(R10)\n"
             "feed(TB2[4])\n"
             "with power(TB.P, ret=N2):\n"
-            "    with wire(LS11): load(R11)\n"
+            "    with wire(LS11.no): load(R11)\n"
             "    load(R12)\n"
-            "    with wire(Or(LS12, And(LS13, LS14), And(LS15, LS16))): load(R13)\n"
+            "    with wire(Or(LS12.no, And(LS13.no, LS14.no), And(LS15.no, LS16.no))): load(R13)\n"
             "with power(TB.P):\n"
             "    load(R14)\n"
             "    with power(TB.P, ret=N2):\n"
             "        load(R15)\n"
-            "        with wire(Or(And(LS17, LS18), LS19, LS20)): load(R16)\n"
+            "        with wire(Or(And(LS17.no, LS18.no), LS19.no, LS20.no)): load(R16)\n"
             "    with wire(PLC1.y[2]): load(R17)\n"
-            "with wire(Or(LS21, And(LS22, LS23), LS24)): load(R18)\n"
+            "with wire(Or(LS21.no, And(LS22.no, LS23.no), LS24.no)): load(R18)\n"
             "with wire(PLC1.y[3]): load(R19)\n"
             "load(R20)\n"
             "with power(TB.P, ret=N2):\n"
@@ -1111,19 +1111,19 @@ BANKS = {
             "    with power(TB.P):\n"
             "        with wire(PLC1.y[4]): load(R21)\n"
             "    with power(TB.P):\n"
-            "        with wire(Or(LS25, LS26)): load(R22)\n"
+            "        with wire(Or(LS25.no, LS26.no)): load(R22)\n"
             "        load(R23)\n"
-            "with wire(LS27): load(R24)\n"
+            "with wire(LS27.no): load(R24)\n"
             "with wire(PLC1.y[5]): load(R25)\n"
             "load(R26)\n"
-            "with wire(LS28): load(R27)\n"
+            "with wire(LS28.no): load(R27)\n"
             "with power(TB.P):\n"
             "    feed(TB2[6])\n"
             "    with power(TB.P):\n"
-            "        with wire(Or(LS29, LS30, And(LS31, LS32))): load(R28)\n"
+            "        with wire(Or(LS29.no, LS30.no, And(LS31.no, LS32.no))): load(R28)\n"
             "        with wire(PLC1.y[6]): load(R29)\n"
-            "        with wire(Or(LS33, And(LS34, LS35), LS36)): load(R30)\n"
-            "with wire(Or(And(LS37, LS38), LS39, LS40)): load(R31)\n"
+            "        with wire(Or(LS33.no, And(LS34.no, LS35.no), LS36.no)): load(R30)\n"
+            "with wire(Or(And(LS37.no, LS38.no), LS39.no, LS40.no)): load(R31)\n"
         ),
         SHORT_US,
         UPRIGHT,
@@ -1133,50 +1133,50 @@ BANKS = {
             "sense(PLC1.x[1])\n"
             "load(R1)\n"
             "with wire(PLC1.y[1]): load(R2)\n"
-            "with wire(LS1): load(R3)\n"
+            "with wire(LS1.no): load(R3)\n"
             "with power(TB.P, ret=N2):\n"
             "    feed(TB2[1])\n"
             "    sense(PLC1.x[2])\n"
-            "with wire(Or(And(LS2, LS3), LS4, And(LS5, LS6))): load(R4)\n"
-            "with wire(LS7): load(R5)\n"
-            "with wire(Or(LS8, And(LS9, LS10), And(LS11, LS12))): load(R6)\n"
+            "with wire(Or(And(LS2.no, LS3.no), LS4.no, And(LS5.no, LS6.no))): load(R4)\n"
+            "with wire(LS7.no): load(R5)\n"
+            "with wire(Or(LS8.no, And(LS9.no, LS10.no), And(LS11.no, LS12.no))): load(R6)\n"
             "with power(TB.P):\n"
             "    with power(TB.P, ret=N2):\n"
             "        load(R7)\n"
             "load(R8)\n"
-            "with wire(Or(LS13, LS14)): load(R9)\n"
-            "with wire(Or(And(LS15, LS16), LS17)): load(R10)\n"
+            "with wire(Or(LS13.no, LS14.no)): load(R9)\n"
+            "with wire(Or(And(LS15.no, LS16.no), LS17.no)): load(R10)\n"
             "with power(TB.P):\n"
             "    feed(TB2[2])\n"
-            "with wire(LS18): load(R11)\n"
+            "with wire(LS18.no): load(R11)\n"
             "feed(TB2[3])\n"
             "with wire(PLC1.y[2]): load(R12)\n"
             "load(R13)\n"
             "with power(TB.P):\n"
-            "    with wire(Or(And(LS19, LS20), And(LS21, LS22))): load(R14)\n"
+            "    with wire(Or(And(LS19.no, LS20.no), And(LS21.no, LS22.no))): load(R14)\n"
             "    with power(TB.P):\n"
             "        load(R15)\n"
             "        feed(TB2[4])\n"
             "    feed(TB2[5])\n"
             "with power(TB.P):\n"
-            "    with wire(LS23): load(R16)\n"
+            "    with wire(LS23.no): load(R16)\n"
             "with power(TB.P):\n"
             "    with wire(PLC1.y[3]): load(R17)\n"
             "with wire(PLC1.y[4]): load(R18)\n"
-            "with wire(LS24): load(R19)\n"
+            "with wire(LS24.no): load(R19)\n"
             "with power(TB.P, ret=N2):\n"
             "    with power(TB.P, ret=N2):\n"
             "        sense(PLC1.x[3])\n"
             "    sense(PLC1.x[4])\n"
-            "with wire(LS25): load(R20)\n"
+            "with wire(LS25.no): load(R20)\n"
             "sense(PLC1.x[5])\n"
             "with power(TB.P, ret=N2):\n"
             "    with wire(PLC1.y[5]): load(R21)\n"
             "    with power(TB.P):\n"
             "        with wire(PLC1.y[6]): load(R22)\n"
-            "        with wire(LS26): load(R23)\n"
+            "        with wire(LS26.no): load(R23)\n"
             "    load(R24)\n"
-            "with wire(Or(And(LS27, LS28), LS29, And(LS30, LS31))): load(R25)\n"
+            "with wire(Or(And(LS27.no, LS28.no), LS29.no, And(LS30.no, LS31.no))): load(R25)\n"
             "load(R26)\n"
         ),
         SMALL,
@@ -1322,15 +1322,15 @@ with Sheet("S"):
     with power(TB.P, ret=N1):
         load(R1)
         load(R2)
-        with wire(LS1, LS2, LS3): load(R3)
+        with wire(LS1.no, LS2.no, LS3.no): load(R3)
         sense(PLC1.x[1])
-        with wire(LS4):
+        with wire(LS4.no):
             load(R4)
             sense(PLC1.x[2])
             load(R5)
             sense(PLC1.x[3])
         load(R6)
-        with wire(LS5):
+        with wire(LS5.no):
             load(R7)
             sense(PLC1.x[4])
             sense(PLC1.x[5])
@@ -1443,37 +1443,37 @@ with Sheet("S"):
     with power(P): feed(TC.P)
     with power(N1): feed(TB.N)
     with power(TB.P, ret=TB.N):
-        with wire(LS7):
+        with wire(LS7.no):
             load(R1)
             load(R2)
-            with wire(LS6):
+            with wire(LS6.no):
                 load(R3)
                 load(R4)
                 load(R5)
-                with wire(LS1, LS2, LS3, LS4, LS5): load(R6)
+                with wire(LS1.no, LS2.no, LS3.no, LS4.no, LS5.no): load(R6)
         load(R7)
         with power(TC.P):
-            with wire(LS18):
+            with wire(LS18.no):
                 load(R8)
-                with wire(Or(And(LS8, LS9), LS10, LS11, And(LS12, LS13))): load(R9)
-                with wire(LS14): sense(PLC1.x[1])
-                with wire(Or(And(LS15, LS16), LS17)): load(R10)
+                with wire(Or(And(LS8.no, LS9.no), LS10.no, LS11.no, And(LS12.no, LS13.no))): load(R9)
+                with wire(LS14.no): sense(PLC1.x[1])
+                with wire(Or(And(LS15.no, LS16.no), LS17.no)): load(R10)
             with power(TB.P, ret=N2):
                 with power(TB.P):
                     sense(PLC1.x[2])
                     sense(PLC1.x[3])
                     load(R11)
-                    with wire(LS19): load(R12)
-                with wire(LS21):
+                    with wire(LS19.no): load(R12)
+                with wire(LS21.no):
                     load(R13)
-                    with wire(LS20): load(R14)
-        with wire(LS22, LS23, LS24): load(R15)
-        with wire(LS27):
+                    with wire(LS20.no): load(R14)
+        with wire(LS22.no, LS23.no, LS24.no): load(R15)
+        with wire(LS27.no):
             load(R16)
-            with wire(LS25): sense(PLC1.x[4])
-            with wire(LS26): sense(PLC1.x[5])
-        with wire(LS28, LS29, LS30, LS31): load(R17)
-        with wire(LS32): load(R18)
+            with wire(LS25.no): sense(PLC1.x[4])
+            with wire(LS26.no): sense(PLC1.x[5])
+        with wire(LS28.no, LS29.no, LS30.no, LS31.no): load(R17)
+        with wire(LS32.no): load(R18)
 with Sheet("S2"):
     with power(TB.P, ret=TB.N):
         load(R19)
@@ -1491,32 +1491,32 @@ with Location("Main"):
     LS = [LimitSwitch(f"LS{n}") for n in range(39)]
 with Sheet("S"):
     with power(TB.P, ret=N1):
-        with wire(LS[7]):
+        with wire(LS[7].no):
             load(R[1])
-            with wire(LS[1], LS[2]): load(R[2])
-            with wire(Or(And(LS[3], LS[4]), And(LS[5], LS[6]))): load(R[3])
-        with wire(LS[8]): load(R[4])
+            with wire(LS[1].no, LS[2].no): load(R[2])
+            with wire(Or(And(LS[3].no, LS[4].no), And(LS[5].no, LS[6].no))): load(R[3])
+        with wire(LS[8].no): load(R[4])
     with power(TB.P, ret=N1):
-        with wire(LS[9]): load(R[5])
-        with wire(LS[10]): load(R[6])
-        with wire(LS[12]):
-            with wire(LS[11]): load(R[7])
-        with wire(LS[13]): sense(PLC1.x[3])
-        with wire(LS[22]):
-            with wire(LS[21]):
-                with wire(Or(And(LS[14], LS[15]), LS[16], LS[17], LS[18], And(LS[19], LS[20]))): load(R[8])
+        with wire(LS[9].no): load(R[5])
+        with wire(LS[10].no): load(R[6])
+        with wire(LS[12].no):
+            with wire(LS[11].no): load(R[7])
+        with wire(LS[13].no): sense(PLC1.x[3])
+        with wire(LS[22].no):
+            with wire(LS[21].no):
+                with wire(Or(And(LS[14].no, LS[15].no), LS[16].no, LS[17].no, LS[18].no, And(LS[19].no, LS[20].no))): load(R[8])
                 sense(PLC1.x[4])
             sense(PLC1.x[5])
-        with wire(LS[27]):
-            with wire(LS[23]): sense(PLC1.x[6])
-            with wire(LS[24], LS[25], LS[26]): load(R[9])
+        with wire(LS[27].no):
+            with wire(LS[23].no): sense(PLC1.x[6])
+            with wire(LS[24].no, LS[25].no, LS[26].no): load(R[9])
         with power(TB.P, ret=N2):
-            with wire(LS[36]):
-                with wire(LS[28], LS[29], LS[30], LS[31], LS[32]): load(R[10])
-                with wire(LS[33]): sense(PLC1.x[7])
-                with wire(LS[34], LS[35]): load(R[11])
-        with wire(LS[37]): load(R[12])
-        with wire(LS[38]): load(R[13])
+            with wire(LS[36].no):
+                with wire(LS[28].no, LS[29].no, LS[30].no, LS[31].no, LS[32].no): load(R[10])
+                with wire(LS[33].no): sense(PLC1.x[7])
+                with wire(LS[34].no, LS[35].no): load(R[11])
+        with wire(LS[37].no): load(R[12])
+        with wire(LS[38].no): load(R[13])
 """,
     "two strips, each fed first": _long(
         """\
@@ -1538,31 +1538,31 @@ with Sheet("S"):
         with power(TC.P):
             with power(TB.P):
                 load(R3)
-                with wire(Or(And(LS1, LS2), And(LS3, LS4), And(LS5, LS6))): load(R4)
-                with wire(Or(LS7, LS8)): load(R5)
-                with wire(Or(And(LS9, LS10), LS11)): load(R6)
-            with wire(LS12):
+                with wire(Or(And(LS1.no, LS2.no), And(LS3.no, LS4.no), And(LS5.no, LS6.no))): load(R4)
+                with wire(Or(LS7.no, LS8.no)): load(R5)
+                with wire(Or(And(LS9.no, LS10.no), LS11.no)): load(R6)
+            with wire(LS12.no):
                 load(R7)
                 sense(PLC1.x[1])
                 sense(PLC1.x[2])
-            with wire(LS13): sense(PLC1.x[3])
-        with wire(LS14, LS15): load(R8)
-        with wire(LS19):
+            with wire(LS13.no): sense(PLC1.x[3])
+        with wire(LS14.no, LS15.no): load(R8)
+        with wire(LS19.no):
             load(R9)
             load(R10)
-            with wire(LS16, LS17, LS18): load(R11)
-        with wire(LS23):
+            with wire(LS16.no, LS17.no, LS18.no): load(R11)
+        with wire(LS23.no):
             load(R12)
             load(R13)
-            with wire(LS20): load(R14)
-            with wire(LS22):
+            with wire(LS20.no): load(R14)
+            with wire(LS22.no):
                 load(R15)
-                with wire(LS21): sense(PLC1.x[4])
+                with wire(LS21.no): sense(PLC1.x[4])
                 sense(PLC1.x[5])
-        with wire(LS24, LS25, LS26): load(R16)
-        with wire(LS27): load(R17)
+        with wire(LS24.no, LS25.no, LS26.no): load(R16)
+        with wire(LS27.no): load(R17)
     with power(TB.P, ret=N1):
-        with wire(LS28): load(R18)
+        with wire(LS28.no): load(R18)
 """,
     ),
     "five blocks from one strip": _long(
@@ -1578,33 +1578,33 @@ P2, N2 = Rail.supply("P2", neutral="N2", volts="24vdc")""",
 with Sheet("S"):
     with power(P): feed(TB.P)
     with power(TB.P, ret=N1):
-        with wire(LS1, LS2): load(R1)
-        with wire(LS3): sense(PLC1.x[1])
-        with wire(Or(And(LS4, LS5), LS6, LS7, LS8, And(LS9, LS10))): load(R2)
-        with wire(LS11):
+        with wire(LS1.no, LS2.no): load(R1)
+        with wire(LS3.no): sense(PLC1.x[1])
+        with wire(Or(And(LS4.no, LS5.no), LS6.no, LS7.no, LS8.no, And(LS9.no, LS10.no))): load(R2)
+        with wire(LS11.no):
             load(R3)
             load(R4)
         load(R5)
-        with wire(Or(And(LS12, LS13), LS14, LS15, And(LS16, LS17))): load(R6)
+        with wire(Or(And(LS12.no, LS13.no), LS14.no, LS15.no, And(LS16.no, LS17.no))): load(R6)
     with power(TB.P, ret=N1):
-        with wire(Or(LS18, LS19, And(LS20, LS21))): load(R7)
+        with wire(Or(LS18.no, LS19.no, And(LS20.no, LS21.no))): load(R7)
         sense(PLC1.x[2])
         load(R8)
-        with wire(LS22, LS23): load(R9)
+        with wire(LS22.no, LS23.no): load(R9)
     with power(TB.P, ret=N1):
-        with wire(LS24): load(R10)
-        with wire(LS25): load(R11)
+        with wire(LS24.no): load(R10)
+        with wire(LS25.no): load(R11)
     with power(TB.P, ret=N1):
         with wire(PLC1.y[1]): load(R12)
-        with wire(LS26, LS27, LS28, LS29, LS30): load(R13)
-        with wire(LS31): load(R14)
+        with wire(LS26.no, LS27.no, LS28.no, LS29.no, LS30.no): load(R13)
+        with wire(LS31.no): load(R14)
         sense(PLC1.x[3])
-        with wire(LS32):
+        with wire(LS32.no):
             load(R15)
             sense(PLC1.x[4])
             sense(PLC1.x[5])
-        with wire(LS33, LS34, LS35, LS36, LS37): load(R16)
-        with wire(Or(And(LS38, LS39), And(LS40, LS41))): load(R17)
+        with wire(LS33.no, LS34.no, LS35.no, LS36.no, LS37.no): load(R16)
+        with wire(Or(And(LS38.no, LS39.no), And(LS40.no, LS41.no))): load(R17)
 """,
     ),
 }
@@ -2049,16 +2049,16 @@ PAGE_CASES = {
         '    with power(P): feed(FU1)\n    with power(FU1["2"], ret=N1):\n' + pages.rows(1, 16)
     ),
     "a block from a name of the sheet before": pages.panel(
-        "    with power(P):\n        with wire(LS40) as X: ...\n",
+        "    with power(P):\n        with wire(LS40.no) as X: ...\n",
         "    with power(X, ret=N1):\n" + pages.rows(1, 16),
     ),
     "an or of thirty switches": pages.panel(
         _RET
-        + f"        with wire(Or({', '.join(f'LS{n}' for n in range(1, 31))})): load(R1)\n"
+        + f"        with wire(Or({', '.join(f'LS{n}.no' for n in range(1, 31))})): load(R1)\n"
         + pages.block(31, 2)
     ),
     "an or of nine switches": pages.panel(
-        _RET + f"        with wire(Or({', '.join(f'LS{n}' for n in range(1, 10))})): load(R1)\n"
+        _RET + f"        with wire(Or({', '.join(f'LS{n}.no' for n in range(1, 10))})): load(R1)\n"
     ),
     "the guards of Tumbler and 14 more": pages.tumbler_guards(14),
     # A reference beside a part of a block lists the figure on each page whose rows draw the part.
@@ -2232,12 +2232,12 @@ with Sheet("S"):
             load(R1)
             load(R2)
     with power(TC.P, ret=N1):
-        with wire(LS1, LS2): load(R3)
+        with wire(LS1.no, LS2.no): load(R3)
     with power(TB.P, ret=N1):
-        with wire(LS8):
+        with wire(LS8.no):
             load(R4)
-            with wire(LS3): load(R5)
-            with wire(Or(And(LS4, LS5), And(LS6, LS7))): load(R6)
+            with wire(LS3.no): load(R5)
+            with wire(Or(And(LS4.no, LS5.no), And(LS6.no, LS7.no))): load(R6)
         load(R7)
 """
 # FOOT with one more block after the wide one. The rows of R3 and R8 share the terminal TC-1, so
@@ -2248,7 +2248,7 @@ TAIL = (
     FOOT.replace(_R7, _R7 + _R7.replace("R7", "R8"))
     .replace('Strip("TC", P=Bank(1))', 'Strip("TC", T=Terminals(1, wires=3))')
     .replace("power(TC.P, ret=N1)", "power(P, ret=N1)")
-    .replace("wire(LS1, LS2)", "wire(TC[1], LS1, LS2)")
+    .replace("wire(LS1.no, LS2.no)", "wire(TC[1], LS1.no, LS2.no)")
     + "    with power(P, ret=N1):\n        with wire(TC[1]): load(R8)\n"
 )
 RULED = {"NESTED": NESTED, "TREE": TREE, "FLAT": FLAT, "DEEP": DEEP, "FOOT": FOOT, "TAIL": TAIL}
@@ -2323,7 +2323,7 @@ def test_a_row_with_no_group_between_two_groups_keeps_the_boundary() -> None:
     # draws a group, so the row of LS1 between them does not hide the boundary.
     text = bank(
         "".join(f"sense(PLC1.x[{n}])\n" for n in range(1, 5))
-        + "with wire(LS1): load(R5)\n"
+        + "with wire(LS1.no): load(R5)\n"
         + "".join(f"with wire(PLC1.y[{n}]): load(R{n})\n" for n in range(1, 5))
     )
     built, sheet = _text(text)
@@ -2488,17 +2488,17 @@ def test_a_drawing_of_several_sheets_cuts_clean(name: str) -> None:
             cut_clean(built, sheet, style)
 
 
-_INPUT = "        with wire(LS1): sense(PLC1.x[1])\n"
+_INPUT = "        with wire(LS1.no): sense(PLC1.x[1])\n"
 _REST = '    PLC1.pin("C1", N1)\n' + shapes.spare("PLC1", shapes.PLC1_PINS, "C1 X1")
 _THIRTY = "thirty rows after the free pins"
 # The rows around a ZIPLink input. Its 19 free pins stand under its row.
 FREE_PINS = {
-    "a row after the free pins": _INPUT + "        with wire(LS2): load(R1)\n",
+    "a row after the free pins": _INPUT + "        with wire(LS2.no): load(R1)\n",
     "a row on each side of the free pins": (
-        "        with wire(LS2): load(R1)\n" + _INPUT + "        with wire(LS3): load(R2)\n"
+        "        with wire(LS2.no): load(R1)\n" + _INPUT + "        with wire(LS3.no): load(R2)\n"
     ),
     _THIRTY: _INPUT
-    + "".join(f"        with wire(LS{n % 7 + 2}): load(R{n % 8 + 1})\n" for n in range(30)),
+    + "".join(f"        with wire(LS{n % 7 + 2}.no): load(R{n % 8 + 1})\n" for n in range(30)),
 }
 
 

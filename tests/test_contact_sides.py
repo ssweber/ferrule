@@ -16,18 +16,23 @@ import ferrule
 from ferrule.built import BuiltProject
 from ferrule.grid.page import package
 from ferrule.grid.text import dump
-from ferrule.hardware.generic import ControlRelay, FloatSwitch, Overload, Pushbutton, Selector
+from ferrule.hardware.generic import (
+    ControlRelay,
+    FloatSwitch,
+    Overload,
+    Pushbutton,
+    Selector,
+)
 from ferrule.style import PRESETS
 
 HEAD = """\
 from ferrule import *
-from ferrule.device import Device
 from ferrule.hardware.automationdirect import RS4N_DE
 from ferrule.hardware.generic import *
 from ferrule.parts import Contact
 
-class Limit(Device):
-    contact = Contact(no=("13", "14"), nc=("21", "22"))
+class OneSide(LimitSwitch):
+    contact = Contact(no=("13", "14"), symbol="limit_switch")
 
 P, N = Rail.supply("24V", "0V", volts="24vdc")
 MAIN = Location("Main")
@@ -37,7 +42,7 @@ with MAIN:
     mixed = ControlRelay("R5", contacts="SPDT NC").pin(Return, N)
     OL1 = Overload("OL1")
     FS1 = FloatSwitch("FS1")
-    LS9 = Limit("LS9")
+    LS7, LS8, LS9 = OneSide("LS7"), HeldLimitSwitch("LS8"), LimitSwitch("LS9")
     start = Pushbutton("PB2", contacts="NO")
     K1 = Contactor("K1", aux="NO NC NC").pin(Return, N)
     mode = Selector("SS1", positions="HAND OFF AUTO", contacts="HAND AUTO")
@@ -242,11 +247,59 @@ def test_a_spare_and_a_pin_by_terminal_name_no_side(tmp_path: Path) -> None:
 
 
 def test_a_side_that_no_row_uses_gives_no_finding(tmp_path: Path) -> None:
-    for item in ("LS9.no", "LS9.nc", "FS1.no", "R1.nc"):
+    for item in ("LS9.no", "LS9.nc", "LS8.no", "LS8.nc", "FS1.no", "R1.nc"):
         _, built = build_all(tmp_path, HEAD + ROW.format(item))
         tag = item.split(".")[0]
         about = [f.message for f in built.findings if f.message.startswith((f"{tag}:", f"{tag}."))]
         assert [m for m in about if "contact" in m or not m.startswith(f"{tag}:A")] == [], item
+
+
+@pytest.mark.parametrize(
+    ("wired", "open_pins"),
+    [
+        ('LS9.pin("13", P).pin("14", H1["X1"])', []),
+        ('LS9.pin("21", P).pin("22", H1["X1"])', []),
+        ('LS9.pin("13", P)', ["LS9:14"]),
+        ('FS1.pin("1", P).pin("4", H1["X1"])', []),
+        # Both sides have a wire, so each one needs its other wire too.
+        ('LS9.pin("13", P).pin("22", H1["X1"])', ["LS9:14", "LS9:21"]),
+        # The common alone doesn't say which side the drawing uses.
+        ('FS1.pin("1", P)', ["FS1:4", "FS1:2"]),
+    ],
+)
+def test_a_side_that_no_pin_call_wires_gives_no_finding(
+    tmp_path: Path, wired: str, open_pins: list[str]
+) -> None:
+    _, built = build_all(tmp_path, f"{HEAD}        load(H1)\n{wired}\n")
+    said = [f.message.split()[0] for f in built.findings if f.code == "unconnected-pin"]
+    assert [pin for pin in said if pin.startswith(("LS9:", "FS1:"))] == open_pins
+
+
+# ── the stock limit switch ──────────────────────────────────────────────
+
+
+def test_a_switch_of_your_own_with_one_side_keeps_its_plain_name(tmp_path: Path) -> None:
+    said, built = found(tmp_path, ROW.format('LS7("3")'))
+    assert said == []
+    assert {str(w.end) for w in built.wires} >= {"LS7:13"}
+
+
+@pytest.mark.parametrize("way", ["us", "iec"])
+@pytest.mark.parametrize("tag", ["LS8", "LS9"])
+@pytest.mark.parametrize(("side", "pins"), [("no", ["13", "14"]), ("nc", ["21", "22"])])
+def test_the_page_draws_each_side_of_a_limit_switch(
+    tmp_path: Path, tag: str, side: str, pins: list[str], way: str
+) -> None:
+    said, built = found(tmp_path, ROW.format(f"{tag}.{side}"))
+    assert said == []
+    result = package(built, PRESETS[way])
+    assert result.findings == ()
+    grid = result.pages[0].placed.grid
+    (glyph,) = [each for each in grid.glyphs if each.device == tag]
+    symbol = "limit_switch_held" if tag == "LS8" else "limit_switch"
+    assert (glyph.symbol, glyph.nc) == (symbol, side == "nc")
+    printed = {text.text for put in result.pages[0].placed.puts for text in put.texts}
+    assert printed >= {tag, *pins}
 
 
 # ── what prints a contact back ──────────────────────────────────────────

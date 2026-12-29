@@ -474,7 +474,7 @@ def test_a_load_that_one_rail_supply_feeds_names_it(tmp_path: Path) -> None:
         "with power(AC_A, ret=AC_B):\n"
         "    with wire(FU2) as F2: load(SV2)\n"
         "with power(L1, ret=N):\n"
-        "    with wire(Or(LS1, And(F2, LS2))): load(SV1)"
+        "    with wire(Or(LS1.no, And(F2, LS2.no))): load(SV1)"
     )
     text = drawing(devices, sheet).replace(
         'PE = Rail.earth("PE")\n',
@@ -514,7 +514,7 @@ def test_a_load_that_two_supplies_feed_at_once_is_listed_on_each(tmp_path: Path)
         "with power(DC2_24V, ret=DC_0V):\n"
         "    with wire(FU2) as F2: load(SV2)\n"
         "with power(DC_24V, ret=DC_0V):\n"
-        "    with wire(Or(LS1, And(F2, LS2))): load(SV1)"
+        "    with wire(Or(LS1.no, And(F2, LS2.no))): load(SV1)"
     )
     built = build(tmp_path, PAIR, sheet, supply="amps=0.1")
     listed = (

@@ -81,7 +81,9 @@ R1 = 'R1 = ControlRelay("R1", contacts="NO NC")'
 R2 = R1.replace("R1", "R2")
 OUTPUT = 'R3 = ControlRelay("R3")'
 FED = "with power(P, ret=N), wire(DO1.y[1]): load(R3)"
-BY_SWITCH = "with power(P, ret=N), wire(LS1): load(R1)\nwith power(P, ret=N), wire(LS2): load(R2)"
+BY_SWITCH = (
+    "with power(P, ret=N), wire(LS1.no): load(R1)\nwith power(P, ret=N), wire(LS2.no): load(R2)"
+)
 SELECTOR = 'S1 = Selector("S1", positions="HAND OFF AUTO", contacts="HAND AUTO")'
 CROSSED = 'C1.pin({"1L1": L1, "2T1": L2})'
 
@@ -91,11 +93,11 @@ SHORTS = {
         FED,
         ["DO1.y[2] shorts P to N when it is closed"],
     ),
-    "switch": ('LS1.pin("13", P).pin("14", N)', "pass", ["LS1 shorts P to N when it is closed"]),
+    "switch": ('LS1.pin("13", P).pin("14", N)', "pass", ["LS1.no shorts P to N when it is closed"]),
     "two contacts in series": (
         'LS2.pin("14", N)',
-        'with power(P), wire(LS1) as A: ...\nLS2.pin("13", A)',
-        ["LS1 and LS2 closed together short P to N"],
+        'with power(P), wire(LS1.no) as A: ...\nLS2.pin("13", A)',
+        ["LS1.no and LS2.no closed together short P to N"],
     ),
     "contacts of two relays": (
         f"{R1}\n{R2}",
@@ -104,18 +106,24 @@ SHORTS = {
     ),
     "either of two contacts, and a third one": (
         'LS3.pin("14", N)',
-        'with power(P), wire(Or(LS1, LS2)) as A: ...\nLS3.pin("13", A)',
-        ["LS1 and LS3 closed together short P to N", "LS2 and LS3 closed together short P to N"],
+        'with power(P), wire(Or(LS1.no, LS2.no)) as A: ...\nLS3.pin("13", A)',
+        [
+            "LS1.no and LS3.no closed together short P to N",
+            "LS2.no and LS3.no closed together short P to N",
+        ],
     ),
     "a second contact beside one that shorts": (
         'LS1.pin("13", P).pin("14", N)\nLS2.pin("13", P)',
-        'with power(N), wire(LS3) as A: ...\nLS2.pin("14", A)',
-        ["LS1 shorts P to N when it is closed", "LS2 and LS3 closed together short P to N"],
+        'with power(N), wire(LS3.no) as A: ...\nLS2.pin("14", A)',
+        [
+            "LS1.no shorts P to N when it is closed",
+            "LS2.no and LS3.no closed together short P to N",
+        ],
     ),
     "a fuse in the path": (
         'FU1 = Fuse("FU1")\nLS1.pin("14", N)',
         'with power(P), wire(FU1) as A: ...\nLS1.pin("13", A)',
-        ["LS1 shorts P to N when it is closed"],
+        ["LS1.no shorts P to N when it is closed"],
     ),
     "a fuse alone": (
         'FU1 = Fuse("FU1").pin("1", P).pin("2", N)',
@@ -125,11 +133,11 @@ SHORTS = {
     "two lines of 480 VAC": (
         'LS1.pin("13", L1).pin("14", L2)',
         "pass",
-        ["LS1 shorts L1 to L2 when it is closed"],
+        ["LS1.no shorts L1 to L2 when it is closed"],
     ),
     "a contactor that joins two lines": (
         f'C1 = Contactor("C1")\n{CROSSED}',
-        "with power(P, ret=N), wire(LS1): load(C1)",
+        "with power(P, ret=N), wire(LS1.no): load(C1)",
         ["C1.poles shorts L1 to L2 when it is closed"],
     ),
     "two breakers that swap the lines": (
@@ -140,18 +148,18 @@ SHORTS = {
     ),
     "a switch before the relay that it follows": (
         f'{R1}\nR1.pin("13", LS3["14"]).pin("14", N)',
-        'with power(P, ret=N), wire(LS1): load(R1)\nLS3.pin("13", P)',
-        ["LS3 and R1.contact[1] closed together short P to N"],
+        'with power(P, ret=N), wire(LS1.no): load(R1)\nLS3.pin("13", P)',
+        ["LS3.no and R1.contact[1] closed together short P to N"],
     ),
     "from the 0 V to the +": (
         'LS1.pin("13", N).pin("14", P)',
         "pass",
-        ["LS1 shorts P to N when it is closed"],
+        ["LS1.no shorts P to N when it is closed"],
     ),
     "supply outputs with no stated voltage": (
         'PS1 = PowerSupply("PS1")\nLS1.pin("13", PS1.pos()).pin("14", PS1.neg())',
         "pass",
-        ["LS1 shorts PS1:+ to PS1:- when it is closed"],
+        ["LS1.no shorts PS1:+ to PS1:- when it is closed"],
     ),
 }
 """The devices and the rows of each drawing, and what its warnings say."""
@@ -185,10 +193,10 @@ BOTH_ON = ["K1.contact[1] and K2.contact[2] closed together short P to N"]
 @pytest.mark.parametrize(
     ("switches", "expected"),
     [
-        (("LS1", "LS2"), BOTH_ON),
-        (("LS1, K2.contact[3].nc", "LS2, K1.contact[3].nc"), []),
+        (("LS1.no", "LS2.no"), BOTH_ON),
+        (("LS1.no, K2.contact[3].nc", "LS2.no, K1.contact[3].nc"), []),
         # K1 loses its power as soon as K2 is on, so one contact is enough.
-        (("LS1, K2.contact[3].nc", "LS2"), []),
+        (("LS1.no, K2.contact[3].nc", "LS2.no"), []),
         (("S1.hand", "S1.auto"), []),
     ],
     ids=["two switches", "each locks the other out", "one locks the other out", "one selector"],
@@ -203,8 +211,8 @@ def test_two_relays_that_reverse_a_motor(
 # Each row joins P to N through a contact of one relay and a contact of another one.
 TIMED = 'TR1 = TimerRelay("TR1", {}="5 s", contacts="NO")\n' + R2
 TIMED_ROWS = """\
-with power(P, ret=N), wire(LS1, R2.contact[2].nc): load(TR1)
-with power(P, ret=N), wire(LS2): load(R2)
+with power(P, ret=N), wire(LS1.no, R2.contact[2].nc): load(TR1)
+with power(P, ret=N), wire(LS2.no): load(R2)
 with power(P), wire({0}) as A: ...
 R2.pin("13", A).pin("14", N)
 """
@@ -228,7 +236,7 @@ LS3.pin("13", A).pin("14", B)
         (TIMED.format("off_delay"), TIMED_ROWS.format("TR1.contact"), False),
         (TIMED.format("off_delay"), TIMED_ROWS.format("TR1.timed.no"), True),
         (MODULE, MODULE_ROWS.format("S1.hand", "S1.auto"), False),
-        (MODULE, MODULE_ROWS.format("LS1", "LS2"), True),
+        (MODULE, MODULE_ROWS.format("LS1.no", "LS2.no"), True),
         (R1, 'R1.pin("13", P).pin("14", N)', False),
     ],
     ids=[
@@ -265,13 +273,16 @@ M3.pin({"U1": u1, "V1": v1, "W1": w1, "U2": u2, "V2": v2, "W2": w2})
 """
 STAR_COILS = COILS.replace("K2", "K3").replace("K1", "K2")
 MASTER_ROWS = STAR_ROWS.replace("power(L2, L3, L1)", "power(v1, w1, u1)")
-MASTER_COILS = STAR_COILS + "\nwith power(P, ret=N), wire(LS1): load(K1)"
+MASTER_COILS = STAR_COILS + "\nwith power(P, ret=N), wire(LS1.no): load(K1)"
 RIGHT = {
-    "a load between": ("H1 = PilotLight('H1')", "with power(P, ret=N), wire(LS1, LS2): load(H1)"),
+    "a load between": (
+        "H1 = PilotLight('H1')",
+        "with power(P, ret=N), wire(LS1.no, LS2.no): load(H1)",
+    ),
     "an output that feeds a relay": (f"{DO1}\n{OUTPUT}", FED),
     "the NO and the NC contact of one relay": (
         R1,
-        "with power(P, ret=N), wire(LS1): load(R1)\n"
+        "with power(P, ret=N), wire(LS1.no): load(R1)\n"
         'with power(P), wire(R1.contact[1]) as A: ...\nR1.pin("21", A).pin("22", N)',
     ),
     "two positions of one selector switch": (
@@ -300,7 +311,7 @@ RIGHT = {
     ),
     "a grounded 0 V": (
         'PS1 = PowerSupply("PS1", volts_out="24vdc").pin("-", PE)\nH1 = PilotLight("H1")',
-        "with power(PS1.pos, ret=PS1.neg), wire(LS1): load(H1)",
+        "with power(PS1.pos, ret=PS1.neg), wire(LS1.no): load(H1)",
     ),
     "a transmitter on two wires": ('PT1 = LoopTransmitter("PT1").pin({"+": P, "-": N})', "pass"),
 }
@@ -315,11 +326,11 @@ def test_the_warning_says_when_a_type_does_not_tell_what_moves_its_contacts(tmp_
     devices = 'D1 = Drum("D1").pin({"1": P, "4": N}).pin("2", LS1["13"]).pin("3", LS1["14"])'
     (one,) = found(build(tmp_path, devices, "pass"))
     assert one.message == (
-        "D1.a, D1.b and LS1 closed together short P to N, with no load between. The drawing does "
+        "D1.a, D1.b and LS1.no closed together short P to N, with no load between. The drawing does "
         "not show whether D1.a and D1.b close together."
     )
     assert one.hint == (
-        "put a load in series with D1.a, D1.b and LS1, or connect one side to another point. If "
+        "put a load in series with D1.a, D1.b and LS1.no, or connect one side to another point. If "
         "they never close together, use a type that says what moves them, such as Selector"
     )
 
@@ -328,7 +339,7 @@ def test_the_warning_says_when_a_type_does_not_tell_what_moves_its_contacts(tmp_
 def test_two_contactors_that_reverse_a_motor_keep_their_own_warning(
     tmp_path: Path, aux: str
 ) -> None:
-    ways = ("LS1, K2.aux.nc", "LS2, K1.aux.nc") if aux else ("LS1", "LS2")
+    ways = ("LS1.no, K2.aux.nc", "LS2.no, K1.aux.nc") if aux else ("LS1.no", "LS2.no")
     built = build(tmp_path, FORWARD.format(aux), REVERSING + COILS.format(*ways))
     assert said(built) == []
     assert len(found(built, "contactors-both-on")) == (0 if aux else 1)
@@ -336,9 +347,9 @@ def test_two_contactors_that_reverse_a_motor_keep_their_own_warning(
 
 @pytest.mark.parametrize("locked", [True, False], ids=["interlock", "no interlock"])
 def test_a_star_contactor_and_a_delta_contactor(tmp_path: Path, locked: bool) -> None:
-    ways = ("LS2, K3.aux.nc", "LS3, K2.aux.nc") if locked else ("LS2", "LS3")
+    ways = ("LS2.no, K3.aux.nc", "LS3.no, K2.aux.nc") if locked else ("LS2.no", "LS3.no")
     coils = STAR_COILS.format(*ways)
-    coils += "\nwith power(P, ret=N), wire(LS1): load(K1)"
+    coils += "\nwith power(P, ret=N), wire(LS1.no): load(K1)"
     built = build(tmp_path, STAR_DELTA, STAR_ROWS + coils)
     # The two short all three pairs of lines, and one contact ends that.
     assert said(built) == (
@@ -358,12 +369,12 @@ def test_a_star_contactor_and_a_delta_contactor(tmp_path: Path, locked: bool) ->
 def test_the_hint_for_coils_that_are_on_together_ends_the_short(
     tmp_path: Path, devices: str, rows: str, coils: str, aux: str, on: str
 ) -> None:
-    (one,) = found(build(tmp_path, devices, rows + coils.format("LS1", "LS2")))
+    (one,) = found(build(tmp_path, devices, rows + coils.format("LS1.no", "LS2.no")))
     assert one.hint == (
         f"put an NC contact of one in series with the coil of another, so that {on} are never on "
         "together. If they may be on together, put a load in series, or connect one side to another point"
     )
-    assert said(build(tmp_path, devices, rows + coils.format(f"LS1, {aux}.nc", "LS2"))) == []
+    assert said(build(tmp_path, devices, rows + coils.format(f"LS1.no, {aux}.nc", "LS2.no"))) == []
 
 
 INTERLOCK = 'MI1 = MechInterlock("MI1").mount(K1, K2)'
@@ -377,7 +388,7 @@ def test_aux_contacts_of_two_contactors_that_reverse_a_motor(
     aux = ', aux="NC NC"' if contact.endswith(".nc") else ', aux="NC NO"'
     devices = f"{FORWARD.format(aux)}\n{interlock}".replace('"K2"' + aux, '"K2", aux="NC NC"')
     rows = f"""\
-{REVERSING}{COILS.format("LS1, K2.aux[1].nc", "LS2, K1.aux[1].nc")}
+{REVERSING}{COILS.format("LS1.no, K2.aux[1].nc", "LS2.no, K1.aux[1].nc")}
 with power(P), wire({contact}) as A: ...
 K2.pin("21", A).pin("22", N)
 """
@@ -386,7 +397,7 @@ K2.pin("21", A).pin("22", N)
 
 
 def test_a_mechanical_interlock_keeps_its_own_warning(tmp_path: Path) -> None:
-    coils = STAR_COILS.format("LS2", "LS3")
+    coils = STAR_COILS.format("LS2.no", "LS3.no")
     devices = f'{STAR_DELTA}MI1 = MechInterlock("MI1").mount(K2, K3)'
     built = build(tmp_path, devices, STAR_ROWS + coils)
     assert said(built) == []
@@ -396,7 +407,7 @@ def test_a_mechanical_interlock_keeps_its_own_warning(tmp_path: Path) -> None:
 def test_a_source_that_a_point_already_shorts_gets_one_finding(tmp_path: Path) -> None:
     built = build(tmp_path, 'LS1.pin("13", P).pin("14", P)\nLS2.pin("13", P).pin("14", N)', "pass")
     assert len(found(built, "bypassed")) == 1
-    assert said(built) == ["LS2 shorts P to N when it is closed"]
+    assert said(built) == ["LS2.no shorts P to N when it is closed"]
 
 
 def test_the_warning_points_at_the_pin(tmp_path: Path) -> None:
@@ -408,7 +419,7 @@ def test_the_warning_points_at_the_pin(tmp_path: Path) -> None:
 
 def test_the_carets_do_not_depend_on_the_order_of_the_declarations(tmp_path: Path) -> None:
     # The pin K3:4T2 is in two calls of `.pin()`.
-    rows = STAR_ROWS + STAR_COILS.format("LS2", "LS3")
+    rows = STAR_ROWS + STAR_COILS.format("LS2.no", "LS3.no")
     drawings = [(devices, rows) for devices, rows, _ in SHORTS.values()] + [(STAR_DELTA, rows)]
     for devices, rows in drawings:
         first = found(build(tmp_path, devices, rows))
@@ -482,32 +493,39 @@ def test_plus_names_one_of_the_two_pins(tmp_path: Path) -> None:
 def test_a_short_in_a_large_panel_is_found_within_the_step_limit(tmp_path: Path) -> None:
     """70 coils are switched on the P side and 70 on the N side, and one path has six switches."""
     devices = [f'S{k} = LimitSwitch("S{k}")' for k in range(1, 7)] + ['S6.pin("14", N)']
-    rows = ["with power(P), wire(S1, S2, S3, S4, S5) as Q: ...", 'S6.pin("13", Q)']
+    rows = ["with power(P), wire(S1.no, S2.no, S3.no, S4.no, S5.no) as Q: ...", 'S6.pin("13", Q)']
     for side, sources in ("K", "P, ret=N"), ("M", "N, ret=P"):
         for i in range(70):
             a, b, c, d, e = (f"{x}{side}{i}" for x in "ABCDE")
             devices.append(f'{side}{i} = ControlRelay("{side}{i}", contacts="NO NC")')
             devices += [f'{x} = LimitSwitch("{x}")' for x in (a, b, c, d, e)]
-            seal = f"Or(And({a}, {b}), {side}{i}.contact[1])"
-            choice = f"Or({c}, And({d}, {side}{(i + 1) % 70}.contact[2].nc))"
-            rows.append(f"with power({sources}), wire({e}, {seal}, {choice}): load({side}{i})")
+            seal = f"Or(And({a}.no, {b}.no), {side}{i}.contact[1])"
+            choice = f"Or({c}.no, And({d}.no, {side}{(i + 1) % 70}.contact[2].nc))"
+            rows.append(f"with power({sources}), wire({e}.no, {seal}, {choice}): load({side}{i})")
     built = build(tmp_path, "\n".join(devices), "\n".join(rows))
-    assert said(built) == ["S1, S2, S3, S4, S5 and S6 closed together short P to N"]
+    assert said(built) == [
+        "S1.no, S2.no, S3.no, S4.no, S5.no and S6.no closed together short P to N"
+    ]
 
 
 def test_the_search_leaves_out_the_rows_behind_a_contact_of_the_short(tmp_path: Path) -> None:
     """E1 feeds 120 rows from P and E2 feeds 120 rows from N. Four switches join them."""
     names = ["E1", "E2", "S1", "S2", "S3", "S4"]
-    devices, rows = [], ["with power(P), wire(E1) as U: ...", "with power(N), wire(E2) as V: ..."]
+    devices, rows = (
+        [],
+        ["with power(P), wire(E1.no) as U: ...", "with power(N), wire(E2.no) as V: ..."],
+    )
     for side, sources in ("K", "U, ret=N"), ("M", "V, ret=P"):
         for i in range(120):
             each = [f"{x}{side}{i}" for x in "ABCD"]
             names += each
             devices.append(f'{side}{i} = ControlRelay("{side}{i}")')
-            seal = f"Or({each[0]}, {side}{i}.contact)"
-            header = ", ".join([seal, *each[1:]])
+            seal = f"Or({each[0]}.no, {side}{i}.contact)"
+            header = ", ".join([seal, *(f"{x}.no" for x in each[1:])])
             rows.append(f"with power({sources}), wire({header}): load({side}{i})")
     devices += [f'{x} = LimitSwitch("{x}")' for x in names]
-    rows += ["with power(U), wire(S1, S2, S3) as W: ...", 'S4.pin("13", W).pin("14", V)']
+    rows += ["with power(U), wire(S1.no, S2.no, S3.no) as W: ...", 'S4.pin("13", W).pin("14", V)']
     built = build(tmp_path, "\n".join(devices), "\n".join(rows))
-    assert said(built) == ["E1, E2, S1, S2, S3 and S4 closed together short P to N"]
+    assert said(built) == [
+        "E1.no, E2.no, S1.no, S2.no, S3.no and S4.no closed together short P to N"
+    ]

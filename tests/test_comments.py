@@ -414,7 +414,7 @@ def test_a_comment_on_each_row_of_tumbler(way: str) -> None:
 SWITCHED = """\
 from ferrule.hardware.automationdirect import C0_10DD2E_D
 with Location("Main"):
-    LS = [LimitSwitch(f"LS{k}", f"Guard {k}") for k in range(1, 21)]
+    LS = [LimitSwitch(f"LS{k}", f"Guard {k}").no for k in range(1, 21)]
     L1 = PilotLight("L1")
     L2 = PilotLight("L2")
     TB = Strip("TB", T=Terminals(2, wires=4))
@@ -594,7 +594,7 @@ def test_a_page_cut_inside_a_row_leaves_the_comment_its_width(way: str) -> None:
         built = build(
             f'{HEAD}with Location("Main"):\n    LS1 = LimitSwitch("LS1")\n{lamps}\n'
             f'with Sheet("One"):\n    with power(P, ret=N):\n'
-            f"        comment({BELT!r})\n        with wire(LS1): {loads}\n"
+            f"        comment({BELT!r})\n        with wire(LS1.no): {loads}\n"
         )
         pages = package(built, WAYS[way])
         assert faults(built, pages, WAYS[way]) == []
@@ -618,7 +618,7 @@ with Sheet("One"):
     with power(P, ret=N):
         load(L3)
         comment("outer {BELT}")
-        with wire(LS1):
+        with wire(LS1.no):
             comment("inner {BELT}")
             load(L1)
             load(L2)
@@ -641,7 +641,7 @@ with FIELD:
 with Sheet("One"):
     with power(P, ret=N):
         comment("{word}")
-        with wire(LS1, Or(CBL1[1], CBL1[2]), LS2): load(L1)
+        with wire(LS1.no, Or(CBL1[1], CBL1[2]), LS2.no): load(L1)
 """)
     assert faults(built, package(built, WAYS[way]), WAYS[way]) == []
 
@@ -702,7 +702,7 @@ def test_an_error_that_the_comments_do_not_cause_keeps_its_own_words(way: str) -
         + "".join(f'    {name} = LimitSwitch("{name}")\n' for name in names)
         + '    A1, A2 = PilotLight("A1"), PilotLight("A2")\n'
         + 'with Sheet("One"):\n    with power(P, ret=N):\n'
-        + f"        with wire(Or({', '.join(names)})): load(A1)\n"
+        + f"        with wire(Or({', '.join(f'{name}.no' for name in names)})): load(A1)\n"
     )
     long = "\n".join(["a line"] * 100)
     bare = package(build(text + "        load(A2)\n"), WAYS[way]).findings
@@ -728,7 +728,11 @@ def beside_a_card(first: str = "", last: str = "", branches: int = 0) -> str:
     first, last = (f"comment({text!r})" if text else "# no comment" for text in (first, last))
     names = [f"B{k}" for k in range(1, branches + 1)]
     more = "".join(f'    {name} = LimitSwitch("{name}")\n' for name in names)
-    row = f"        with wire(Or({', '.join(names)})): load(L20)\n" if names else ""
+    row = (
+        f"        with wire(Or({', '.join(f'{name}.no' for name in names)})): load(L20)\n"
+        if names
+        else ""
+    )
     return f"""\
 from ferrule import *
 from ferrule.hardware.automationdirect import *
@@ -742,16 +746,16 @@ with Location("Main"):
 {more}with Sheet("S"):
     with power(P, ret=N):
         {first}
-        with wire(S[2], S[3], Or(S[4], S[5]), S[6], S[7], S[8], S[9], S[10]):
+        with wire(S[2].no, S[3].no, Or(S[4].no, S[5].no), S[6].no, S[7].no, S[8].no, S[9].no, S[10].no):
             load(L13)
-            with wire(S[14], S[15], S[16], S[17]):
+            with wire(S[14].no, S[15].no, S[16].no, S[17].no):
                 load(L19)
-                with wire(S[20], S[21], Or(S[22], And(S[23], S[24]))):
+                with wire(S[20].no, S[21].no, Or(S[22].no, And(S[23].no, S[24].no))):
                     sense(PLC1.x[1])
-        with wire(S[28], S[29], Or(S[30], S[31]), S[32], S[33], Or(S[34], S[35])):
+        with wire(S[28].no, S[29].no, Or(S[30].no, S[31].no), S[32].no, S[33].no, Or(S[34].no, S[35].no)):
             sense(PLC1.x[2])
     with power(P, ret=N):
-        with wire(S[44], S[45], S[46], S[47]):
+        with wire(S[44].no, S[45].no, S[46].no, S[47].no):
             {last}
             sense(PLC1.x[3])
 {row}"""
@@ -788,7 +792,7 @@ def test_a_drawing_with_two_causes_names_both(name: str) -> None:
     lines = text.splitlines()
     assert lines[where.line - 1].strip() == "sense(PLC1.x[3])"
     own = [f for f in errors_of(pages) if "comment()" not in f.problem]
-    assert any("Or(B1, B2" in lines[f.where.line - 1] for f in own)
+    assert any("Or(B1.no, B2.no" in lines[f.where.line - 1] for f in own)
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -804,7 +808,7 @@ with Sheet("One"):
     comment({block!r})
     with power(P, ret=N):
         comment({row!r})
-        with wire(LS1):
+        with wire(LS1.no):
             comment({end!r})
             load(L1)
 """)
@@ -825,8 +829,8 @@ def test_the_only_comment_of_a_sheet_is_named_on_each_page_that_it_makes_too_wid
 with Sheet("One"):
     with power(P, ret=N):
         {{said}}
-        with wire(S1): load(L1)
-        with wire(S2): load(L2)
+        with wire(S1.no): load(L1)
+        with wire(S2.no): load(L2)
 """
     bare = package(build(text.format(said="# no comment")), LETTER["us"])
     assert len(bare.pages) == 1 and errors_of(bare) == []
@@ -835,7 +839,7 @@ with Sheet("One"):
     here, there = errors_of(package(built, LETTER["us"]))
     lines = text.splitlines()
     for error in (here, there):
-        assert lines[error.where.line - 1].strip() == "with wire(S1): load(L1)"
+        assert lines[error.where.line - 1].strip() == "with wire(S1.no): load(L1)"
         assert 'the text "tall..." of comment() at this row' in error.problem
         assert error.hint == "make the text shorter"
     assert "on another sheet" in there.problem and "on another sheet" not in here.problem
@@ -991,7 +995,7 @@ FIRST_SYMBOLS = {
         comment("first")
         with wire(TB[2]): load(R1)
         comment("second")
-        with wire(TB[2], LS1): load(R2)
+        with wire(TB[2], LS1.no): load(R2)
 """,
         {"first": "TB:2", "second": "LS1:13"},
     ),
@@ -1014,7 +1018,7 @@ FIRST_SYMBOLS = {
 with Sheet("Two"):
     comment("block")
     with power(TB[3], ret=N):
-        with wire(TB[3], LS1): load(R1)
+        with wire(TB[3], LS1.no): load(R1)
     with power(P, ret=N):
         with wire(TB[3]): load(R2)
 """,
@@ -1027,7 +1031,7 @@ with Sheet("Two"):
 with Sheet("Two"):
     comment("block")
     with power(TB.A, ret=N):
-        with wire(TB[3], LS1): load(R1)
+        with wire(TB[3], LS1.no): load(R1)
     with power(P, ret=N):
         with wire(TB[3]): load(R2)
 """,

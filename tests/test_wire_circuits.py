@@ -68,7 +68,7 @@ with Sheet("Power"):
 """
 RUN = """\
 with Sheet("Run"):
-    with power(DC_24V, ret=DC_0V), wire(LS1("1")): load(R5)
+    with power(DC_24V, ret=DC_0V), wire(LS1.no("1")): load(R5)
     with power(VFD1.common), wire(FU5("300"), R5("301"), TB1[1]): sense(VFD1.forward)
 """
 STOP = """\

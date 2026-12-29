@@ -1432,7 +1432,7 @@ def misused_point(
         current().report(
             "label-point",
             site(where(), f"wire number on a {what}"),
-            hint=Hint(write, ', and number the wire where it leaves a part, such as LS1("1")'),
+            hint=Hint(write, ', and number the wire where it leaves a part, such as PB1("1")'),
         )
 
 
@@ -1445,7 +1445,7 @@ def misplaced_detail(detail: Detail, on: str, at: Where) -> Finding:
         f"{detail}-place",
         site(at, f"{detail} on {on}", f"{detail}="),
         hint=f"state the {detail} where the wire leaves a contact, such as "
-        f'LS1("14", {EXAMPLES[detail]}), or on the supply for its whole circuit',
+        f'PB1("14", {EXAMPLES[detail]}), or on the supply for its whole circuit',
         level="warning",
     )
 

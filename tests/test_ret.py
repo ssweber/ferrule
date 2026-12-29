@@ -68,7 +68,7 @@ def point_of(built: BuiltProject, pin: str) -> str | None:
 # Lines 6 to 8 declare LS1, R1 and R2. Line 10 writes ret=.
 BASIC = panel(
     f"{LS1}\n{R1}\n{R2}",
-    "with power(P, ret=N1):\n    with wire(LS1): load(R1)\n    load(R2)",
+    "with power(P, ret=N1):\n    with wire(LS1.no): load(R1)\n    load(R2)",
 )
 
 
@@ -84,7 +84,7 @@ def test_ret_lands_each_return_pin(tmp_path: Path) -> None:
 NESTED = panel(
     f"{LS1}\n{R1}\n{R2}\n{R3}",
     "with power(P, ret=N1):\n"
-    "    with wire(LS1) as X:\n"
+    "    with wire(LS1.no) as X:\n"
     "        load(R1)\n"
     "        with power(X, ret=N2):\n"
     "            load(R2)\n"
@@ -105,7 +105,7 @@ def test_nested_power_names_its_own_ret(tmp_path: Path) -> None:
 SWITCHED = panel(
     f"{LS1}\n{TS1}\n{R1}\n{R2}",
     "with power(P, ret=N1):\n"
-    "    with wire(LS1): load(R1)\n"
+    "    with wire(LS1.no): load(R1)\n"
     "    load(R2)\n"
     "with power(N1):\n"
     "    with wire(TS1.nc) as R1_RET: ...",
@@ -223,7 +223,7 @@ with MAIN:
     IN1 = Card("IN1")
 with Sheet("S"):
     with power(DC_24V, ret=DC_0V):
-        with wire(LS1): sense(IN1.x)
+        with wire(LS1.no): sense(IN1.x)
         load(H1)
 """
 
@@ -1066,7 +1066,7 @@ def test_a_row_through_a_contact_lands_no_return(tmp_path: Path) -> None:
     text = panel(
         f'{LS1}\nR1 = ControlRelay("R1")\n{R2}',
         "with power(P, ret=N1):\n    with wire(R1.contact): load(R2)\n"
-        "with power(P, ret=N2):\n    with wire(LS1): load(R1)",
+        "with power(P, ret=N2):\n    with wire(LS1.no): load(R1)",
     )
     _, built = build_text(tmp_path, text, "panel.py")
     assert messages(built) == []
@@ -1140,7 +1140,7 @@ with MAIN:
     LT1.pin("X2", And(K1.nc, N))
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1): load(K1)
+        with wire(LS1.no): load(K1)
     with power(P):
         load(LT1)
 """
@@ -1171,7 +1171,7 @@ def test_an_and_with_no_point_is_no_return(tmp_path: Path) -> None:
 
 
 def test_a_point_after_the_contacts_of_a_header_is_a_finding(tmp_path: Path) -> None:
-    text = ODD.replace("with wire(LS1)", "with wire(And(LS1, N))")
+    text = ODD.replace("with wire(LS1.no)", "with wire(And(LS1.no, N))")
     project = record_text(tmp_path, text)
     finding = found(project.findings, "point-in-header", tmp_path / "panel.py", 20)
     assert finding.message == "a rail after the contacts"
@@ -1180,7 +1180,7 @@ def test_a_point_after_the_contacts_of_a_header_is_a_finding(tmp_path: Path) -> 
 
 def test_a_point_between_the_contacts_of_a_header_keeps_the_header_hint(tmp_path: Path) -> None:
     # The And reports its points when a wire() header reads it, with the header's fix.
-    text = ODD.replace("with wire(LS1)", "with wire(And(LS1, N, K1.nc))")
+    text = ODD.replace("with wire(LS1.no)", "with wire(And(LS1.no, N, K1.nc))")
     project = record_text(tmp_path, text)
     finding = found(project.findings, "point-in-header", tmp_path / "panel.py", 20)
     assert finding.message == "a rail, not a device"

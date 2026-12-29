@@ -56,7 +56,7 @@ CONTROLLER = (
     '    k1 = Contact(no=("C1", "NO1"))\n'
     '    k2 = Contact(no=("C2", "NO2"))\n'
 )
-STAR = "with power(P):\n    with wire(SS1):\n"
+STAR = "with power(P):\n    with wire(SS1.no):\n"
 
 # Each drawing, and its wires that have no rail at either end, in the order of the wire list.
 CASES: dict[str, tuple[str, list[tuple[str, str]]]] = {
@@ -107,7 +107,7 @@ CASES: dict[str, tuple[str, list[tuple[str, str]]]] = {
     "an Or of three branches from one screw": (
         panel(
             f"{SS1}\n{LS}\n{R1}",
-            "with power(P):\n    with wire(SS1, Or(LS1, LS2, LS3)): load(R1)",
+            "with power(P):\n    with wire(SS1.no, Or(LS1.no, LS2.no, LS3.no)): load(R1)",
         ),
         [
             ("SS1:14", "LS1:13"),
@@ -237,7 +237,7 @@ STARS: dict[str, tuple[str, list[str]]] = {
     "rows that name the screw": (
         panel(
             f"{SS1}\n{R1}\n{R2}\n{R3}",
-            "with power(P): feed(SS1)\n"
+            "with power(P): feed(SS1.no)\n"
             'with power(SS1["14"]):\n    load(R1)\n    load(R2)\n    load(R3)',
         ),
         ["SS1:14 has 3 wires, and the screw accepts 2."],
@@ -469,8 +469,8 @@ SS2 = 'SS2 = LimitSwitch("SS2")'
 # Two full screws: SS1:14 feeds R1, R2 and R3, and SS2:14 feeds R3, R4 and R5.
 SHARED = panel(
     f"{SS1}\n{SS2}\n{R1}\n{R2}\n{R3}\n{R4}\n{R5}",
-    "with power(P):\n    with wire(SS1):\n        load(R1)\n        load(R2)\n        load(R3)\n"
-    "    with wire(SS2):\n        load(R3)\n        load(R4)\n        load(R5)",
+    "with power(P):\n    with wire(SS1.no):\n        load(R1)\n        load(R2)\n        load(R3)\n"
+    "    with wire(SS2.no):\n        load(R3)\n        load(R4)\n        load(R5)",
 )
 SHARES_HINT = (
     "the chain of SS2:14 may pass a screw of this one; put a terminal or a distribution block "

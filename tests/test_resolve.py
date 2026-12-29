@@ -340,8 +340,8 @@ with MAIN:
     LS2 = LimitSwitch("LS2")
 with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1) as X: load(R1)
-        with wire(LS2) as Y: load(R2)
+        with wire(LS1.no) as X: load(R1)
+        with wire(LS2.no) as Y: load(R2)
 R1.pin("A1", Y)
 R2.pin("A1", X)
 """
@@ -374,8 +374,8 @@ MTR1.pin("T1", A).pin("T2", B).pin("T3", C)
 """
 # Two rows land on R1:A1, one from A and one from B, so A and B name one point.
 TWO_AS = rows() + (
-    "        with wire(LS1) as A: ...\n"
-    "        with wire(LS2) as B: ...\n"
+    "        with wire(LS1.no) as A: ...\n"
+    "        with wire(LS2.no) as B: ...\n"
     "    with power(A): load(R1)\n"
     "    with power(B): load(R1)\n"
 )
@@ -392,7 +392,9 @@ ORDERS = {
     "mount as": MOUNT
     + "        with wire(C1) as OUT: ...\n    with power(OUT):\n        with wire(OL1): load(MTR1)\n",
     "single phase": SINGLE.format(option=", single_phase=True"),
-    "or": rows(1, 2, 3).replace("wire(LS1): load(R1)", 'wire(Or(LS1, LS2("7"))): load(R1)'),
+    "or": rows(1, 2, 3).replace(
+        "wire(LS1.no): load(R1)", 'wire(Or(LS1.no, LS2.no("7"))): load(R1)'
+    ),
     "jumpered function, label after": tumbler(
         (118, R5_8, '.pin(Return, TB2.N, jumpered=True).pin("4", AC_24V_B)')
     ),
@@ -1163,7 +1165,7 @@ def test_the_build_never_picks_the_name_of_a_rail_as_a_number(tmp_path: Path, su
         '    LS = [LimitSwitch(f"LS{n}") for n in (1, 2)]\n'
         '    LT = [PilotLight(f"LT{n}") for n in (1, 2)]\n'
         f'with Sheet("S"):\n    with power({start}, ret={ret}):\n'
-        "        with wire(LS[0]): load(LT[0])\n        with wire(LS[1]): load(LT[1])\n"
+        "        with wire(LS[0].no): load(LT[0])\n        with wire(LS[1].no): load(LT[1])\n"
     )
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
@@ -1190,7 +1192,7 @@ def test_a_lock_number_that_a_row_writes_on_another_point(tmp_path: Path) -> Non
         '    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")\n'
         '    LT1, LT2 = PilotLight("LT1"), PilotLight("LT2")\n'
         'with Sheet("S"):\n    with power(P, ret=N):\n'
-        '        with wire(LS1("2")): load(LT1)\n        with wire(LS2): load(LT2)\n'
+        '        with wire(LS1.no("2")): load(LT1)\n        with wire(LS2.no): load(LT2)\n'
     )
     _, built = build_text(tmp_path, text, "panel.py")
     (finding,) = [f for f in built.findings if f.code == "number-two-points"]
@@ -1216,8 +1218,8 @@ def test_a_switch_bypassed_by_a_second_row(tmp_path: Path) -> None:
     text = rows(1, 2, 3) + "        load(R1)\n"
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "bypassed", path, 14)
-    assert caret_text(finding) == "LS1"
-    assert "LS1" in finding.hint
+    assert caret_text(finding) == "LS1.no"
+    assert "LS1.no" in finding.hint
 
 
 # ── the checks, one at a time ───────────────────────────────────────────
@@ -1237,7 +1239,9 @@ def test_a_check_runs_alone_on_the_resolved_model(tmp_path: Path) -> None:
 def test_resolution_reports_nothing_itself(tmp_path: Path) -> None:
     # A build's findings are the recorder's, the lock's, the collector's and the checks'.
     path = tmp_path / "panel.py"
-    path.write_text(ROWS.format(rows="") + "        with wire(LS1): load(R1)\n", encoding="utf-8")
+    path.write_text(
+        ROWS.format(rows="") + "        with wire(LS1.no): load(R1)\n", encoding="utf-8"
+    )
     project = ferrule.record(path)
     collected = collect(project)
     model = resolve(project, collected, read_lock(None))

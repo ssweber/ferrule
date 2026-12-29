@@ -169,7 +169,7 @@ def code_in(item: object, end: Code | None = None) -> Code:
 def or_jumpers(model: Model) -> Iterator[tuple[Or, object, list[int], dict[int, set[str]]]]:
     """Yield each `Or` whose branches meet at the devices, while the row goes on in another location.
 
-    `wire(Or(LS1, LS2), TB.A)` puts a jumper from LS2 to LS1 on the machine,
+    `wire(Or(PB1, PB2), TB.A)` puts a jumper from PB2 to PB1 on the machine,
     and one wire runs to TB.A in the panel. Each result has four parts: the
     `Or`, the item after it, the screws that the jumpers join, and the far end
     of each wire that goes on, with its locations.

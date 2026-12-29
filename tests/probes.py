@@ -31,10 +31,10 @@ with MAIN:
     R2 = ControlRelay("R2").pin(Return, N1).spare("contact")
 with Sheet("S"):
     with power(P):
-        with wire(LS1, TB[1], TB[2]) as X:
+        with wire(LS1.no, TB[1], TB[2]) as X:
             load(R2)
     with power(P):
-        with wire(Or(X, LS2)):
+        with wire(Or(X, LS2.no)):
             load(R1)
 """
 
@@ -44,7 +44,7 @@ TWO_BRANCHES_FROM_A_ROW_WITH_TERMINALS = BRANCH_FROM_A_ROW_WITH_TERMINALS.replac
     '    LS2 = LimitSwitch("LS2")\n',
     '    LS2 = LimitSwitch("LS2")\n    LS3 = LimitSwitch("LS3")\n'
     '    R3 = ControlRelay("R3").pin(Return, N1).spare("contact")\n',
-) + ("    with power(P):\n        with wire(Or(X, LS3)):\n            load(R3)\n")
+) + ("    with power(P):\n        with wire(Or(X, LS3.no)):\n            load(R3)\n")
 
 # A clean drawing of the review: R1 returns to a plain terminal, and R2 returns to R1. The name
 # N1 at the end of each return stands for the rail, so it must not join the two returns.
@@ -103,7 +103,7 @@ _ODD = (
     '    LT1.pin("X2", And(K1.nc, TB.N))\n'
     'with Sheet("S"):\n'
     "    with power(N): feed(TB.N)\n"
-    "    with power(P, ret=TB.N):\n        with wire(LS1): load(K1)\n"
+    "    with power(P, ret=TB.N):\n        with wire(LS1.no): load(K1)\n"
     "    with power(P, ret=TB.N):\n        load(LT1)\n"
 )
 SHOWN = {
@@ -145,7 +145,7 @@ SHOWN = {
         panel(
             f"{_BANK}\n{_R1}\n{_R2}\n{_SWITCHES}",
             "with power(P): feed(TB.P)\nwith power(TB.P, ret=N1):\n    load(R1)\n"
-            "    with wire(Or(LS1, LS2)): load(R2)",
+            "    with wire(Or(LS1.no, LS2.no)): load(R2)",
         ),
         ["TB-1", "TB-2"],
     ),
@@ -197,11 +197,11 @@ SHOWN[EVERY_KIND] = (
         + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, 4)),
         "with power(P): feed(TB.P)\n"
         "with power(TB.P, ret=N1):\n"
-        "    with wire(LS1): load(R1)\n"
+        "    with wire(LS1.no): load(R1)\n"
         "    load(R2)\n"
         "    sense(PLC1.x[1])\n"
         "    feed(TB2[1])\n"
-        "    with wire(Or(LS2, LS3)): load(R3)\n"
+        "    with wire(Or(LS2.no, LS3.no)): load(R3)\n"
         "    with power(TB.P):\n"
         "        load(R4)\n"
         "    with power(TB.P, ret=N2):\n"
@@ -266,14 +266,14 @@ def bank_blocks(draw: st.DrawFn) -> str:
             case "load":
                 return [f"load({next_tag('R')})"]
             case "row":
-                return [f"with wire({next_tag('LS')}): load({next_tag('R')})"]
+                return [f"with wire({next_tag('LS')}.no): load({next_tag('R')})"]
             case "or":
                 branches = []
                 for _ in range(draw(st.integers(2, 3))):
                     if draw(st.booleans()):
-                        branches.append(next_tag("LS"))
+                        branches.append(f"{next_tag('LS')}.no")
                     else:
-                        branches.append(f"And({next_tag('LS')}, {next_tag('LS')})")
+                        branches.append(f"And({next_tag('LS')}.no, {next_tag('LS')}.no)")
                 return [f"with wire(Or({', '.join(branches)})): load({next_tag('R')})"]
             case "sense":
                 return [f"sense(PLC1.x[{next_tag('X')[1:]}])"]
@@ -385,28 +385,30 @@ def bank_sheets(
             case "load":
                 return [f"load({next_tag('R')})"]
             case "row":
-                return [f"with wire({next_tag('LS')}): load({next_tag('R')})"]
+                return [f"with wire({next_tag('LS')}.no): load({next_tag('R')})"]
             case "series":
-                switches = ", ".join(next_tag("LS") for _ in range(draw(st.integers(2, 5))))
+                switches = ", ".join(f"{next_tag('LS')}.no" for _ in range(draw(st.integers(2, 5))))
                 return [f"with wire({switches}): load({next_tag('R')})"]
             case "or":
                 branches = []
                 for _ in range(draw(st.integers(2, 5))):
                     if draw(st.booleans()):
-                        branches.append(next_tag("LS"))
+                        branches.append(f"{next_tag('LS')}.no")
                     else:
-                        branches.append(f"And({next_tag('LS')}, {next_tag('LS')})")
+                        branches.append(f"And({next_tag('LS')}.no, {next_tag('LS')}.no)")
                 return [f"with wire(Or({', '.join(branches)})): load({next_tag('R')})"]
             case "sense":
                 sense = f"sense(PLC1.x[{next_tag('X')[1:]}])"
-                return [f"with wire({next_tag('LS')}): {sense}" if draw(st.booleans()) else sense]
+                return [
+                    f"with wire({next_tag('LS')}.no): {sense}" if draw(st.booleans()) else sense
+                ]
             case "output":
                 return [f"with wire(PLC1.y[{next_tag('Y')[1:]}]): load({next_tag('R')})"]
             case "row with a body":
                 body = [f"load({next_tag('R')})"]
                 for _ in range(draw(st.integers(1, 3))):
                     body += child(depth - 1, in_row=True)
-                return [f"with wire({next_tag('LS')}):", *(f"    {line}" for line in body)]
+                return [f"with wire({next_tag('LS')}.no):", *(f"    {line}" for line in body)]
             case _:
                 ret = ", ret=N2" if kind == "power ret" else ""
                 body = [line for _ in range(draw(st.integers(1, 5))) for line in child(depth - 1)]

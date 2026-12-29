@@ -75,7 +75,7 @@ def finding_of(text: str) -> tuple[str, str, str]:
 def test_a_row_names_a_contact_by_the_position_that_closes_it(tmp_path: Path) -> None:
     text = drawing(
         HOA,
-        "with wire(Or(hoa.hand, And(hoa.auto, LS1))): load(R1)",
+        "with wire(Or(hoa.hand, And(hoa.auto, LS1.no))): load(R1)",
         "with wire(hoa.hand.nc): load(R2)",
         "load(R3)",
     )
@@ -439,19 +439,19 @@ LONG = (
 WIDE = 'wide = Selector("SS5", "Fan", positions="MANUAL AUTOMATIC", contacts="MANUAL AUTOMATIC")'
 PAGES = {
     "one contact": (HOA, ["with wire(hoa.hand): load(R1)"]),
-    "in series": (JOG, ["with wire(LS1, jog.jog_run, jog.run.nc): load(R1)"]),
-    "in an or": (HOA, ["with wire(Or(hoa.hand, And(hoa.auto, LS1))): load(R1)"]),
-    "two in an or": (JOG, ["with wire(LS1, Or(jog.jog, jog.run)): load(R1)"]),
+    "in series": (JOG, ["with wire(LS1.no, jog.jog_run, jog.run.nc): load(R1)"]),
+    "in an or": (HOA, ["with wire(Or(hoa.hand, And(hoa.auto, LS1.no))): load(R1)"]),
+    "two in an or": (JOG, ["with wire(LS1.no, Or(jog.jog, jog.run)): load(R1)"]),
     "two rows": (HOA, ["with wire(hoa.hand): load(R1)", "with wire(hoa.auto): load(R2)"]),
     "both sides": (MODE, ["with wire(mode): load(R1)", "with wire(mode.nc): load(R2)"]),
     "long words": (
         LONG,
         [
-            "with wire(long.forward_slow, LS1): load(R1)",
+            "with wire(long.forward_slow, LS1.no): load(R1)",
             "with wire(Or(long.fast_reverse, long.full_stop)): load(R2)",
         ],
     ),
-    "wide words": (WIDE, ["with wire(LS1, Or(wide.manual, wide.automatic.nc)): load(R1)"]),
+    "wide words": (WIDE, ["with wire(LS1.no, Or(wide.manual, wide.automatic.nc)): load(R1)"]),
 }
 
 

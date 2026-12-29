@@ -1,6 +1,6 @@
 """An `Or` that joins its branches at the devices on the machine: the `or-jumpered` note.
 
-`Or` merges its branches before what comes next in the row. So `Or(LS1, LS2), TB.A` puts a
+`Or` merges its branches before what comes next in the row. So `Or(LS1.no, LS2.no), TB.A` puts a
 jumper between the two switches, and one wire runs to the panel.
 """
 
@@ -85,71 +85,81 @@ def write(code: str, end: str) -> str:
 
 NOTED = {
     "a bank": (
-        row("Or(LS1, LS2), TB.A"),
-        ONE_WIRE.format("LS1 and LS2"),
-        write("Or(And(LS1, TB.A), And(LS2, TB.A))", "TB.A"),
+        row("Or(LS1.no, LS2.no), TB.A"),
+        ONE_WIRE.format("LS1.no and LS2.no"),
+        write("Or(And(LS1.no, TB.A), And(LS2.no, TB.A))", "TB.A"),
     ),
     "a terminal": (
-        row("Or(LS1, LS2), TD[1]"),
-        ONE_WIRE.format("LS1 and LS2"),
+        row("Or(LS1.no, LS2.no), TD[1]"),
+        ONE_WIRE.format("LS1.no and LS2.no"),
         WORDS,
     ),
     "a wire number, and two switches in a branch": (
-        row('Or(LS1("7"), And(LS3, LS2)), TB.A'),
-        ONE_WIRE.format("LS1 and LS2"),
-        write('Or(And(LS1("7"), TB.A), And(LS3, LS2, TB.A))', "TB.A"),
+        row('Or(LS1.no("7"), And(LS3.no, LS2.no)), TB.A'),
+        ONE_WIRE.format("LS1.no and LS2.no"),
+        write('Or(And(LS1.no("7"), TB.A), And(LS3.no, LS2.no, TB.A))', "TB.A"),
     ),
     "a branch that ends at the bank already": (
-        row("Or(LS1, LS2, And(LS3, TB.A)), TB.A"),
-        ONE_WIRE.format("LS1 and LS2"),
-        write("Or(And(LS1, TB.A), And(LS2, TB.A), And(LS3, TB.A))", "TB.A"),
+        row("Or(LS1.no, LS2.no, And(LS3.no, TB.A)), TB.A"),
+        ONE_WIRE.format("LS1.no and LS2.no"),
+        write("Or(And(LS1.no, TB.A), And(LS2.no, TB.A), And(LS3.no, TB.A))", "TB.A"),
     ),
     "three switches": (
-        row("Or(LS1, LS2, LS3), TB.A"),
-        ONE_WIRE.format("LS1, LS2 and LS3"),
-        write("Or(And(LS1, TB.A), And(LS2, TB.A), And(LS3, TB.A))", "TB.A"),
+        row("Or(LS1.no, LS2.no, LS3.no), TB.A"),
+        ONE_WIRE.format("LS1.no, LS2.no and LS3.no"),
+        write("Or(And(LS1.no, TB.A), And(LS2.no, TB.A), And(LS3.no, TB.A))", "TB.A"),
     ),
     "two loads": (
-        row("Or(LS1, LS2)", "\n    load(R1)\n    load(R2)"),
-        ONE_WIRE.format("LS1 and LS2"),
+        row("Or(LS1.no, LS2.no)", "\n    load(R1)\n    load(R2)"),
+        ONE_WIRE.format("LS1.no and LS2.no"),
         WORDS,
     ),
     "three switches and no terminal": (
-        row("Or(LS1, LS2, LS3)"),
-        ONE_WIRE.format("LS1, LS2 and LS3"),
+        row("Or(LS1.no, LS2.no, LS3.no)"),
+        ONE_WIRE.format("LS1.no, LS2.no and LS3.no"),
         WORDS,
     ),
     "a seal-in around two switches": (
-        row("Or(R1.contact[1], And(LS4, Or(LS1, LS2))), TB.A"),
-        ONE_WIRE.format("LS1 and LS2"),
+        row("Or(R1.contact[1], And(LS4.no, Or(LS1.no, LS2.no))), TB.A"),
+        ONE_WIRE.format("LS1.no and LS2.no"),
         WORDS,
     ),
     "factory leads": (
-        row("Or(LD1, LD2), TB.A"),
-        ONE_WIRE.format("LD1 and LD2"),
-        write("Or(And(LD1, TB.A), And(LD2, TB.A))", "TB.A"),
+        row("Or(LD1.no, LD2.no), TB.A"),
+        ONE_WIRE.format("LD1.no and LD2.no"),
+        write("Or(And(LD1.no, TB.A), And(LD2.no, TB.A))", "TB.A"),
     ),
-    "no terminal in the row": (row("Or(LS1, LS2)"), ONE_WIRE.format("LS1 and LS2"), WORDS),
+    "no terminal in the row": (
+        row("Or(LS1.no, LS2.no)"),
+        ONE_WIRE.format("LS1.no and LS2.no"),
+        WORDS,
+    ),
     "a current sensor before the bank": (
-        row("Or(LS1, LS2), CT1, TB.A"),
-        ONE_WIRE.format("LS1 and LS2"),
+        row("Or(LS1.no, LS2.no), CT1, TB.A"),
+        ONE_WIRE.format("LS1.no and LS2.no"),
         WORDS,
     ),
     "a bank and a contact in an And": (
-        row("Or(LS1, LS2), And(TB.A, R2.contact[1])"),
-        ONE_WIRE.format("LS1 and LS2"),
+        row("Or(LS1.no, LS2.no), And(TB.A, R2.contact[1])"),
+        ONE_WIRE.format("LS1.no and LS2.no"),
         WORDS,
     ),
     "a contact in the panel": (
-        row("Or(LS1, LS2), R2.contact[1]"),
-        ONE_WIRE.format("LS1 and LS2"),
+        row("Or(LS1.no, LS2.no), R2.contact[1]"),
+        ONE_WIRE.format("LS1.no and LS2.no"),
         WORDS,
     ),
-    "a core on the way": (row("Or(LS1, LS2), W1.BK, TC[1]"), ONE_WIRE.format("LS1 and LS2"), WORDS),
+    "a core on the way": (
+        row("Or(LS1.no, LS2.no), W1.BK, TC[1]"),
+        ONE_WIRE.format("LS1.no and LS2.no"),
+        WORDS,
+    ),
     "an Or at the end of a branch": (
-        row("Or(LS1, And(LS4, Or(LS2, LS3))), TB.A"),
-        ONE_WIRE.format("LS1, LS2 and LS3"),
-        write("Or(And(LS1, TB.A), And(LS4, Or(And(LS2, TB.A), And(LS3, TB.A))))", "TB.A"),
+        row("Or(LS1.no, And(LS4.no, Or(LS2.no, LS3.no))), TB.A"),
+        ONE_WIRE.format("LS1.no, LS2.no and LS3.no"),
+        write(
+            "Or(And(LS1.no, TB.A), And(LS4.no, Or(And(LS2.no, TB.A), And(LS3.no, TB.A))))", "TB.A"
+        ),
     ),
     "two contacts of one switch": (
         row("Or(hoa.hand, hoa.auto), TB.A"),
@@ -175,20 +185,20 @@ def test_an_or_that_puts_a_jumper_out_on_the_machine_gets_one_note(
 
 
 QUIET = {
-    "each branch ends at the bank": row("Or(And(LS1, TB.A), And(LS2, TB.A))"),
-    "each branch ends at one terminal": row("Or(And(LS1, TC[1]), And(LS2, TC[1]))"),
-    "each branch ends at a terminal of its own": row("Or(And(LS1, TD[1]), And(LS2, TD[2]))"),
+    "each branch ends at the bank": row("Or(And(LS1.no, TB.A), And(LS2.no, TB.A))"),
+    "each branch ends at one terminal": row("Or(And(LS1.no, TC[1]), And(LS2.no, TC[1]))"),
+    "each branch ends at a terminal of its own": row("Or(And(LS1.no, TD[1]), And(LS2.no, TD[2]))"),
     "contacts in the panel that feed a lamp on the machine": row("Or(PB1, PB2), TB.A", "load(PL1)"),
     "switches on the machine beside a strip of its own": "\n".join(
-        ("with power(P): feed(TJ[1])", row("Or(LS1, LS2), TB.A"))
+        ("with power(P): feed(TJ[1])", row("Or(LS1.no, LS2.no), TB.A"))
     ),
     "a seal-in in the panel": row("Or(PB1, R1.contact[1])"),
-    "a seal-in around a switch on the machine": row("Or(LS1, R1.contact[1])"),
+    "a seal-in around a switch on the machine": row("Or(LS1.no, R1.contact[1])"),
     "relay contacts that feed a lamp on the machine": row(
         "Or(R1.contact[1], R2.contact[1])", "load(PL1)"
     ),
-    "a switch comes next on the machine": row("Or(LS1, LS2), LS3, TB.A"),
-    "a terminal comes next on the machine": row("Or(LS1, LS2), TJ[1], TB.A"),
+    "a switch comes next on the machine": row("Or(LS1.no, LS2.no), LS3.no, TB.A"),
+    "a terminal comes next on the machine": row("Or(LS1.no, LS2.no), TJ[1], TB.A"),
 }
 
 
@@ -198,7 +208,7 @@ def test_an_or_with_no_jumper_out_on_the_machine_gets_no_note(tmp_path: Path, ro
 
 
 def test_devices_with_no_location_get_no_note(tmp_path: Path) -> None:
-    text = drawing(row("Or(LS1, LS2), TB.A"))
+    text = drawing(row("Or(LS1.no, LS2.no), TB.A"))
     text = text.replace("with MACHINE:\n", "if True:\n")
     _, built = build_all(tmp_path, text)
     assert "or-jumpered" not in {f.code for f in built.findings}
@@ -213,7 +223,7 @@ def test_switches_with_cordsets_get_no_note(tmp_path: Path) -> None:
         f"    connector: Connector = M8_3\n    cord = {plug}\n"
         "class Cord(Cordset, connector=M8_3): ...\n"
     )
-    text = drawing(row("Or(LS1, LS2), TB.A"))
+    text = drawing(row("Or(LS1.no, LS2.no), TB.A"))
     text = re.sub(r"= LimitSwitch\((.*?)\)", r"= PlugSwitch(\1).mount(Cord())", text)
     _, built = build_all(tmp_path, text.replace("PANEL, MACHINE", types + "PANEL, MACHINE", 1))
     assert ("LS1:BK", "TB:1") in {(printed(w.start), printed(w.end)) for w in built.wires}
@@ -224,9 +234,11 @@ def test_switches_with_cordsets_get_no_note(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "rows",
     [
-        row("Or(LS1, LS2, R1.contact[1]), TB.A"),
+        row("Or(LS1.no, LS2.no, R1.contact[1]), TB.A"),
         row("Or(PB1, PB2, PB3), TB.A", "load(PL1)"),
-        "\n".join((row("Or(LS1, LS2, LS3), TB.A"), 'with power(LS1["14"], ret=N): load(R2)')),
+        "\n".join(
+            (row("Or(LS1.no, LS2.no, LS3.no), TB.A"), 'with power(LS1["14"], ret=N): load(R2)')
+        ),
     ],
     ids=["a contact in the panel", "in the panel", "a coil at the screw of one"],
 )
@@ -281,23 +293,23 @@ def test_two_ors_that_name_one_jumper_from_both_ends_get_a_note_each(tmp_path: P
     found = notes(
         tmp_path,
         drawing(
-            "with power(P), wire(LS1) as X: ...",
-            "with power(P), wire(LS2) as Y: ...",
+            "with power(P), wire(LS1.no) as X: ...",
+            "with power(P), wire(LS2.no) as Y: ...",
             row("Or(X, Y), TB.A"),
             row("Or(Y, X), R1.contact[1]", "load(R2)"),
         ),
     )
     assert [f.message for f in found] == [
-        ONE_WIRE.format("LS1 and LS2"),
-        ONE_WIRE.format("LS2 and LS1"),
+        ONE_WIRE.format("LS1.no and LS2.no"),
+        ONE_WIRE.format("LS2.no and LS1.no"),
     ]
     assert found[0].hint == write("Or(And(X, TB.A), And(Y, TB.A))", "TB.A")
 
 
 def test_the_order_of_the_rows_changes_no_note(tmp_path: Path) -> None:
     text = drawing(
-        row("Or(LS1, LS2), TB.A"),
-        row("Or(LS3, LS4)", "load(R2)"),
+        row("Or(LS1.no, LS2.no), TB.A"),
+        row("Or(LS3.no, LS4.no)", "load(R2)"),
         "with power(P, ret=N), wire(R1.contact[1]): load(PL1)",
     )
     path, built = build_all(tmp_path, text)
@@ -318,6 +330,6 @@ def test_the_code_of_the_note_gives_each_switch_a_wire_of_its_own(tmp_path: Path
         ends = [(printed(wire.start), printed(wire.end)) for wire in built.wires]
         return {(a, b.split(":")[0]) for a, b in ends if a in ("LS1:14", "LS2:14")}
 
-    assert leaving("Or(LS1, LS2), TB.A") == {("LS2:14", "LS1"), ("LS1:14", "TB")}
-    fixed = "Or(And(LS1, TB.A), And(LS2, TB.A))"
+    assert leaving("Or(LS1.no, LS2.no), TB.A") == {("LS2:14", "LS1"), ("LS1:14", "TB")}
+    fixed = "Or(And(LS1.no, TB.A), And(LS2.no, TB.A))"
     assert leaving(fixed) == {("LS1:14", "TB"), ("LS2:14", "TB")}

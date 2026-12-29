@@ -43,15 +43,15 @@ CASES = {
     "start": ("2", "with power(TB[2]): load(R1)", R1N, "not-fed"),
     "start, through a switch": (
         "2",
-        "with power(TB[2]):\n    with wire(LS1): load(R1)",
+        "with power(TB[2]):\n    with wire(LS1.no): load(R1)",
         SWITCHED,
         "not-fed",
     ),
-    "end": ("2", "with power(P):\n    with wire(LS1): feed(TB[2])", LS1, "not-started"),
+    "end": ("2", "with power(P):\n    with wire(LS1.no): feed(TB[2])", LS1, "not-started"),
     "start, bank": ('"6.3"', 'with power(TB["6.3"]): load(R1)', R1N, "not-fed"),
     "end, bank": (
         '"6.3"',
-        'with power(P):\n    with wire(LS1): feed(TB["6.3"])',
+        'with power(P):\n    with wire(LS1.no): feed(TB["6.3"])',
         LS1,
         "not-started",
     ),
@@ -63,7 +63,7 @@ CASES = {
     ),
     "end, then a start from another": (
         "2, 3",
-        "with power(P):\n    with wire(LS1): feed(TB[2])\nwith power(TB[3]): load(R1)",
+        "with power(P):\n    with wire(LS1.no): feed(TB[2])\nwith power(TB[3]): load(R1)",
         SWITCHED,
         ["not-fed", "not-started"],
     ),
@@ -71,11 +71,11 @@ CASES = {
 GOOD = {name: spare(marks, rows, devices) for name, (marks, rows, devices, _) in CASES.items()}
 GOOD["string marking"] = spare('"SP1"', "with power(TB.SP1): load(R1)", strip=NAMED)
 GOOD["number beside a string"] = spare(
-    "7", "with power(P):\n    with wire(LS1): feed(TB[7])", LS1, NAMED
+    "7", "with power(P):\n    with wire(LS1.no): feed(TB[7])", LS1, NAMED
 )
 GOOD["counted bank"] = spare("4", "with power(TB[4]): load(R1)", strip=NAMED)
 GOOD["a row beside the marks"] = spare(
-    "1, 2", "with power(P):\n    with wire(LS1, TB[3]): load(R1)", SWITCHED
+    "1, 2", "with power(P):\n    with wire(LS1.no, TB[3]): load(R1)", SWITCHED
 )
 GOOD["bank"] = spare(
     '"6.1"',
@@ -83,7 +83,7 @@ GOOD["bank"] = spare(
     f"{R1N}\n{R2N}",
 )
 # A spare input on TB:5, and a dry contact from TB:6 to TB:7.
-DRY_ROWS = "with power(TB[5]): load(R1)\nwith power(TB[6]):\n    with wire(LS1): feed(TB[7])"
+DRY_ROWS = "with power(TB[5]): load(R1)\nwith power(TB[6]):\n    with wire(LS1.no): feed(TB[7])"
 GOOD["spare input and dry contact"] = spare(
     "5, 6, 7", DRY_ROWS, SWITCHED, 'TB = Strip("TB", T=Terminals(8))'
 )
@@ -169,7 +169,7 @@ WIRED_CASES = {
         [9, 10],
     ),
     "wire header": (
-        spare("2", "with power(P):\n    with wire(LS1, TB[2]): load(R1)", SWITCHED),
+        spare("2", "with power(P):\n    with wire(LS1.no, TB[2]): load(R1)", SWITCHED),
         "TB[2]",
         [11],
     ),
@@ -189,7 +189,7 @@ WIRED_CASES = {
         [9, 10],
     ),
     "Or branch": (
-        spare("2", "with power(P):\n    with wire(Or(And(LS1, TB[2]), LS2)): load(R1)", ORED),
+        spare("2", "with power(P):\n    with wire(Or(And(LS1.no, TB[2]), LS2.no)): load(R1)", ORED),
         "TB[2]",
         [12],
     ),
@@ -198,7 +198,7 @@ WIRED_CASES = {
     "Or branch on a bank terminal": (
         spare(
             '"6.3"',
-            'with power(P):\n    with wire(Or(And(LS1, TB["6.3"]), And(LS2, TB["6.1"]))): load(R1)',
+            'with power(P):\n    with wire(Or(And(LS1.no, TB["6.3"]), And(LS2.no, TB["6.1"]))): load(R1)',
             ORED,
         ),
         'TB["6.3"]',
@@ -207,7 +207,7 @@ WIRED_CASES = {
     "named point": (
         spare(
             "2",
-            "with power(P):\n    with wire(LS1, TB[2]) as X: pass\nwith power(X): load(R1)",
+            "with power(P):\n    with wire(LS1.no, TB[2]) as X: pass\nwith power(X): load(R1)",
             SWITCHED,
         ),
         "TB[2]",
@@ -216,7 +216,7 @@ WIRED_CASES = {
     ),
     "cable core": (
         spare(
-            "2", "with power(P):\n    with wire(LS1, TB[2], CBL1[1]): load(R1)", SWITCHED
+            "2", "with power(P):\n    with wire(LS1.no, TB[2], CBL1[1]): load(R1)", SWITCHED
         ).replace('with Sheet("S"):', f'{CABLE}\nwith Sheet("S"):'),
         "TB[2]",
         [12],
@@ -500,7 +500,7 @@ SPARE_MARKED = {
 
 @pytest.mark.parametrize("strip", SPARE_MARKED.values(), ids=SPARE_MARKED)
 def test_a_marking_spare_is_written_in_brackets(tmp_path: Path, strip: str) -> None:
-    rows = 'with power(P):\n    with wire(LS1, TB["spare"]): load(R1)'
+    rows = 'with power(P):\n    with wire(LS1.no, TB["spare"]): load(R1)'
     _, built = build_any(tmp_path, spare("", rows, SWITCHED, strip))
     assert built.findings == []
     assert ("LS1:14", "TB:spare") in {w[1:3] for w in wire_list(built)}
@@ -509,13 +509,13 @@ def test_a_marking_spare_is_written_in_brackets(tmp_path: Path, strip: str) -> N
 # Each place where a terminal goes: the rows, the devices, the code and the line.
 METHOD_IN_PLACE = {
     "wire header": (
-        "with power(P):\n    with wire(LS1, TB.spare): load(R1)",
+        "with power(P):\n    with wire(LS1.no, TB.spare): load(R1)",
         SWITCHED,
         "bad-item",
         11,
     ),
     "lines in parentheses": (
-        "with power(P):\n    with wire(LS1, (TB.spare,)): load(R1)",
+        "with power(P):\n    with wire(LS1.no, (TB.spare,)): load(R1)",
         SWITCHED,
         "bad-item",
         11,
@@ -541,7 +541,7 @@ def test_the_method_in_place_of_a_terminal_gets_the_brackets_as_its_hint(
 
 
 def test_the_method_in_a_row_on_a_strip_with_no_such_marking(tmp_path: Path) -> None:
-    rows = "with power(P):\n    with wire(LS1, TB.spare): load(R1)"
+    rows = "with power(P):\n    with wire(LS1.no, TB.spare): load(R1)"
     path, built = build_any(tmp_path, spare("", rows, SWITCHED))
     mistake = found(built.findings, "bad-item", path, 11)
     assert mistake.hint == "name one terminal or bank: TB.N, TB[1] to TB[4]"

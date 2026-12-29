@@ -504,8 +504,8 @@ def test_a_solid_state_relay_beside_a_contactor_can_short_two_lines(
     relay = 'SolidStateRelay("CR1")\n    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")'
     supply = 'P, N = Rail.supply("P", neutral="N", volts="24vdc")\n'
     text = HEAD.replace("PE = Rail", f"{supply}PE = Rail") + RELAY.format('Contactor("F")', relay)
-    text += "    with power(P, ret=N), wire(LS1): load(F)\n"
-    text += "    with power(P, ret=N), wire(LS2): load(CR1)\n"
+    text += "    with power(P, ret=N), wire(LS1.no): load(F)\n"
+    text += "    with power(P, ret=N), wire(LS2.no): load(CR1)\n"
     text += f'CR1.pin("1", {line}).pin("2", M1["T1"])\n'
     built = build_text(tmp_path, text, "panel.py")[1]
     found = [f.code for f in built.findings if "F" in f.message and "CR1" in f.message]

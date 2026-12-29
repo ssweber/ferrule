@@ -75,9 +75,9 @@ with Location("Conveyor drive end"):
     PX1 = Sensor("PX1", "Part in place").pin("BU", N)
 with Sheet("Control"):
     with power(P, ret=N):
-        with wire(PB1.nc, Or(PB2, R1), TB1.T, LS1, LS2): load(R1)
+        with wire(PB1.nc, Or(PB2, R1), TB1.T, LS1.no, LS2.no): load(R1)
         with wire(PX1): load(R2)
-        with wire(LS3): load(R3)
+        with wire(LS3.no): load(R3)
         with wire(R3): load(PL1)
         with wire(R2): load(PL2)
 """
@@ -104,8 +104,8 @@ with Location("The third conveyor"):
     LS6 = LimitSwitch("LS6")
 with Sheet("One"):
     with power(P, ret=N):
-        with wire(LS1, LS2("20", color="VIO"), LS3): load(R1)
-        with wire(LS4, LS5, LS6): load(R2)
+        with wire(LS1.no, LS2.no("20", color="VIO"), LS3.no): load(R1)
+        with wire(LS4.no, LS5.no, LS6.no): load(R2)
         with wire(R1): load(PL1)
 """
 
@@ -121,9 +121,9 @@ with Location("Field"):
     LS1, LS2, LS3, LS4 = [LimitSwitch(f"LS{i}") for i in (1, 2, 3, 4)]
 with Sheet("One"):
     with power(P, ret=N):
-        with wire(LS1): load(R1)
-        with wire(LS2, LS3): load(R2)
-        with wire(LS4): load(R3)
+        with wire(LS1.no): load(R1)
+        with wire(LS2.no, LS3.no): load(R2)
+        with wire(LS4.no): load(R3)
 """
 
 # The spare core of the cable puts a track between the motor and its ground row.
@@ -187,7 +187,7 @@ with Location("Panel"):
 with Location("Operator station"):
     LS1 = LimitSwitch("LS1", "Pump number one starter main breaker")
 with Sheet("One"):
-    with power(P, ret=N), wire(LS1): load(R1)
+    with power(P, ret=N), wire(LS1.no): load(R1)
 """,
     "a color": """
 from ferrule import *
@@ -200,7 +200,7 @@ with Location("Field"):
     LS3 = LimitSwitch("LS3", "Infeed belt runs in the reverse direction for the outfeed")
 with Sheet("One"):
     with power(P, ret=N):
-        with wire(LS1("1", color="VIO"), Or(LS2("2", color="VIO"), LS3)): load(PL4)
+        with wire(LS1.no("1", color="VIO"), Or(LS2.no("2", color="VIO"), LS3.no)): load(PL4)
 """,
 }
 
@@ -220,9 +220,9 @@ with Location("Field"):
     LS4 = LimitSwitch("LS4", "Infeed belt runs")
 with Sheet("One"):
     with power(P, ret=N):
-        with wire(LS1, LS2): load(R1)
-        with wire(LS3): load(R2)
-        with wire(LS4): load(R3)
+        with wire(LS1.no, LS2.no): load(R1)
+        with wire(LS3.no): load(R2)
+        with wire(LS4.no): load(R3)
 """
 
 RAILS = """
@@ -365,9 +365,9 @@ with Location("Main"):
     R6 = ControlRelay("R6").spare("contact")
 with Sheet("S"):
     with power(P):
-        with wire(LS3) as X1: ...
+        with wire(LS3.no) as X1: ...
     with power(X1, ret=N):
-        with wire(Or(LS4, LS5)): load(R5)
+        with wire(Or(LS4.no, LS5.no)): load(R5)
         load(R6)
 """),
         "one inside",
@@ -400,7 +400,7 @@ with Location("Panel"):
 with Location("Conveyor drive end"):
     LS2 = LimitSwitch("LS2", "Belt")
 with Sheet("One"):
-    with power(P, ret=N), wire(LS1, LS2, LS3, LS4): load(R1)
+    with power(P, ret=N), wire(LS1.no, LS2.no, LS3.no, LS4.no): load(R1)
 """)
     style = replace(WAYS["us"], sheet_size=PAPERS["letter"])
     found = package(built, style)
@@ -428,10 +428,10 @@ with Location("Field"):
     R1, R3 = [PilotLight(f"R{n}", color="green") for n in (1, 3)]
 with Sheet("One"):
     with power(P, ret=N):
-        with wire(Or(S7, S8.nc)): load(R1)
-        with wire(R2, S11, S12.nc, S13): load(R3)
+        with wire(Or(S7.no, S8.nc)): load(R1)
+        with wire(R2, S11, S12.nc, S13.no): load(R3)
         comment("Runs the pump when the guard door is closed and the tank is not empty.")
-        with wire(R2, S14, S15, S16, S17): load(R4)
+        with wire(R2, S14, S15, S16.no, S17): load(R4)
         with wire(S22.nc): load(R6)
 """)
     found = package(built, replace(WAYS["iec"], comments="start"))
@@ -461,9 +461,9 @@ with Location("Field"):
 with Sheet("One"):
     with power(P, ret=N):
         comment("Runs the pump when the guard door is closed and the tank is not empty.")
-        with wire(LS1("20", color="VIO"), PB1, LS2("21", color="VIO")): load(R1)
+        with wire(LS1.no("20", color="VIO"), PB1, LS2.no("21", color="VIO")): load(R1)
         comment("The belt stops at the end of the shift.")
-        with wire(R1, Or(LS3("22", color="VIO"), R2), LS4): load(R2)
+        with wire(R1, Or(LS3.no("22", color="VIO"), R2), LS4.no): load(R2)
 """)
     package(built, STYLES[way])
     kinds = set()
@@ -634,7 +634,7 @@ with Location("Field"):
     LS2 = LimitSwitch("LS2")
 with Sheet("One"):
     with power(P, ret=N):
-        with wire(LS1, TB1.T, LS2): load(R1)
+        with wire(LS1.no, TB1.T, LS2.no): load(R1)
 """
     found = package(build(RAILS + rows), STYLES[way])
     assert every_box(found) == [("Field", ["LS1"]), ("Field", ["LS2"])]
@@ -647,7 +647,7 @@ def test_a_box_that_a_page_cut_parts_is_closed_on_each_page(way: str) -> None:
     text += 'with Location("Field"):\n'
     text += "".join(f'    LS{i} = LimitSwitch("LS{i}")\n' for i in n)
     text += 'with Sheet("One"):\n    with power(P, ret=N):\n'
-    text += "".join(f"        with wire(LS{i}): load(R{i})\n" for i in n)
+    text += "".join(f"        with wire(LS{i}.no): load(R{i})\n" for i in n)
     built = build(text)
     found = package(built, STYLES[way])
     assert len(found.pages) > 1
@@ -696,9 +696,9 @@ with Location("Field"):
     LS2 = LimitSwitch("LS2")
 with Sheet("A"):
     with power(P, ret=N):
-        with wire(LS1, R2): load(R1)
+        with wire(LS1.no, R2): load(R1)
     with power(P2, ret=N2):
-        with wire(LS2, R1): load(R2)
+        with wire(LS2.no, R1): load(R2)
 """
     built = build(text)
     assert built.panels == ("One", "Two")

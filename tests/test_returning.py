@@ -194,7 +194,7 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
     ),
     "one load behind a contact in the return": (
         TWO,
-        BACK.format("N") + "V1.pin(Return, And(LS1, BACK))\nV2.pin(Return, BACK)\n"
+        BACK.format("N") + "V1.pin(Return, And(LS1.no, BACK))\nV2.pin(Return, BACK)\n"
         "with power(H):\n    load(V1)\n    load(V2)",
         MAY_OVER,
     ),
@@ -219,7 +219,7 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
     "a contact beside the fuse": (
         # With LS2 open, F1 carries the 5 A.
         FUSED + 'V1 = Lamp("V1", fla=5)',
-        BACK.format("N").replace("F1", "Or(F1, LS2)") + "with power(H, ret=BACK): load(V1)",
+        BACK.format("N").replace("F1", "Or(F1, LS2.no)") + "with power(H, ret=BACK): load(V1)",
         [("warning", "F1 may carry 5 A for V1, over its rating of 0.5 A")],
     ),
     "a contact to another supply beside the fuse": (
@@ -283,14 +283,14 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
         # Nothing states a voltage or a minus here, so the supplies may be AC. With both contacts
         # closed, they would then be a short.
         FUSED + 'T2 = Transformer3("T2")\nV1 = Lamp("V1", fla=5)',
-        "with power(T1.y1):\n    with wire(F1, LS1): feed(TB[1])\n"
+        "with power(T1.y1):\n    with wire(F1, LS1.no): feed(TB[1])\n"
         "LS2.pin({'13': T2.y1, '14': TB[1]})\nwith power(TB[1], ret=T1.y3): load(V1)",
         [("error", "F1 carries 5 A for V1, over its rating of 0.5 A")],
     ),
     "two loads that are never on together": (
         # Y is on P or on M. V1 is on only in the first state, and V2 only in the second one.
         TWO + '\nF9 = Fuse("F9", amps=5)',
-        "with power(P):\n    with wire(F9) as S: ...\nwith power(S):\n    with wire(LS1) as Y: ...\n"
+        "with power(P):\n    with wire(F9) as S: ...\nwith power(S):\n    with wire(LS1.no) as Y: ...\n"
         "LS2.pin({'13': Y, '14': M})\nwith power(Y):\n    with wire(F1) as X: ...\n"
         "with power(X, ret=M): load(V1)\nwith power(S, ret=X): load(V2)",
         [],
@@ -305,8 +305,8 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
     "a load from one point to the same point past the fuse": (
         # W is on P or on M, so both ends of V1 are on the one or on the other.
         FUSED + 'LS3 = LimitSwitch("LS3")\nV1 = Lamp("V1", fla=5)',
-        "with power(P):\n    with wire(LS1) as W: ...\nLS2.pin({'13': W, '14': M})\n"
-        "with power(W):\n    with wire(LS3) as A: ...\n    with wire(F1) as B: ...\n"
+        "with power(P):\n    with wire(LS1.no) as W: ...\nLS2.pin({'13': W, '14': M})\n"
+        "with power(W):\n    with wire(LS3.no) as A: ...\n    with wire(F1) as B: ...\n"
         "with power(A, ret=B): load(V1)",
         [],
     ),
@@ -314,7 +314,7 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
         # V1 is on only with LS2 open, and V2 only with LS1 open. With both closed, P is on M.
         # The build finds a state of the contacts for each load alone, so it adds the two loads.
         TWO,
-        "with power(M):\n    with wire(F1) as X: ...\nwith power(P):\n    with wire(LS1) as W: ...\n"
+        "with power(M):\n    with wire(F1) as X: ...\nwith power(P):\n    with wire(LS1.no) as W: ...\n"
         "LS2.pin({'13': W, '14': X})\n"
         "with power(W, ret=X): load(V1)\nwith power(P, ret=W): load(V2)",
         MAY_OVER,
@@ -338,7 +338,7 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
     "two loads on one pair of points with two supplies": (
         TWO,
         BACK.format("M")
-        + "with power(P):\n    with wire(LS1) as W: ...\nLS2.pin({'13': W, '14': Q})\n"
+        + "with power(P):\n    with wire(LS1.no) as W: ...\nLS2.pin({'13': W, '14': Q})\n"
         "with power(W, ret=BACK):\n    load(V1)\n    load(V2)",
         [("error", "F1 carries 0.8 A for V1 and V2, over its rating of 0.5 A")],
     ),

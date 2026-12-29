@@ -47,9 +47,9 @@ with Sheet("Power"):
 with Sheet("Control"):
     with power(DC_24V, ret=DC_0V):
         load(C1)
-        with wire(LS1("1234567"{ls1})): load(R1)
-        with wire(LS2("14"{ls2}), LS3("15"{ls3})): load(R2)
-        with wire(TB[1], CBL[3], LS4("16"{ls4}), CBL[4], TB[2]): load(R3)
+        with wire(LS1.no("1234567"{ls1})): load(R1)
+        with wire(LS2.no("14"{ls2}), LS3.no("15"{ls3})): load(R2)
+        with wire(TB[1], CBL[3], LS4.no("16"{ls4}), CBL[4], TB[2]): load(R3)
 R9.pin("A1", DC_24V).pin("A2", DC_0V).spare("13", "14")
 """
 COLORS = {

@@ -65,8 +65,8 @@ with Sheet("Rows"{rows}):
     with power(P): feed(TB1[1])
     with power(TB1[1], ret=M):
         with wire(W1[1]):
-            with wire(LS1("11"), W1[2]): load(R1)
-            with wire(LS2("12"), W1[3]): load(R2)
+            with wire(LS1.no("11"), W1[2]): load(R1)
+            with wire(LS2.no("12"), W1[3]): load(R2)
         with wire(W3.BN, PX1("15"), W3.BK): load(R3)
         with wire(W1[4], PB1("14"), W1[5]): load(R4)
     with power(M): feed(W3.BU)
@@ -473,22 +473,22 @@ SETTLED = {
         {"W1:1": (["P"], ["H1:A1"]), "W1:2": (["N"], ["H1:A2"])},
     ),
     "both parts in one location": (
-        "    with power(P, ret=M), wire(W1[1], LS1): load(H1)",
+        "    with power(P, ret=M), wire(W1[1], LS1.no): load(H1)",
         {"W1:1": (["P", "LS1:13"], [])},
     ),
     "an Or of two cores after switches in the panel": (
-        "    with power(P, ret=M), wire(Or(And(LS1, W1[1]), And(LS2, W1[2]))): load(H1)",
+        "    with power(P, ret=M), wire(Or(And(LS1.no, W1[1]), And(LS2.no, W1[2]))): load(H1)",
         JOINED,
     ),
     "an Or of two cores after switches in a third location": (
-        "    with power(L, ret=N), wire(Or(And(LS3, W1[1]), And(LS4, W1[2]))): load(H1)",
+        "    with power(L, ret=N), wire(Or(And(LS3.no, W1[1]), And(LS4.no, W1[2]))): load(H1)",
         {
             "W1:1": (["LS3:14 (Door)"], ["H1:A1", "W1:2"]),
             "W1:2": (["LS4:14 (Door)"], ["W1:1"]),
         },
     ),
     "an Or of the cores of two cables after switches in a third location": (
-        "    with power(L, ret=N), wire(Or(And(LS3, W1[1]), And(LS4, W2[1]))): load(H1)",
+        "    with power(L, ret=N), wire(Or(And(LS3.no, W1[1]), And(LS4.no, W2[1]))): load(H1)",
         {
             "W1:1": (["LS3:14 (Door)"], ["H1:A1", "W2:1"]),
             "W2:1": (["LS4:14 (Door)"], ["W1:1"]),
@@ -544,7 +544,7 @@ NOT_SETTLED = {
         [["H2:A2"], [f"N {UNKNOWN}"]],
     ),
     "a core with both ends in the panel, and a join": (
-        "    with power(L, ret=N), wire(Or(And(LS1, W1[1]), And(LS2, W1[2]))): load(H3)",
+        "    with power(L, ret=N), wire(Or(And(LS1.no, W1[1]), And(LS2.no, W1[2]))): load(H3)",
         [["H3:A1", "LS1:14", f"W1:2 {UNKNOWN}"], []],
     ),
     "a core with both ends in the panel, and the door": (
@@ -559,7 +559,7 @@ NOT_SETTLED = {
     ),
     "a core that the row leaves for both ends": (
         "    with power(L, ret=N), wire(W1[1]):\n        load(H1)\n"
-        "        with wire(LS1): load(H2)",
+        "        with wire(LS1.no): load(H2)",
         None,
     ),
 }

@@ -27,7 +27,7 @@ LS1 = 'LS1 = LimitSwitch("LS1")'
 # Lines 6 to 9 declare the parts. Line 12 feeds FU1, and line 13 starts from it.
 BASIC = panel(
     f"{FU1}\n{LS1}\n{R1}\n{R2}",
-    "with power(P):\n    with wire(LS1): feed(FU1)\nwith power(FU1):\n    load(R1)\n    load(R2)",
+    "with power(P):\n    with wire(LS1.no): feed(FU1)\nwith power(FU1):\n    load(R1)\n    load(R2)",
 )
 STRAIGHT = panel(f"{FU1}\n{R1}", "with power(P): feed(FU1)\nwith power(FU1): load(R1)")
 PASSED = panel(f"{FU1}\n{R1}", "with power(P):\n    with wire(FU1): load(R1)")
@@ -96,12 +96,12 @@ NAMED = panel(
     f"{FU1}\n{LS1}\n{R1}",
     "with power(P): feed(FU1)\n"
     "with power(FU1):\n"
-    "    with wire(LS1) as RUN: ...\n"
+    "    with wire(LS1.no) as RUN: ...\n"
     "with power(RUN): load(R1)",
 )
 LABELS = panel(
     f"{FU1}\n{LS1}\n{R1}",
-    'with power(P):\n    with wire(LS1("7")): feed(FU1)\nwith power(FU1("8")): load(R1)',
+    'with power(P):\n    with wire(LS1.no("7")): feed(FU1)\nwith power(FU1("8")): load(R1)',
 )
 CHAIN = panel(
     f"{FU1}\n{FU2}\n{R1}",
@@ -242,7 +242,7 @@ STARTED_OR_OPEN = {
     ).replace("MAIN = ", "from ferrule.hardware.automationdirect import *\nMAIN = ", 1),
     "load side pinned": panel(
         f"{FU1}\n{LS1}\n{R1}",
-        "with power(P):\n    feed(FU1)\n    with wire(LS1) as X: load(R1)",
+        "with power(P):\n    feed(FU1)\n    with wire(LS1.no) as X: load(R1)",
         'FU1.pin("2", X)\n',
     ),
     "one feed, both sides started": form_c(
@@ -317,7 +317,7 @@ UNFED_POLES = three_lines(
 UNFED_SIDE = form_c("with power(P): load(R2)", "with power(CR1.nc): load(R1)")
 TWO_FEEDS = panel(
     f"{FU1}\n{LS1}\n{R1}",
-    "with power(P):\n    feed(FU1)\n    with wire(LS1): feed(FU1)\nwith power(FU1): load(R1)",
+    "with power(P):\n    feed(FU1)\n    with wire(LS1.no): feed(FU1)\nwith power(FU1): load(R1)",
 )
 FEED_AND_WIRE = panel(
     f"{FU1}\n{R1}\n{R2}",
@@ -496,12 +496,12 @@ REFUSED = {
     "input": ("feed(PLC1.x[1])", "wrong-verb", "sense(PLC1.x[1])"),
     "source": ("feed(PWS1.pos)", "wrong-verb", "power(PWS1.pos)"),
     "string": ('feed("FU1")', "bad-item", "feed(C1.poles)"),
-    "two parts": ("feed(FU1, LS1)", "endpoint-count", "one feed() for each"),
+    "two parts": ("feed(FU1, LS1.no)", "endpoint-count", "one feed() for each"),
     "contactor": ("feed(C1)", "no-default", "C1.poles"),
     "relay": ("feed(R1)", "no-default", "R1.contact"),
-    ".nc in feed": ("feed(LS1.nc)", "no-nc", "write LS1"),
+    ".nc in feed": ("feed(PB1.nc)", "no-nc", "write PB1"),
     "no .nc in feed": ("feed(TS1)", "no-no", "TS1.nc"),
-    ".nc in power": ("with power(LS1.nc): load(R1)", "no-nc", "write LS1"),
+    ".nc in power": ("with power(PB1.nc): load(R1)", "no-nc", "write PB1"),
     "no .nc in power": ("with power(TS1): load(R1)", "no-no", "TS1.nc"),
     ".nc on a Source": ("with power(PWS1.pos.nc): load(R1)", "no-nc", "power(PWS1.pos)"),
     "load of a Through": ("load(FU1)", "wrong-verb", "feed(FU1)"),
@@ -512,7 +512,7 @@ REFUSED = {
 def refused(tmp_path: Path, row: str) -> tuple[Path, ferrule.RecordedProject]:
     text = panel(
         f"{FU1}\n{LS1}\n"
-        'TS1 = TempSwitch("TS1")\n'
+        'TS1, PB1 = TempSwitch("TS1"), Pushbutton("PB1", contacts="NO")\n'
         'R1 = ControlRelay("R1")\n'
         'C1 = Contactor("C1")\n'
         'PWS1 = PowerSupply("PWS1", phases=3)\n'
@@ -698,9 +698,9 @@ def pair(device: str, first: str, second: str, *rows: str, one: bool = False) ->
         devices = f"{device}\n{LS1}\n{LS2}\n{R1}\n{R2}"
         # A row that has its own wire() gets the switch in that header.
         fed = [
-            row.replace("with wire(", f"with wire({switch}, ", 1)
+            row.replace("with wire(", f"with wire({switch}.no, ", 1)
             if row.startswith("with wire(")
-            else f"with wire({switch}): {row}"
+            else f"with wire({switch}.no): {row}"
             for switch, row in (("LS1", first), ("LS2", second))
         ]
         sheet = ["with power(P):\n    " + "\n    ".join(fed)]
@@ -812,15 +812,15 @@ JOINED = {
             panel(
                 f"{CR}\n{LS1}\n{R1}\n{R2}",
                 "with power(P):\n    feed(CR1.contact.no)\n"
-                "    with wire(LS1): feed(CR1.contact.nc)\n" + "\n".join(SIDES),
+                "    with wire(LS1.no): feed(CR1.contact.nc)\n" + "\n".join(SIDES),
             )
         ),
         "CR1:11",
     ),
     "numbers": (
         pair(CR, "feed(CR1.contact.no)", "feed(CR1.contact.nc)", *SIDES)
-        .replace("wire(LS1)", 'wire(LS1("7"))')
-        .replace("wire(LS2)", 'wire(LS2("7"))'),
+        .replace("wire(LS1.no)", 'wire(LS1.no("7"))')
+        .replace("wire(LS2.no)", 'wire(LS2.no("7"))'),
         "CR1:11",
     ),
 }
@@ -842,8 +842,8 @@ ONE_POINT = {
             f'D1 = TiedCoil("D1").pin(Return, N1)\nE1 = Shared("E1")\n{LS1}\n{LS2}\n{R1}\n'
             f"{R2}\n{R1.replace('R1', 'R3')}",
             "with power(P):\n"
-            "    with wire(LS1):\n        load(D1.coil)\n        feed(D1.a)\n        feed(E1.a)\n"
-            "    with wire(LS2):\n        load(D1.coil)\n        feed(E1.b)\n"
+            "    with wire(LS1.no):\n        load(D1.coil)\n        feed(D1.a)\n        feed(E1.a)\n"
+            "    with wire(LS2.no):\n        load(D1.coil)\n        feed(E1.b)\n"
             "with power(D1.a): load(R1)\nwith power(E1.a): load(R2)\nwith power(E1.b): load(R3)",
         )
     ),
@@ -852,8 +852,8 @@ ONE_POINT = {
         panel(
             f'D1 = Outputs("D1")\nE1 = Shared("E1")\n{LS1}\n{LS2}\n{R1}\n{R2}',
             "with power(P):\n"
-            "    with wire(LS1, D1.a): feed(E1.a)\n"
-            "    with wire(LS2, D1.b): feed(E1.b)\n"
+            "    with wire(LS1.no, D1.a): feed(E1.a)\n"
+            "    with wire(LS2.no, D1.b): feed(E1.b)\n"
             "with power(E1.a): load(R1)\nwith power(E1.b): load(R2)",
         )
     ),
@@ -862,8 +862,8 @@ ONE_POINT = {
 WRONG_PIN = panel(
     f'PLC1 = C0_10DD2E_D("PLC1")\n{LS1}\n{LS2}\n{R1}\n{R2}\n{R3}',
     "with power(P):\n"
-    "    with wire(LS1) as X:\n        load(R1)\n        feed(PLC1.y[1])\n"
-    "    with wire(LS2) as Y: feed(PLC1.y[2])\n"
+    "    with wire(LS1.no) as X:\n        load(R1)\n        feed(PLC1.y[1])\n"
+    "    with wire(LS2.no) as Y: feed(PLC1.y[2])\n"
     "with power(PLC1.y[1]): load(R2)\nwith power(PLC1.y[2]): load(R3)",
     'R1.pin("A1", Y)\n',
 ).replace("MAIN = ", "from ferrule.hardware.automationdirect import *\nMAIN = ", 1)
@@ -883,7 +883,7 @@ OTHER_JOINS = {
         types(
             panel(
                 f'D1 = Bridged("D1")\n{LS1}\n{LS2}\n{R1}',
-                "with power(P):\n    with wire(LS1): feed(D1.a)\n    with wire(LS2): load(R1)\n"
+                "with power(P):\n    with wire(LS1.no): feed(D1.a)\n    with wire(LS2.no): load(R1)\n"
                 "with power(D1.a): load(R1)",
             )
         ),
@@ -893,7 +893,7 @@ OTHER_JOINS = {
     "two headers on one side": (
         panel(
             f"{FU1}\n{LS1}\n{LS2}\n{R1}\n{R2}",
-            "with power(P):\n    with wire(LS1, FU1): load(R1)\n    with wire(LS2, FU1): load(R2)",
+            "with power(P):\n    with wire(LS1.no, FU1): load(R1)\n    with wire(LS2.no, FU1): load(R2)",
         ),
         "contact-twice",
     ),
@@ -902,14 +902,14 @@ OTHER_JOINS = {
 RING = types(
     panel(
         f'D1 = Ring("D1").spare("3")\n{LS1}\n{R1}',
-        "with power(P):\n    with wire(LS1): feed(D1.c)\nwith power(D1.c): load(R1)",
+        "with power(P):\n    with wire(LS1.no): feed(D1.c)\nwith power(D1.c): load(R1)",
     )
 )
 # A jumper ties the line side of D1.a to D1's own source, and LS1 lands there.
 TO_SOURCE = types(
     panel(
         f'D1 = FromSource("D1")\n{LS1}\n{R1}',
-        "with power(P):\n    with wire(LS1): feed(D1.a)\nwith power(D1.a): load(R1)",
+        "with power(P):\n    with wire(LS1.no): feed(D1.a)\nwith power(D1.a): load(R1)",
     )
 )
 
@@ -980,7 +980,7 @@ def test_a_third_row_beside_a_part_used_twice_has_its_own_finding(tmp_path: Path
     text = types(
         panel(
             f"{SH}\n{LS1}\n{LS2}\n{R1}\n{R2}",
-            "with power(P):\n    with wire(LS1) as X: ...\n    with wire(LS2): feed(D1.a)\n"
+            "with power(P):\n    with wire(LS1.no) as X: ...\n    with wire(LS2.no): feed(D1.a)\n"
             "with power(X):\n    feed(D1.a)\n    feed(D1.b)\n" + "\n".join(AB),
         )
     )
@@ -1026,7 +1026,7 @@ def test_plc_outputs_that_share_a_supply_terminal(tmp_path: Path, one: bool) -> 
 def test_a_named_point_and_its_source_are_one_point(tmp_path: Path) -> None:
     text = panel(
         f"{CR}\n{LS1}\n{R1}\n{R2}",
-        "with power(P):\n    with wire(LS1) as X:\n        feed(CR1.contact.no)\n"
+        "with power(P):\n    with wire(LS1.no) as X:\n        feed(CR1.contact.no)\n"
         "with power(X): feed(CR1.contact.nc)\n" + "\n".join(SIDES),
     )
     _, built = build_text(tmp_path, TYPES + text.split("\n", 2)[2], "panel.py")
@@ -1081,8 +1081,8 @@ RINGS = {
 # LS2 reaches R1 beside FU1, and it does not feed FU1.
 BACKFED = panel(
     f"{FU1}\n{LS1}\n{LS2}\n{R1}",
-    "with power(FU1):\n    with wire(LS1) as X: ...\n"
-    "with power(P):\n    with wire(LS2) as Y: ...\n"
+    "with power(FU1):\n    with wire(LS1.no) as X: ...\n"
+    "with power(P):\n    with wire(LS2.no) as Y: ...\n"
     "with power(X): feed(FU1)\n"
     "with power(FU1): load(R1)\n"
     "with power(Y): load(R1)",
@@ -1104,7 +1104,7 @@ def test_a_source_beside_a_ring_does_not_feed_it(tmp_path: Path) -> None:
 def test_the_not_fed_hint_ends_the_header_at_the_part(tmp_path: Path) -> None:
     text = panel(
         f"{FU1}\n{LS1}\n{R1}\n{R2}",
-        "with power(P):\n    with wire(FU1, LS1): load(R1)\nwith power(FU1): load(R2)",
+        "with power(P):\n    with wire(FU1, LS1.no): load(R1)\nwith power(FU1): load(R2)",
     )
     path, built = build_text(tmp_path, text, "panel.py")
     assert found(built.findings, "not-fed", path, 13).hint == (
@@ -1154,7 +1154,7 @@ def load_types(device: str, powers: str) -> str:
     text = types(
         panel(
             f"{device}\n{LS1}\n{LS2}\n{R1}\n{R2}",
-            "with power(P):\n    with wire(LS1): feed(D1.a)\n    with wire(LS2): feed(D1.b)\n"
+            "with power(P):\n    with wire(LS1.no): feed(D1.a)\n    with wire(LS2.no): feed(D1.b)\n"
             + powers
             + "\n    load(R1)\n    load(R2)",
         )
@@ -1295,17 +1295,17 @@ LOOPS: dict[str, tuple[str, str, str]] = {
     "headers on one terminal": (
         f"{PLC2}\n{LS1}\n{LS2}\n{R1}\n{R2}",
         "with power(P):\n    for sw, y, r in ((LS1, 1, R1), (LS2, 2, R2)):\n"
-        "        with wire(sw, PLC1.y[y]): load(r)",
-        "with power(P):\n    with wire(LS1, PLC1.y[1]): load(R1)\n"
-        "    with wire(LS2, PLC1.y[2]): load(R2)",
+        "        with wire(sw.no, PLC1.y[y]): load(r)",
+        "with power(P):\n    with wire(LS1.no, PLC1.y[1]): load(R1)\n"
+        "    with wire(LS2.no, PLC1.y[2]): load(R2)",
     ),
     "two places": (
         f'E1 = Shared("E1")\nE2 = Shared("E2")\n{LS1}\n{LS2}\n{R1}\n{R2}',
-        "with power(P):\n    with wire(LS1) as X: ...\n    with wire(LS2) as Y: ...\n"
+        "with power(P):\n    with wire(LS1.no) as X: ...\n    with wire(LS2.no) as Y: ...\n"
         "for e, r in ((E1, R1), (E2, R2)):\n"
         "    with power(X): feed(e.a)\n    with power(Y): feed(e.b)\n"
         "    with power(e.a): load(r)\n    with power(e.b): load(r)",
-        "with power(P):\n    with wire(LS1) as X: ...\n    with wire(LS2) as Y: ...\n"
+        "with power(P):\n    with wire(LS1.no) as X: ...\n    with wire(LS2.no) as Y: ...\n"
         "with power(X): feed(E1.a)\nwith power(Y): feed(E1.b)\n"
         "with power(E1.a): load(R1)\nwith power(E1.b): load(R1)\n"
         "with power(X): feed(E2.a)\nwith power(Y): feed(E2.b)\n"
@@ -1314,8 +1314,8 @@ LOOPS: dict[str, tuple[str, str, str]] = {
     "one feed line for both rows": (
         f"{SH}\n{LS1}\n{LS2}\n{R1}\n{R2}",
         "with power(P):\n    for sw, part in ((LS1, D1.a), (LS2, D1.b)):\n"
-        "        with wire(sw): feed(part)\n" + "\n".join(AB),
-        "with power(P):\n    with wire(LS1): feed(D1.a)\n    with wire(LS2): feed(D1.b)\n"
+        "        with wire(sw.no): feed(part)\n" + "\n".join(AB),
+        "with power(P):\n    with wire(LS1.no): feed(D1.a)\n    with wire(LS2.no): feed(D1.b)\n"
         + "\n".join(AB),
     ),
     "not started": (
@@ -1335,72 +1335,72 @@ LOOPS: dict[str, tuple[str, str, str]] = {
     ),
     "And in two circuits": (
         SW3,
-        "with power(P):\n    G = And(LS1, LS2)\n    with wire(G): load(R1)\n"
-        "    with wire(LS3, G): load(R2)",
-        "with power(P):\n    with wire(LS1, LS2): load(R1)\n    with wire(LS3, LS1, LS2): load(R2)",
+        "with power(P):\n    G = And(LS1.no, LS2.no)\n    with wire(G): load(R1)\n"
+        "    with wire(LS3.no, G): load(R2)",
+        "with power(P):\n    with wire(LS1.no, LS2.no): load(R1)\n    with wire(LS3.no, LS1.no, LS2.no): load(R2)",
     ),
     "And in one circuit": (
         SW3,
-        "with power(P):\n    G = And(LS1, LS2)\n    with wire(G): load(R1)\n"
+        "with power(P):\n    G = And(LS1.no, LS2.no)\n    with wire(G): load(R1)\n"
         "    with wire(G): load(R2)",
-        "with power(P):\n    with wire(LS1, LS2): load(R1)\n    with wire(LS1, LS2): load(R2)",
+        "with power(P):\n    with wire(LS1.no, LS2.no): load(R1)\n    with wire(LS1.no, LS2.no): load(R2)",
     ),
     "Or in two circuits": (
         SW3,
-        "with power(P):\n    G = Or(LS1, LS2)\n    with wire(G): load(R1)\n"
-        "    with wire(LS3, G): load(R2)",
-        "with power(P):\n    with wire(Or(LS1, LS2)): load(R1)\n"
-        "    with wire(LS3, Or(LS1, LS2)): load(R2)",
+        "with power(P):\n    G = Or(LS1.no, LS2.no)\n    with wire(G): load(R1)\n"
+        "    with wire(LS3.no, G): load(R2)",
+        "with power(P):\n    with wire(Or(LS1.no, LS2.no)): load(R1)\n"
+        "    with wire(LS3.no, Or(LS1.no, LS2.no)): load(R2)",
     ),
     "And inside an Or": (
         SW3,
-        "with power(P):\n    G = And(LS1, LS2)\n    with wire(Or(G, LS3)): load(R1)\n"
+        "with power(P):\n    G = And(LS1.no, LS2.no)\n    with wire(Or(G, LS3.no)): load(R1)\n"
         "    with wire(G): load(R2)",
-        "with power(P):\n    with wire(Or(And(LS1, LS2), LS3)): load(R1)\n"
-        "    with wire(LS1, LS2): load(R2)",
+        "with power(P):\n    with wire(Or(And(LS1.no, LS2.no), LS3.no)): load(R1)\n"
+        "    with wire(LS1.no, LS2.no): load(R2)",
     ),
     "nested And and Or twice": (
         SW3,
-        "with power(P):\n    G = Or(And(LS1, Or(LS2, LS3)))\n    with wire(G): load(R1)\n"
+        "with power(P):\n    G = Or(And(LS1.no, Or(LS2.no, LS3.no)))\n    with wire(G): load(R1)\n"
         "    with wire(G): load(R2)",
-        "with power(P):\n    with wire(Or(And(LS1, Or(LS2, LS3)))): load(R1)\n"
-        "    with wire(Or(And(LS1, Or(LS2, LS3)))): load(R2)",
+        "with power(P):\n    with wire(Or(And(LS1.no, Or(LS2.no, LS3.no)))): load(R1)\n"
+        "    with wire(Or(And(LS1.no, Or(LS2.no, LS3.no)))): load(R2)",
     ),
     "And twice in one header": (
         SW3,
-        "with power(P):\n    G = And(LS1)\n    with wire(G, G): load(R1)",
-        "with power(P):\n    with wire(LS1, LS1): load(R1)",
+        "with power(P):\n    G = And(LS1.no)\n    with wire(G, G): load(R1)",
+        "with power(P):\n    with wire(LS1.no, LS1.no): load(R1)",
     ),
     "And twice beside another row": (
         f"{SH}\n{SW3}",
-        "with power(P):\n    G = And(D1.a)\n    with wire(LS1, G): load(R1)\n"
-        "    with wire(LS2, G): load(R1)\n    with wire(LS3, D1.b): load(R2)",
-        "with power(P):\n    with wire(LS1, D1.a): load(R1)\n    with wire(LS2, D1.a): load(R1)\n"
-        "    with wire(LS3, D1.b): load(R2)",
+        "with power(P):\n    G = And(D1.a)\n    with wire(LS1.no, G): load(R1)\n"
+        "    with wire(LS2.no, G): load(R1)\n    with wire(LS3.no, D1.b): load(R2)",
+        "with power(P):\n    with wire(LS1.no, D1.a): load(R1)\n    with wire(LS2.no, D1.a): load(R1)\n"
+        "    with wire(LS3.no, D1.b): load(R2)",
     ),
     "one wire block twice": (
         SW3,
-        "with power(P):\n    w = wire(LS1)\n    with w: load(R1)\n    with w: load(R2)",
-        "with power(P):\n    with wire(LS1): load(R1)\n    with wire(LS1): load(R2)",
+        "with power(P):\n    w = wire(LS1.no)\n    with w: load(R1)\n    with w: load(R2)",
+        "with power(P):\n    with wire(LS1.no): load(R1)\n    with wire(LS1.no): load(R2)",
     ),
     "helper function": (
         f"{SH}\n{SW3}",
-        "def row(sw, part):\n    with wire(sw): feed(part)\n\n"
+        "def row(sw, part):\n    with wire(sw.no): feed(part)\n\n"
         "with power(P):\n    row(LS1, D1.a)\n    row(LS2, D1.b)\n" + "\n".join(AB),
-        "with power(P):\n    with wire(LS1): feed(D1.a)\n    with wire(LS2): feed(D1.b)\n"
+        "with power(P):\n    with wire(LS1.no): feed(D1.a)\n    with wire(LS2.no): feed(D1.b)\n"
         + "\n".join(AB),
     ),
     "helper function that takes an And": (
         SW3,
         "def row(gate, coil):\n    with wire(gate): load(coil)\n\n"
-        "with power(P):\n    G = And(LS1, LS2)\n    row(G, R1)\n    row(And(LS3, G), R2)",
-        "with power(P):\n    with wire(LS1, LS2): load(R1)\n    with wire(LS3, LS1, LS2): load(R2)",
+        "with power(P):\n    G = And(LS1.no, LS2.no)\n    row(G, R1)\n    row(And(LS3.no, G), R2)",
+        "with power(P):\n    with wire(LS1.no, LS2.no): load(R1)\n    with wire(LS3.no, LS1.no, LS2.no): load(R2)",
     ),
     "used twice": (
         f"{FU1}\n{LS1}\n{LS2}\n{R1}",
-        "with power(P):\n    for sw in (LS1, LS2):\n        with wire(sw): feed(FU1)\n"
+        "with power(P):\n    for sw in (LS1, LS2):\n        with wire(sw.no): feed(FU1)\n"
         "with power(FU1): load(R1)",
-        "with power(P):\n    with wire(LS1): feed(FU1)\n    with wire(LS2): feed(FU1)\n"
+        "with power(P):\n    with wire(LS1.no): feed(FU1)\n    with wire(LS2.no): feed(FU1)\n"
         "with power(FU1): load(R1)",
     ),
 }
@@ -1447,8 +1447,8 @@ class Fan(Device):
 
 """
     rows = (
-        f"with power(P):\n    with wire(LS1): feed(D1.{one})\n"
-        f"    with wire(LS2): feed(D1.{two})\n"
+        f"with power(P):\n    with wire(LS1.no): feed(D1.{one})\n"
+        f"    with wire(LS2.no): feed(D1.{two})\n"
         f"with power(D1.{one}): load(R1)\nwith power(D1.{two}): load(R2)"
     )
     text = types(panel(f'D1 = Fan("D1")\n{LS1}\n{LS2}\n{R1}\n{R2}', rows))
@@ -1512,7 +1512,7 @@ def pinned(device: str, pins: tuple[str, ...], more: str = "") -> str:
     points = {"2T1": "X", "4T2": "Y", "6T3": "Z"}
     switches = "\n".join(f'S{i} = LimitSwitch("S{i}")' for i in (1, 2, 3))
     rows = [
-        f"with power(L{i}):\n    with wire(S{i}) as {x}: load(T{i})"
+        f"with power(L{i}):\n    with wire(S{i}.no) as {x}: load(T{i})"
         for i, x in enumerate(points.values(), start=1)
     ]
     coils = "\n".join(

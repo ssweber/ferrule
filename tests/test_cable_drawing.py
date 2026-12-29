@@ -147,7 +147,7 @@ with MACH:
     PX2 = Prox18("PX2", "Part").mount([M12Ext(), RCPT])
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1): sense(PLC1.x[1])
+        with wire(LS1.no): sense(PLC1.x[1])
         with wire(PX1): sense(PLC1.x[2])
         with wire(PX2): sense(PLC1.x[3])
     PLC1.pin("C1", N)
@@ -305,9 +305,9 @@ with FIELD:
 W1 = Cable("W1", cores=3, colors=["BK", "WH", "RD"], ends=(PANEL, FIELD)).spare(3)
 W2 = Cable("W2", cores=1, colors=["BU"], ends=(PANEL, FIELD))
 with Sheet("S"), power(P, ret=N):
-    with wire(W1[1], LS1): load(R1)
-    with wire(W1[2], LS2): load(R2)
-    with wire(W2[1], LS3): load(R3)
+    with wire(W1[1], LS1.no): load(R1)
+    with wire(W1[2], LS2.no): load(R2)
+    with wire(W2[1], LS3.no): load(R3)
 """
 
 
@@ -608,7 +608,7 @@ with Location("Main"):
 """
 S = 'with Sheet("S"):\n    with power(P, ret=N1):\n'
 T = 'with Sheet("T"):\n    with power(P, ret=N1):\n'
-INPUT = "        with wire(LS1): sense(PLC1.x[1])\n"
+INPUT = "        with wire(LS1.no): sense(PLC1.x[1])\n"
 
 # Each drawing wires some positions of a ZIPLink another way than by a row that names the card.
 WIRED = {
@@ -621,20 +621,20 @@ WIRED = {
         S + "        with wire(PLC1.y[1]): load(R1)\n" + '    PLC1.pin("C1", N1)\n'
     ),
     "a pin on the point of a row": (
-        S + "        with wire(LS1) as A: sense(PLC1.x[1])\n" + '    PLC1.pin("X2", A)\n'
+        S + "        with wire(LS1.no) as A: sense(PLC1.x[1])\n" + '    PLC1.pin("X2", A)\n'
     ),
     "a pin on the point of a row that nothing ends": (
-        S + INPUT + "        with wire(LS2) as A: ...\n" + '    PLC1.pin("X2", A)\n'
+        S + INPUT + "        with wire(LS2.no) as A: ...\n" + '    PLC1.pin("X2", A)\n'
     ),
     "a pin on the point of a row of another sheet": (
-        S + INPUT + T + "        with wire(LS2) as A: ...\n" + '    PLC1.pin("X2", A)\n'
+        S + INPUT + T + "        with wire(LS2.no) as A: ...\n" + '    PLC1.pin("X2", A)\n'
     ),
     "a row from a terminal of the module only": (
         S + INPUT + "        with wire(ZL1.Y1): load(R1)\n" + '    PLC1.pin("V1", P)\n'
     ),
     "rows that name the module's terminal and then the card": (
         S
-        + "        with wire(LS1, ZL1.X2): sense(PLC1.x[2])\n"
+        + "        with wire(LS1.no, ZL1.X2): sense(PLC1.x[2])\n"
         + "        with wire(PLC1.y[1], ZL1.Y1): load(R1)\n"
     ),
     "a sheet with a terminal only, then a sheet with cores": (
@@ -896,7 +896,7 @@ WIDE = (
         '    LS13, LS14, LS15 = (LimitSwitch(f"LS{n}") for n in (13, 14, 15))\n    PLC1 = ',
         1,
     )
-    .replace("LS12)", f'LS12("{"W" * 16}"), LS13, LS14, LS15)')
+    .replace("LS12.no)", f'LS12.no("{"W" * 16}"), LS13.no, LS14.no, LS15.no)')
 )
 
 
@@ -1017,7 +1017,7 @@ def test_a_page_that_ends_between_two_free_pins_gives_no_warning(
     names = range(11, 11 + above)
     switches = "".join(f'    LS{n} = LimitSwitch("LS{n}")\n' for n in names)
     relays = "".join(f'    R{n} = ControlRelay("R{n}").spare("contact")\n' for n in names)
-    rows = "".join(f"        with wire(LS{n}): load(R{n})\n" for n in names)
+    rows = "".join(f"        with wire(LS{n}.no): load(R{n})\n" for n in names)
     top = "    with power(P, ret=N):\n"
     text = PLUGS.replace("with MACH:\n", "with MACH:\n" + switches + relays)
     built = build_text(tmp_path, text.replace(top, top + rows), "panel.py")[1]
@@ -1228,8 +1228,8 @@ def test_a_channel_of_two_pins_stands_in_one_box_with_the_inputs_above_it(way: s
     )
     text = text % (f".spare(*{free})", devices) + (
         "    with power(P):\n"
-        "        with wire(LS1): sense(A1.x[1])\n"
-        "        with wire(LS2): sense(A1.x[2])\n"
+        "        with wire(LS1.no): sense(A1.x[1])\n"
+        "        with wire(LS2.no): sense(A1.x[2])\n"
         "    with power(TH5): sense(A1.ch[5])\n"
     )
     check_grid(text, WAYS[way])
@@ -1310,7 +1310,7 @@ RETURNS = {
         "",
     ),
     "a pinned Return": ("    with power(P):\n        load(B1.k)\n", '.pin("K2", N)'),
-    "an odd return": ("    with power(P):\n        load(B1.k)\n", '.pin("K2", And(LS1, N))'),
+    "an odd return": ("    with power(P):\n        load(B1.k)\n", '.pin("K2", And(LS1.no, N))'),
     "a terminal as ret=": (
         "    with power(N): feed(TB[1])\n    with power(P, ret=TB[1]):\n"
         + HORN
@@ -1343,7 +1343,7 @@ def test_a_return_pin_on_a_ziplink_draws_its_core_and_its_terminal_after_the_loa
 
 
 @pytest.mark.parametrize("between", ["", HORN], ids=["next to each other", "with a row between"])
-@pytest.mark.parametrize("wired", ["", '.pin("K2", And(LS1, N))'], ids=["ret=", "an odd return"])
+@pytest.mark.parametrize("wired", ["", '.pin("K2", And(LS1.no, N))'], ids=["ret=", "an odd return"])
 @pytest.mark.parametrize("way", sorted(WAYS))
 def test_two_coils_that_share_a_return_pin_join_before_its_one_core(
     way: str, wired: str, between: str

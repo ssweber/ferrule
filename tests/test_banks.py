@@ -56,7 +56,7 @@ GOOD = {
     ),
     "a separate terminal": panel(
         'TB = Strip("TB", A=Bank([30, 30], wires=3), T=Terminals(2))\n' + f"{LS1}\n{relays(1)}",
-        "with power(P): feed(TB.A)\nwith power(TB.A):\n    with wire(LS1, TB[3]): load(R1)",
+        "with power(P): feed(TB.A)\nwith power(TB.A):\n    with wire(LS1.no, TB[3]): load(R1)",
     ),
 }
 
@@ -458,7 +458,7 @@ def test_a_number_and_its_text_are_one_marking(tmp_path: Path) -> None:
 def test_a_list_uses_up_places(tmp_path: Path) -> None:
     text = panel(
         f'TB = Strip("TB", A=Bank([30] * 3), T=Terminals(2))\n{LS1}\n{LS2}\n{relays(1)}',
-        "with power(P):\n    with wire(TB[5], LS1, LS2, TB[4]): load(R1)\n"
+        "with power(P):\n    with wire(TB[5], LS1.no, LS2.no, TB[4]): load(R1)\n"
         "    feed(TB.A)\nwith power(TB.A): feed(TB[5])",
     )
     _, built = build_any(tmp_path, text)

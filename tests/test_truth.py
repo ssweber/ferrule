@@ -26,7 +26,7 @@ P, N = Rail.supply("P", "N", volts="24vdc")
 with Location("Main"):
     estop = Pushbutton("PB1", contacts="NC NC")
     start = Pushbutton("PB2", contacts="NO NO")
-    aux = LimitSwitch("LS1")
+    aux = Pushbutton("PB3", contacts="NO")
     K1, K2 = ControlRelay("K1").spare("contact"), ControlRelay("K2").spare("contact")
     TB = Strip("TB", T=Terminals(3))
 """
@@ -51,15 +51,15 @@ def row(item: str) -> str:
 
 
 TEST = "test whether there is one, write `is not None`"
-SERIES = f"write contacts in series with commas, as in wire(LS1, LS2). To {TEST}"
-PARALLEL = f"write contacts in parallel as Or(LS1, LS2). To {TEST}"
+SERIES = f"write contacts in series with commas, as in wire(PB1, PB2). To {TEST}"
+PARALLEL = f"write contacts in parallel as Or(PB1, PB2). To {TEST}"
 BOTH = (
-    "write contacts in series with commas, as in wire(LS1, LS2), and write contacts in parallel "
-    f"as Or(LS1, LS2). To {TEST}"
+    "write contacts in series with commas, as in wire(PB1, PB2), and write contacts in parallel "
+    f"as Or(PB1, PB2). To {TEST}"
 )
 ALL = (
-    "write contacts in series with commas, as in wire(LS1, LS2), write contacts in parallel as "
-    "Or(LS1, LS2), and pick a normally closed contact with .nc, as in LS1.nc. "
+    "write contacts in series with commas, as in wire(PB1, PB2), write contacts in parallel as "
+    "Or(PB1, PB2), and pick a normally closed contact with .nc, as in PB1.nc. "
     f"To {TEST}"
 )
 TWO = "start.contact[1] and estop.contact[1].nc"
@@ -164,7 +164,7 @@ def test_a_form_that_is_not_known_gets_the_hint_for_each(
         ("K1.coil", "remove the `not` and write K1.coil"),
         (
             "Or(aux, aux)",
-            "write .nc on each contact that is normally closed, such as Or(LS1.nc, LS2.nc)",
+            "write .nc on each contact that is normally closed, such as Or(PB1.nc, PB2.nc)",
         ),
     ],
 )
@@ -184,7 +184,7 @@ def test_not_on_a_plain_value_has_no_hint_about_nc(tmp_path: Path) -> None:
         )
         assert (found.code, str(found.hint)) == (
             "bad-item",
-            "name a device or one of its parts, such as wire(LS1)",
+            "name a device or one of its parts, such as wire(PB1)",
         )
 
 

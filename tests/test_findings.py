@@ -52,7 +52,7 @@ TUMBLER_EDITS = [
     ("sheet-nested", 222, 222, "...", 'with Sheet("Inner"): ...', "close the enclosing block"),
     ("endpoint-outside-row", 222, 222, "...", "sense(PLC1.x[7])", "with power(...): sense(...)"),
     ("power-empty", 200, 200, "power(TB2.P, ", "power(", "power(DC_24V)"),
-    ("wire-empty", 173, 173, 'wire(LS1("1"), cbl1[3])', "wire()", "wire(LS1)"),
+    ("wire-empty", 173, 173, 'wire(LS1("1"), cbl1[3])', "wire()", "wire(PB1)"),
     ("empty-power", 217, 217, "load(SV1)", "...", "remove the block"),
     ("open-wire", 192, 192, "load(C1)", "...", "as NAME"),
     ("unused-point", 197, 202, "power(HORN,", "power(TB2.P,", "power(HORN)"),
@@ -144,8 +144,8 @@ TUMBLER_EDITS = [
     ("not-a-block", 221, 221, 'with Sheet("Cables"', 'if Sheet("Cables"', "with Sheet("),
     ("nc-point", 202, 202, "power(HORN,", "power(~HORN,", "remove the ~ and write HORN"),
     ("nc-point", 153, 153, "power(L1, L2, L3)", "power(~L1, L2, L3)", "write L1"),
-    ("label-point", 153, 153, "power(L1, L2, L3)", 'power(L1("X"), L2, L3)', 'LS1("1")'),
-    ("label-point", 153, 153, "power(L1, L2, L3)", 'power(L1("X", "Y"), L2, L3)', 'LS1("1")'),
+    ("label-point", 153, 153, "power(L1, L2, L3)", 'power(L1("X"), L2, L3)', 'PB1("1")'),
+    ("label-point", 153, 153, "power(L1, L2, L3)", 'power(L1("X", "Y"), L2, L3)', 'PB1("1")'),
     ("label-point", 210, 210, "TB4[1], LS3", 'TB4[1]("5", "6"), LS3', "write TB4[1]"),
     ("endpoint-count", 201, 201, "load(HMI1)", "load(HMI1, AS1)", "one load() for each"),
 ]
@@ -277,7 +277,7 @@ class Box:
 box = Box()
 with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1) as box.end:  # here
+        with wire(LS1.no) as box.end:  # here
             load(R1)
 """,
     )
@@ -291,13 +291,13 @@ def test_point_inside_and_outside_or(tmp_path: Path) -> None:
         """\
 with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1) as FEED: ...
+        with wire(LS1.no) as FEED: ...
     with power(DC_24V):
-        with wire(Or(FEED, LS2)):  # first branch
+        with wire(Or(FEED, LS2.no)):  # first branch
             load(R1)
-        with wire(Or(LS2, And(FEED, R2))):  # And branch
+        with wire(Or(LS2.no, And(FEED, R2))):  # And branch
             load(R1)
-        with wire(LS2, And(FEED, R2.contact)):  # here
+        with wire(LS2.no, And(FEED, R2.contact)):  # here
             load(R2)
 """,
     )
@@ -320,9 +320,9 @@ def test_a_point_before_an_or_of_points_leads_nowhere(tmp_path: Path, group: str
         f"""\
 with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1) as FEED: load(R1)
+        with wire(LS1.no) as FEED: load(R1)
     with power(DC_24V):
-        with wire(LS2) as NEXT: load(R2)
+        with wire(LS2.no) as NEXT: load(R2)
     with power(DC_24V):
         with wire(Or(R1.contact, And(FEED, Or(NEXT, R2.contact)))):  # a device in a branch
             load(R1)
@@ -342,7 +342,7 @@ def test_unused_point_in_a_tuple(tmp_path: Path) -> None:
         """\
 with Sheet("S"):
     with power(DC_24V, DC_24V):
-        with wire(LS1) as (A, B): ...  # here
+        with wire(LS1.no) as (A, B): ...  # here
 """,
     )
     finding = found(project.findings, "unused-point", path, line_of(path, "# here"))
@@ -355,7 +355,7 @@ def test_point_used_by_pin_counts(tmp_path: Path) -> None:
         """\
 with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1) as FED: ...
+        with wire(LS1.no) as FED: ...
 R2.pin("A1", FED)
 """,
     )
@@ -376,7 +376,7 @@ with Sheet("S"):
     comment("Door")
     with power(DC_24V):
         comment("closed when shut")
-        with wire(LS1):
+        with wire(LS1.no):
             load(R1)
 """,
     )
@@ -402,7 +402,7 @@ def test_wire_whose_source_cant_be_read(tmp_path: Path) -> None:
     _, project = record_text(
         tmp_path,
         r"""
-GENERATED = "with power(DC_24V):\n    with wire(LS1) as END:\n        load(R1)\n"
+GENERATED = "with power(DC_24V):\n    with wire(LS1.no) as END:\n        load(R1)\n"
 with Sheet("S"):
     exec(compile(GENERATED, "<generated>", "exec"))
 """,
@@ -419,7 +419,7 @@ def test_point_used_outside_a_sheet_is_not_unused(tmp_path: Path) -> None:
         """\
 with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1) as FED: ...
+        with wire(LS1.no) as FED: ...
 with power(FED):  # here
     load(R1)
 """,
@@ -459,7 +459,7 @@ with MAIN:
 with Sheet("S"):
     with power(DC_24V):
         with wire(
-            LS1,
+            LS1.no,
             R9,  # here
         ):
             load(R2)
@@ -474,7 +474,7 @@ def test_tuple_target_with_a_star_still_unpacks(tmp_path: Path) -> None:
         """\
 with Sheet("S"):
     with power(DC_24V, DC_24V, DC_24V):
-        with wire(LS1) as (A, *rest):  # here
+        with wire(LS1.no) as (A, *rest):  # here
             load(R1)
 """,
     )
@@ -488,8 +488,8 @@ def test_a_rail_can_start_an_or_branch(tmp_path: Path) -> None:
         """\
 with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1) as FED: ...
-        with wire(Or(DC_24V, LS2), And(R1.contact)):
+        with wire(LS1.no) as FED: ...
+        with wire(Or(DC_24V, LS2.no), And(R1.contact)):
             load(R2)
     with power(FED):
         load(R1)
@@ -546,7 +546,7 @@ def test_a_part_type_written_in_a_row_is_a_finding(tmp_path: Path, call: str, hi
         f"""\
 with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1):
+        with wire(LS1.no):
             {call}  # here
     with power(DC_24V):
         load(R2)
@@ -563,7 +563,7 @@ def test_a_pin_function_written_in_a_row_is_named_as_written(tmp_path: Path) -> 
         tmp_path,
         """with Sheet("S"):
     with power(DC_24V):
-        with wire(LS1):
+        with wire(LS1.no):
             Return(R1)  # here
 """,
     )
@@ -598,7 +598,7 @@ def test_a_changed_sheet_file_is_read_again(tmp_path: Path) -> None:
     sheet = tmp_path / "sheet.py"
     main = tmp_path / "main.py"
     main.write_text("from sheet import *\n", encoding="utf-8")
-    body = 'from head import *\nwith Sheet("S"):\n    with power(DC_24V):\n        with wire(LS1) as {0}: ...\n    with power({0}): load(R1)\n'
+    body = 'from head import *\nwith Sheet("S"):\n    with power(DC_24V):\n        with wire(LS1.no) as {0}: ...\n    with power({0}): load(R1)\n'
     sheet.write_text(body.format("A"), encoding="utf-8")
     assert [p.name for p in ferrule.record(main).points] == ["A"]
     sheet.write_text(body.format("DOOR"), encoding="utf-8")

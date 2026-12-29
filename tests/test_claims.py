@@ -31,50 +31,50 @@ SHARED = {
     "an Or whose branches are terminals alone": _drawing(
         "A=Bank(6)",
         _sheets(
-            "P > N / with wire(TB[1], LS1): load(R1) / with wire(TB[2], LS2): load(R2)"
-            " / with wire(Or(TB[1], TB[2]), LS3): load(R3)"
+            "P > N / with wire(TB[1], LS1.no): load(R1) / with wire(TB[2], LS2.no): load(R2)"
+            " / with wire(Or(TB[1], TB[2]), LS3.no): load(R3)"
         ),
     ),
     "an Or whose branches are terminals alone, above their rows": _drawing(
         "A=Bank(6)",
         _sheets(
-            "P > N / with wire(Or(TB[1], TB[2]), LS3): load(R3)"
-            " / with wire(TB[1], LS1): load(R1) / with wire(TB[2], LS2): load(R2)"
+            "P > N / with wire(Or(TB[1], TB[2]), LS3.no): load(R3)"
+            " / with wire(TB[1], LS1.no): load(R1) / with wire(TB[2], LS2.no): load(R2)"
         ),
     ),
     "two branches that start at one terminal of a bank": _drawing(
         "A=Bank(4)",
         _sheets(
-            "P > N / with wire(TB.A, LS1): load(R1)"
-            " / with wire(Or(And(TB[1], LS2), And(TB[1], LS3))): load(R2)"
+            "P > N / with wire(TB.A, LS1.no): load(R1)"
+            " / with wire(Or(And(TB[1], LS2.no), And(TB[1], LS3.no))): load(R2)"
         ),
     ),
     "a group of terminals of a bank": _drawing(
         "A=Bank(4)",
         _sheets(
-            "P > N / with wire(TB.A, LS1): load(R1)"
-            " / with wire((TB[1],), LS2): load(R2) / with wire((TB[1],), LS3): load(R3)"
+            "P > N / with wire(TB.A, LS1.no): load(R1)"
+            " / with wire((TB[1],), LS2.no): load(R2) / with wire((TB[1],), LS3.no): load(R3)"
         ),
     ),
     "a group of two terminals, and a row that names one of them": _drawing(
         FOUR,
         _sheets(
-            "P > N / with wire(TB[1], LS1): load(R1) / with power(P, N):"
+            "P > N / with wire(TB[1], LS1.no): load(R1) / with power(P, N):"
             " /     with wire((TB[1], TB[2])): feed((TB[3], TB[4]))"
         ),
     ),
     "a terminal after an Or, in a row whose line starts at a tap": _drawing(
         FOUR,
         _sheets(
-            "P > N / with wire(TB[2], TB[3], LS1): load(R1)"
-            " / with wire(Or(TB[2], TB[4]), TB[3], LS2): load(R2)"
+            "P > N / with wire(TB[2], TB[3], LS1.no): load(R1)"
+            " / with wire(Or(TB[2], TB[4]), TB[3], LS2.no): load(R2)"
         ),
     ),
     "a feed of a bank whose terminal a row names": _drawing(
-        "A=Bank(6)", _sheets("P > N / feed(TB.A) / with wire(TB[1], LS1): load(R1)")
+        "A=Bank(6)", _sheets("P > N / feed(TB.A) / with wire(TB[1], LS1.no): load(R1)")
     ),
     "a bank with a terminal in one branch": _drawing(
-        "A=Bank(4)", _sheets("P > N / with wire(TB.A, Or(LS1, And(TB.A, LS2))): load(R1)")
+        "A=Bank(4)", _sheets("P > N / with wire(TB.A, Or(LS1.no, And(TB.A, LS2.no))): load(R1)")
     ),
 }
 """Drawings in which several items name one terminal, and each terminal has one symbol."""
@@ -204,8 +204,8 @@ def test_the_order_of_the_declarations_does_not_change_the_table(name: str, text
 CASES: dict[str, tuple[str, str, dict[str, str]]] = {
     "rows that share a wire share the symbol": (
         "A=Bank(8)",
-        "P > N / with wire(TB.A): load(R1) / with wire(TB.A, LS2): load(R2)"
-        " / with wire(TB.A, LS3): load(R3)",
+        "P > N / with wire(TB.A): load(R1) / with wire(TB.A, LS2.no): load(R2)"
+        " / with wire(TB.A, LS3.no): load(R3)",
         {
             "0.0 header 0.0": "draw TB:1",
             "0.1 header 0.0": "draw TB:2",
@@ -214,7 +214,7 @@ CASES: dict[str, tuple[str, str, dict[str, str]]] = {
     ),
     "a header draws the terminal that a feed above it names": (
         FOUR,
-        "P > N / feed(TB[2]) / with wire(TB[2], LS1): load(R1)",
+        "P > N / feed(TB[2]) / with wire(TB[2], LS1.no): load(R1)",
         {"0.0 end 0": "other TB:2", "0.1 header 0.0": "draw TB:2"},
     ),
     "the first of two feeds draws": (
@@ -224,12 +224,12 @@ CASES: dict[str, tuple[str, str, dict[str, str]]] = {
     ),
     "a feed draws the terminal where its line ends, and so does the row that goes on": (
         "A=Bank(6)",
-        "P > N / feed(TB[1]) / TB.A > N / with wire(TB[1], LS1): load(R1)",
+        "P > N / feed(TB[1]) / TB.A > N / with wire(TB[1], LS1.no): load(R1)",
         {"0.0 end 0": "again TB:1", "1.0 header 0.0": "draw TB:1"},
     ),
     "the first of two feeds of a terminal that a branch goes on from draws it too": (
         "A=Bank(8)",
-        "P > N / feed(TB[2]) / feed(TB[2]) / with wire(TB.A, Or(LS1, And(TB[2], LS2))): load(R1)",
+        "P > N / feed(TB[2]) / feed(TB[2]) / with wire(TB.A, Or(LS1.no, And(TB[2], LS2.no))): load(R1)",
         {
             "0.0 end 0": "again TB:2",
             "0.1 end 0": "other TB:2",
@@ -240,27 +240,27 @@ CASES: dict[str, tuple[str, str, dict[str, str]]] = {
     # The wire to LS7 starts at TB:2, which no header names.
     "a feed draws a terminal that only the build picks for a branch": (
         "A=Bank(8)",
-        "P > N / with wire(TB.A, Or(LS5, LS6, LS7)): load(R4) / feed(TB[2])",
+        "P > N / with wire(TB.A, Or(LS5.no, LS6.no, LS7.no)): load(R4) / feed(TB[2])",
         {"0.0 header 0.0": "draw TB:1", "0.1 end 0": "draw TB:2"},
     ),
     # Each terminal has room for one more wire. So the wire from P comes in at TB:1, and the wire
     # to LS3 leaves TB:2.
     "a bank that the row goes on from at another terminal is the end of a line": (
         "A=Bank(2)",
-        "TB[2] > N / with wire(TB.A, LS1): load(R1) / load(R2)"
-        " / P > N / with wire(Or(LS2, And(TB.A, LS3))): load(R3)",
+        "TB[2] > N / with wire(TB.A, LS1.no): load(R1) / load(R2)"
+        " / P > N / with wire(Or(LS2.no, And(TB.A, LS3.no))): load(R3)",
         {"0.0 header 0.0": "draw TB:1", "1.0 header 0.1.0.0": "again TB:1"},
     ),
     # Each terminal has room for one more wire. So the wire from P comes in at TB:1, and the wire
     # to LS2 leaves TB:2. The wire to LS1 leaves TB:1 through the branch.
     "a row goes on from another terminal of its bank than the branch names": (
         "A=Bank(2)",
-        "P > N / with wire(TB.A, Or(And(TB[1], LS1), LS2)): load(R1) / TB[2] > N / load(R2)",
+        "P > N / with wire(TB.A, Or(And(TB[1], LS1.no), LS2.no)): load(R1) / TB[2] > N / load(R2)",
         {"0.0 header 0.0": "draw TB:1", "0.0 header 1.0.0.0": "other TB:1"},
     ),
     "two rows that each bring a wire of their own draw the terminal twice": (
         "A=Bank(6)",
-        "P > N / with wire(TB[1], LS1): load(R1) / with wire(TB[3], TB[1], LS2): load(R2)",
+        "P > N / with wire(TB[1], LS1.no): load(R1) / with wire(TB[3], TB[1], LS2.no): load(R2)",
         {
             "0.0 header 0.0": "draw TB:1",
             "0.1 header 0.0": "draw TB:3",
@@ -269,8 +269,8 @@ CASES: dict[str, tuple[str, str, dict[str, str]]] = {
     ),
     "a feed draws nothing when a row brings its wire into the terminal": (
         "A=Bank(6)",
-        "P > N / with wire(TB[1], LS1): load(R1) / with wire(TB[3]):"
-        " /     feed(TB[1]) /     with wire(TB[1], LS2): load(R2)",
+        "P > N / with wire(TB[1], LS1.no): load(R1) / with wire(TB[3]):"
+        " /     feed(TB[1]) /     with wire(TB[1], LS2.no): load(R2)",
         {
             "0.0 header 0.0": "draw TB:1",
             "0.1 header 0.0": "draw TB:3",
@@ -280,7 +280,7 @@ CASES: dict[str, tuple[str, str, dict[str, str]]] = {
     ),
     "each branch of an Or has a place of its own": (
         FOUR,
-        "P > N / with wire(Or(LS1, And(TB[2], LS2), And(TB[2], LS3))): load(R1)",
+        "P > N / with wire(Or(LS1.no, And(TB[2], LS2.no), And(TB[2], LS3.no))): load(R1)",
         {
             "0.0 header 0.1.0.0": "draw TB:2",
             "0.0 header 0.2.0.0": "other TB:2",
@@ -288,7 +288,7 @@ CASES: dict[str, tuple[str, str, dict[str, str]]] = {
     ),
     "a group has a place for each terminal": (
         FOUR,
-        "P > N / with wire(TB[1], LS1): load(R1) / with power(P, N):"
+        "P > N / with wire(TB[1], LS1.no): load(R1) / with power(P, N):"
         " /     with wire((TB[1], TB[2])): feed((TB[3], TB[4]))",
         {
             "0.0 header 0.0": "draw TB:1",
@@ -301,9 +301,9 @@ CASES: dict[str, tuple[str, str, dict[str, str]]] = {
     # TB:4 and TB:5 have room for one more wire each when the wire from P comes in.
     "the branch that goes on from a terminal draws it for the branch that brings its wire": (
         "A=Bank(2), J=Comb(), B=Bank(3)",
-        "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
-        " / with wire(TB.A, LS3): load(R3)"
-        " / with wire(Or(And(TB.A, LS4), And(TB.B, LS5))): load(R4) / TB[5] > N / load(R5)",
+        "P > N / with wire(TB.A, LS1.no): load(R1) / with wire(TB.A, LS2.no): load(R2)"
+        " / with wire(TB.A, LS3.no): load(R3)"
+        " / with wire(Or(And(TB.A, LS4.no), And(TB.B, LS5.no))): load(R4) / TB[5] > N / load(R5)",
         {
             "0.0 header 0.0": "draw TB:1",
             "0.1 header 0.0": "draw TB:2",
@@ -314,8 +314,8 @@ CASES: dict[str, tuple[str, str, dict[str, str]]] = {
     ),
     "a full bank has a symbol for each row that names it": (
         "A=Bank(1)",
-        "P > N / with wire(LS1, TB.A, LS2): load(R1) / with wire(LS3, TB.A, LS4): load(R2)"
-        " / with wire(LS5, TB.A, LS6): load(R3)",
+        "P > N / with wire(LS1.no, TB.A, LS2.no): load(R1) / with wire(LS3.no, TB.A, LS4.no): load(R2)"
+        " / with wire(LS5.no, TB.A, LS6.no): load(R3)",
         {
             "0.0 header 1.0": "draw TB:1",
             "0.1 header 1.0": "draw TB:A",

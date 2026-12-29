@@ -89,12 +89,12 @@ PAIRS = {
     "a sensor and an output of a PLC": ("PX1", "PLC1.y[1]", PX, FIXED),
     "fuses after the sensors": ("PX1, D1", "PX2, D2", PX + FUSES, FIXED),
     "fuses before the sensors": ("D1, PX1", "D2, PX2", PX + FUSES, FIXED),
-    "switches after the sensors": ("PX1, LS1", "PX2, LS2", PX + LS, CLOSING),
-    "switches before the sensors": ("LS1, PX1", "LS2, PX2", PX + LS, CLOSING),
-    "a switch before one and after the other": ("LS1, PX1", "PX2, LS2", PX + LS, CLOSING),
-    "a switch after one sensor": ("PX1, LS1", "PX2", PX + LS, CLOSING),
-    "a switch before one sensor": ("LS1, PX1", "PX2", PX + LS, CLOSING),
-    "switches after outputs of a PLC": ("PLC1.y[1], LS1", "PLC1.y[2], LS2", LS, CLOSING),
+    "switches after the sensors": ("PX1, LS1.no", "PX2, LS2.no", PX + LS, CLOSING),
+    "switches before the sensors": ("LS1.no, PX1", "LS2.no, PX2", PX + LS, CLOSING),
+    "a switch before one and after the other": ("LS1.no, PX1", "PX2, LS2.no", PX + LS, CLOSING),
+    "a switch after one sensor": ("PX1, LS1.no", "PX2", PX + LS, CLOSING),
+    "a switch before one sensor": ("LS1.no, PX1", "PX2", PX + LS, CLOSING),
+    "switches after outputs of a PLC": ("PLC1.y[1], LS1.no", "PLC1.y[2], LS2.no", LS, CLOSING),
     "a selector switch after the sensors": ("PX1, S1.hand", "PX2, S1.auto", PX + SELECTOR, NONE),
     "a selector switch before the sensors": ("S1.hand, PX1", "S1.auto, PX2", PX + SELECTOR, NONE),
     "a relay after the sensors": (
@@ -109,18 +109,18 @@ PAIRS = {
         PX + RELAY,
         NONE,
     ),
-    "a fuse and a switch after one sensor": ("PX1, LS1, D1", "PX2", PX + LS + FUSES, CLOSING),
-    "two switches": ("LS1", "LS2", LS, MAY),
-    "a sensor and a switch": ("PX1", "LS1", PX + LS, MAY),
+    "a fuse and a switch after one sensor": ("PX1, LS1.no, D1", "PX2", PX + LS + FUSES, CLOSING),
+    "two switches": ("LS1.no", "LS2.no", LS, MAY),
+    "a sensor and a switch": ("PX1", "LS1.no", PX + LS, MAY),
     "relay outputs of a PLC": ("DO1.a", "DO1.b", RELAY_OUT, MAY),
     "a relay output of a PLC and a sensor": ("DO1.a", "PX1", RELAY_OUT + PX, MAY),
-    "an output of a PLC and a switch": ("PLC1.y[1]", "LS1", LS, MAY),
+    "an output of a PLC and a switch": ("PLC1.y[1]", "LS1.no", LS, MAY),
     "diodes after the sensors": ("PX1, D1", "PX2, D2", PX + DIODES, MAY),
     "fuses": ("D1", "D2", FUSES, MAY),
-    "a fuse before one of two switches": ("D1, LS1", "LS2", FUSES + LS, MAY),
+    "a fuse before one of two switches": ("D1, LS1.no", "LS2.no", FUSES + LS, MAY),
     # A `.pin()` alone says that V1 of the PLC is on P.
     "a switch after a sensor, and an output of a PLC": (
-        "PX1, LS1",
+        "PX1, LS1.no",
         "PLC1.y[1]",
         PX + LS,
         CLOSING,
@@ -133,8 +133,8 @@ PAIRS = {
     ),
     # The output of a solid-state relay counts as a contact.
     "solid-state relays": ("S1", "S2", SSR, MAY),
-    "solid-state relays and switches": ("S1, LS1", "S2, LS2", SSR + LS, MAY),
-    "a solid-state relay and a switch": ("S1", "LS1", SSR + LS, MAY),
+    "solid-state relays and switches": ("S1, LS1.no", "S2, LS2.no", SSR + LS, MAY),
+    "a solid-state relay and a switch": ("S1", "LS1.no", SSR + LS, MAY),
     "a solid-state relay and a sensor": ("S1", "PX1", SSR + PX, MAY),
     "a solid-state relay and an output of a PLC": ("S1", "PLC1.y[1]", SSR, MAY),
     "a solid-state relay after a sensor": ("PX1, S1", "PX2", SSR + PX, CLOSING),
@@ -171,7 +171,7 @@ def at(pair: str, place: str, swapped: bool = False) -> str:
     if place == "a branch of an Or":
         # The first row is a branch that ends on the terminal, and LT1 is the other branch.
         devices += 'LT1 = LimitSwitch("LT1")\n'
-        sheet = rows(f"Or(And({one}, TB[9]), LT1)", two, "load(R1)", second)
+        sheet = rows(f"Or(And({one}, TB[9]), LT1.no)", two, "load(R1)", second)
     if place == "a lamp":
         devices += LAMP
     return drawing(R1 + PLC + STRIP + devices, sheet, CABLE)
@@ -203,13 +203,13 @@ def test_a_pair_has_one_answer_at_every_place(tmp_path: Path, pair: str, place: 
 
 # ── one drawing at a time ───────────────────────────────────────────────
 
-SHARED = "with power(P), wire(LS3) as X: load(R2)\n"
+SHARED = "with power(P), wire(LS3.no) as X: load(R2)\n"
 FOUR = "".join(f'PX{n} = Sensor("PX{n}").pin(Return, N1)\n' for n in range(1, 5))
 TWIN = 'W1 = Twin("W1").pin(Return, N1)\n'
 TWO_LINES = 'W1 = TwoLines("W1").pin(Return, N1)\n'
 OR_AND_PX3 = " ".join(
-    f"TB:1 joins the solid-state outputs PX{n}.contact[1] and PX3.contact[1] in parallel while LS1 "
-    "is closed."
+    f"TB:1 joins the solid-state outputs PX{n}.contact[1] and PX3.contact[1] in parallel "
+    "while LS1.no is closed."
     for n in (1, 2)
 )
 # The devices, the rows, and the message of each `rows-joined` or `outputs-both-on` finding.
@@ -237,7 +237,7 @@ ONE_BY_ONE = {
     ),
     "a switch beside two sensors": (
         R1 + PX + LS,
-        rows(*SENSORS) + "with power(P), wire(LS1): load(R1)\n",
+        rows(*SENSORS) + "with power(P), wire(LS1.no): load(R1)\n",
         [for_good(NAMES, "R1:A1")],
     ),
     # Both sensors get their supply through LS3, so no contact stands between the two.
@@ -248,25 +248,25 @@ ONE_BY_ONE = {
     ),
     "one switch before both sensors, and one after": (
         R1 + R2 + PX + LS,
-        SHARED + "with power(X), wire(PX1, LS1): load(R1)\nwith power(X), wire(PX2): load(R1)\n",
+        SHARED + "with power(X), wire(PX1, LS1.no): load(R1)\nwith power(X), wire(PX2): load(R1)\n",
         [
-            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1 is closed."
+            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1.no is closed."
         ],
     ),
     "two switches in parallel after one sensor, and a third row": (
         R1 + PX + LS,
-        rows("PX1, Or(LS1, LS2)", "PX2") + "with power(P), wire(LS3): load(R1)\n",
+        rows("PX1, Or(LS1.no, LS2.no)", "PX2") + "with power(P), wire(LS3.no): load(R1)\n",
         [
             "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while a contact "
-            "such as LS1 is closed."
+            "such as LS1.no is closed."
         ],
     ),
     "two switches in parallel after each sensor": (
         R1 + PX + LS + LS.replace("LS", "LT"),
-        rows("PX1, Or(LS1, LS2)", "PX2, Or(LT1, LT2)"),
+        rows("PX1, Or(LS1.no, LS2.no)", "PX2, Or(LT1.no, LT2.no)"),
         [
             "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while contacts such "
-            "as LS1 and LT1 are closed. Make sure that these contacts are never closed at the same time."
+            "as LS1.no and LT1.no are closed. Make sure that these contacts are never closed at the same time."
         ],
     ),
     "two NO contacts of one relay": (
@@ -287,10 +287,10 @@ ONE_BY_ONE = {
     ),
     "two terminals that a row joins": (
         R1 + PX + LS + TB,
-        rows("PX1, LS1", "PX2", "feed(TB[1])", "feed(TB[2])")
+        rows("PX1, LS1.no", "PX2", "feed(TB[1])", "feed(TB[2])")
         + "with power(TB[1]): feed(TB[2])\nwith power(TB[2]): load(R1)\n",
         [
-            "TB:1 and TB:2 join the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1 is "
+            "TB:1 and TB:2 join the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1.no is "
             "closed."
         ],
     ),
@@ -305,7 +305,7 @@ ONE_BY_ONE = {
     "a sensor and a solid-state relay": (PX + SSR + LAMP, rows("PX1", "S1", "load(H1)"), []),
     "a solid-state relay with a switch in series, and another one": (
         SSR + LAMP + LS,
-        rows("S1, LS1", "S2", "load(H1)"),
+        rows("S1, LS1.no", "S2", "load(H1)"),
         [],
     ),
     "solid-state relays, at a terminal": (
@@ -315,12 +315,12 @@ ONE_BY_ONE = {
     ),
     "solid-state relays with switches in series, at a terminal": (
         SSR + LAMP + TB + LS,
-        rows("S1, LS1", "S2, LS2", "feed(TB[1])") + "with power(TB[1]): load(H1)\n",
+        rows("S1, LS1.no", "S2, LS2.no", "feed(TB[1])") + "with power(TB[1]): load(H1)\n",
         [],
     ),
     "a sensor and a solid-state relay with switches in series, at a terminal": (
         PX + SSR + LAMP + TB + LS,
-        rows("PX1, LS1", "S1, LS2", "feed(TB[1])") + "with power(TB[1]): load(H1)\n",
+        rows("PX1, LS1.no", "S1, LS2.no", "feed(TB[1])") + "with power(TB[1]): load(H1)\n",
         [],
     ),
     "a solid-state relay in series with a sensor": (
@@ -333,19 +333,19 @@ ONE_BY_ONE = {
     ),
     "a switch in an Or that ends on a terminal": (
         R1 + PX + LS + TB,
-        "with power(P), wire(Or(And(PX2, LS2, TB[1]), LS1)): load(R1)\n"
+        "with power(P), wire(Or(And(PX2, LS2.no, TB[1]), LS1.no)): load(R1)\n"
         "with power(P), wire(PX1): feed(TB[1])\n",
         [
-            "TB:1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS2 is "
+            "TB:1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS2.no is "
             "closed."
         ],
     ),
     "a switch beside two outputs of a PLC, at a terminal": (
         R1 + PLC + LS + TB,
-        rows("PLC1.y[1], LS1", "PLC1.y[2], LS2", "feed(TB[1])")
-        + "with power(P), wire(LS3): feed(TB[1])\nwith power(TB[1]): load(R1)\n",
+        rows("PLC1.y[1], LS1.no", "PLC1.y[2], LS2.no", "feed(TB[1])")
+        + "with power(P), wire(LS3.no): feed(TB[1])\nwith power(TB[1]): load(R1)\n",
         [
-            "TB:1 joins the solid-state outputs PLC1.y[1] and PLC1.y[2] in parallel while LS1 and LS2 are "
+            "TB:1 joins the solid-state outputs PLC1.y[1] and PLC1.y[2] in parallel while LS1.no and LS2.no are "
             "closed. Make sure that these contacts are never closed at the same time."
         ],
     ),
@@ -368,12 +368,12 @@ ONE_BY_ONE = {
     ),
     "a switch before an Or of sensors, at a terminal": (
         R1 + FOUR + TB + LS,
-        rows("LS1, Or(PX1, PX2)", "PX3", "feed(TB[1])") + "with power(TB[1]): load(R1)\n",
+        rows("LS1.no, Or(PX1, PX2)", "PX3", "feed(TB[1])") + "with power(TB[1]): load(R1)\n",
         [for_good(NAMES, "this Or"), OR_AND_PX3],
     ),
     "a switch after an Or of sensors, at a terminal": (
         R1 + FOUR + TB + LS,
-        rows("Or(PX1, PX2), LS1", "PX3", "feed(TB[1])") + "with power(TB[1]): load(R1)\n",
+        rows("Or(PX1, PX2), LS1.no", "PX3", "feed(TB[1])") + "with power(TB[1]): load(R1)\n",
         [for_good(NAMES, "this Or"), OR_AND_PX3],
     ),
     "a switch that a .pin() wires to a sensor": (
@@ -381,7 +381,7 @@ ONE_BY_ONE = {
         'with power(P), wire(PX1): load(R2)\nwith power(LS1["14"]): load(R1)\n'
         "with power(P), wire(PX2): load(R1)\n",
         [
-            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1 is closed."
+            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1.no is closed."
         ],
     ),
     "a switch that a .pin() wires the other way round": (
@@ -389,25 +389,25 @@ ONE_BY_ONE = {
         'with power(P), wire(PX1): load(R2)\nwith power(LS1["13"]): load(R1)\n'
         "with power(P), wire(PX2): load(R1)\n",
         [
-            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1 is closed."
+            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1.no is closed."
         ],
     ),
     "two switches": (
         R1 + PX + LS,
-        rows("PX1, LS1", "LS2, PX2"),
+        rows("PX1, LS1.no", "LS2.no, PX2"),
         [
-            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1 and LS2 are "
+            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1.no and LS2.no are "
             "closed. Make sure that these contacts are never closed at the same time."
         ],
     ),
     "three sensors": (
         R1 + PX + PX.splitlines()[0].replace("PX1", "PX3") + "\n" + LS,
-        rows("PX1, LS1", "PX2, LS2") + "with power(P), wire(PX3): load(R1)\n",
+        rows("PX1, LS1.no", "PX2, LS2.no") + "with power(P), wire(PX3): load(R1)\n",
         [
-            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1 and LS2 are "
+            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1.no and LS2.no are "
             "closed. Make sure that these contacts are never closed at the same time. "
-            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX3.contact[1] in parallel while LS1 is closed. "
-            "R1:A1 joins the solid-state outputs PX2.contact[1] and PX3.contact[1] in parallel while LS2 is closed."
+            "R1:A1 joins the solid-state outputs PX1.contact[1] and PX3.contact[1] in parallel while LS1.no is closed. "
+            "R1:A1 joins the solid-state outputs PX2.contact[1] and PX3.contact[1] in parallel while LS2.no is closed."
         ],
     ),
     "an Or": (
@@ -417,29 +417,29 @@ ONE_BY_ONE = {
     ),
     "an Or beside a switch, at a terminal": (
         R1 + PX + LS + TB,
-        rows("Or(PX1, PX2)", "LS1", "feed(TB[1])") + "with power(TB[1]): load(R1)\n",
+        rows("Or(PX1, PX2)", "LS1.no", "feed(TB[1])") + "with power(TB[1]): load(R1)\n",
         [for_good(NAMES, "this Or")],
     ),
     "an Or with a switch in one branch": (
         R1 + PX + LS,
-        "with power(P), wire(Or(And(PX1, LS1), PX2)): load(R1)\n",
+        "with power(P), wire(Or(And(PX1, LS1.no), PX2)): load(R1)\n",
         [
             "This Or joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel "
-            "while LS1 is closed."
+            "while LS1.no is closed."
         ],
     ),
     "an Or with a switch in each branch, at a terminal": (
         R1 + PX + LS + TB,
-        "with power(P), wire(Or(And(PX1, LS1, TB[1]), And(PX2, LS2, TB[1]))): load(R1)\n",
+        "with power(P), wire(Or(And(PX1, LS1.no, TB[1]), And(PX2, LS2.no, TB[1]))): load(R1)\n",
         [
-            "TB:1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1 and LS2 are "
+            "TB:1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1.no and LS2.no are "
             "closed. Make sure that these contacts are never closed at the same time."
         ],
     ),
     "one sensor by two switches": (
         R1 + PX + LS,
         "with power(P), wire(PX1) as X: ...\n"
-        "with power(X), wire(LS1): load(R1)\nwith power(X), wire(LS2): load(R1)\n",
+        "with power(X), wire(LS1.no): load(R1)\nwith power(X), wire(LS2.no): load(R1)\n",
         [],
     ),
     "a sensor that feeds the other": (
@@ -490,8 +490,12 @@ def test_the_hint_for_contacts_of_one_device_can_be_followed(tmp_path: Path) -> 
 # facts, so each has its warning.
 BOTH = ["outputs-both-on", "supplies-meet"]
 TWO_SUPPLIES = {
-    "sensors on two supplies": (PX + LS, [("P", "PX1, LS1"), ("P2", "PX2, LS2")], BOTH),
-    "sensors on two supplies, and one switch": (PX + LS, [("P", "PX1, LS1"), ("P2", "PX2")], BOTH),
+    "sensors on two supplies": (PX + LS, [("P", "PX1, LS1.no"), ("P2", "PX2, LS2.no")], BOTH),
+    "sensors on two supplies, and one switch": (
+        PX + LS,
+        [("P", "PX1, LS1.no"), ("P2", "PX2")],
+        BOTH,
+    ),
     "sensors on two supplies, and a selector switch": (
         PX + SELECTOR,
         [("P", "PX1, S1.hand"), ("P2", "PX2, S1.auto")],
@@ -500,7 +504,7 @@ TWO_SUPPLIES = {
     "a selector switch on two supplies": (SELECTOR, [("P", "S1.hand"), ("P2", "S1.auto")], []),
     "a sensor and a solid-state relay on two supplies": (
         PX + SSR + LS,
-        [("P", "PX1, LS1"), ("P2", "S1, LS2")],
+        [("P", "PX1, LS1.no"), ("P2", "S1, LS2.no")],
         ["supplies-meet"],
     ),
 }
@@ -525,11 +529,11 @@ def test_outputs_and_contacts_that_join_two_supplies_get_a_warning(
         assert starts == last
 
 
-@pytest.mark.parametrize("two", ["LT2", "LS1"])
+@pytest.mark.parametrize("two", ["LT2", "LS1.no"])
 def test_a_loop_transmitter_shares_no_terminal(tmp_path: Path, two: str) -> None:
     """The currents of two 4-20 mA loops add up, and a switch beside one shorts it."""
     sheet = rows("LT1", two, "feed(TB[1])") + "with power(TB[1]): load(R1)\n"
-    for text in (sheet, rows(f"Or(And(LT1, TB[1]), And({two}, TB[1]))", "LS2").split("\n")[0]):
+    for text in (sheet, rows(f"Or(And(LT1, TB[1]), And({two}, TB[1]))", "LS2.no").split("\n")[0]):
         built = build_text(tmp_path, drawing(R1 + TB + LOOPS + LS, text), "panel.py")[1]
         assert answer(built) == "rows-joined"
 
@@ -537,13 +541,13 @@ def test_a_loop_transmitter_shares_no_terminal(tmp_path: Path, two: str) -> None
 # Two rows from two supplies, or from two lines of one supply, each with a contact, and the
 # findings at a coil and at a terminal.
 TWO_LINES_MEET = {
-    "switches on two supplies": (LS, "P:LS1", "P2:LS2", [["supplies-meet"]] * 2),
-    "switches on two lines": (LS, "L1:LS1", "L2:LS2", [["short-when-closed"]] * 2),
+    "switches on two supplies": (LS, "P:LS1.no", "P2:LS2.no", [["supplies-meet"]] * 2),
+    "switches on two lines": (LS, "L1:LS1.no", "L2:LS2.no", [["short-when-closed"]] * 2),
     "solid-state relays on two supplies": (SSR, "P:S1", "P2:S2", [["supplies-meet"]] * 2),
     "a PNP sensor and an NPN sensor": (
         PX.splitlines()[0] + "\n" + NPN.splitlines()[1] + "\n" + LS,
-        "P:PX1, LS1",
-        "N1:PX2, LS2",
+        "P:PX1, LS1.no",
+        "N1:PX2, LS2.no",
         [["outputs-both-on", "short-when-closed"]] * 2,
     ),
 }
@@ -573,10 +577,10 @@ def test_rows_from_two_supplies_get_one_answer_at_a_coil_and_at_a_terminal(
 
 # PX2 reaches TB:1 on a wire of the `Or`, and not on a row that lands there.
 IN_AN_OR = {
-    "a terminal in one branch": "with power(P), wire(Or(And(LS1, TB[1]), PX2)): load(R1)\n",
-    "a switch after the branches": "with power(P), wire(Or(And(LS1, TB[1]), PX2), LS2): load(R1)\n",
+    "a terminal in one branch": "with power(P), wire(Or(And(LS1.no, TB[1]), PX2)): load(R1)\n",
+    "a switch after the branches": "with power(P), wire(Or(And(LS1.no, TB[1]), PX2), LS2.no): load(R1)\n",
     "a terminal in each branch": (
-        "with power(P), wire(Or(And(LS1, TB[1]), And(PX2, TB[2]))): load(R1)\n"
+        "with power(P), wire(Or(And(LS1.no, TB[1]), And(PX2, TB[2]))): load(R1)\n"
     ),
 }
 
@@ -598,9 +602,9 @@ def test_a_sensor_in_the_branch_of_an_or_counts_at_the_terminal(
 @pytest.mark.parametrize("step", [1, -1])
 def test_one_sensor_through_two_switches_may_meet_a_third_switch(tmp_path: Path, step: int) -> None:
     lands = [
-        "with power(X), wire(LS1): feed(TB[1])\n",
-        "with power(X), wire(LS2): feed(TB[1])\n",
-        "with power(P), wire(LS3): feed(TB[1])\n",
+        "with power(X), wire(LS1.no): feed(TB[1])\n",
+        "with power(X), wire(LS2.no): feed(TB[1])\n",
+        "with power(P), wire(LS3.no): feed(TB[1])\n",
     ]
     sheet = "with power(P), wire(PX1) as X: load(R2)\n" + "".join(lands[::step])
     text = drawing(R1 + R2 + PX + LS + TB, sheet + "with power(TB[1]): load(R1)\n")
@@ -644,7 +648,7 @@ def test_pairs_of_switches_in_series_do_not_multiply_the_steps(
 ) -> None:
     """Twelve pairs in series make 4,096 ways to the sensor. The search follows 64 at a node."""
     switches = "".join(f'A{n}, B{n} = LimitSwitch("A{n}"), LimitSwitch("B{n}")\n' for n in PAIRED)
-    pairs = ", ".join(f"Or(A{n}, B{n})" for n in PAIRED)
+    pairs = ", ".join(f"Or(A{n}.no, B{n}.no)" for n in PAIRED)
     text = drawing(R1 + PX + TB + switches, rows(f"PX1, {pairs}", "PX2", place))
     steps = 0
 

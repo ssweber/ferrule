@@ -108,11 +108,13 @@ _LOOSE = "T=Terminals(6, wires=6)"
 _BANK_AND_FOUR = "A=Bank(4, wires=6), T=Terminals([5, 6, 7, 8], wires=6)"
 _SMALL = "A=Bank(2), B=Bank(2)"
 _SMALL_ONES = "A=Bank(3, wires=1), B=Bank(3, wires=1)"
-_SPILLS = "with wire(TB.A, Or(LS1, LS2, LS3)): load(R1)"
-_FROM_X = "P > N / with wire(LS99) as X: load(R99) / X > N / feed(TB.A) / X > N / with wire(TB.A): feed(TB.B)"
-_X = "P > N / with wire(LS99) as X: load(R99)"
-_A_AND_B = "X > N / with wire(TB.A, LS1): load(R1) / TB.A > N / with wire(TB.B, LS2): load(R2)"
-_LOOSE_FIRST = "TB[5] > N / with wire(TB[5], LS1): load(R1)"
+_SPILLS = "with wire(TB.A, Or(LS1.no, LS2.no, LS3.no)): load(R1)"
+_FROM_X = "P > N / with wire(LS99.no) as X: load(R99) / X > N / feed(TB.A) / X > N / with wire(TB.A): feed(TB.B)"
+_X = "P > N / with wire(LS99.no) as X: load(R99)"
+_A_AND_B = (
+    "X > N / with wire(TB.A, LS1.no): load(R1) / TB.A > N / with wire(TB.B, LS2.no): load(R2)"
+)
+_LOOSE_FIRST = "TB[5] > N / with wire(TB[5], LS1.no): load(R1)"
 _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "two blocks that share its terminal": (
         "A=Bank(1, wires=6)",
@@ -121,155 +123,157 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "a row from the rail through the terminal that two rows of the bank share": (
         "A=Bank(1, wires=6)",
         (
-            "P > N / with wire(TB[1], LS1): load(R1)"
-            " / TB.A > N / with wire(LS2): load(R2) / with wire(LS3): load(R3)",
+            "P > N / with wire(TB[1], LS1.no): load(R1)"
+            " / TB.A > N / with wire(LS2.no): load(R2) / with wire(LS3.no): load(R3)",
         ),
     ),
     "two sheets": (
         _FOUR,
-        ("P > N / with wire(TB.A, LS1): load(R1)", "P > N / with wire(TB.A, LS2): load(R2)"),
+        ("P > N / with wire(TB.A, LS1.no): load(R1)", "P > N / with wire(TB.A, LS2.no): load(R2)"),
     ),
     "three rows of one sheet": (
         _FOUR,
         (
-            "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
-            " / with wire(TB.A, LS3): load(R3)",
+            "P > N / with wire(TB.A, LS1.no): load(R1) / with wire(TB.A, LS2.no): load(R2)"
+            " / with wire(TB.A, LS3.no): load(R3)",
         ),
     ),
     "a feed and two rows, with a terminal each": (
         "A=Bank(8, wires=1)",
-        ("P > N / feed(TB.A) / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)",),
+        (
+            "P > N / feed(TB.A) / with wire(TB.A, LS1.no): load(R1) / with wire(TB.A, LS2.no): load(R2)",
+        ),
     ),
     "a return through a terminal of no bank": (
         "T=Terminals(2), A=Bank(4, wires=1)",
         (
-            "N > N / feed(TB.A) / P > TB.A / with wire(LS1): load(R1)"
+            "N > N / feed(TB.A) / P > TB.A / with wire(LS1.no): load(R1)"
             " / R1.pin(Return, And(TB[1], TB.A))",
         ),
     ),
     "a return through a terminal of another bank": (
         "T=Bank(2), A=Bank(4, wires=1)",
         (
-            "N > N / feed(TB.A) / P > TB.A / with wire(LS1): load(R1)"
+            "N > N / feed(TB.A) / P > TB.A / with wire(LS1.no): load(R1)"
             " / R1.pin(Return, And(TB.T, TB.A))",
         ),
     ),
     "three sheets with several rows": (
         _SIX,
         (
-            "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)",
-            "P > N / with wire(TB.A, LS3): load(R3) / with wire(TB.A, LS4): load(R4)",
-            "P > N / with wire(TB.A, LS5): load(R5)",
+            "P > N / with wire(TB.A, LS1.no): load(R1) / with wire(TB.A, LS2.no): load(R2)",
+            "P > N / with wire(TB.A, LS3.no): load(R3) / with wire(TB.A, LS4.no): load(R4)",
+            "P > N / with wire(TB.A, LS5.no): load(R5)",
         ),
     ),
     "an Or whose branches leave two terminals": (
         _FOUR,
         (
-            "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.A, Or(LS2, LS3)): load(R2)",
-            "P > N / with wire(TB.A, Or(LS4, LS5)): load(R3)",
+            "P > N / with wire(TB.A, LS1.no): load(R1) / with wire(TB.A, Or(LS2.no, LS3.no)): load(R2)",
+            "P > N / with wire(TB.A, Or(LS4.no, LS5.no)): load(R3)",
         ),
     ),
     "an Or with a terminal in each branch": (
         _FOUR,
-        ("P > N / with wire(Or(And(TB.A, LS1), And(TB.A, LS2))): load(R1)",),
+        ("P > N / with wire(Or(And(TB.A, LS1.no), And(TB.A, LS2.no))): load(R1)",),
     ),
     "an Or with a terminal in one branch, on a later sheet": (
         _SIX,
         (
-            "P > N / with wire(TB.A, LS1): load(R1)",
-            "P > N / with wire(Or(LS2, And(TB.A, LS3))): load(R2)"
-            " / with wire(Or(And(TB.A, LS4), LS5)): load(R3)",
+            "P > N / with wire(TB.A, LS1.no): load(R1)",
+            "P > N / with wire(Or(LS2.no, And(TB.A, LS3.no))): load(R2)"
+            " / with wire(Or(And(TB.A, LS4.no), LS5.no)): load(R3)",
         ),
     ),
     "an Or that ends at a terminal": (
         _SIX,
-        ("P > N / with wire(Or(LS1, LS2, LS3), TB.A): load(R1)",),
+        ("P > N / with wire(Or(LS1.no, LS2.no, LS3.no), TB.A): load(R1)",),
     ),
     "a branch behind a switch, below a block from the bank": (
         "A=Bank(8)",
         (
-            "TB[2] > N / with wire(TB.A, LS1): load(R1) / load(R2)"
-            " / P > N / with wire(Or(LS2, And(TB.A, LS3))): load(R3)",
+            "TB[2] > N / with wire(TB.A, LS1.no): load(R1) / load(R2)"
+            " / P > N / with wire(Or(LS2.no, And(TB.A, LS3.no))): load(R3)",
         ),
     ),
     "two rows that name one terminal after the rail": (
         _FOUR,
-        ("P > N / with wire(TB[2], LS1): load(R1) / with wire(TB[2], LS2): load(R2)",),
+        ("P > N / with wire(TB[2], LS1.no): load(R1) / with wire(TB[2], LS2.no): load(R2)",),
     ),
     "a row and a feed that bring one wire into a terminal": (
         _FOUR,
         (
-            "P > N / with wire(TB[2], LS1): load(R1) / feed(TB[2]) / with wire(TB[2], LS2): load(R2)",
+            "P > N / with wire(TB[2], LS1.no): load(R1) / feed(TB[2]) / with wire(TB[2], LS2.no): load(R2)",
         ),
     ),
     "a feed above a row that brings its wire into the terminal": (
         _FOUR,
-        ("P > N / feed(TB[2]) / with wire(TB[2], LS1): load(R1)",),
+        ("P > N / feed(TB[2]) / with wire(TB[2], LS1.no): load(R1)",),
     ),
     "two feeds of one terminal": (_FOUR, ("P > N / feed(TB[2]) / P > N / feed(TB[2])",)),
     "a row whose header is a terminal that a row above draws": (
         _FOUR,
         (
-            "P > N / with wire(TB[2], LS1): load(R1) / P > N / with wire(TB[2]):"
-            " /     with wire(LS2): load(R2) /     load(R3)",
+            "P > N / with wire(TB[2], LS1.no): load(R1) / P > N / with wire(TB[2]):"
+            " /     with wire(LS2.no): load(R2) /     load(R3)",
         ),
     ),
     "an Or whose branches start at a terminal that a row above draws": (
         _FOUR,
         (
-            "P > N / with wire(TB[2], LS1): load(R1)"
-            " / with wire(Or(And(TB[2], LS2), And(TB[2], LS3))): load(R2)",
+            "P > N / with wire(TB[2], LS1.no): load(R1)"
+            " / with wire(Or(And(TB[2], LS2.no), And(TB[2], LS3.no))): load(R2)",
         ),
     ),
     "an Or whose branches are terminals that rows above draw": (
         _FOUR,
         (
-            "P > N / with wire(TB[2], LS1): load(R1) / with wire(TB[3], LS2): load(R2)"
-            " / with wire(Or(TB[2], TB[3]), LS3): load(R3)",
+            "P > N / with wire(TB[2], LS1.no): load(R1) / with wire(TB[3], LS2.no): load(R2)"
+            " / with wire(Or(TB[2], TB[3]), LS3.no): load(R3)",
         ),
     ),
     "two branches of an Or that start at one terminal": (
         _FOUR,
-        ("P > N / with wire(Or(And(TB[2], LS2), And(TB[2], LS3))): load(R2)",),
+        ("P > N / with wire(Or(And(TB[2], LS2.no), And(TB[2], LS3.no))): load(R2)",),
     ),
     "two branches of an Or and a row that start at one terminal": (
         _FOUR,
         (
-            "P > N / with wire(Or(And(TB[2], LS2), And(TB[2], LS3))): load(R2)"
-            " / with wire(TB[2], LS1): load(R1)",
+            "P > N / with wire(Or(And(TB[2], LS2.no), And(TB[2], LS3.no))): load(R2)"
+            " / with wire(TB[2], LS1.no): load(R1)",
         ),
     ),
     "two rows that run through two terminals": (
         _FOUR,
         (
-            "P > N / with wire(TB[2], TB[3], LS1): load(R1)"
-            " / with wire(TB[2], TB[3], LS2): load(R2)",
+            "P > N / with wire(TB[2], TB[3], LS1.no): load(R1)"
+            " / with wire(TB[2], TB[3], LS2.no): load(R2)",
         ),
     ),
     "two rows whose header is a group of a terminal": (
         _FOUR,
-        ("P > N / with wire((TB[2],), LS1): load(R1) / with wire((TB[2],), LS2): load(R2)",),
+        ("P > N / with wire((TB[2],), LS1.no): load(R1) / with wire((TB[2],), LS2.no): load(R2)",),
     ),
     # In the next drawings, a branch of an `Or` is only the terminal that the line has just left.
     "a last branch that is the terminal before the Or": (
         _FOUR,
-        ("P > N / with wire(TB[1], Or(TB[2], TB[1]), LS3): load(R1)",),
+        ("P > N / with wire(TB[1], Or(TB[2], TB[1]), LS3.no): load(R1)",),
     ),
     "a last branch that is the terminal before the Or, on terminals of no bank": (
         "T=Terminals(6, wires=4)",
-        ("P > N / with wire(TB[1], Or(TB[2], TB[1]), LS3): load(R1)",),
+        ("P > N / with wire(TB[1], Or(TB[2], TB[1]), LS3.no): load(R1)",),
     ),
     "a last branch of three that is the terminal before the Or": (
         _FOUR,
-        ("P > N / with wire(TB[1], Or(TB[2], TB[3], TB[1]), LS3): load(R1)",),
+        ("P > N / with wire(TB[1], Or(TB[2], TB[3], TB[1]), LS3.no): load(R1)",),
     ),
     "a last branch that is the terminal at the head of the block": (
         _SIX,
-        ("P > N / feed(TB[1]) / TB.A > N / with wire(Or(TB[2], TB[1]), LS3): load(R1)",),
+        ("P > N / feed(TB[1]) / TB.A > N / with wire(Or(TB[2], TB[1]), LS3.no): load(R1)",),
     ),
     "a branch around two switches that is the terminal before the Or": (
         _SIX,
-        ("P > N / with wire(TB.A, Or(And(LS1, LS2), TB[1])): load(R1)",),
+        ("P > N / with wire(TB.A, Or(And(LS1.no, LS2.no), TB[1])): load(R1)",),
     ),
     # In the next drawings, a feed under a row names only what the header of the row ends at.
     "a row that feeds the terminal of its header": (
@@ -287,8 +291,8 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "blocks from later terminals": (
         _FOUR,
         (
-            "P > N / feed(TB[1]) / TB[2] > N / load(R1) / TB[3] > N / with wire(LS1): load(R2)",
-            "TB[4] > N / with wire(LS2): load(R3)",
+            "P > N / feed(TB[1]) / TB[2] > N / load(R1) / TB[3] > N / with wire(LS1.no): load(R2)",
+            "TB[4] > N / with wire(LS2.no): load(R3)",
         ),
     ),
     "blocks that leave terminals out": (
@@ -309,28 +313,28 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
         _SIX,
         (
             "P > N / feed(TB[1]) / TB[3] > N / load(R1) / feed(TB[3])",
-            "TB[2] > N / feed(TB[2]) / with wire(LS1): load(R2)",
+            "TB[2] > N / feed(TB[2]) / with wire(LS1.no): load(R2)",
         ),
     ),
     "a terminal with a feed of its own on another sheet": (
         _SIX,
         (
             "P > N / feed(TB.A) / TB.A > N / load(R1) / load(R2)",
-            "P > N / feed(TB.A) / with wire(TB.A, LS1): load(R3)",
+            "P > N / feed(TB.A) / with wire(TB.A, LS1.no): load(R3)",
         ),
     ),
     "a comb on one sheet": (
         _COMB,
         (
-            "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.B, LS2): load(R2)"
-            " / with wire(TB.B, LS3): load(R3)",
+            "P > N / with wire(TB.A, LS1.no): load(R1) / with wire(TB.B, LS2.no): load(R2)"
+            " / with wire(TB.B, LS3.no): load(R3)",
         ),
     ),
     "a comb across sheets": (
         _COMB,
         (
             "P > N / feed(TB.A)",
-            "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.B, LS2): load(R2)"
+            "P > N / with wire(TB.A, LS1.no): load(R1) / with wire(TB.B, LS2.no): load(R2)"
             " / TB.B > N / load(R3) / load(R4)",
             "TB.B > N / load(R5) / load(R6)",
         ),
@@ -338,31 +342,33 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "a comb and an Or": (
         _COMB,
         (
-            "P > N / feed(TB.A) / TB.B > N / with wire(Or(LS1, LS2)): load(R1)"
-            " / with wire(TB.B, Or(LS3, LS4)): load(R2)",
+            "P > N / feed(TB.A) / TB.B > N / with wire(Or(LS1.no, LS2.no)): load(R1)"
+            " / with wire(TB.B, Or(LS3.no, LS4.no)): load(R2)",
         ),
     ),
     "a comb that feeds the bank before it, into an Or": (
         "A=Bank(4, wires=1), J=Comb(), B=Bank(8)",
-        ("P > N / feed(TB.B) / TB.B > N / with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+        ("P > N / feed(TB.B) / TB.B > N / with wire(TB.A, Or(LS1.no, LS2.no)): load(R1)",),
     ),
     "rows that each bring a switched line to a terminal": (
         _SIX,
-        ("P > N / with wire(LS1, TB.A, LS2): load(R1) / with wire(LS3, TB.A, LS4): load(R2)",),
+        (
+            "P > N / with wire(LS1.no, TB.A, LS2.no): load(R1) / with wire(LS3.no, TB.A, LS4.no): load(R2)",
+        ),
     ),
     "a bank that a wire joins to the next": (
         _TWO,
         (
             "P > N / feed(TB.A) / TB.A > N / feed(TB.B) / TB.B > N / load(R1) / load(R2)",
-            "TB.A > N / with wire(TB.B, LS1): load(R3) / with wire(TB.B, LS2): load(R4)",
+            "TB.A > N / with wire(TB.B, LS1.no): load(R3) / with wire(TB.B, LS2.no): load(R4)",
         ),
     ),
     "a bank that a wire joins to the next, with a row to each load": (
         _TWO,
         (
             "P > N / feed(TB.A) / TB.A > N / feed(TB.B)"
-            " / TB.B > N / with wire(TB.B, LS3): load(R1) / with wire(TB.B, LS4): load(R2)",
-            "TB.A > N / with wire(TB.B, LS1): load(R3) / with wire(TB.B, LS2): load(R4)",
+            " / TB.B > N / with wire(TB.B, LS3.no): load(R1) / with wire(TB.B, LS4.no): load(R2)",
+            "TB.A > N / with wire(TB.B, LS1.no): load(R3) / with wire(TB.B, LS2.no): load(R4)",
         ),
     ),
     "an `as` name on a later sheet": (
@@ -373,15 +379,15 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
         _TWO,
         (
             "P > N / feed(TB.A) / with power(N): feed(TB.B) / TB[1] > TB[5]"
-            " / with wire(LS1): load(R1) / TB[2] > TB[6] / with wire(LS2): load(R2)",
-            "TB[3] > TB[7] / with wire(LS3): load(R3) / P > TB.B / with wire(LS4): load(R4)",
+            " / with wire(LS1.no): load(R1) / TB[2] > TB[6] / with wire(LS2.no): load(R2)",
+            "TB[3] > TB[7] / with wire(LS3.no): load(R3) / P > TB.B / with wire(LS4.no): load(R4)",
         ),
     ),
     "a feed at a later terminal of the return": (
         _TWO,
         (
-            "P > N / with power(N): feed(TB[7]) / P > TB[5] / with wire(LS1): load(R1)"
-            " / P > TB.B / with wire(LS2): load(R2)",
+            "P > N / with power(N): feed(TB[7]) / P > TB[5] / with wire(LS1.no): load(R1)"
+            " / P > TB.B / with wire(LS2.no): load(R2)",
         ),
     ),
     "sensors that return to terminals": (
@@ -395,87 +401,87 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     # In the next drawings, a row goes on from a terminal that another item draws.
     "an Or after a bank, with the bank in one branch": (
         _SIX,
-        ("P > N / with wire(TB.A, Or(And(TB.A, LS1), LS2)): load(R1)",),
+        ("P > N / with wire(TB.A, Or(And(TB.A, LS1.no), LS2.no)): load(R1)",),
     ),
     "an Or after a bank, with the bank in one branch, above a row": (
         _SIX,
         (
-            "P > N / with wire(TB.A, Or(And(TB.A, LS1), LS2)): load(R1)"
-            " / with wire(TB.A, LS3): load(R2)",
+            "P > N / with wire(TB.A, Or(And(TB.A, LS1.no), LS2.no)): load(R1)"
+            " / with wire(TB.A, LS3.no): load(R2)",
         ),
     ),
     "an Or under a row that ends at its bank": (
         _SIX,
         (
-            "P > N / with wire(TB.A): /     with wire(Or(And(TB.A, LS1), LS2)): load(R1)"
-            " /     with wire(LS3): load(R2)",
+            "P > N / with wire(TB.A): /     with wire(Or(And(TB.A, LS1.no), LS2.no)): load(R1)"
+            " /     with wire(LS3.no): load(R2)",
         ),
     ),
     "an Or after two terminals, with the first of them in one branch": (
         _SIX,
-        ("P > N / with wire(TB[1], TB.A, Or(And(TB[1], LS1), LS2)): load(R1)",),
+        ("P > N / with wire(TB[1], TB.A, Or(And(TB[1], LS1.no), LS2.no)): load(R1)",),
     ),
     "an Or with the terminal of the row around it in one branch": (
         _SIX,
         (
-            "P > N / with wire(TB[1], LS1): load(R1) / with wire(TB[1]):"
-            " /     with wire(TB.A, Or(And(TB[1], LS2), LS3)): load(R2)",
+            "P > N / with wire(TB[1], LS1.no): load(R1) / with wire(TB[1]):"
+            " /     with wire(TB.A, Or(And(TB[1], LS2.no), LS3.no)): load(R2)",
         ),
     ),
     "an Or with the terminal of the row above in one branch": (
         _SIX,
         (
-            "P > N / with wire(TB[1], LS1): load(R1)"
-            " / with wire(TB.A, Or(And(TB[1], LS2), LS3)): load(R2)",
+            "P > N / with wire(TB[1], LS1.no): load(R1)"
+            " / with wire(TB.A, Or(And(TB[1], LS2.no), LS3.no)): load(R2)",
         ),
     ),
     "a row that ends at a terminal, above two branches from it": (
         _LOOSE,
         (
-            "P > N / with wire(TB[1], LS1): load(R1) / TB[1] > N / with wire(TB[2]): load(R2)"
-            " / with wire(Or(And(TB[2], LS2), And(TB[2], LS3))): load(R3)",
+            "P > N / with wire(TB[1], LS1.no): load(R1) / TB[1] > N / with wire(TB[2]): load(R2)"
+            " / with wire(Or(And(TB[2], LS2.no), And(TB[2], LS3.no))): load(R3)",
         ),
     ),
     "a row from a terminal, above two branches from it": (
         _LOOSE,
         (
-            "P > N / with wire(TB[1], LS1): load(R1) / TB[1] > N / with wire(TB[2], LS4): load(R2)"
-            " / with wire(Or(And(TB[2], LS2), And(TB[2], LS3))): load(R3)",
+            "P > N / with wire(TB[1], LS1.no): load(R1) / TB[1] > N / with wire(TB[2], LS4.no): load(R2)"
+            " / with wire(Or(And(TB[2], LS2.no), And(TB[2], LS3.no))): load(R3)",
         ),
     ),
     "a row under an Or of one terminal twice": (
         _SIX,
         (
-            "P > N / with wire(TB[2], LS1): load(R1) / with wire(Or(TB[4], TB[4])):"
-            " /     with wire(TB[2], LS2): load(R2)",
+            "P > N / with wire(TB[2], LS1.no): load(R1) / with wire(Or(TB[4], TB[4])):"
+            " /     with wire(TB[2], LS2.no): load(R2)",
         ),
     ),
     "a row under an Or of two terminals": (
         _SIX,
         (
-            "P > N / with wire(TB[2], LS1): load(R1) / with wire(Or(TB[4], TB[3])):"
-            " /     with wire(TB[2], LS2): load(R2)",
+            "P > N / with wire(TB[2], LS1.no): load(R1) / with wire(Or(TB[4], TB[3])):"
+            " /     with wire(TB[2], LS2.no): load(R2)",
         ),
     ),
     "a group of terminals that feeds itself, below a row from one of them": (
         _LOOSE,
         (
-            "P > N / with wire(TB[1], LS1): load(R1) / with power(P, N):"
+            "P > N / with wire(TB[1], LS1.no): load(R1) / with power(P, N):"
             " /     with wire((TB[1], TB[2])): feed((TB[1], TB[2]))",
         ),
     ),
     "a row that feeds the terminal of its header, above a row to another": (
         _SIX,
         (
-            "TB[1] > N / with wire(TB[4], LS1): load(R1) / P > N / with wire(TB[1]):"
-            " /     feed(TB[1]) /     with wire(TB[4], LS2): load(R2)",
+            "TB[1] > N / with wire(TB[4], LS1.no): load(R1) / P > N / with wire(TB[1]):"
+            " /     feed(TB[1]) /     with wire(TB[4], LS2.no): load(R2)",
         ),
     ),
     "two blocks from a terminal, with a feed and a row of another": (
         _LOOSE,
         (
             "P > N / feed(TB[1])",
-            "TB[1] > N / feed(TB[2]) / TB[1] > N / with wire(TB[2], LS1): load(R1)",
+            "TB[1] > N / feed(TB[2]) / TB[1] > N / with wire(TB[2], LS1.no): load(R1)",
         ),
     ),
     "a block from a terminal inside a block from another": (
@@ -483,29 +489,29 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
         (
             "P > N / feed(TB[4]) / feed(TB[1])",
             "TB[4] > N / with power(TB[1], ret=N): /     feed(TB[3])"
-            " /     with wire(TB[3], LS1): load(R1)",
+            " /     with wire(TB[3], LS1.no): load(R1)",
         ),
     ),
     "a block from a bank under a row to a terminal of no bank": (
         "A=Bank(4, wires=6), T=Terminals([8], wires=6)",
         (
-            "P > N / with wire(TB[2]): /     load(R1) /     with wire(LS1, TB[8]): /         load(R2)"
-            " /         with power(TB.A, ret=N): load(R3) / with wire(TB[1], LS2): load(R4)",
+            "P > N / with wire(TB[2]): /     load(R1) /     with wire(LS1.no, TB[8]): /         load(R2)"
+            " /         with power(TB.A, ret=N): load(R3) / with wire(TB[1], LS2.no): load(R4)",
         ),
     ),
     "a comb whose banks end the two branches of an Or": (
         "A=Bank(4, wires=1), J=Comb(), B=Bank(4, wires=1)",
-        ("P > N / with wire(Or(And(LS1, TB.B), And(LS2, TB.A)), LS3): load(R1)",),
+        ("P > N / with wire(Or(And(LS1.no, TB.B), And(LS2.no, TB.A)), LS3.no): load(R1)",),
     ),
     "a row to a terminal of a bank that the block starts from": (
         _SIX,
-        ("P > N / feed(TB[1])", "TB.A > N / with wire(TB[4], LS1): load(R1)"),
+        ("P > N / feed(TB[1])", "TB.A > N / with wire(TB[4], LS1.no): load(R1)"),
     ),
     "a feed and a row under a switch, of a terminal that a switched row draws": (
         _LOOSE,
         (
-            "P > N / with wire(LS1, TB[2], LS2): load(R1) / with wire(LS3):"
-            " /     feed(TB[2]) /     with wire(TB[2], LS4): load(R2)",
+            "P > N / with wire(LS1.no, TB[2], LS2.no): load(R1) / with wire(LS3.no):"
+            " /     feed(TB[2]) /     with wire(TB[2], LS4.no): load(R2)",
         ),
     ),
     # The build has the wire TB:1>TB:5, and the first row goes from TB:5 back to TB:1.
@@ -516,15 +522,15 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "a comb with rows and a branch that enter both banks": (
         "A=Bank(3), J=Comb(), B=Bank(9)",
         (
-            "P > N / with wire(TB[12], TB.A, LS1): load(R1) / with wire(TB[1]):"
-            " /     with wire(TB[5], LS2): load(R2)",
-            "TB.A > N / with wire(TB.A, Or(LS3, And(TB[5], LS4))): load(R3)",
+            "P > N / with wire(TB[12], TB.A, LS1.no): load(R1) / with wire(TB[1]):"
+            " /     with wire(TB[5], LS2.no): load(R2)",
+            "TB.A > N / with wire(TB.A, Or(LS3.no, And(TB[5], LS4.no))): load(R3)",
         ),
     ),
     # The wire that joins the branches starts at another terminal than the branch ends at.
     "a last branch that ends at a terminal of a bank": (
         _SIX,
-        ("P > N / with wire(Or(LS1, And(LS2, TB[2]))): load(R1)",),
+        ("P > N / with wire(Or(LS1.no, And(LS2.no, TB[2]))): load(R1)",),
     ),
     # The wire from P lands on TB:5, and only a wire of sheet B joins TB:5 to TB:1.
     "a block inside a block from the rail, at a terminal that a wire of another sheet feeds": (
@@ -545,9 +551,9 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "an Or of a full bank under a header of its bank, with rows of another bank": (
         "A=Bank(4, wires=2), B=Bank(5, wires=1)",
         (
-            "TB.B > N / with wire(TB[3], LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
-            " / with wire(TB.B): /     with wire(TB.B, Or(LS3, LS4, LS5)): load(R3)"
-            " /     with wire(TB.A, LS6): load(R4) / P > N / feed(TB.A) / feed(TB.B)",
+            "TB.B > N / with wire(TB[3], LS1.no): load(R1) / with wire(TB.A, LS2.no): load(R2)"
+            " / with wire(TB.B): /     with wire(TB.B, Or(LS3.no, LS4.no, LS5.no)): load(R3)"
+            " /     with wire(TB.A, LS6.no): load(R4) / P > N / feed(TB.A) / feed(TB.B)",
         ),
     ),
     # The `.pin()` lands R1:A2 on TB:4, and only the wire TB:1>TB:4 joins that to N.
@@ -563,22 +569,22 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
         _LOOSE,
         (
             "P > N / feed(TB[1])",
-            "TB[1] > N / with wire(TB[2], LS1): load(R1)",
-            "TB[2] > N / with wire(TB[3], LS2): load(R2) / with wire(LS3): load(R3)",
+            "TB[1] > N / with wire(TB[2], LS1.no): load(R1)",
+            "TB[2] > N / with wire(TB[3], LS2.no): load(R2) / with wire(LS3.no): load(R3)",
         ),
     ),
     "a block from a terminal that a bank feeds": (
         _BANK_AND_FOUR,
         (
             "P > N / feed(TB.A) / with wire(TB.A): feed(TB[5])",
-            "TB[5] > N / with wire(TB[6], LS1): load(R1) / with wire(LS2): load(R2)",
+            "TB[5] > N / with wire(TB[6], LS1.no): load(R1) / with wire(LS2.no): load(R2)",
         ),
     ),
     "a block from a terminal inside a block from the rail": (
         _LOOSE,
         (
-            "P > N / with power(TB[2], ret=N): /     with wire(TB[3], LS2): load(R2)"
-            " /     with wire(LS3): load(R3) / load(R1)",
+            "P > N / with power(TB[2], ret=N): /     with wire(TB[3], LS2.no): load(R2)"
+            " /     with wire(LS3.no): load(R3) / load(R1)",
             "P > N / with wire(TB[1]): feed(TB[2])",
         ),
     ),
@@ -586,9 +592,9 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
         "A=Bank(3, wires=1), B=Bank(3, wires=1), T=Terminals([7, 8], wires=6)",
         (
             "P > N / with wire(TB.A): feed(TB.B)",
-            "P > N / with power(TB[7], ret=N): /     with wire(LS1): load(R1)"
-            " /     with power(P, ret=N): /         with wire(TB.A, LS2): load(R2)"
-            " /     with wire(TB[3], LS3): load(R3)",
+            "P > N / with power(TB[7], ret=N): /     with wire(LS1.no): load(R1)"
+            " /     with power(P, ret=N): /         with wire(TB.A, LS2.no): load(R2)"
+            " /     with wire(TB[3], LS3.no): load(R3)",
         ),
     ),
     # Bank A is full, so the last switches of the `Or` start at bank B. A wire of a feed joins the two.
@@ -615,7 +621,7 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "an Or of five that spills to a second bank": (
         "A=Bank(3), B=Bank(3)",
         (
-            "P > N / with wire(TB.A, Or(LS1, LS2, LS3, LS4, LS5)): load(R1)"
+            "P > N / with wire(TB.A, Or(LS1.no, LS2.no, LS3.no, LS4.no, LS5.no)): load(R1)"
             " / with wire(TB.A): feed(TB.B)",
         ),
     ),
@@ -626,8 +632,8 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "rows that spill to a second bank": (
         _SMALL,
         (
-            "P > N / with wire(TB.A): /     with wire(LS1): load(R1) /     with wire(LS2): load(R2)"
-            " /     with wire(LS3): load(R3) / with wire(TB.A): feed(TB.B)",
+            "P > N / with wire(TB.A): /     with wire(LS1.no): load(R1) /     with wire(LS2.no): load(R2)"
+            " /     with wire(LS3.no): load(R3) / with wire(TB.A): feed(TB.B)",
         ),
     ),
     # P feeds bank B, and bank A takes its wire from there. So no line runs from P to TB:2.
@@ -635,7 +641,7 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
         _SMALL_ONES,
         (
             "P > N / feed(TB.A) / with wire(TB.A): feed(TB.B)",
-            "P > N / with wire(TB.A, Or(LS1, LS2)): load(R1)",
+            "P > N / with wire(TB.A, Or(LS1.no, LS2.no)): load(R1)",
         ),
     ),
     # The name "TB / P" of sheet B stands for the terminals of TB. P has no wire to bank B.
@@ -643,34 +649,34 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
         _TWO,
         (
             "P > N / feed(TB.A) / TB.A > N / feed(TB.B)",
-            "TB[6] > N / with wire(TB.B, TB.A, LS1): load(R1)",
+            "TB[6] > N / with wire(TB.B, TB.A, LS1.no): load(R1)",
         ),
     ),
     "a block from a terminal of a small bank that goes back to the bank that feeds it": (
         _SMALL_ONES,
         (
             "P > N / feed(TB.A) / TB[1] > N / feed(TB.B)",
-            "TB[5] > N / with wire(TB[1], LS1): load(R1)",
+            "TB[5] > N / with wire(TB[1], LS1.no): load(R1)",
         ),
     ),
     # Bank A is full, so the feed from X lands on bank B, and no line leaves the name X.
     "a name whose bank is full, with rows of the bank": (
         _SMALL,
         (
-            f"{_FROM_X} / X > N / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
-            " / with wire(TB.A, LS3): load(R3)",
+            f"{_FROM_X} / X > N / with wire(TB.A, LS1.no): load(R1) / with wire(TB.A, LS2.no): load(R2)"
+            " / with wire(TB.A, LS3.no): load(R3)",
         ),
     ),
     "a name whose bank of six is full, with rows of the bank": (
         "A=Bank(6), B=Bank(6)",
         (
             f"{_FROM_X} / X > N / "
-            + " / ".join(f"with wire(TB.A, LS{n}): load(R{n})" for n in range(1, 12)),
+            + " / ".join(f"with wire(TB.A, LS{n}.no): load(R{n})" for n in range(1, 12)),
         ),
     ),
     "a name whose bank takes one wire at each terminal, with an Or": (
         _SMALL_ONES,
-        (f"{_FROM_X} / X > N / with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+        (f"{_FROM_X} / X > N / with wire(TB.A, Or(LS1.no, LS2.no)): load(R1)",),
     ),
     # The row of LS2 draws the wire between the banks, so the last block draws nothing.
     "a name whose feeds come after the rows of the banks": (
@@ -684,7 +690,7 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "a name whose feeds come after a row from a loose terminal": (
         "A=Bank(6), T=Terminals([7, 8])",
         (
-            f"{_X} / X > N / with wire(TB.A, LS1): load(R1) / TB[7] > N / with wire(TB[7], LS2): load(R2)"
+            f"{_X} / X > N / with wire(TB.A, LS1.no): load(R1) / TB[7] > N / with wire(TB[7], LS2.no): load(R2)"
             " / X > N / feed(TB.A) / with wire(TB.A): feed(TB[7])",
         ),
     ),
@@ -692,35 +698,35 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
         _SMALL,
         (
             "P > N / feed(TB.A) / with wire(TB.A): feed(TB.B)",
-            "P > N / with wire(TB.A): /     with wire(LS1): load(R1) /     with wire(LS2): load(R2)"
-            " / with wire(TB.A, LS3): load(R3)",
+            "P > N / with wire(TB.A): /     with wire(LS1.no): load(R1) /     with wire(LS2.no): load(R2)"
+            " / with wire(TB.A, LS3.no): load(R3)",
         ),
     ),
     # Bank A has no terminal for the second `Or`, so its row starts at the name "TB:A / P".
     "two rows that name a full bank, with one wire at each terminal": (
         "A=Bank(2, wires=1), B=Bank(4, wires=1)",
         (
-            f"P > N / {_SPILLS} / with wire(TB.A, Or(And(TB.B, LS4), LS5, And(TB[2], LS6),"
-            " And(TB[5], LS7), LS8)): load(R2) / P > N / feed(TB.A) / with wire(TB.A): feed(TB.B)"
-            " / TB.A > N / with wire(TB.A, LS9): load(R3) / with wire(TB.B): "
-            "/     with wire(LS10): load(R4) /     with wire(LS11): load(R5)"
-            " / with wire(TB.A): /     with wire(LS12): load(R6) /     with wire(LS13): load(R7)",
+            f"P > N / {_SPILLS} / with wire(TB.A, Or(And(TB.B, LS4.no), LS5.no, And(TB[2], LS6.no),"
+            " And(TB[5], LS7.no), LS8.no)): load(R2) / P > N / feed(TB.A) / with wire(TB.A): feed(TB.B)"
+            " / TB.A > N / with wire(TB.A, LS9.no): load(R3) / with wire(TB.B): "
+            "/     with wire(LS10.no): load(R4) /     with wire(LS11.no): load(R5)"
+            " / with wire(TB.A): /     with wire(LS12.no): load(R6) /     with wire(LS13.no): load(R7)",
         ),
     ),
     # The feed draws the wire into TB:5, and the row starts at a second symbol of TB:5.
     "a block that names its loose terminal again, with a row of a bank": (
         _BANK_AND_FOUR,
-        (f"P > N / feed(TB[5]) / {_LOOSE_FIRST} / with wire(TB[2], LS2): load(R2)",),
+        (f"P > N / feed(TB[5]) / {_LOOSE_FIRST} / with wire(TB[2], LS2.no): load(R2)",),
     ),
     "a block that names its loose terminal again, with a row from it to a bank": (
         _BANK_AND_FOUR,
-        (f"P > N / feed(TB[5]) / {_LOOSE_FIRST} / with wire(TB[5], TB[1], LS2): load(R2)",),
+        (f"P > N / feed(TB[5]) / {_LOOSE_FIRST} / with wire(TB[5], TB[1], LS2.no): load(R2)",),
     ),
     "a block that names its loose terminal again, below a feed from the bank": (
         _BANK_AND_FOUR,
         (
             "P > N / feed(TB.A) / with wire(TB[4]): feed(TB[5])"
-            f" / {_LOOSE_FIRST} / with wire(TB[2], LS2): load(R2)",
+            f" / {_LOOSE_FIRST} / with wire(TB[2], LS2.no): load(R2)",
         ),
     ),
     # The bank of the inner block is full, so its row starts at bank C. The name "TB / P" stands
@@ -729,237 +735,251 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
         "A=Bank(2, wires=1), B=Bank(3, wires=1), C=Bank(3, wires=1), T=Terminals(2, wires=4)",
         (
             "TB.B > N / feed(TB.C) / P > N / with wire(TB[9]): feed(TB[1])"
-            " / P > N / with wire(TB.A): feed(TB.B) / P > N / with wire(TB[5], LS1): load(R1)"
-            " / with power(TB.A, ret=N): /     with wire(LS2): load(R2)",
+            " / P > N / with wire(TB.A): feed(TB.B) / P > N / with wire(TB[5], LS1.no): load(R1)"
+            " / with power(TB.A, ret=N): /     with wire(LS2.no): load(R2)",
         ),
     ),
     # Another sheet or a lower row draws the wire that joins the branches of the `Or`.
     "an Or that ends at two banks, with their wire on another sheet": (
         _TWO,
         (
-            "P > N / with wire(Or(And(LS1, TB.A), And(LS2, TB.B))): load(R1)",
-            "TB.A > N / load(R2) / with wire(TB[6], LS3): load(R3)",
+            "P > N / with wire(Or(And(LS1.no, TB.A), And(LS2.no, TB.B))): load(R1)",
+            "TB.A > N / load(R2) / with wire(TB[6], LS3.no): load(R3)",
         ),
     ),
     "an Or that ends at the two banks of a comb, with a wire of another sheet along it": (
         _COMB,
         (
-            "P > N / with wire(Or(And(LS4, TB.A), And(LS5, TB.B))): load(R4)",
-            "TB.B > N / load(R1) / with wire(TB[2], LS1): load(R2) / load(R3)",
+            "P > N / with wire(Or(And(LS4.no, TB.A), And(LS5.no, TB.B))): load(R4)",
+            "TB.B > N / load(R1) / with wire(TB[2], LS1.no): load(R2) / load(R3)",
         ),
     ),
     "an Or that ends at two banks, with their wire in a lower row": (
         _TWO,
         (
-            "P > N / with wire(Or(And(LS1, TB[2]), And(LS2, TB.B))): load(R1)"
-            " / TB.A > N / load(R5) / with wire(TB[5], LS5): load(R6)",
+            "P > N / with wire(Or(And(LS1.no, TB[2]), And(LS2.no, TB.B))): load(R1)"
+            " / TB.A > N / load(R5) / with wire(TB[5], LS5.no): load(R6)",
         ),
     ),
     "an Or with a branch that ends at a bank, and a feed of the bank in its body": (
         _FOUR,
-        ("P > N / with wire(Or(LS1, And(LS2, TB[2]))): /     feed(TB.A) /     load(R1)",),
+        ("P > N / with wire(Or(LS1.no, And(LS2.no, TB[2]))): /     feed(TB.A) /     load(R1)",),
     ),
     "a row of a terminal and a feed of its bank": (
         _FOUR,
-        ("P > N / with wire(TB[3], LS1): load(R1) / feed(TB.A)",),
+        ("P > N / with wire(TB[3], LS1.no): load(R1) / feed(TB.A)",),
     ),
     "two rows from a terminal of no bank": (
         _LOOSE,
-        ("P > N / with wire(TB[1], LS1): load(R1) / with wire(TB[1], LS2): load(R2)",),
+        ("P > N / with wire(TB[1], LS1.no): load(R1) / with wire(TB[1], LS2.no): load(R2)",),
     ),
     "a row between two rows from another terminal": (
         _SIX,
         (
-            "P > N / with wire(TB[2], LS1): load(R1) / with wire(TB[1], LS2): load(R2)"
-            " / with wire(TB[2], LS3): load(R3)",
+            "P > N / with wire(TB[2], LS1.no): load(R1) / with wire(TB[1], LS2.no): load(R2)"
+            " / with wire(TB[2], LS3.no): load(R3)",
         ),
     ),
     # Each branch of an `Or` leaves the rail at a dot and passes its own terminal.
     "an Or that names the bank again in one branch": (
         _SIX,
-        ("P > N / with wire(TB.A, Or(LS1, And(TB.A, LS2))): load(R1)",),
+        ("P > N / with wire(TB.A, Or(LS1.no, And(TB.A, LS2.no))): load(R1)",),
     ),
     "an Or that names the bank again in two of three branches, above a row": (
         _SIX,
         (
-            "P > N / with wire(TB.A, Or(And(TB.A, LS1), And(TB.A, LS2), LS3)): load(R1)"
-            " / with wire(TB.A, LS4): load(R2)",
+            "P > N / with wire(TB.A, Or(And(TB.A, LS1.no), And(TB.A, LS2.no), LS3.no)): load(R1)"
+            " / with wire(TB.A, LS4.no): load(R2)",
         ),
     ),
     "an Or of the bank, with one wire on each terminal": (
         "A=Bank(8, wires=1)",
-        ("P > N / with wire(TB.A, Or(And(TB.A, LS1), And(TB.A, LS2), LS3)): load(R1)",),
+        ("P > N / with wire(TB.A, Or(And(TB.A, LS1.no), And(TB.A, LS2.no), LS3.no)): load(R1)",),
     ),
     "an Or of the bank that starts a block, fed on the sheet before": (
         _SIX,
         (
             "P > N / feed(TB.A)",
-            "TB.A > N / with wire(Or(And(TB.A, LS1), And(TB.A, LS2), LS3)): load(R1)",
+            "TB.A > N / with wire(Or(And(TB.A, LS1.no), And(TB.A, LS2.no), LS3.no)): load(R1)",
         ),
     ),
     "an Or of the bank that starts a block, fed on the same sheet": (
         _SIX,
         (
             "P > N / feed(TB.A) / TB.A > N"
-            " / with wire(TB.A, Or(And(TB.A, LS1), And(TB.A, LS2), LS3)): load(R1)",
+            " / with wire(TB.A, Or(And(TB.A, LS1.no), And(TB.A, LS2.no), LS3.no)): load(R1)",
         ),
     ),
     "an Or of the bank after a switch": (
         _SIX,
-        ("P > N / with wire(LS9, TB.A, Or(LS1, And(TB.A, LS2))): load(R1)",),
+        ("P > N / with wire(LS9.no, TB.A, Or(LS1.no, And(TB.A, LS2.no))): load(R1)",),
     ),
     # In these, the line into the `Or` comes out of a switch or of another `Or`, and feeds one row.
     # It splits before the terminals, as a line from the rail does.
     "an Or of the bank in a row under a switch": (
         _SIX,
-        ("P > N / with wire(LS9): /     with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+        ("P > N / with wire(LS9.no): /     with wire(TB.A, Or(LS1.no, LS2.no)): load(R1)",),
     ),
     "an Or of the bank with three branches, in a row under a switch": (
         _SIX,
-        ("P > N / with wire(LS9): /     with wire(TB.A, Or(LS1, LS2, LS3)): load(R1)",),
+        ("P > N / with wire(LS9.no): /     with wire(TB.A, Or(LS1.no, LS2.no, LS3.no)): load(R1)",),
     ),
     "an Or of the bank whose first branch is an Or, in a row under a switch": (
         _SIX,
-        ("P > N / with wire(LS9): /     with wire(TB.A, Or(Or(LS1, LS2), LS3)): load(R1)",),
+        (
+            "P > N / with wire(LS9.no): /     with wire(TB.A, Or(Or(LS1.no, LS2.no), LS3.no)): load(R1)",
+        ),
     ),
     "an Or of the bank whose first branch has two switches, in a row under a switch": (
         _SIX,
-        ("P > N / with wire(LS9): /     with wire(TB.A, Or(And(LS1, LS2), LS3)): load(R1)",),
+        (
+            "P > N / with wire(LS9.no): /     with wire(TB.A, Or(And(LS1.no, LS2.no), LS3.no)): load(R1)",
+        ),
     ),
     "an Or of the bank that the row names twice, in a row under a switch": (
         _SIX,
-        ("P > N / with wire(LS9): /     with wire(TB.A, TB.A, Or(LS1, LS2)): load(R1)",),
+        ("P > N / with wire(LS9.no): /     with wire(TB.A, TB.A, Or(LS1.no, LS2.no)): load(R1)",),
     ),
     "an Or of the bank, with one wire on each terminal, in a row under a switch": (
         "A=Bank(6, wires=1)",
-        ("P > N / with wire(LS9): /     with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+        ("P > N / with wire(LS9.no): /     with wire(TB.A, Or(LS1.no, LS2.no)): load(R1)",),
     ),
     "an Or of the bank in a row under the row that names the bank": (
         _SIX,
         (
-            "P > N / with wire(LS9): /     with wire(TB.A):"
-            " /         with wire(Or(LS1, LS2)): load(R1)",
+            "P > N / with wire(LS9.no): /     with wire(TB.A):"
+            " /         with wire(Or(LS1.no, LS2.no)): load(R1)",
         ),
     ),
     "an Or of the bank in a row under a switch and the bank": (
         _SIX,
-        ("P > N / with wire(LS9, TB.A): /     with wire(Or(LS1, LS2)): load(R1)",),
+        ("P > N / with wire(LS9.no, TB.A): /     with wire(Or(LS1.no, LS2.no)): load(R1)",),
     ),
     "an Or of the bank in a row under an Or": (
         _SIX,
-        ("P > N / with wire(Or(LS8, LS9)): /     with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+        (
+            "P > N / with wire(Or(LS8.no, LS9.no)): /     with wire(TB.A, Or(LS1.no, LS2.no)): load(R1)",
+        ),
     ),
     # The row and the row around it both name the bank.
     "an Or of the bank in a row that names the bank again": (
         _SIX,
-        ("P > N / with wire(TB.A): /     with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+        ("P > N / with wire(TB.A): /     with wire(TB.A, Or(LS1.no, LS2.no)): load(R1)",),
     ),
     "an Or of the bank in a row that names the bank again, under a switch": (
         _SIX,
-        ("P > N / with wire(LS9, TB[1]): /     with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+        ("P > N / with wire(LS9.no, TB[1]): /     with wire(TB.A, Or(LS1.no, LS2.no)): load(R1)",),
     ),
     "an Or of the bank under a switch, above a load": (
         _SIX,
-        ("P > N / with wire(LS9): /     with wire(TB.A, Or(LS1, LS2)): load(R1) /     load(R2)",),
+        (
+            "P > N / with wire(LS9.no): /     with wire(TB.A, Or(LS1.no, LS2.no)): load(R1) /     load(R2)",
+        ),
     ),
     "an Or of the bank under a switch, below a load": (
         _SIX,
-        ("P > N / with wire(LS9): /     load(R2) /     with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+        (
+            "P > N / with wire(LS9.no): /     load(R2) /     with wire(TB.A, Or(LS1.no, LS2.no)): load(R1)",
+        ),
     ),
     "a comb under a switch, with its second bank in a branch": (
         _COMB,
-        ("P > N / with wire(LS9): /     with wire(TB.A, Or(LS1, And(TB.B, LS2))): load(R1)",),
+        (
+            "P > N / with wire(LS9.no): /     with wire(TB.A, Or(LS1.no, And(TB.B, LS2.no))): load(R1)",
+        ),
     ),
     "a comb under a switch, with a terminal of a bank in each branch": (
         _COMB,
         (
-            "P > N / with wire(LS9):"
-            " /     with wire(TB.B, Or(And(TB.A, LS1), And(TB[5], LS2))): load(R1)",
+            "P > N / with wire(LS9.no):"
+            " /     with wire(TB.B, Or(And(TB.A, LS1.no), And(TB[5], LS2.no))): load(R1)",
         ),
     ),
     "a bank under a switch, with a terminal of no bank in a branch": (
         "A=Bank(4), T=Terminals([5, 6], wires=6)",
-        ("P > N / with wire(LS9): /     with wire(TB.A, Or(LS1, And(TB[5], LS2))): load(R1)",),
+        (
+            "P > N / with wire(LS9.no): /     with wire(TB.A, Or(LS1.no, And(TB[5], LS2.no))): load(R1)",
+        ),
     ),
     "an Or of the bank in a branch of an Or": (
         _SIX,
         (
-            "P > N / with wire(TB.A, Or(And(TB.A, LS1), And(TB.A, Or(LS2, And(TB.A, LS3))),"
-            " LS4)): load(R1)",
+            "P > N / with wire(TB.A, Or(And(TB.A, LS1.no), And(TB.A, Or(LS2.no, And(TB.A, LS3.no))),"
+            " LS4.no)): load(R1)",
         ),
     ),
     "an Or of the bank in a row that goes on on another sheet": (
         _SIX,
         (
-            "P > N / with wire(TB.A, Or(LS1, And(TB.A, LS2))) as X: load(R1)",
-            "X > N / with wire(LS3): load(R2)"
-            " / P > N / with wire(TB.A, Or(LS5, And(TB.A, LS6))): load(R3)",
+            "P > N / with wire(TB.A, Or(LS1.no, And(TB.A, LS2.no))) as X: load(R1)",
+            "X > N / with wire(LS3.no): load(R2)"
+            " / P > N / with wire(TB.A, Or(LS5.no, And(TB.A, LS6.no))): load(R3)",
         ),
     ),
     "rows of a block from the bank that name no terminal": (
         _SIX,
         (
-            "P > N / with wire(LS9): feed(TB.A)",
-            "TB.A > N / with wire(LS1): load(R1) / with wire(LS2): load(R2)"
-            " / with wire(LS3): load(R3)",
+            "P > N / with wire(LS9.no): feed(TB.A)",
+            "TB.A > N / with wire(LS1.no): load(R1) / with wire(LS2.no): load(R2)"
+            " / with wire(LS3.no): load(R3)",
         ),
     ),
     "a body whose last row names the bank again": (
         _SIX,
         (
-            "P > N / with wire(TB.A): /     with wire(LS1): load(R1)"
-            " /     with wire(LS2): load(R2) /     with wire(TB.A, LS3): load(R3)",
+            "P > N / with wire(TB.A): /     with wire(LS1.no): load(R1)"
+            " /     with wire(LS2.no): load(R2) /     with wire(TB.A, LS3.no): load(R3)",
         ),
     ),
     "a body whose first row names the bank again": (
         _SIX,
         (
-            "P > N / with wire(TB.A): /     with wire(TB.A, LS1): load(R1)"
-            " /     with wire(LS2): load(R2)",
+            "P > N / with wire(TB.A): /     with wire(TB.A, LS1.no): load(R1)"
+            " /     with wire(LS2.no): load(R2)",
         ),
     ),
     "a body in a body, with the bank named again in each": (
         _SIX,
         (
-            "P > N / with wire(TB.A): /     with wire(LS1): load(R1) /     with wire(TB.A):"
-            " /         with wire(LS2): load(R2) /         with wire(TB.A, LS3): load(R3)",
+            "P > N / with wire(TB.A): /     with wire(LS1.no): load(R1) /     with wire(TB.A):"
+            " /         with wire(LS2.no): load(R2) /         with wire(TB.A, LS3.no): load(R3)",
         ),
     ),
     "a body with a load, and a row that names the bank again": (
         _SIX,
-        ("P > N / with wire(TB.A): /     load(R1) /     with wire(TB.A, LS2): load(R2)",),
+        ("P > N / with wire(TB.A): /     load(R1) /     with wire(TB.A, LS2.no): load(R2)",),
     ),
     "a body in a block from the bank": (
         _SIX,
         (
-            "P > N / with wire(LS9): feed(TB.A)",
-            "TB.A > N / with wire(TB.A): /     with wire(LS1): load(R1)"
-            " /     with wire(TB.A, LS2): load(R2)",
+            "P > N / with wire(LS9.no): feed(TB.A)",
+            "TB.A > N / with wire(TB.A): /     with wire(LS1.no): load(R1)"
+            " /     with wire(TB.A, LS2.no): load(R2)",
         ),
     ),
     # LS3 uses TB:1 and LS4 uses TB:2, in an Or that is the first branch of another one.
     "an Or in the first branch of an Or, with the bank named again": (
         _SIX,
         (
-            "P > N / with wire(TB.A, Or(Or(LS3, And(TB.A, LS4)), LS5)): load(R1)"
-            " / with wire(TB.A, LS6): load(R2)",
+            "P > N / with wire(TB.A, Or(Or(LS3.no, And(TB.A, LS4.no)), LS5.no)): load(R1)"
+            " / with wire(TB.A, LS6.no): load(R2)",
         ),
     ),
     # The feed brings the wire from P to TB:3, and LS6 starts there.
     "a feed of the terminal that a branch above starts at": (
         "A=Bank(8)",
         (
-            "P > N / with wire(TB.A): /     with wire(LS3): load(R1)"
-            " /     with wire(LS4): load(R2) /     load(R3)"
-            " / with wire(TB.A, Or(LS5, LS6)): load(R4) / feed(TB[3])",
+            "P > N / with wire(TB.A): /     with wire(LS3.no): load(R1)"
+            " /     with wire(LS4.no): load(R2) /     load(R3)"
+            " / with wire(TB.A, Or(LS5.no, LS6.no)): load(R4) / feed(TB[3])",
         ),
     ),
     # The name "TB-1 / P" leads on to LS3, and TB:2 leads on to LS5 and LS6.
     "a feed of the terminal that a block starts at, and rows from the next one": (
         _SIX,
         (
-            "TB[1] > N / with wire(TB.A, LS3): load(R1) / P > N / with wire(TB.A, LS5): load(R2)"
-            " / feed(TB.A) / with wire(TB.A, LS6): load(R3)",
+            "TB[1] > N / with wire(TB.A, LS3.no): load(R1) / P > N / with wire(TB.A, LS5.no): load(R2)"
+            " / feed(TB.A) / with wire(TB.A, LS6.no): load(R3)",
         ),
     ),
     "a feed of the terminal that a load of another block starts at": (
@@ -969,28 +989,28 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     # Nothing in the project uses X, so the page draws no line to it.
     "a row that ends at a terminal and has a name that nothing uses": (
         _LOOSE,
-        ("P > N / with wire(LS1, TB[1]) as X: /     with power(P, ret=N): load(R1)",),
+        ("P > N / with wire(LS1.no, TB[1]) as X: /     with power(P, ret=N): load(R1)",),
     ),
     "a row that ends at a bank and has a name that nothing uses": (
         _SIX,
-        ("P > N / with wire(LS1, TB.A) as X: /     with power(P, ret=N): load(R1)",),
+        ("P > N / with wire(LS1.no, TB.A) as X: /     with power(P, ret=N): load(R1)",),
     ),
     "a row that ends at a terminal and has a name that another sheet uses": (
         _LOOSE,
         (
-            "P > N / with wire(LS1, TB[1]) as X: /     with power(P, ret=N): load(R1)",
-            "X > N / with wire(LS2): load(R2)",
+            "P > N / with wire(LS1.no, TB[1]) as X: /     with power(P, ret=N): load(R1)",
+            "X > N / with wire(LS2.no): load(R2)",
         ),
     ),
     # The block from the bank draws TB:3, and the wire from P to the bank ends at TB:2 of sheet B.
     "a row from the rail through a terminal of the block above, fed on another sheet": (
         "A=Bank(4, wires=3)",
         (
-            "TB.A > N / with wire(LS1): load(R1) / with wire(LS2): load(R2)"
-            " / with wire(TB.A, LS3): load(R3) / P > N / with wire(LS4): load(R4)"
-            " / with wire(TB.A, LS5): load(R5)",
-            "P > N / with wire(TB[2], LS6): load(R6) / with wire(TB.A):"
-            " /     with wire(TB[1], Or(LS7, And(TB[4], LS8))): load(R7)",
+            "TB.A > N / with wire(LS1.no): load(R1) / with wire(LS2.no): load(R2)"
+            " / with wire(TB.A, LS3.no): load(R3) / P > N / with wire(LS4.no): load(R4)"
+            " / with wire(TB.A, LS5.no): load(R5)",
+            "P > N / with wire(TB[2], LS6.no): load(R6) / with wire(TB.A):"
+            " /     with wire(TB[1], Or(LS7.no, And(TB[4], LS8.no))): load(R7)",
         ),
     ),
     # TB:5 feeds TB:1 in the lower block, which draws it. The wire from P lands on TB:2, and the row
@@ -998,9 +1018,9 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "a row from the rail through a terminal that the block below feeds": (
         _BANK_AND_FOUR,
         (
-            "P > N / with wire(TB.A, LS1): load(R1) / TB[5] > N"
-            " / with wire(TB[1], LS2): load(R2) / with wire(TB[2], LS3): load(R3)",
-            "P > N / with wire(TB[2], LS4): load(R4)",
+            "P > N / with wire(TB.A, LS1.no): load(R1) / TB[5] > N"
+            " / with wire(TB[1], LS2.no): load(R2) / with wire(TB[2], LS3.no): load(R3)",
+            "P > N / with wire(TB[2], LS4.no): load(R4)",
         ),
     ),
     # The feed lands on TB:1. The row or the header names TB:3, and the branches or the rows below
@@ -1008,21 +1028,21 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "a feed, and an Or of the bank after another terminal": (
         "A=Bank(8)",
         (
-            "P > N / feed(TB.A) / TB.A > N / with wire(TB[3], Or(And(TB.A, LS1), And(TB.A, LS2))): load(R1)",
+            "P > N / feed(TB.A) / TB.A > N / with wire(TB[3], Or(And(TB.A, LS1.no), And(TB.A, LS2.no))): load(R1)",
         ),
     ),
     "a feed, and a body of the bank after another terminal": (
         "A=Bank(8)",
         (
             "P > N / feed(TB.A) / TB.A > N / with wire(TB[3]):"
-            " /     with wire(TB.A, LS1): load(R1) /     with wire(TB.A, LS2): load(R2)",
+            " /     with wire(TB.A, LS1.no): load(R1) /     with wire(TB.A, LS2.no): load(R2)",
         ),
     ),
     "a comb, a feed, and an Or of the bank after a terminal of the other bank": (
         "A=Bank(6), J=Comb(), B=Bank(6)",
         (
             "P > N / feed(TB.A) / TB.A > N"
-            " / with wire(TB.B, Or(And(TB.A, LS1), And(TB.A, LS2))): load(R1)",
+            " / with wire(TB.B, Or(And(TB.A, LS1.no), And(TB.A, LS2.no))): load(R1)",
         ),
     ),
     # The wires of LS5 and LS8 start at a terminal of bank A. The wires of LS7 and LS9 start at
@@ -1030,7 +1050,7 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "an Or after two banks, with an Or in its second branch": (
         _TWO,
         (
-            "P > N / with wire(TB[6], TB.A, Or(LS5, Or(And(TB.B, LS7), LS8, And(TB.B, LS9)))):"
+            "P > N / with wire(TB[6], TB.A, Or(LS5.no, Or(And(TB.B, LS7.no), LS8.no, And(TB.B, LS9.no)))):"
             " load(R3)",
             "P > N / with wire(TB[7], TB.A): load(R4)",
         ),
@@ -1039,33 +1059,33 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "three rows of a bank, below a feed through a switch": (
         "A=Bank(8)",
         (
-            "P > N / with wire(LS4): feed(TB.A) / TB.A > N / with wire(TB[1], LS1): load(R1)"
-            " / with wire(TB[1], LS2): load(R2) / with wire(TB.A, LS3): load(R3)",
+            "P > N / with wire(LS4.no): feed(TB.A) / TB.A > N / with wire(TB[1], LS1.no): load(R1)"
+            " / with wire(TB[1], LS2.no): load(R2) / with wire(TB.A, LS3.no): load(R3)",
         ),
     ),
     # The feed draws the one wire into TB:2, so no line comes into the symbol in the row of LS2.
     "a feed and a block of one loose terminal, below a switch": (
         "T=Terminals(4, wires=4)",
         (
-            "P > N / with wire(LS1): /     with power(TB[2], ret=N): /         load(R1)"
-            " /         with wire(TB[2], LS2): load(R2) /     feed(TB[2])",
+            "P > N / with wire(LS1.no): /     with power(TB[2], ret=N): /         load(R1)"
+            " /         with wire(TB[2], LS2.no): load(R2) /     feed(TB[2])",
         ),
     ),
     # The line to LS4 runs from TB:7 to TB:2, and only this row draws the wire between the two.
     "a comb, a feed, and a row through both banks": (
         "A=Bank(6), J=Comb(), B=Bank(6)",
         (
-            "P > N / feed(TB.A) / P > N / with wire(TB[1], LS3): load(R3)"
-            " / with wire(TB.B, TB.A, LS4): load(R4)",
+            "P > N / feed(TB.A) / P > N / with wire(TB[1], LS3.no): load(R3)"
+            " / with wire(TB.B, TB.A, LS4.no): load(R4)",
         ),
     ),
     # Each row of the first block starts at a terminal that a row below draws.
     "a block from the bank whose rows all start at terminals drawn below": (
         "A=Bank(3, wires=4)",
         (
-            "TB.A > N / with wire(LS1): load(R1) / with wire(TB[3], LS2): load(R2)"
-            " / P > N / with wire(LS3): load(R3) / with wire(TB[3], LS4): load(R4)"
-            " / P > N / with wire(TB[2], TB[1], LS5): load(R5)",
+            "TB.A > N / with wire(LS1.no): load(R1) / with wire(TB[3], LS2.no): load(R2)"
+            " / P > N / with wire(LS3.no): load(R3) / with wire(TB[3], LS4.no): load(R4)"
+            " / P > N / with wire(TB[2], TB[1], LS5.no): load(R5)",
         ),
     ),
     # The feed lands on TB:2, which sheet B does not draw. The one row of its first block starts at
@@ -1073,8 +1093,8 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "a block from the bank whose only row starts at a terminal drawn below": (
         _SIX,
         (
-            "P > P / feed(TB[2]) / TB[2] > N / with wire(LS3): load(R3)",
-            "TB.A > N / with wire(TB[3], LS1): load(R1) / P > N / with wire(TB[3], LS2): load(R2)",
+            "P > P / feed(TB[2]) / TB[2] > N / with wire(LS3.no): load(R3)",
+            "TB.A > N / with wire(TB[3], LS1.no): load(R1) / P > N / with wire(TB[3], LS2.no): load(R2)",
         ),
     ),
     # Nothing goes on from the terminal at the end of the row. The block that starts at the name X
@@ -1082,21 +1102,21 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "a row that ends at a terminal, with a block from the rail inside": (
         _SIX,
         (
-            "P > N / with wire(LS2): /     with wire(TB[1]) as X:"
+            "P > N / with wire(LS2.no): /     with wire(TB[1]) as X:"
             " /         with power(X, ret=N): /             with power(P, ret=N): load(R2)",
         ),
     ),
     "a row that ends at a loose terminal, with a block from the rail inside": (
         "T=Terminals(1, wires=9)",
         (
-            "P > N / with wire(LS2): /     with wire(TB[1]) as X:"
+            "P > N / with wire(LS2.no): /     with wire(TB[1]) as X:"
             " /         with power(X, ret=N): /             with power(P, ret=N): load(R2)",
         ),
     ),
     "two branches that end at terminals, with a block from the rail inside": (
         _SIX,
         (
-            "P > N / with wire(Or(And(LS1, TB[1]), And(LS2, TB[2]))) as X:"
+            "P > N / with wire(Or(And(LS1.no, TB[1]), And(LS2.no, TB[2]))) as X:"
             " /     with power(X, ret=N): /         with power(P, ret=N): load(R2)",
         ),
     ),
@@ -1105,8 +1125,8 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "a feed of the bank in a block at one of its terminals": (
         _SIX,
         (
-            "P > N / feed(TB[2]) / TB[2] > N / feed(TB.A) / with wire(LS1): load(R1)"
-            " / TB.A > N / with wire(TB[4], LS2): load(R2)",
+            "P > N / feed(TB[2]) / TB[2] > N / feed(TB.A) / with wire(LS1.no): load(R1)"
+            " / TB.A > N / with wire(TB[4], LS2.no): load(R2)",
         ),
     ),
     # The wire into the first branch comes in at TB:1, and the wire to LS1 leaves another terminal.
@@ -1114,69 +1134,69 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "an Or whose first branch only comes in at the terminal of the second": (
         "A=Bank(4, wires=6)",
         (
-            "P > N / feed(TB[4]) / with wire(TB[2], Or(And(TB.A, LS1), And(TB[1], LS2), LS3)): load(R1)"
-            " / TB[1] > N / with wire(TB[1], LS4): load(R2)",
+            "P > N / feed(TB[4]) / with wire(TB[2], Or(And(TB.A, LS1.no), And(TB[1], LS2.no), LS3.no)): load(R1)"
+            " / TB[1] > N / with wire(TB[1], LS4.no): load(R2)",
         ),
     ),
     # In the next drawings, a row uses both banks of a comb (#424).
     "three rows of a comb, and an Or of both banks": (
         "A=Bank(2), J=Comb(), B=Bank(4)",
         (
-            "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
-            " / with wire(TB.A, LS3): load(R3)"
-            " / with wire(Or(And(TB.A, LS4), And(TB.B, LS5))): load(R4)",
+            "P > N / with wire(TB.A, LS1.no): load(R1) / with wire(TB.A, LS2.no): load(R2)"
+            " / with wire(TB.A, LS3.no): load(R3)"
+            " / with wire(Or(And(TB.A, LS4.no), And(TB.B, LS5.no))): load(R4)",
         ),
     ),
     "an Or of both banks of a comb, and three rows": (
         "A=Bank(2), J=Comb(), B=Bank(4)",
         (
-            "P > N / with wire(Or(And(TB.A, LS4), And(TB.B, LS5))): load(R4)"
-            " / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
-            " / with wire(TB.A, LS3): load(R3)",
+            "P > N / with wire(Or(And(TB.A, LS4.no), And(TB.B, LS5.no))): load(R4)"
+            " / with wire(TB.A, LS1.no): load(R1) / with wire(TB.A, LS2.no): load(R2)"
+            " / with wire(TB.A, LS3.no): load(R3)",
         ),
     ),
     "five rows of a comb, and an Or of both banks": (
         "A=Bank(2), J=Comb(), B=Bank(4)",
         (
-            "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
-            " / with wire(TB.A, LS3): load(R3) / with wire(TB.A, LS4): load(R4)"
-            " / with wire(TB.A, LS5): load(R5)"
-            " / with wire(Or(And(TB.A, LS6), And(TB.B, LS7))): load(R6)",
+            "P > N / with wire(TB.A, LS1.no): load(R1) / with wire(TB.A, LS2.no): load(R2)"
+            " / with wire(TB.A, LS3.no): load(R3) / with wire(TB.A, LS4.no): load(R4)"
+            " / with wire(TB.A, LS5.no): load(R5)"
+            " / with wire(Or(And(TB.A, LS6.no), And(TB.B, LS7.no))): load(R6)",
         ),
     ),
     "three rows of a comb, and an Or with two branches from its other bank": (
         "A=Bank(2), J=Comb(), B=Bank(6)",
         (
-            "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
-            " / with wire(TB.A, LS3): load(R3)"
-            " / with wire(Or(And(TB.A, LS4), And(TB.B, LS5), And(TB.B, LS6))): load(R4)",
+            "P > N / with wire(TB.A, LS1.no): load(R1) / with wire(TB.A, LS2.no): load(R2)"
+            " / with wire(TB.A, LS3.no): load(R3)"
+            " / with wire(Or(And(TB.A, LS4.no), And(TB.B, LS5.no), And(TB.B, LS6.no))): load(R4)",
         ),
     ),
     "an Or of both banks of a comb, and the first bank is full": (
         "A=Bank(1, wires=1), J=Comb(), B=Bank(4)",
-        ("P > N / with wire(Or(And(TB.A, LS1), And(TB.B, LS2))): load(R1)",),
+        ("P > N / with wire(Or(And(TB.A, LS1.no), And(TB.B, LS2.no))): load(R1)",),
     ),
     "a comb, and a block of another sheet from the bank that feeds a row": (
         "A=Bank(3), J=Comb(), B=Bank(8)",
         (
-            "TB[2] > N / with wire(TB[5], LS1): load(R1)",
-            "TB.A > N / load(R2) / P > N / with wire(TB[1], TB[4], TB.A, LS9): load(R6)",
+            "TB[2] > N / with wire(TB[5], LS1.no): load(R1)",
+            "TB.A > N / load(R2) / P > N / with wire(TB[1], TB[4], TB.A, LS9.no): load(R6)",
         ),
     ),
     "a comb, and rows of another sheet from its other bank": (
         "A=Bank(3), J=Comb(), B=Bank(8)",
         (
-            "P > N / with wire(TB.A, TB[5], LS1): load(R1)",
-            "P > N / with wire(TB[4]): /     load(R2) /     with wire(TB.A, LS2): load(R3)"
-            " /     with wire(TB[1], LS3): load(R4)",
+            "P > N / with wire(TB.A, TB[5], LS1.no): load(R1)",
+            "P > N / with wire(TB[4]): /     load(R2) /     with wire(TB.A, LS2.no): load(R3)"
+            " /     with wire(TB[1], LS3.no): load(R4)",
         ),
     ),
     "a comb, and blocks of two sheets from one terminal": (
         "A=Bank(3), J=Comb(), B=Bank(8)",
         (
-            "TB[5] > N / with wire(TB[3], LS1): load(R1)",
-            "TB[5] > N / with wire(TB.A, LS2): load(R2) / with power(TB[1], ret=N): feed(TB[4])"
-            " / P > N / with wire(TB.A, LS3): load(R3)",
+            "TB[5] > N / with wire(TB[3], LS1.no): load(R1)",
+            "TB[5] > N / with wire(TB.A, LS2.no): load(R2) / with power(TB[1], ret=N): feed(TB[4])"
+            " / P > N / with wire(TB.A, LS3.no): load(R3)",
         ),
     ),
 }
@@ -1234,10 +1254,10 @@ with Location("Main"):
 with Sheet("A"):
     with power(P, N): load(PS1)
     with power(PS1["+V1"], ret=PS1["-V1"]):
-        with wire(TB[1], LS1): load(R1)
+        with wire(TB[1], LS1.no): load(R1)
 with Sheet("B"):
     with power(PS1["+V2"], ret=PS1["-V1"]):
-        with wire(TB[3], LS2): load(R2)
+        with wire(TB[3], LS2.no): load(R2)
 """
 
 # Drawings that join two rails, or two sides of a switch, at a bank. The build reports the error
@@ -1246,14 +1266,14 @@ WRONG = {
     "two rows and a row through a switch": _drawing(
         _SIX,
         _sheets(
-            "P > N / with wire(TB[1], LS1): load(R1) / with wire(TB[1], LS2): load(R2)"
-            " / with wire(TB[1], LS5): load(R5) / with wire(LS3, TB[2], LS4): load(R3)"
+            "P > N / with wire(TB[1], LS1.no): load(R1) / with wire(TB[1], LS2.no): load(R2)"
+            " / with wire(TB[1], LS5.no): load(R5) / with wire(LS3.no, TB[2], LS4.no): load(R3)"
         ),
     ),
     "two rows, and another rail on a second sheet": _drawing(
         _SIX,
         _sheets(
-            "P > N / with wire(TB[1], LS1): load(R1) / with wire(TB[1], LS2): load(R2)",
+            "P > N / with wire(TB[1], LS1.no): load(R1) / with wire(TB[1], LS2.no): load(R2)",
             "N > N / feed(TB[3])",
         ),
     ),
@@ -1278,17 +1298,17 @@ def _in_field(text: str) -> str:
 FROM_FIELD = {
     f"bank, an Or from the field, {name}": _from_field(f"with wire(Or({branches})): load(R1)")
     for name, branches in {
-        "whose first branch ends at the bank": "And(LS1, TB.A), LS2",
-        "whose last branch ends at the bank": "LS2, And(LS1, TB.A)",
-        "whose first of three branches ends at the bank": "And(LS1, TB.A), LS2, LS3",
-        "whose second of three branches ends at the bank": "LS2, And(LS1, TB.A), LS3",
-        "whose branches both end at the bank": "And(LS1, TB.A), And(LS2, TB.A)",
-        "whose two of three branches end at the bank": "And(LS1, TB.A), And(LS2, TB.A), LS3",
+        "whose first branch ends at the bank": "And(LS1.no, TB.A), LS2.no",
+        "whose last branch ends at the bank": "LS2.no, And(LS1.no, TB.A)",
+        "whose first of three branches ends at the bank": "And(LS1.no, TB.A), LS2.no, LS3.no",
+        "whose second of three branches ends at the bank": "LS2.no, And(LS1.no, TB.A), LS3.no",
+        "whose branches both end at the bank": "And(LS1.no, TB.A), And(LS2.no, TB.A)",
+        "whose two of three branches end at the bank": "And(LS1.no, TB.A), And(LS2.no, TB.A), LS3.no",
     }.items()
 }
-_SWITCHES = "TB.A > N / " + " / ".join(f"with wire(LS{n}): load(R{n})" for n in range(1, 5))
+_SWITCHES = "TB.A > N / " + " / ".join(f"with wire(LS{n}.no): load(R{n})" for n in range(1, 5))
 _FED = "P > N / feed(TB.A)"
-_THROUGH = "P > N / with wire(LS9): feed(TB.A)"
+_THROUGH = "P > N / with wire(LS9.no): feed(TB.A)"
 _ONE_EACH = ["TB-1", "TB-2", "TB-3", "TB-4"]
 # Four switches in the field, on a block from a bank (#425). The page of the block is the same
 # wherever the feed of the bank stands. Each drawing comes with the symbol that each row
@@ -1307,7 +1327,7 @@ SWITCHES: dict[str, tuple[str, list[str]]] = {
         ),
         "two feeds": (
             _SIX,
-            (f"{_THROUGH} / with wire(LS8): feed(TB.A) / {_SWITCHES}",),
+            (f"{_THROUGH} / with wire(LS8.no): feed(TB.A) / {_SWITCHES}",),
             _ONE_EACH,
         ),
         "a comb": (
@@ -1348,7 +1368,7 @@ def _card(rows: str, module: str = "") -> str:
 
 
 _OUTPUTS = " / ".join(f"with wire(PLC1.y[{n}]): load(R{n})" for n in range(1, 5))
-_INPUTS = " / ".join(f"with wire(LS{n}): sense(PLC1.x[{n}])" for n in range(1, 5))
+_INPUTS = " / ".join(f"with wire(LS{n}.no): sense(PLC1.x[{n}])" for n in range(1, 5))
 _ZIPLINK = '    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])\n'
 _X = tuple(f"x[{n}]" for n in range(1, 5))
 _Y = tuple(f"y[{n}]" for n in range(1, 5))
@@ -1359,7 +1379,7 @@ CARDS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
     for name, (rows, module, boxes) in {
         "the outputs of a PLC": (_OUTPUTS, "", [_Y]),
         "a switch and the outputs of a PLC": (
-            f"with wire(LS9): load(R9) / {_OUTPUTS}",
+            f"with wire(LS9.no): load(R9) / {_OUTPUTS}",
             "",
             [_Y],
         ),
@@ -1380,12 +1400,12 @@ CARDS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
             [_Y[:1], _Y[1:]],
         ),
         "an output of a PLC with an Or": (
-            _OUTPUTS.replace("y[1])", "y[1], Or(LS1, LS2))"),
+            _OUTPUTS.replace("y[1])", "y[1], Or(LS1.no, LS2.no))"),
             "",
             [_Y[:1], _Y[1:]],
         ),
         "a switch between two outputs of a PLC": (
-            _OUTPUTS.replace(" / ", " / with wire(LS9): load(R9) / ", 1),
+            _OUTPUTS.replace(" / ", " / with wire(LS9.no): load(R9) / ", 1),
             "",
             [_Y[:1], _Y[1:]],
         ),
@@ -1425,11 +1445,11 @@ def _combs() -> dict[str, str]:
     Each terminal of the bank before the comb takes one wire.
     """
     bodies = {
-        "an Or": "with wire(TB.A, Or(LS1, LS2)): load(R1)",
-        "an Or over a row": "with wire(TB.A, Or(LS1, LS2)): load(R1)"
-        " / with wire(TB.A, LS3): load(R2)",
-        "a row over an Or": "with wire(TB.A, LS3): load(R1)"
-        " / with wire(Or(LS1, And(TB.A, LS2))): load(R2)",
+        "an Or": "with wire(TB.A, Or(LS1.no, LS2.no)): load(R1)",
+        "an Or over a row": "with wire(TB.A, Or(LS1.no, LS2.no)): load(R1)"
+        " / with wire(TB.A, LS3.no): load(R2)",
+        "a row over an Or": "with wire(TB.A, LS3.no): load(R1)"
+        " / with wire(Or(LS1.no, And(TB.A, LS2.no))): load(R2)",
     }
     found = {}
     for size in (4, 8):
@@ -1466,7 +1486,7 @@ def random_banks(seed: int) -> str:
     strip = pick.choice(
         ["A=Bank(8), B=Bank(8)", "A=Bank(8, wires=1), B=Bank(8)", "A=Bank(3), J=Comb(), B=Bank(8)"]
     )
-    switches = iter(f"LS{n}" for n in range(1, 500))
+    switches = iter(f"LS{n}.no" for n in range(1, 500))
     loads = iter(f"load(R{n})" for n in range(1, 500))
     out: list[str] = []
     for title in "ABC"[: pick.randint(1, 3)]:
@@ -1510,7 +1530,7 @@ def random_ahead(seed: int) -> str:
     alone, and one to three rows otherwise.
     """
     pick = random.Random(seed)
-    switches = iter(f"LS{n}" for n in range(1, 500))
+    switches = iter(f"LS{n}.no" for n in range(1, 500))
     loads = iter(f"load(R{n})" for n in range(1, 500))
     strips = ""
     out = ['with Sheet("A"):', "    with power(P, ret=N):"]
@@ -1561,7 +1581,7 @@ class _Sheets:
     def __init__(self, seed: int) -> None:
         self.pick = random.Random(seed)
         self.strip = self.pick.choice(_WIDE_STRIPS)
-        self.switches = iter(f"LS{n}" for n in range(1, 900))
+        self.switches = iter(f"LS{n}.no" for n in range(1, 900))
         self.loads = iter(f"load(R{n})" for n in range(1, 900))
         self.scopes = iter(range(1, 600, 2))
 

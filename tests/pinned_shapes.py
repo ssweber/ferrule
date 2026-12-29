@@ -97,37 +97,37 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS9) as X2: load(R8)
+        with wire(LS9.no) as X2: load(R8)
     with power(P, ret=N1):
-        with wire(LS16) as X3: load(R14)
+        with wire(LS16.no) as X3: load(R14)
     with power(P, ret=N1):
-        with wire(LS19) as X4: load(R15)
+        with wire(LS19.no) as X4: load(R15)
     with power(P, ret=N1):
-        with wire(LS20) as X5: load(R16)
+        with wire(LS20.no) as X5: load(R16)
     with power(P, ret=N1):
-        with wire(LS28) as X6: load(R17)
+        with wire(LS28.no) as X6: load(R17)
     with power(X1, ret=N1):
-        with wire(LS2):
-            with wire(LS3) as Z1:
+        with wire(LS2.no):
+            with wire(LS3.no) as Z1:
                 with wire(X1):
                     load(R2)
                     load(R3)
                     load(R4)
                 load(R5)
                 load(R6)
-            with wire(Or(And(Or(And(X1, LS4), And(LS5, LS6), LS7), Or(LS8, X2)), X2)) as Z2:
-                with wire(LS10):
+            with wire(Or(And(Or(And(X1, LS4.no), And(LS5.no, LS6.no), LS7.no), Or(LS8.no, X2)), X2)) as Z2:
+                with wire(LS10.no):
                     load(R9)
-            with wire(LS11, X2, LS12) as Z3:
+            with wire(LS11.no, X2, LS12.no) as Z3:
                 with power(Z3):
                     load(R11)
         load(R12)
     with power(X1, ret=N1):
         load(R13)
-        with wire(TB[1], Or(And(LS13, LS14), LS15), Or(And(X3, LS17), And(Or(LS18, X4, X5), Or(X5, LS21)), And(Or(LS22, LS23), LS24))) as Z4:
-            with wire(Or(Or(LS25, And(LS26, LS27)), X6)) as Z5:
+        with wire(TB[1], Or(And(LS13.no, LS14.no), LS15.no), Or(And(X3, LS17.no), And(Or(LS18.no, X4, X5), Or(X5, LS21.no)), And(Or(LS22.no, LS23.no), LS24.no))) as Z4:
+            with wire(Or(Or(LS25.no, And(LS26.no, LS27.no)), X6)) as Z5:
                 load(R18)
                 load(R19)
     with power(Z1, ret=N1): load(R7)
@@ -216,50 +216,50 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(5, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS5) as X2: load(R3)
+        with wire(LS5.no) as X2: load(R3)
     with power(P, ret=N1):
-        with wire(LS7) as X3: load(R4)
+        with wire(LS7.no) as X3: load(R4)
     with power(P, ret=N1):
-        with wire(LS8) as X4: load(R5)
+        with wire(LS8.no) as X4: load(R5)
     with power(P, ret=N1):
-        with wire(LS10) as X5: load(R6)
+        with wire(LS10.no) as X5: load(R6)
     with power(P, ret=N1):
-        with wire(LS11) as X6: load(R7)
+        with wire(LS11.no) as X6: load(R7)
     with power(P, ret=N1):
-        with wire(LS13) as X7: load(R8)
+        with wire(LS13.no) as X7: load(R8)
     with power(P, ret=N1):
-        with wire(LS23) as X8: load(R17)
+        with wire(LS23.no) as X8: load(R17)
     with power(P, ret=N1):
-        with wire(LS28) as X9: load(R18)
+        with wire(LS28.no) as X9: load(R18)
     with power(P, ret=N1):
-        with wire(LS29) as X10: load(R19)
+        with wire(LS29.no) as X10: load(R19)
     with power(P, ret=N1):
-        with wire(LS30) as X11: load(R20)
+        with wire(LS30.no) as X11: load(R20)
     with power(P, ret=N1):
-        with wire(LS41) as X12: load(R26)
+        with wire(LS41.no) as X12: load(R26)
     with power(X1):
         load(R2)
-        with wire(Or(And(TB[1], LS2), LS3), TB[2], LS4) as Z1:
-            with wire(Or(And(X2, LS6), X3, And(X4, Or(LS9, X5, And(X6, LS12))))):
-                with wire(Or(And(X7, TB[3]), LS14), Or(Or(And(LS15, LS16), LS17), LS18), LS19) as Z2:
+        with wire(Or(And(TB[1], LS2.no), LS3.no), TB[2], LS4.no) as Z1:
+            with wire(Or(And(X2, LS6.no), X3, And(X4, Or(LS9.no, X5, And(X6, LS12.no))))):
+                with wire(Or(And(X7, TB[3]), LS14.no), Or(Or(And(LS15.no, LS16.no), LS17.no), LS18.no), LS19.no) as Z2:
                     load(R9)
                     load(R10)
-                with wire(LS20, TB[4]):
+                with wire(LS20.no, TB[4]):
                     load(R12)
                     load(R13)
             load(R14)
             load(R15)
-        with wire(Or(LS21, LS22), Or(And(X8, Or(And(LS24, LS25), And(LS26, LS27))), X9)):
+        with wire(Or(LS21.no, LS22.no), Or(And(X8, Or(And(LS24.no, LS25.no), And(LS26.no, LS27.no))), X9)):
             with wire(X10):
-                with wire(Or(Or(And(X11, LS31), And(LS32, LS33), And(LS34, LS35)), X5), Or(TB[5], And(X8, LS36))) as Z3:
+                with wire(Or(Or(And(X11, LS31.no), And(LS32.no, LS33.no), And(LS34.no, LS35.no)), X5), Or(TB[5], And(X8, LS36.no))) as Z3:
                     load(R21)
                 load(R23)
             load(R24)
     with power(X1):
         load(R25)
-        with wire(Or(LS37, Or(LS38, LS39, LS40)), X12) as Z4:
+        with wire(Or(LS37.no, Or(LS38.no, LS39.no, LS40.no)), X12) as Z4:
             load(R27)
         load(R29)
     with power(Z2, ret=N1): load(R11)
@@ -306,27 +306,27 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(4, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS3) as X2: load(R3)
+        with wire(LS3.no) as X2: load(R3)
     with power(P, ret=N1):
-        with wire(LS7) as X3: load(R4)
+        with wire(LS7.no) as X3: load(R4)
     with power(P, ret=N1):
-        with wire(LS13) as X4: load(R6)
+        with wire(LS13.no) as X4: load(R6)
     with power(P, ret=N1):
-        with wire(LS14) as X5: load(R7)
+        with wire(LS14.no) as X5: load(R7)
     with power(X1, ret=N1):
-        with wire(LS2):
+        with wire(LS2.no):
             with wire(X1):
                 load(R2)
-                with wire(Or(And(TB[1], TB[2]), X2), Or(LS4, And(X1, Or(And(LS5, LS6), And(X3, LS8))), TB[3]), LS9):
+                with wire(Or(And(TB[1], TB[2]), X2), Or(LS4.no, And(X1, Or(And(LS5.no, LS6.no), And(X3, LS8.no))), TB[3]), LS9.no):
                     load(R5)
-            with wire(LS10, TB[4], Or(And(LS11, LS12), X2, X4)):
-                with wire(X5, LS15) as Z1:
+            with wire(LS10.no, TB[4], Or(And(LS11.no, LS12.no), X2, X4)):
+                with wire(X5, LS15.no) as Z1:
                     load(R8)
                     load(R9)
                     load(R10)
-                with wire(LS16):
+                with wire(LS16.no):
                     load(R12)
     with power(Z1, ret=N1): load(R11)
 """,
@@ -389,29 +389,29 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS14) as X1: load(R1)
+        with wire(LS14.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS18) as X2: load(R5)
+        with wire(LS18.no) as X2: load(R5)
     with power(P, ret=N1):
-        with wire(LS20) as X3: load(R7)
+        with wire(LS20.no) as X3: load(R7)
     with power(P, ret=N1):
-        with wire(LS26) as X4: load(R8)
+        with wire(LS26.no) as X4: load(R8)
     with power(P, ret=N1):
-        with wire(LS30) as X5: load(R9)
+        with wire(LS30.no) as X5: load(R9)
     with power(P, ret=N1):
-        with wire(LS35) as X6: load(R12)
+        with wire(LS35.no) as X6: load(R12)
     with power(P):
-        with wire(Or(LS1, And(LS2, LS3), And(Or(LS4, LS5, LS6), LS7))):
-            with wire(LS8, LS9):
-                with wire(Or(Or(LS10, LS11), Or(And(LS12, LS13), And(X1, LS15))), LS16, LS17) as Z1:
+        with wire(Or(LS1.no, And(LS2.no, LS3.no), And(Or(LS4.no, LS5.no, LS6.no), LS7.no))):
+            with wire(LS8.no, LS9.no):
+                with wire(Or(Or(LS10.no, LS11.no), Or(And(LS12.no, LS13.no), And(X1, LS15.no))), LS16.no, LS17.no) as Z1:
                     load(R2)
                     load(R3)
                 with wire(X2):
                     load(R6)
-                with wire(LS19, Or(And(X3, Or(LS21, And(LS22, LS23))), LS24), Or(And(Or(LS25, And(X4, LS27), LS28), Or(X1, LS29)), And(X5, Or(LS31, And(LS32, LS33))))):
+                with wire(LS19.no, Or(And(X3, Or(LS21.no, And(LS22.no, LS23.no))), LS24.no), Or(And(Or(LS25.no, And(X4, LS27.no), LS28.no), Or(X1, LS29.no)), And(X5, Or(LS31.no, And(LS32.no, LS33.no))))):
                     load(R10)
                     load(R11)
-            with wire(Or(X4, TB[1]), Or(LS34, X6)):
+            with wire(Or(X4, TB[1]), Or(LS34.no, X6)):
                 load(R13)
     with power(Z1, ret=N1): load(R4)
 """,
@@ -463,27 +463,27 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(2, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS2) as X1: load(R3)
+        with wire(LS2.no) as X1: load(R3)
     with power(P, ret=N1):
-        with wire(LS10) as X2: load(R9)
+        with wire(LS10.no) as X2: load(R9)
     with power(P, ret=N1):
-        with wire(LS11) as X3: load(R10)
+        with wire(LS11.no) as X3: load(R10)
     with power(P, ret=N1):
-        with wire(LS18) as X4: load(R12)
+        with wire(LS18.no) as X4: load(R12)
     with power(P, ret=N1):
-        with wire(LS20) as X5: load(R13)
+        with wire(LS20.no) as X5: load(R13)
     with power(P, ret=N1):
         load(R1)
         with wire(TB[1]) as Z1:
-            with wire(LS1) as Z2: ...
-            with wire(Or(X1, LS3)):
-                with wire(LS4, LS5) as Z3:
+            with wire(LS1.no) as Z2: ...
+            with wire(Or(X1, LS3.no)):
+                with wire(LS4.no, LS5.no) as Z3:
                     load(R4)
-                with wire(LS6, LS7, LS8) as Z4:
+                with wire(LS6.no, LS7.no, LS8.no) as Z4:
                     load(R6)
     with power(P, ret=N1):
-        with wire(LS9, TB[2], Or(And(X2, X2), And(X3, LS12))) as Z5: ...
-        with wire(Or(LS13, Or(And(LS14, LS15), LS16, LS17), And(Or(And(X4, LS19), X2, And(X5, LS21)), LS22)), LS23):
+        with wire(LS9.no, TB[2], Or(And(X2, X2), And(X3, LS12.no))) as Z5: ...
+        with wire(Or(LS13.no, Or(And(LS14.no, LS15.no), LS16.no, LS17.no), And(Or(And(X4, LS19.no), X2, And(X5, LS21.no)), LS22.no)), LS23.no):
             load(R14)
     with power(Z2, ret=N1): load(R2)
     with power(Z3, ret=N1): load(R5)
@@ -587,7 +587,7 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
         with wire(Or(TB[1], X1)):
             load(R2)
@@ -621,18 +621,18 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS4) as X1: load(R3)
+        with wire(LS4.no) as X1: load(R3)
     with power(P, ret=N1):
-        with wire(LS5) as X2: load(R4)
+        with wire(LS5.no) as X2: load(R4)
     with power(P, ret=N1):
-        with wire(LS7) as X3: load(R5)
+        with wire(LS7.no) as X3: load(R5)
     with power(P, ret=N1):
-        with wire(LS8) as X4: load(R6)
+        with wire(LS8.no) as X4: load(R6)
     with power(P, ret=N1):
         load(R1)
-        with wire(LS1, LS2, LS3):
+        with wire(LS1.no, LS2.no, LS3.no):
             load(R2)
-        with wire(TB[1], Or(X1, And(X2, LS6), X3), Or(And(X4, LS9), X2, And(X4, LS10))):
+        with wire(TB[1], Or(X1, And(X2, LS6.no), X3), Or(And(X4, LS9.no), X2, And(X4, LS10.no))):
             load(R7)
 """,
     "an or of names after a part, seed 352": """\
@@ -662,18 +662,18 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS2) as X1: load(R2)
+        with wire(LS2.no) as X1: load(R2)
     with power(P, ret=N1):
-        with wire(LS4) as X2: load(R4)
+        with wire(LS4.no) as X2: load(R4)
     with power(P, ret=N1):
-        with wire(LS5) as X3: load(R5)
+        with wire(LS5.no) as X3: load(R5)
     with power(P, ret=N1):
         load(R1)
-        with wire(LS1, TB[1], Or(X1, X1)):
+        with wire(LS1.no, TB[1], Or(X1, X1)):
             load(R3)
-            with wire(Or(LS3, X2, X3)):
+            with wire(Or(LS3.no, X2, X3)):
                 load(R6)
-                with wire(Or(LS6, LS7)):
+                with wire(Or(LS6.no, LS7.no)):
                     load(R7)
                     load(R8)
             load(R9)
@@ -699,15 +699,15 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R2)
+        with wire(LS1.no) as X1: load(R2)
     with power(P, ret=N1):
-        with wire(LS2) as X2: load(R3)
+        with wire(LS2.no) as X2: load(R3)
     with power(P, ret=N1):
-        with wire(LS5) as X3: load(R4)
+        with wire(LS5.no) as X3: load(R4)
     with power(P, ret=N1):
         load(R1)
     with power(P, ret=N1):
-        with wire(TB[1], Or(And(X1, Or(X2, And(LS3, LS4))), X3)) as Z1: ...
+        with wire(TB[1], Or(And(X1, Or(X2, And(LS3.no, LS4.no))), X3)) as Z1: ...
     with power(Z1, ret=N1): load(R5)
 """,
     "a wire that the build names at two places, seed 274": """\
@@ -724,7 +724,7 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
         with wire(Or(X1, And(X1, TB[1]))) as Z1: ...
     with power(Z1, ret=N1): load(R2)
@@ -758,14 +758,14 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(2, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS6) as X1: load(R3)
+        with wire(LS6.no) as X1: load(R3)
     with power(P, ret=N1):
-        with wire(LS1, TB[1]):
-            with wire(LS2, LS3, LS4):
-                with wire(TB[2], LS5):
+        with wire(LS1.no, TB[1]):
+            with wire(LS2.no, LS3.no, LS4.no):
+                with wire(TB[2], LS5.no):
                     load(R1)
                     load(R2)
-                with wire(Or(And(X1, Or(And(LS7, LS8), And(LS9, LS10), X1)), LS11, X1)):
+                with wire(Or(And(X1, Or(And(LS7.no, LS8.no), And(LS9.no, LS10.no), X1)), LS11.no, X1)):
                     load(R4)
                     load(R5)
                     load(R6)
@@ -880,14 +880,14 @@ with Location("Main"):
     R7 = ControlRelay("R7").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS4) as X1: load(R1)
+        with wire(LS4.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS7) as X2: load(R2)
+        with wire(LS7.no) as X2: load(R2)
     with power(P, ret=N1):
-        with wire(LS11) as X3: load(R3)
+        with wire(LS11.no) as X3: load(R3)
     with power(P, ret=N1):
-        with wire(LS1, LS2, Or(LS3, X1, Or(X1, LS5))):
-            with wire(Or(And(Or(LS6, And(X2, LS8)), LS9), Or(LS10, X3))) as Z1:
+        with wire(LS1.no, LS2.no, Or(LS3.no, X1, Or(X1, LS5.no))):
+            with wire(Or(And(Or(LS6.no, And(X2, LS8.no)), LS9.no), Or(LS10.no, X3))) as Z1:
                 load(R4)
                 load(R5)
                 load(R6)
@@ -923,18 +923,18 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(6, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS3) as X1: load(R3)
+        with wire(LS3.no) as X1: load(R3)
     with power(P, ret=N1):
-        with wire(LS5) as X2: load(R4)
+        with wire(LS5.no) as X2: load(R4)
     with power(P, ret=N1):
-        with wire(LS7) as X3: load(R5)
+        with wire(LS7.no) as X3: load(R5)
     with power(P, ret=N1):
-        with wire(LS1):
-            with wire(LS2, TB[1]):
+        with wire(LS1.no):
+            with wire(LS2.no, TB[1]):
                 load(R1)
             load(R2)
-        with wire(Or(And(X1, LS4), And(X2, TB[2]), And(X1, LS6)), Or(And(X1, TB[3]), X1, And(X3, LS8))):
-            with wire(TB[4], TB[5], LS9) as Z1:
+        with wire(Or(And(X1, LS4.no), And(X2, TB[2]), And(X1, LS6.no)), Or(And(X1, TB[3]), X1, And(X3, LS8.no))):
+            with wire(TB[4], TB[5], LS9.no) as Z1:
                 with wire(TB[6]) as Z2:
                     load(R6)
                     load(R7)
@@ -1058,35 +1058,35 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(3, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS2) as X2: load(R2)
+        with wire(LS2.no) as X2: load(R2)
     with power(P, ret=N1):
-        with wire(LS7) as X3: load(R4)
+        with wire(LS7.no) as X3: load(R4)
     with power(P, ret=N1):
-        with wire(LS8) as X4: load(R5)
+        with wire(LS8.no) as X4: load(R5)
     with power(P, ret=N1):
-        with wire(LS13) as X5: load(R6)
+        with wire(LS13.no) as X5: load(R6)
     with power(P, ret=N1):
-        with wire(LS30) as X6: load(R10)
+        with wire(LS30.no) as X6: load(R10)
     with power(P, ret=N1):
-        with wire(LS33) as X7: load(R14)
+        with wire(LS33.no) as X7: load(R14)
     with power(P, ret=N1):
-        with wire(LS41) as X8: load(R15)
+        with wire(LS41.no) as X8: load(R15)
     with power(P, ret=N1):
-        with wire(Or(And(X1, X2), LS3, LS4), LS5):
+        with wire(Or(And(X1, X2), LS3.no, LS4.no), LS5.no):
             load(R3)
-        with wire(Or(X2, And(Or(LS6, X3), Or(X4, LS9)), LS10), LS11, TB[1]):
-            with wire(LS12, Or(And(X5, Or(And(LS14, LS15), LS16)), And(LS17, Or(And(LS18, LS19), LS20))), LS21):
-                with wire(Or(And(LS22, LS23), TB[2]), Or(And(Or(LS24, And(LS25, LS26), LS27), LS28), And(X3, LS29))):
+        with wire(Or(X2, And(Or(LS6.no, X3), Or(X4, LS9.no)), LS10.no), LS11.no, TB[1]):
+            with wire(LS12.no, Or(And(X5, Or(And(LS14.no, LS15.no), LS16.no)), And(LS17.no, Or(And(LS18.no, LS19.no), LS20.no))), LS21.no):
+                with wire(Or(And(LS22.no, LS23.no), TB[2]), Or(And(Or(LS24.no, And(LS25.no, LS26.no), LS27.no), LS28.no), And(X3, LS29.no))):
                     load(R7)
                     load(R8)
                     load(R9)
-                with wire(X6, LS31, LS32):
+                with wire(X6, LS31.no, LS32.no):
                     load(R11)
                     load(R12)
                 load(R13)
-        with wire(Or(And(X7, LS34), And(X6, LS35), And(LS36, Or(And(LS37, LS38), LS39, LS40))), X8, TB[3]) as Z1: ...
+        with wire(Or(And(X7, LS34.no), And(X6, LS35.no), And(LS36.no, Or(And(LS37.no, LS38.no), LS39.no, LS40.no))), X8, TB[3]) as Z1: ...
     with power(Z1, ret=N1): load(R16)
 """,
     "a row too long for the sheet, seed 470": """\
@@ -1137,22 +1137,22 @@ with Location("Main"):
     R10 = ControlRelay("R10").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS7) as X2: load(R2)
+        with wire(LS7.no) as X2: load(R2)
     with power(P, ret=N1):
-        with wire(LS16) as X3: load(R4)
+        with wire(LS16.no) as X3: load(R4)
     with power(P, ret=N1):
-        with wire(LS18) as X4: load(R5)
+        with wire(LS18.no) as X4: load(R5)
     with power(P, ret=N1):
-        with wire(LS21) as X5: load(R6)
+        with wire(LS21.no) as X5: load(R6)
     with power(P, ret=N1):
-        with wire(LS25) as X6: load(R7)
+        with wire(LS25.no) as X6: load(R7)
     with power(X1, ret=N1):
-        with wire(Or(And(LS2, LS3), Or(X1, LS4), And(LS5, LS6)), Or(Or(X2, LS8), And(Or(LS9, LS10), X1), And(Or(LS11, LS12), Or(LS13, LS14, X2))), LS15) as Z1:
+        with wire(Or(And(LS2.no, LS3.no), Or(X1, LS4.no), And(LS5.no, LS6.no)), Or(Or(X2, LS8.no), And(Or(LS9.no, LS10.no), X1), And(Or(LS11.no, LS12.no), Or(LS13.no, LS14.no, X2))), LS15.no) as Z1:
             load(R3)
-            with wire(Or(X3, And(X2, LS17), And(X4, Or(X1, And(LS19, LS20)))), Or(X1, And(X5, LS22)), LS23):
-                with wire(LS24, Or(X6, LS26, LS27), LS28):
+            with wire(Or(X3, And(X2, LS17.no), And(X4, Or(X1, And(LS19.no, LS20.no)))), Or(X1, And(X5, LS22.no)), LS23.no):
+                with wire(LS24.no, Or(X6, LS26.no, LS27.no), LS28.no):
                     load(R8)
             with power(Z1, ret=N1):
                 load(R9)
@@ -1190,18 +1190,18 @@ with Location("Main"):
     R10 = ControlRelay("R10").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS2) as X1: load(R1)
+        with wire(LS2.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS7) as X2: load(R2)
+        with wire(LS7.no) as X2: load(R2)
     with power(P, ret=N1):
-        with wire(LS1) as Z1:
-            with wire(Or(And(Or(And(X1, LS3), And(X1, LS4)), LS5), LS6, X2)) as Z2: ...
-        with wire(LS8):
+        with wire(LS1.no) as Z1:
+            with wire(Or(And(Or(And(X1, LS3.no), And(X1, LS4.no)), LS5.no), LS6.no, X2)) as Z2: ...
+        with wire(LS8.no):
             load(R5)
-            with wire(LS9, LS10) as Z3: ...
+            with wire(LS9.no, LS10.no) as Z3: ...
             load(R7)
     with power(P, ret=N1):
-        with wire(LS11, LS12) as Z4:
+        with wire(LS11.no, LS12.no) as Z4:
             load(R8)
         load(R10)
     with power(Z2, ret=N1): load(R3)
@@ -1226,7 +1226,7 @@ with Sheet("S"):
     with power(L1, L2, L3):
         with wire(CB1) as T1: ...
     with power(T1):
-        with wire(LS1, CB2) as Z1: ...
+        with wire(LS1.no, CB2) as Z1: ...
     with power(T1):
         load(MTR2)
     with power(Z1): load(MTR1)
@@ -1248,7 +1248,7 @@ with Sheet("S"):
     with power(L1, L2, L3):
         with wire(CB1) as T3: ...
         with power(L1, ret=N1):
-            with wire(LS1):
+            with wire(LS1.no):
                 load(R1)
                 with power(T3): load(MTR1)
                 load(R2)
@@ -1266,7 +1266,7 @@ with Location("Main"):
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as Z1: ...
+        with wire(LS1.no) as Z1: ...
         with power(N1, Z1, P): load(MTR1)
     with power(Z1, ret=N1): load(R1)
 """,
@@ -1288,11 +1288,11 @@ with Location("Main"):
     R4 = ControlRelay("R4").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
         with wire(Or(X1, X1)) as Z1: ...
     with power(P, ret=N1):
-        with wire(LS2):
+        with wire(LS2.no):
             with wire(Or(CB1, X1), CB2) as Z2: ...
             load(R4)
     with power(Z1, ret=N1): load(R2)
@@ -1306,7 +1306,7 @@ P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
 L1, L2, L3 = Rail.supply("L1", "L2", "L3")
 PE = Rail.earth("PE")
 with Location("Main"):
-    S = [LimitSwitch(f"LS{n}") for n in range(1, 24)]
+    S = [LimitSwitch(f"LS{n}").no for n in range(1, 24)]
     R1, R2, R3, R4, R5 = (ControlRelay(f"R{n}").spare("contact") for n in (1, 2, 3, 4, 5))
 with Sheet("S"):
     with power(P, ret=N1):
@@ -1325,7 +1325,7 @@ from ferrule.hardware.generic import *
 
 P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
-    S = [LimitSwitch(f"LS{n}") for n in range(1, 26)]
+    S = [LimitSwitch(f"LS{n}").no for n in range(1, 26)]
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
 with Sheet("S"):
@@ -1339,14 +1339,14 @@ from ferrule.hardware.generic import *
 
 P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
-    S = [LimitSwitch(f"LS{n}") for n in range(1, 18)]
+    S = [LimitSwitch(f"LS{n}").no for n in range(1, 18)]
     LS30 = LimitSwitch("LS30")
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(*S): load(R1)
-        with wire(LS30("W1234567890123456789")): load(R2)
+        with wire(LS30.no("W1234567890123456789")): load(R2)
 """,
     "a row past the frame whose wide wire number put a row that fits out of its group, from a review": """\
 from ferrule import *
@@ -1354,7 +1354,7 @@ from ferrule.hardware.generic import *
 
 P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
-    S = [LimitSwitch(f"LS{n}") for n in range(1, 66)]
+    S = [LimitSwitch(f"LS{n}").no for n in range(1, 66)]
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
     R3 = ControlRelay("R3").spare("contact")
@@ -1375,7 +1375,7 @@ with Location("Main"):
     R1 = ControlRelay("R1").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1, Or(LS2, And(LS3, LS4), LS5)): load(R1)
+        with wire(LS1.no, Or(LS2.no, And(LS3.no, LS4.no), LS5.no)): load(R1)
 """,
     "an Or that fits a page with no room for the motor below it, from Hypothesis": """\
 from ferrule import *
@@ -1466,7 +1466,7 @@ with Sheet("S"):
         with wire(Or(Or(And(CB2, CB3), T2), And(T3, Or(T1, CB6))), Or(CB7, CB8)):
             with wire(CB9):
                 with wire(Or(And(CB10, Or(T4, CB12)), And(CB13, Or(CB14, And(T5, CB16)))), CB17) as Z1: ...
-                with wire(Or(TB[1, 2, 3], LS1, T6), Or(And(Or(And(CB19, CB20), And(T7, CB22), CB23), Or(CB24, T8)), T8)):
+                with wire(Or(TB[1, 2, 3], LS1.no, T6), Or(And(Or(And(CB19, CB20), And(T7, CB22), CB23), Or(CB24, T8)), T8)):
                     load(MTR2)
     with power(Z1): load(MTR1)
 """,
@@ -1540,7 +1540,7 @@ with Sheet("S"):
         with wire(CB29) as T6: ...
     with power(L1, L2, L3):
         load(MTR1)
-        with wire(LS1):
+        with wire(LS1.no):
             with wire(Or(T1, Or(CB2, CB3, CB4), TB[1, 2, 3]), CB5) as Z1_LATCHED:
                 with wire(CB6, Or(And(T2, Or(T2, And(CB8, CB9), And(CB10, CB11))), And(CB12, CB13))):
                     load(MTR2)
@@ -1622,19 +1622,19 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(L1, L2, L3):
         with wire(CB1): load(MTR2)
     with power(P, ret=N1):
-        with wire(LS5) as X2: load(R3)
+        with wire(LS5.no) as X2: load(R3)
     with power(P, ret=N1):
-        with wire(LS6) as X3: load(R4)
+        with wire(LS6.no) as X3: load(R4)
     with power(P, ret=N1):
-        with wire(Or(X1, LS2)):
+        with wire(Or(X1, LS2.no)):
             with power(X1, X2, X3): load(MTR1)
         load(R2)
-        with wire(LS3):
-            with wire(Or(And(LS4, Or(X2, X3, And(R1.contact, LS7))), X2), Or(LS8, Or(LS9, LS10), TB[1])) as Z1: ...
+        with wire(LS3.no):
+            with wire(Or(And(LS4.no, Or(X2, X3, And(R1.contact, LS7.no))), X2), Or(LS8.no, Or(LS9.no, LS10.no), TB[1])) as Z1: ...
             load(R6)
     with power(Z1, ret=N1): load(R5)
 """,
@@ -1673,25 +1673,25 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(2, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS7) as X1: load(R2)
+        with wire(LS7.no) as X1: load(R2)
     with power(P, ret=N1):
-        with wire(LS8) as X2: load(R3)
+        with wire(LS8.no) as X2: load(R3)
     with power(P, ret=N1):
-        with wire(LS9) as X3: load(R4)
+        with wire(LS9.no) as X3: load(R4)
     with power(P, ret=N1):
-        with wire(LS1) as Z1_LATCHED:
+        with wire(LS1.no) as Z1_LATCHED:
             with power(Z1_LATCHED, ret=N1):
-                with wire(LS2, LS3, LS4):
+                with wire(LS2.no, LS3.no, LS4.no):
                     load(R1)
-            with wire(LS5, Or(LS6, X1)):
-                with wire(Or(Or(X2, And(X1, R1.contact)), And(X3, LS10), X1)) as Z2:
+            with wire(LS5.no, Or(LS6.no, X1)):
+                with wire(Or(Or(X2, And(X1, R1.contact)), And(X3, LS10.no), X1)) as Z2:
                     load(R5)
                 with power(X1, X2, X3): load(MTR1)
-                with wire(Or(TB[1], LS11), TB[2]):
+                with wire(Or(TB[1], LS11.no), TB[2]):
                     load(R7)
             load(R8)
-        with wire(LS12) as Z3: ...
-        with wire(LS13):
+        with wire(LS12.no) as Z3: ...
+        with wire(LS13.no):
             load(R10)
     with power(Z2, ret=N1): load(R6)
     with power(Z3, ret=N1): load(R9)
@@ -1749,36 +1749,36 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(4, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(L1, L2, L3):
         with wire(CB3) as T1: ...
     with power(P, ret=N1):
-        with wire(LS6) as X2: load(R9)
+        with wire(LS6.no) as X2: load(R9)
     with power(P, ret=N1):
-        with wire(LS7) as X3: load(R10)
+        with wire(LS7.no) as X3: load(R10)
     with power(P, ret=N1):
-        with wire(LS10) as X4: load(R11)
+        with wire(LS10.no) as X4: load(R11)
     with power(P, ret=N1):
-        with wire(LS13) as X5: load(R12)
+        with wire(LS13.no) as X5: load(R12)
     with power(P, ret=N1):
-        with wire(LS16) as X6: load(R13)
+        with wire(LS16.no) as X6: load(R13)
     with power(P, ret=N1):
-        with wire(LS18) as X7: load(R14)
+        with wire(LS18.no) as X7: load(R14)
     with power(P, ret=N1):
-        with wire(LS21) as X8: load(R15)
+        with wire(LS21.no) as X8: load(R15)
     with power(X1, ret=N1):
-        with wire(LS2) as Z1:
+        with wire(LS2.no) as Z1:
             load(R2)
             with wire(R1.contact, CB1, R2.contact) as Z2:
                 with wire(CB2) as Z3:
                     load(R3)
-        with wire(LS3, LS4, Or(And(LS5, TB[1]), TB[2])):
+        with wire(LS3.no, LS4.no, Or(And(LS5.no, TB[1]), TB[2])):
             with power(T1): load(MTR1)
     with power(X1, ret=N1):
         load(R7)
         load(R8)
-        with wire(Or(And(Or(X2, X3), R3.contact), TB[3]), Or(Or(And(X1, LS8), LS9, X3), X4), TB[4]):
-            with wire(LS11, Or(LS12, Or(And(X5, LS14), LS15, And(X6, LS17)), X7), Or(And(X4, LS19), LS20, X8)):
+        with wire(Or(And(Or(X2, X3), R3.contact), TB[3]), Or(Or(And(X1, LS8.no), LS9.no, X3), X4), TB[4]):
+            with wire(LS11.no, Or(LS12.no, Or(And(X5, LS14.no), LS15.no, And(X6, LS17.no)), X7), Or(And(X4, LS19.no), LS20.no, X8)):
                 load(R16)
             load(R17)
     with power(Z3, ret=N1): load(R4)
@@ -1803,11 +1803,11 @@ with Location("Main"):
     R5 = ControlRelay("R5").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R2)
+        with wire(LS1.no) as X1: load(R2)
     with power(P, ret=N1):
-        with wire(LS2) as X2: load(R3)
+        with wire(LS2.no) as X2: load(R3)
     with power(P, ret=N1):
-        with wire(LS3) as X3: load(R4)
+        with wire(LS3.no) as X3: load(R4)
     with power(P, ret=N1):
         load(R1)
     with power(P, ret=N1):
@@ -1928,20 +1928,20 @@ with Location("Main"):
     R14 = ControlRelay("R14").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS3) as X1: load(R1)
+        with wire(LS3.no) as X1: load(R1)
     with power(P, ret=N1):
-        with wire(LS6) as X2: load(R2)
+        with wire(LS6.no) as X2: load(R2)
     with power(P, ret=N1):
-        with wire(LS7) as X3: load(R3)
+        with wire(LS7.no) as X3: load(R3)
     with power(P, ret=N1):
-        with wire(LS8) as X4: load(R4)
+        with wire(LS8.no) as X4: load(R4)
     with power(P, ret=N1):
-        with wire(LS10) as X5: load(R5)
+        with wire(LS10.no) as X5: load(R5)
     with power(P, ret=N1):
-        with wire(LS11) as X6: load(R8)
+        with wire(LS11.no) as X6: load(R8)
     with power(P, ret=N1):
-        with wire(LS1):
-            with wire(Or(Or(LS2, And(X1, R1.contact)), Or(X1, And(LS4, LS5), X2)), Or(X3, Or(And(X1, R2.contact), R3.contact)), Or(X4, And(LS9, Or(X5, R4.contact, X1)), X1)) as Z1:
+        with wire(LS1.no):
+            with wire(Or(Or(LS2.no, And(X1, R1.contact)), Or(X1, And(LS4.no, LS5.no), X2)), Or(X3, Or(And(X1, R2.contact), R3.contact)), Or(X4, And(LS9.no, Or(X5, R4.contact, X1)), X1)) as Z1:
                 with power(Z1):
                     load(R6)
                     load(R7)
@@ -1950,7 +1950,7 @@ with Sheet("S"):
                     load(R10)
                 with power(Z1, ret=N2):
                     load(R11)
-            with wire(LS12) as Z2: ...
+            with wire(LS12.no) as Z2: ...
         load(R13)
     with power(P, ret=N1):
         load(R14)
@@ -2151,7 +2151,7 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
         with wire(Or(X1, X1, X1), TB[1]) as Z1:
             load(R2)
@@ -2221,7 +2221,7 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(3, wires=4))
 with Sheet("S"):
     with power(L1, L2, L3):
-        with wire(Or(And(CB1, TB[1, 2, 3]), LS1)):
+        with wire(Or(And(CB1, TB[1, 2, 3]), LS1.no)):
             load(MTR1)
             load(MTR2)
 """,
@@ -2239,7 +2239,7 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(2, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1) as X1: load(R1)
+        with wire(LS1.no) as X1: load(R1)
     with power(P, ret=N1):
         with wire(Or(And(X1, TB[1]), R1.contact)):
             with wire(TB[2]): load(R2)
@@ -2277,7 +2277,7 @@ with Location("Main"):
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(CB1):
-            with wire(LS1) as Z1:
+            with wire(LS1.no) as Z1:
                 with power(Z1):
                     load(MTR1)
 """,
@@ -2298,7 +2298,7 @@ with Sheet("S"):
         with wire(CB1) as T1: ...
     with power(T1):
         with wire(Or(And(T1, CB2), T1)):
-            with wire(LS1) as Z1:
+            with wire(LS1.no) as Z1:
                 with power(Z1):
                     load(MTR1)
 """,
@@ -2368,8 +2368,8 @@ with Location("Main"):
     R1 = ControlRelay("R1").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(Or(LS1, LS2, LS3, And(LS4, LS5))):
-            with wire(LS6):
+        with wire(Or(LS1.no, LS2.no, LS3.no, And(LS4.no, LS5.no))):
+            with wire(LS6.no):
                 with power(L1, L2, L3): load(MTR1)
                 load(R1)
 """,
@@ -2388,11 +2388,11 @@ with Location("Main"):
     R3 = ControlRelay("R3").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS2) as X1: load(R2)
+        with wire(LS2.no) as X1: load(R2)
     with power(P, ret=N1):
         load(R1)
         with wire(CB1):
-            with wire(Or(And(R1.contact, LS1), X1), CB2) as Z1: ...
+            with wire(Or(And(R1.contact, LS1.no), X1), CB2) as Z1: ...
     with power(Z1, ret=N1): load(R3)
 """,
     "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": SENSOR_TO_A_BANK,

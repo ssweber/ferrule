@@ -353,7 +353,7 @@ def test_a_screw_that_a_power_of_another_sheet_names_is_drawn_on_that_sheet(
     text = f"""{HEAD}
 with Sheet("A"):
     with power(P, ret=N1):
-        with wire(LS1): load(R1)
+        with wire(LS1.no): load(R1)
 with Sheet("B"):
     with power({screw}, ret=N1): load(R2)
 """
@@ -540,7 +540,7 @@ def test_a_pin_on_an_as_point_is_listed_in_that_points_row(tmp_path: Path) -> No
         + """\
 with Sheet("S1"):
     with power(L1):
-        with wire(LS1, LS2): load(C1)
+        with wire(LS1.no, LS2.no): load(C1)
 with Sheet("S2"):
     with power(N):
         with wire(OL1.trip.nc) as C1_RET: ...
@@ -572,7 +572,7 @@ def test_or_and_and_lines_keep_their_shape(tmp_path: Path) -> None:
 with Sheet("S"):
     with power(L1, ret=N):
         comment("Run")
-        with wire(Or(LS1, And(LS2, LS3)), OL1.trip.nc): load(C1)
+        with wire(Or(LS1.no, And(LS2.no, LS3.no)), OL1.trip.nc): load(C1)
     with power(L1, L1, L1):
         with wire(TB1[1, 2, 3]): feed(C1.poles)
 """,
@@ -580,7 +580,10 @@ with Sheet("S"):
     )
     blocks = [shape(b) for b in built.sheets[0].blocks]
     assert blocks == [
-        ["power(L1, ret=N)", [["wire(Or(LS1, And(LS2, LS3)), OL1.trip.nc)", ["load(C1)"]]]],
+        [
+            "power(L1, ret=N)",
+            [["wire(Or(LS1.no, And(LS2.no, LS3.no)), OL1.trip.nc)", ["load(C1)"]]],
+        ],
         ["power(L1, L1, L1)", [["wire((TB1[1], TB1[2], TB1[3]))", ["feed(C1.poles)"]]]],
     ]
     row = built.sheets[0].blocks[0].body[0]
@@ -608,7 +611,7 @@ with MAIN:
     R1 = ControlRelay("R1").spare("contact")
 with Sheet("A"{a}):
     with power(L1, ret=N):
-        with wire(LS1): load(R1)
+        with wire(LS1.no): load(R1)
 with Sheet("B"{b}):
     ...
 with Sheet("C"{c}):
@@ -975,11 +978,11 @@ with Location("Main"):
     R1 = ControlRelay("R1").spare("contact")
 with Sheet("S"):
     with power(P):
-        with wire(LS1("1")) as SET: ...
-        with wire(LS2("2")) as RESET: ...
+        with wire(LS1.no("1")) as SET: ...
+        with wire(LS2.no("2")) as RESET: ...
     with power(SET, RESET): load(K1)
     with power(P, ret=N):
-        with wire(LS3("3")): load(R1)
+        with wire(LS3.no("3")): load(R1)
 """
 
 
@@ -1014,7 +1017,7 @@ L2, L3 = Rail.supply("L2", "L3", volts="480vac")
 with Sheet("S"):
     with power(L1, L2, L3): load(PWS1)
     with power(N):
-        with wire(LS1) as EARTHY: ...
+        with wire(LS1.no) as EARTHY: ...
 PWS1.pin(Earth, EARTHY)
 """,
         "panel.py",
@@ -1036,7 +1039,7 @@ def test_a_block_that_nothing_uses_gets_device_unused(tmp_path: Path, show: str)
     PWS1 = PowerSupply("PWS1", phases=3)
 with Sheet("S"{show}):
     with power(L1, ret=N):
-        with wire(LS1, LS2): load(C1)
+        with wire(LS1.no, LS2.no): load(C1)
 """,
         "panel.py",
     )
@@ -1052,7 +1055,7 @@ with Sheet("A"):
     with power(L1, L2, L3): load(PWS1)
 with Sheet("B"{b}):
     with power(L1, ret=N):
-        with wire(LS1): load(C1)
+        with wire(LS1.no): load(C1)
 with Sheet("C"{c}):
     ...
 """
@@ -1268,7 +1271,7 @@ def test_a_strip_lists_its_banks_combs_and_terminals(tmp_path: Path) -> None:
     TB = Strip("TB", P=Bank(2), J=Comb(), Q=Bank(2), T=Terminals(2))
 with Sheet("S"):
     with power(L1, ret=N):
-        with wire(TB.P, LS1, TB[5]): load(R1)
+        with wire(TB.P, LS1.no, TB[5]): load(R1)
 """,
         "panel.py",
     )
@@ -1302,7 +1305,7 @@ with MAIN:
     TB1 = Strip("TB1", T=Terminals(2), P=Bank(3))
 with Sheet("S"):
     with power(L1, ret=N):
-        with wire(TB1.P, LS1): load(R1)
+        with wire(TB1.P, LS1.no): load(R1)
         with wire(TB1.P): load(R2)
 """,
         "panel.py",
@@ -1356,8 +1359,8 @@ with MAIN:
 with Sheet("S"):
     # A comb feeds bank P from Q, and bank S from T. No row feeds bank U.
     with power(L1, ret=N):
-        with wire(LS3): feed(TB1.Q)
-        with wire(LS4): feed(TB1.T)
+        with wire(LS3.no): feed(TB1.Q)
+        with wire(LS4.no): feed(TB1.T)
 """
 
 
@@ -1368,8 +1371,8 @@ with Sheet("S"):
             # A power() source.
             """\
     with power(TB1.P, ret=N):
-        with wire(LS1): load(R1)
-        with wire(LS2): load(R2)
+        with wire(LS1.no): load(R1)
+        with wire(LS2.no): load(R2)
 """,
             ["P"],
         ),
@@ -1384,8 +1387,8 @@ with Sheet("S"):
             # ret=.
             """\
     with power(L1, ret=TB1.P):
-        with wire(LS1): load(R1)
-        with wire(LS2): load(R2)
+        with wire(LS1.no): load(R1)
+        with wire(LS2.no): load(R2)
 """,
             ["P"],
         ),
@@ -1406,7 +1409,7 @@ R1.pin("A2", N)
             # An Or that joins its branches onto a bank.
             """\
     with power(L1, ret=N):
-        with wire(Or(And(LS1, TB1.P), And(LS2, TB1.S))): load(R1)
+        with wire(Or(And(LS1.no, TB1.P), And(LS2.no, TB1.S))): load(R1)
 """,
             ["P", "S"],
         ),
@@ -1414,7 +1417,7 @@ R1.pin("A2", N)
             # An Or whose branches end on a named terminal of the bank and on the bank whole.
             """\
     with power(L1, ret=N):
-        with wire(Or(And(LS1, TB1[19]), And(LS2, TB1.U)), LS5): load(R1)
+        with wire(Or(And(LS1.no, TB1[19]), And(LS2.no, TB1.U)), LS5.no): load(R1)
 """,
             ["U"],
         ),
@@ -1422,7 +1425,7 @@ R1.pin("A2", N)
             # The same, with the branches the other way round.
             """\
     with power(L1, ret=N):
-        with wire(Or(And(LS2, TB1.U), And(LS1, TB1[19])), LS5): load(R1)
+        with wire(Or(And(LS2.no, TB1.U), And(LS1.no, TB1[19])), LS5.no): load(R1)
 """,
             ["U"],
         ),
@@ -1430,7 +1433,7 @@ R1.pin("A2", N)
             # The same, with a load straight after the Or.
             """\
     with power(L1, ret=N):
-        with wire(Or(And(LS1, TB1[19]), And(LS2, TB1.U))): load(R1)
+        with wire(Or(And(LS1.no, TB1[19]), And(LS2.no, TB1.U))): load(R1)
 """,
             ["U"],
         ),
@@ -1490,7 +1493,7 @@ def test_a_full_bank_lists_the_bank_for_each_wire_that_got_no_terminal(tmp_path:
     path.write_text(
         ONE_BANK.replace("SIZE", "1")
         + """\
-        with wire(TB1.P, LS1): load(R1)
+        with wire(TB1.P, LS1.no): load(R1)
         with wire(TB1.P): load(R2)
         with wire(TB1.P): load(R3)
 """,
@@ -1514,8 +1517,8 @@ def test_a_bank_lists_the_wires_that_leave_through_its_rows_as_point(tmp_path: P
         + """\
         with wire(TB1.P) as FED: ...
     with power(FED, ret=N):
-        with wire(LS1): load(R1)
-        with wire(LS2): load(R2)
+        with wire(LS1.no): load(R1)
+        with wire(LS2.no): load(R2)
 """,
         encoding="utf-8",
     )
@@ -1538,8 +1541,8 @@ PIN_TARGET = (
     R2 = ControlRelay("R2").spare("contact")
 with Sheet("S"):
     with power(L1, ret=N):
-        with wire(LS1, LS2): load(C1)
-        with wire(LS1): load(R1)
+        with wire(LS1.no, LS2.no): load(C1)
+        with wire(LS1.no): load(R1)
 R2.pin(Return, N)
 R2.pin("A1", {target})
 """
@@ -1574,7 +1577,7 @@ CBL1 = Cable("CBL1", {cable}, cores=2, ends=(MAIN, FIELD))
 with MAIN:
     R1 = ControlRelay("R1", {device}).spare("contact")
 with FIELD:
-    LS1 = LimitSwitch("LS1", leads={{"in": {lead}}})
+    LS1 = Pushbutton("LS1", contacts="NO", leads={{"in": {lead}}})
 with Sheet({title}):
     with power(P, ret=N):
         comment({comment})
@@ -1694,7 +1697,7 @@ with MAIN:
     R1 = ControlRelay({device}).spare("contact")
     TB1 = Strip({strip}, T=Terminals(2))
 with FIELD:
-    LS1 = LimitSwitch("LS1", leads={{{lead}: "RED"}})
+    LS1 = Pushbutton("LS1", contacts="NO", leads={{{lead}: "RED"}})
 with Sheet("S"):
     with power(P, ret=N):
         with wire(TB1[1], CBL1[1], LS1, CBL1[2]): load(R1)
@@ -1837,7 +1840,7 @@ def test_an_or_names_the_point_that_each_line_leaves_it_on(tmp_path: Path) -> No
         JOINS
         + """\
     with power(P, ret=N1):
-        with wire(Or(LS1, LS2), LS3): load(R1)
+        with wire(Or(LS1.no, LS2.no), LS3.no): load(R1)
 """,
         "panel.py",
     )
@@ -1860,7 +1863,7 @@ def test_an_or_inside_a_branch_names_the_point_of_the_or_that_joins_its_terminal
         JOINS
         + """\
     with power(P, ret=N1):
-        with wire(Or(LS1, And(LS2, Or(TB[1], TB[2]))), LS3): load(R1)
+        with wire(Or(LS1.no, And(LS2.no, Or(TB[1], TB[2]))), LS3.no): load(R1)
 """,
         "panel.py",
     )
@@ -1879,7 +1882,7 @@ def test_an_or_names_no_point_for_a_line_that_only_a_left_out_branch_brings(
         JOINS
         + """\
     with power(P, ret=N1):
-        with wire(LS2) as X2: load(R2)
+        with wire(LS2.no) as X2: load(R2)
     with power(P, ret=N1):
         with wire(Or(X2, CB2)): load(R1)
 """,
@@ -1900,7 +1903,7 @@ def test_an_or_inside_a_bypassing_branch_names_no_point(tmp_path: Path) -> None:
         JOINS
         + """\
     with power(P, ret=N1):
-        with wire(Or(LS1, Or(TB[1], TB[2])), LS3): load(R1)
+        with wire(Or(LS1.no, Or(TB[1], TB[2])), LS3.no): load(R1)
 """,
         "panel.py",
     )
@@ -1926,7 +1929,7 @@ with Location("Main"):
     TB = Strip("TB", T=Terminals(6, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
-        with wire(LS1, Or(LS2, And(CB3, Or(TB[1, 2, 3], TB[4, 5, 6])))): load(R1)
+        with wire(LS1.no, Or(LS2.no, And(CB3, Or(TB[1, 2, 3], TB[4, 5, 6])))): load(R1)
 """,
         "panel.py",
     )

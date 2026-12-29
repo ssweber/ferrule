@@ -83,13 +83,13 @@ that its own rows pass, whatever else the page draws at them
   another wire draws its own. The pages
   that the cut makes play no part in this.
 - Several items can name one terminal or one core, as
-  `wire(TB[2], LS1)` and `wire(TB[2], LS2)` under one `power(P)` do.
+  `wire(TB[2], PB1)` and `wire(TB[2], PB2)` under one `power(P)` do.
   `ferrule.grid.claims` says which of them draws it, and the composer
   never picks one itself (`_away`). Any other header, or branch of an
   `Or`, leaves the terminal out, and its line taps off the line just
   after that cell (`_from`, `_tap`). This holds for each terminal at
   the start of a series, such as TB[2] and TB[3] of
-  `wire(TB[2], TB[3], LS1)`, and for a group of terminals. A header that
+  `wire(TB[2], TB[3], PB1)`, and for a group of terminals. A header that
   names the terminal after another part starts its line at a name
   instead. A load, a sense or a feed whose terminals other items draw
   takes no track (`_quiet`). A block whose body draws nothing takes no

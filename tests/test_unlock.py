@@ -23,9 +23,9 @@ with Location("Main"):
     TB = Strip("TB", A=Bank(4), T=Terminals(2))
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1) as ONE: load(R1)
-        with wire(LS2, TB[5]): load(R2)
-        with wire(LS3): feed(TB.A)
+        with wire(LS1.no) as ONE: load(R1)
+        with wire(LS2.no, TB[5]): load(R2)
+        with wire(LS3.no): feed(TB.A)
     with power(TB.A, ret=N): load(R3)
 """
 NUMBERS = {
@@ -44,7 +44,7 @@ with Location("Main"):
     R1, R2, R3 = [ControlRelay(f"R{n}").spare("contact") for n in (1, 2, 3)]
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1):
+        with wire(LS1.no):
             load(R1)
             load(R2)
             load(R3)
@@ -264,7 +264,7 @@ def test_a_name_with_no_entry_changes_nothing(
 
 
 def test_a_removed_number_has_no_wire(lock: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    row = "        with wire(LS2, TB[5]): load(R2)\n"
+    row = "        with wire(LS2.no, TB[5]): load(R2)\n"
     save(
         lock,
         PANEL.replace(row, "").replace("    TB =", "    LS2.spare()\n    R2.spare()\n    TB ="),
@@ -282,7 +282,7 @@ def test_a_number_in_a_row_comes_back_and_the_message_says_where(
     lock: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     panel = lock.with_name("panel.py")
-    panel.write_text(PANEL.replace("wire(LS1)", 'wire(LS1("50"))'), encoding="utf-8")
+    panel.write_text(PANEL.replace("wire(LS1.no)", 'wire(LS1.no("50"))'), encoding="utf-8")
     why = "panel.py:10 writes the number 50 on this point, so the next build uses it."
     before = lock.read_bytes()
     # The entry on the point has the number 1, so 50 doesn't mean it.
@@ -497,7 +497,7 @@ def test_a_wire_that_lost_the_first_end_of_its_entry_keeps_its_number(lock: Path
     path.write_text(
         PANEL.replace("LS1, LS2, LS3 =", "LS4, LS2, LS3 =")
         .replace("in (1, 2, 3)]", "in (4, 2, 3)]", 1)
-        .replace("wire(LS1)", "wire(LS4)"),
+        .replace("wire(LS1.no)", "wire(LS4.no)"),
         encoding="utf-8",
     )
     kept = ferrule.build(ferrule.record(path))
@@ -537,9 +537,9 @@ def test_a_tag_that_starts_with_a_dash(lock: Path, capsys: pytest.CaptureFixture
 @pytest.mark.parametrize(
     ("entry", "row", "code"),
     [
-        ('"9" = ["R9:A1"]', "wire(LS1)", "lock-stale"),
-        ('"9" = ["LS1:14"]', 'wire(LS1("50"))', "lock-renumbered"),
-        ('"9" = ["R1:A2"]', "wire(LS1)", "lock-contradicts"),
+        ('"9" = ["R9:A1"]', "wire(LS1.no)", "lock-stale"),
+        ('"9" = ["LS1:14"]', 'wire(LS1.no("50"))', "lock-renumbered"),
+        ('"9" = ["R1:A2"]', "wire(LS1.no)", "lock-contradicts"),
     ],
 )
 def test_the_command_in_a_hint_clears_its_finding(
@@ -548,7 +548,7 @@ def test_the_command_in_a_hint_clears_its_finding(
     path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
     text = f"[numbers]\n{entry}\n"
     lock.write_text(text, encoding="utf-8")
-    built = build_and_write(path, rows(1, 2).replace("wire(LS1)", row))
+    built = build_and_write(path, rows(1, 2).replace("wire(LS1.no)", row))
     (found,) = [f for f in built.findings if f.code == code]
     commands = printed(found.hint)
     assert commands
