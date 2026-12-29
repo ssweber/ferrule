@@ -158,8 +158,10 @@ def test_each_channel_with_a_row_has_its_terminals_and_its_address_in_the_box(
         # The terminal of the channel, and that of its common on the first row that it feeds.
         assert set(channel.pins) <= said <= set(channel.part.pins)
         seen[channel.text] = channel.part.address
-    tumbler = {f"PLC1.x[{n}]": f"X00{n}" for n in range(1, 7)}
-    tumbler |= {f"PLC1.y[{n}]": f"Y00{n}" for n in range(1, 5)}
+    # The rows of Tumbler use X1 to X6 and Y1 to Y4. The box also has the other channels, because
+    # PLC1 is on a terminal module, and a leftover pin of its cable has a line.
+    tumbler = {f"PLC1.x[{n}]": f"X00{n}" for n in range(1, 9)}
+    tumbler |= {f"PLC1.y[{n}]": f"Y00{n}" for n in range(1, 7)}
     small: dict[str, str | None] = {"PLC1.x[1]": "X001", "PLC1.x[2]": "X002", "PLC1.x[8]": "X008"}
     small |= {"PLC1.y[1]": "Y001", "PLC1.y[2]": "Y002", "PLC2.x[1]": None, "PLC2.x[2]": None}
     held = {name: address for name, address in seen.items() if name.startswith("PLC")}

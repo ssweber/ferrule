@@ -10,12 +10,14 @@ Tumbler is a controls retrofit. The old controls were removed, and some of the f
 
 ## Sheets
 
+The sheet numbers in this file and in the comments of `tumbler.py` are the PDF's. The transcription draws sheet 4 on two sheets, "PLC Inputs" (4) and "PLC Outputs" (5). So from the PDF's sheet 5 on, ferrule's number is one higher.
+
 | # | Title | What it exercises |
 | --- | --- | --- |
 | 1 | Table of Contents | Generated from `Sheet` blocks |
 | 2 | AC Power | Incoming feeder on named terminals; two motor feeders from the banks of a strip; breaker feeding PSU and a transformer across two phases |
 | 3 | DC & TB Blocks | Feed of two banks; tables of three terminal strips (`show=`) |
-| 4 | PLC | Fused tee to two field switches; interposing relay contact; aux feedback; outputs to a relay module |
+| 4 | PLC | Fused tee to two field switches; interposing relay contact; aux feedback; outputs to a relay module; a terminal module on a pre-made cable, with the inputs and the outputs on two sheets |
 | 5 | PLC - Therm Card | Thermocouple as a Source |
 | 6 | Control | Relay module channels on different commons (24vac-A and 24vdc); overload contacts in coil circuits; wires continuing to other sheets |
 | 7 | HMI | Second enclosure; HMI power and ground; horn driven from another sheet |
@@ -54,11 +56,12 @@ The transcription follows the box in each of these places.
 | Sheet 2 | C2 fed with L1, L3, L2 | L1, L2, L3, as C1 is. When a motor turns the wrong way, the shop swaps two of its leads wherever that is easiest. So a swap belongs to one machine and not to the drawing |
 | Sheet 4 | The aux contacts of C1 and C2 have 24vdc on 54, and wires 5 and 6 on 53 | 24vdc on 53, and wires 5 and 6 on 54 |
 | Sheet 4 | R4's contact on 1 and 2 | 11 and 14 of a relay with one changeover contact |
+| Sheet 4 | The wires of the inputs and outputs run straight to PLC1 | They pass a ZL-RTB20 terminal module, `ZL1`. The transcription gives it a ZL-C0-CBL20 cable, the one that AutomationDirect lists for this CPU and this module. Its length, 0.5 m, is a choice of the transcription |
 | Sheet 7 | The 0 V wire of the horn AS1 on terminal 2 of the HMI panel strip | TB5-3. The cable from the main panel and HMI1 are on TB5-2 |
 | Sheet 7 | No ground terminals on the HMI panel strip | Two ground blocks, `TB5[PE1]` and `TB5[PE2]`. The ground of HMI1 passes the first, and the second is empty |
 | Sheet 7 | HMI1's power on pins 1, 2 and 3 | A plug with four places: +, -, PF and ground. PF is empty |
 
-The box also has parts that neither the PDF nor the transcription shows. The wires of PLC1's inputs and outputs pass a ZL-RTB20 terminal module, and the grounds of the main panel meet at a lug and a lever connector.
+The box also has parts that neither the PDF nor the transcription shows. The grounds of the main panel meet at a lug and a lever connector.
 
 PLC1's own power wires, on its 24vdc and 0V terminals, come straight from PWS1, as on the PDF. Their route is not confirmed from the box.
 

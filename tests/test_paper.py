@@ -60,10 +60,10 @@ FEWER = f"move some of the rows, or of the devices in `show=`, to another sheet,
 def no_room(name: str, way: str, size: str, layout: Layout) -> bool:
     """Say whether a sheet of the drawing *name* gets a page for each row there, with an error for the row.
 
-    Two pages of sheet 4 of Tumbler hold one row each, between the figures
-    of PLC1 and R5-8 and the edge. The row ends in a name with a reference
-    on either side of its line. Letter paper is 17 points wider than A4, and
-    it has room for both.
+    A page of sheet 4, one of sheet 5 and one of sheet 7 of Tumbler hold one
+    row each, between the figures of the page and the edge. The row ends in a
+    name with a reference on either side of its line. Letter paper is 17
+    points wider than A4, and it has room for both.
     """
     return (name, size, layout) == ("tumbler", "A4", "portrait") and way in UPRIGHT
 

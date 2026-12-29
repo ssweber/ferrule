@@ -195,11 +195,11 @@ def test_the_loads_of_every_page_stand_in_line_and_the_band_holds_only_names_lis
 ) -> None:
     """The loads of all pages stand in one line, and those with a terminal before the rail in another.
 
-    Sheet 8 of Tumbler has the longest circuit. It reaches past the foot, so its page keeps its own
+    Sheet 9 of Tumbler has the longest circuit. It reaches past the foot, so its page keeps its own
     length.
     """
     loads: dict[bool, set[float]] = {}
-    long = {"8"} if example.project == "Tumbler" else set()
+    long = {"9"} if example.project == "Tumbler" else set()
     for page in package(example, STYLE).pages:
         found = page.placed
         ends = [i for i, g in enumerate(found.grid.glyphs) if g.column == found.grid.end]
@@ -342,7 +342,7 @@ def test_the_secondary_of_a_transformer_names_each_of_its_leads(tumbler: Package
     ),
 )
 def test_the_box_that_a_block_starts_from_stands_at_the_top_rail(tumbler: Package) -> None:
-    page = tumbler.page("8").placed
+    page = tumbler.page("9").placed
     top = page.middle(0, page.grid.glyphs[part(page, "arrow", "CALL_HEAT")].column)[1]
     assert page.glyphs[part(page, "source", "R3")].box.y == pytest.approx(top)
 

@@ -8,9 +8,9 @@ title band. Sheet "One" is sheet 2, so its extra pages print as 2.1 and
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 import test_shapes as shapes
+from one_plc_sheet import tumbler_with_one_plc_sheet
 
 HEAD = """\
 from ferrule import *
@@ -236,9 +236,7 @@ def long_cable(count: int) -> str:
 
 def tumbler_without_cores() -> str:
     """Return Tumbler with no core in a row, so that its rows are shorter and no capsule stands in them."""
-    text = (Path(__file__).parent.parent / "examples/tumbler/tumbler.py").read_text(
-        encoding="utf-8"
-    )
+    text = tumbler_with_one_plc_sheet()
     for row, bare in (
         ("cbl1[1], ", ""),
         (", cbl1[3]", ""),
@@ -259,9 +257,7 @@ def tumbler_without_cores() -> str:
 
 def tumbler_guards(count: int) -> str:
     """Return Tumbler with a block of *count* more guard rows on sheet 4, so that it breaks."""
-    text = (Path(__file__).parent.parent / "examples/tumbler/tumbler.py").read_text(
-        encoding="utf-8"
-    )
+    text = tumbler_with_one_plc_sheet()
     tags = range(10, 10 + count)
     declared = "with MACH:\n" + "".join(
         f'    LS{k} = LimitSwitch("LS{k}", "Guard {k}")\n' for k in tags

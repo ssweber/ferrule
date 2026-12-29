@@ -797,7 +797,7 @@ def _one(rows: str) -> tuple[BuiltProject, Grid]:
 
 
 def test_each_sheet_of_tumbler_draws_the_wires_of_the_build_and_no_other_line(tumbler):
-    assert len(ladders(tumbler)) == 7
+    assert len(ladders(tumbler)) == 8
     assert problems(tumbler) == []
 
 
@@ -810,16 +810,16 @@ def test_each_sheet_of_the_pump_draws_the_wires_of_the_build_and_no_other_line()
 def test_each_wire_of_tumbler_and_the_pump_lists_each_sheet_that_draws_it(tumbler):
     # `problems()` holds every drawing to this. Tumbler draws R5-8:11>TB4:1 on the sheet of the
     # row that the CALL_HEAT name leaves, and the build asks for TB2:9>R5-8:1 by a `.pin()`
-    # alone, at the Return pin of a load on the PLC sheet.
+    # alone, at the Return pin of a load on the PLC Outputs sheet.
     pump = ferrule.build(ferrule.record(PUMP))
     for built in (tumbler, pump):
         sheets = {sheet.number: grid(built, sheet) for sheet in ladders(built)}
         assert sheet_faults(built, sheets) == []
     wires = {str(wire.id): wire.sheets for wire in tumbler.wires}
-    assert wires["R5-8:11>TB4:1"] == (6, 8)
-    assert wires["R5-8:12>cbl2:3"] == (6, 7)
-    assert wires["cbl2:3>TB5:4"] == (7,)
-    assert wires["TB2:9>R5-8:1"] == (4,)
+    assert wires["R5-8:11>TB4:1"] == (7, 9)
+    assert wires["R5-8:12>cbl2:3"] == (7, 8)
+    assert wires["cbl2:3>TB5:4"] == (8,)
+    assert wires["TB2:9>R5-8:1"] == (5,)
     assert wires["T1:24v-3>24vac-B"] == (2,)
     # The check of each page asks for each wire that lists its sheet: `problems()`.
     assert problems(tumbler, removals=False) == []
@@ -832,13 +832,13 @@ def test_a_sheet_that_draws_a_wire_left_off_its_places_is_found(tumbler):
     wires = []
     for wire in tumbler.wires:
         if str(wire.id) == "R5-8:11>TB4:1":
-            a, b = ([p for p in end if p.sheet != 8] for end in wire.places)
+            a, b = ([p for p in end if p.sheet != 9] for end in wire.places)
             wire = replace(wire, places=(tuple(a), tuple(b)))
         wires.append(wire)
     cut = replace(tumbler, wires=wires)
-    assert [w.sheets for w in cut.wires if str(w.id) == "R5-8:11>TB4:1"] == [(6,)]
+    assert [w.sheets for w in cut.wires if str(w.id) == "R5-8:11>TB4:1"] == [(7,)]
     sheets = {sheet.number: grid(cut, sheet) for sheet in ladders(cut)}
-    assert sheet_faults(cut, sheets) == ["sheet 8 draws R5-8:11>TB4:1, which lists [6]"]
+    assert sheet_faults(cut, sheets) == ["sheet 9 draws R5-8:11>TB4:1, which lists [7]"]
 
 
 def test_each_open_side_of_tumbler_and_the_pump_is_one_link(tumbler):
@@ -968,16 +968,16 @@ def beside(page: Grid, pin: NodeId, other: NodeId) -> tuple[Grid, tuple[int, int
 
 
 def test_a_terminal_symbol_that_the_build_did_not_place_on_the_sheet_is_unplaced(tumbler):
-    """A symbol for TB4-4 on sheet 7 is a terminal that only the wires of sheet 8 end at.
+    """A symbol for TB4-4 on sheet 8 is a terminal that only the wires of sheet 9 end at.
 
     No line runs to it, so the lines of the page are still true.
     """
-    sheet = next(s for s in tumbler.sheets if s.number == 7)
+    sheet = next(s for s in tumbler.sheets if s.number == 8)
     page = grid(tumbler, sheet)
     other = TerminalId("TB4", "4")
     drawing = drawing_sheets(tumbler)
     wires = [wire for wire in tumbler.wires if other in (wire.start, wire.end)]
-    assert {sheets for wire in wires for sheets in drawing[wire.id]} == {8}
+    assert {sheets for wire in wires for sheets in drawing[wire.id]} == {9}
     wrong, at = beside(page, TerminalId("TB5", "1"), other)
     assert check(wrong, tumbler, sheet) == [Fault("unplaced", "TB4:4", at, page.label)]
 
@@ -2160,7 +2160,7 @@ def test_a_prox_has_a_stub_for_the_return_pin_that_no_part_holds() -> None:
 
 
 def test_a_grid_that_is_told_nothing_of_the_symbols_hangs_a_stub_under_any_part(tumbler) -> None:
-    sheet = next(s for s in tumbler.sheets if s.number == 8)
+    sheet = next(s for s in tumbler.sheets if s.number == 9)
     found = grid(tumbler, sheet)
     assert [(found.glyphs[s.glyph].text, s.name) for s in found.stubs] == [("MTR2", "earth")]
     assert check(found, tumbler, sheet) == []

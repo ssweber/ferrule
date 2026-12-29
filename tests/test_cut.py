@@ -29,6 +29,7 @@ from functools import cache
 from itertools import pairwise, product
 from pathlib import Path
 
+import one_plc_sheet
 import page_checks
 import page_drawings as pages
 import pytest
@@ -819,6 +820,11 @@ def cut_clean(
 @pytest.fixture(scope="module")
 def tumbler() -> BuiltProject:
     return ferrule.build(ferrule.record(TUMBLER))
+
+
+@pytest.fixture(scope="module")
+def tumbler_with_one_plc_sheet() -> BuiltProject:
+    return ferrule.build(ferrule.record(TUMBLER, source=one_plc_sheet.tumbler_with_one_plc_sheet()))
 
 
 def _shape(name: str) -> tuple[BuiltProject, BuiltSheet]:
@@ -2298,8 +2304,9 @@ def test_a_block_breaks_at_its_largest_boundary_into_the_fewest_pieces() -> None
     assert cut_clean(built, sheet, over=counted(12, 999)).tracks == (inner[1],)
 
 
-def test_a_block_breaks_between_the_groups_of_a_device(tumbler) -> None:
-    # Rule 2: Tumbler sheet 4 draws the inputs and then the outputs of PLC1, each a Group
+def test_a_block_breaks_between_the_groups_of_a_device(tumbler_with_one_plc_sheet) -> None:
+    tumbler = tumbler_with_one_plc_sheet
+    # Rule 2: sheet 4 draws the inputs and then the outputs of PLC1, each a Group
     # of the type. The short page holds the inputs, and the outputs start the next page.
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
     whole = composed(tumbler, sheet, SHORT)

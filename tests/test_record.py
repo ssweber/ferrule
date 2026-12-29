@@ -58,17 +58,20 @@ def test_tumbler_records_without_findings(tumbler: ferrule.RecordedProject) -> N
 def test_tumbler_declarations(tumbler: ferrule.RecordedProject) -> None:
     assert [loc.name for loc in tumbler.locations] == ["MainPanel", "HMIPanel", "Tumbler"]
     assert [r.name for r in tumbler.rails] == ["L1", "L2", "L3", "PE"]
-    # 27 declarations, and the four relays that R5-8's part class mounts.
-    assert len(tumbler.devices) == 31
-    relays = [d for d in tumbler.devices if not d.tagged]
-    assert [(d.type, d.tag, d.included_with) for d in relays] == [
-        ("RB105_DE", "R5-8", tumbler.device("R5-8"))
-    ] * 4
+    # 28 declarations, and the four relays that R5-8's part class mounts.
+    assert len(tumbler.devices) == 32
+    untagged = [d for d in tumbler.devices if not d.tagged]
+    # The cable of the terminal module has the tag of the module.
+    assert [(d.type, d.tag, d.included_with) for d in untagged] == [
+        ("ZL_C0_CBL20", "ZL1", None),
+        *[("RB105_DE", "R5-8", tumbler.device("R5-8"))] * 4,
+    ]
     assert [(s.tag, s.location.name) for s in tumbler.strips] == [
         ("TB1", "MainPanel"),
         ("TB2", "MainPanel"),
         ("TB3", "MainPanel"),
         ("TB4", "MainPanel"),
+        ("ZL1", "MainPanel"),
         ("GND", "Tumbler"),
         ("TB5", "HMIPanel"),
     ]
@@ -96,7 +99,8 @@ def test_tumbler_sheets_in_order(tumbler: ferrule.RecordedProject) -> None:
     assert [s.title for s in tumbler.sheets] == [
         "AC Power",
         "DC & TB Blocks",
-        "PLC",
+        "PLC Inputs",
+        "PLC Outputs",
         "PLC - Therm Card",
         "Control",
         "HMI",
@@ -109,7 +113,7 @@ def test_tumbler_sheets_in_order(tumbler: ferrule.RecordedProject) -> None:
 
 
 def test_tumbler_burner_loop_rows(tumbler: ferrule.RecordedProject) -> None:
-    burner = tumbler.sheets[6]
+    burner = tumbler.sheets[7]
     call_heat = burner.body[0]
     assert isinstance(call_heat, PowerBlock)
     assert [getattr(s, "name", None) for s in call_heat.sources] == ["CALL_HEAT"]
@@ -120,7 +124,7 @@ def test_tumbler_burner_loop_rows(tumbler: ferrule.RecordedProject) -> None:
         ("LS3", ("24",)),
         ("TB4[2]", ()),
     ]
-    assert ls3.where.line == 207
+    assert ls3.where.line == 210
     coil, inner = ls3.body
     assert isinstance(coil, Endpoint)
     assert isinstance(coil.element, Element)
@@ -142,11 +146,11 @@ def test_tumbler_burner_loop_rows(tumbler: ferrule.RecordedProject) -> None:
 def test_tumbler_named_points(tumbler: ferrule.RecordedProject) -> None:
     names = [(p.name, p.line, p.where.line) for p in tumbler.points]
     assert names == [
-        ("L10", 0, 159),
-        ("L11", 1, 159),
-        ("L12", 2, 159),
-        ("CALL_HEAT", 0, 191),
-        ("HORN", 0, 194),
+        ("L10", 0, 160),
+        ("L11", 1, 160),
+        ("L12", 2, 160),
+        ("CALL_HEAT", 0, 194),
+        ("HORN", 0, 197),
     ]
     feed = child(child(tumbler.sheets[0], 2, PowerBlock), 0, WireBlock)
     sub = child(feed, 1, PowerBlock)
@@ -157,8 +161,8 @@ def test_tumbler_named_points(tumbler: ferrule.RecordedProject) -> None:
 def test_tumbler_pin_declarations(tumbler: ferrule.RecordedProject) -> None:
     # A chained .pin() is placed on the line of its own call.
     by_line = [(d.device.tag, d.pins, d.where.line) for d in tumbler.pin_decls]
-    assert ("R5-8", ("1", "2", "3", "4"), 117) in by_line
-    assert ("R5-8", ("15", "14", "13"), 118) in by_line
+    assert ("R5-8", ("1", "2", "3", "4"), 118) in by_line
+    assert ("R5-8", ("15", "14", "13"), 119) in by_line
     assert ("PLC1", ("GRD",), 109) in by_line
     r58 = [d for d in tumbler.pin_decls if d.device.tag == "R5-8"]
     assert all(d.jumpered for d in r58)
@@ -168,7 +172,7 @@ def test_tumbler_pin_declarations(tumbler: ferrule.RecordedProject) -> None:
         (
             "AI2",
             ("TC2+", "TC2-", "TC3+", "TC3-", "TC4+", "TC4-", "Common-1", "Common-2", "Common-3"),
-            115,
+            116,
         ),
     ]
 
@@ -177,7 +181,7 @@ def test_record_twice_gives_two_projects() -> None:
     first = ferrule.record(TUMBLER)
     second = ferrule.record(TUMBLER)
     assert first is not second
-    assert len(first.devices) == len(second.devices) == 31
+    assert len(first.devices) == len(second.devices) == 32
     assert first.devices[0] is not second.devices[0]
 
 
@@ -201,8 +205,8 @@ def test_record_leaves_imports_and_path_alone(tmp_path: Path) -> None:
 
 
 def test_unknown_part_is_a_finding() -> None:
-    finding = refused(ferrule.record(TUMBLER, source=edit(189, "load(C1)", "load(C1.coill)")))
-    assert (finding.code, finding.where.line) == ("unknown-part", 189)
+    finding = refused(ferrule.record(TUMBLER, source=edit(192, "load(C1)", "load(C1.coill)")))
+    assert (finding.code, finding.where.line) == ("unknown-part", 192)
     assert "coil" in finding.hint and "poles" in finding.hint
     assert caret_text(finding) == "coill"
 
@@ -210,19 +214,19 @@ def test_unknown_part_is_a_finding() -> None:
 @pytest.mark.parametrize(
     ("line", "old", "new", "label", "hint"),
     [
-        (179, 'PLC1.y[1]("9")', 'PLC1.y[1][2]("9")', "PLC1.y[1] takes no index", "write PLC1.y[1]"),
-        (207, "TB4[1], LS3", "TB4[1][2], LS3", "TB4[1] takes no index", "write TB4[1]"),
-        (189, "load(C1)", "load(C1.coil[1])", "C1.coil takes no index", "write C1.coil"),
+        (182, 'PLC1.y[1]("9")', 'PLC1.y[1][2]("9")', "PLC1.y[1] takes no index", "write PLC1.y[1]"),
+        (210, "TB4[1], LS3", "TB4[1][2], LS3", "TB4[1] takes no index", "write TB4[1]"),
+        (192, "load(C1)", "load(C1.coil[1])", "C1.coil takes no index", "write C1.coil"),
         # The hint keeps the wire numbers and the ~ that the row wrote.
         (
-            179,
+            182,
             'PLC1.y[1]("9")',
             'PLC1.y[1]("9")[2]',
             "PLC1.y[1] takes no index",
             'write PLC1.y[1]("9")',
         ),
-        (207, 'LS3("24")', 'LS3("24")[1]', "LS3 takes no index", 'write LS3("24")'),
-        (209, '~TS1("26")', '(~TS1("26"))[1]', "~TS1 takes no index", 'write ~TS1("26")'),
+        (210, 'LS3("24")', 'LS3("24")[1]', "LS3 takes no index", 'write LS3("24")'),
+        (212, '~TS1("26")', '(~TS1("26"))[1]', "~TS1 takes no index", 'write ~TS1("26")'),
     ],
 )
 def test_an_index_on_a_part_with_none_is_a_finding(
@@ -235,8 +239,8 @@ def test_an_index_on_a_part_with_none_is_a_finding(
 
 @pytest.mark.parametrize("index", ["1, 2", "1:3", "[1, 2]", "range(1, 3)"])
 def test_several_indexes_on_a_family_raise(index: str) -> None:
-    finding = refused(ferrule.record(TUMBLER, source=edit(179, "PLC1.y[1]", f"PLC1.y[{index}]")))
-    assert (finding.code, finding.where.line) == ("unknown-part", 179)
+    finding = refused(ferrule.record(TUMBLER, source=edit(182, "PLC1.y[1]", f"PLC1.y[{index}]")))
+    assert (finding.code, finding.where.line) == ("unknown-part", 182)
     assert finding.message == "PLC1.y takes one index"
     assert finding.hint == "name one of its parts: PLC1.y[1] to PLC1.y[6]"
     assert caret_text(finding) == f"PLC1.y[{index}]"
@@ -253,37 +257,37 @@ def test_several_indexes_on_a_family_raise(index: str) -> None:
 )
 def test_a_wire_number_or_a_tilde_on_a_family_is_a_finding(row: str, label: str, hint: str) -> None:
     # Each one belongs on one part. Without the finding, the index would drop it.
-    finding = refused(ferrule.record(TUMBLER, source=edit(179, 'PLC1.y[1]("9")', row)))
-    assert (finding.code, finding.where.line) == ("unknown-part", 179)
+    finding = refused(ferrule.record(TUMBLER, source=edit(182, 'PLC1.y[1]("9")', row)))
+    assert (finding.code, finding.where.line) == ("unknown-part", 182)
     assert finding.message == f"{label}, which is a family and not one part"
     assert finding.hint == hint
 
 
 def test_unknown_pin_is_a_finding() -> None:
     finding = refused(
-        ferrule.record(TUMBLER, source=edit(120, 'SailRelay")', 'SailRelay").pin("A3", AC_24V_B)'))
+        ferrule.record(TUMBLER, source=edit(121, 'SailRelay")', 'SailRelay").pin("A3", AC_24V_B)'))
     )
-    assert (finding.code, finding.where.line) == ("unknown-pin", 120)
+    assert (finding.code, finding.where.line) == ("unknown-pin", 121)
     assert "A1" in finding.hint and "A2" in finding.hint
     assert caret_text(finding) == '"A3"'
 
 
 def test_device_outside_location_is_a_finding() -> None:
-    finding = refused(ferrule.record(TUMBLER, source=edit(149, "", 'FU9 = Fuse("FU9")')))
-    assert (finding.code, finding.where.line) == ("outside-location", 149)
+    finding = refused(ferrule.record(TUMBLER, source=edit(150, "", 'FU9 = Fuse("FU9")')))
+    assert (finding.code, finding.where.line) == ("outside-location", 150)
     assert "with MAIN:" in finding.hint
 
 
 def test_strip_outside_location_is_a_finding() -> None:
-    finding = refused(ferrule.record(TUMBLER, source=edit(149, "", 'TB9 = Strip("TB9")')))
-    assert (finding.code, finding.where.line) == ("outside-location", 149)
+    finding = refused(ferrule.record(TUMBLER, source=edit(150, "", 'TB9 = Strip("TB9")')))
+    assert (finding.code, finding.where.line) == ("outside-location", 150)
     assert "declare it inside one" in finding.hint
     assert caret_text(finding) == 'Strip("TB9")'
 
 
 def test_strips_in_two_locations_can_share_a_tag(tumbler: ferrule.RecordedProject) -> None:
     # The second TB1 lists no terminals, so no wire names one and the two can't be mixed up.
-    source = edit(144, 'Horn("AS1")', 'Horn("AS1"); TB9 = Strip("TB1")')
+    source = edit(145, 'Horn("AS1")', 'Horn("AS1"); TB9 = Strip("TB1")')
     project = ferrule.record(TUMBLER, source=source)
     assert project.findings == []
     assert len(project.strips) == len(tumbler.strips) + 1
@@ -293,9 +297,9 @@ def test_strips_in_two_locations_can_share_a_tag(tumbler: ferrule.RecordedProjec
 
 def test_wire_without_power_is_a_finding() -> None:
     finding = refused(
-        ferrule.record(TUMBLER, source=edit(219, "...", "with wire(LS1): sense(PLC1.x[7])"))
+        ferrule.record(TUMBLER, source=edit(222, "...", "with wire(LS1): sense(PLC1.x[7])"))
     )
-    assert (finding.code, finding.where.line) == ("wire-outside-power", 219)
+    assert (finding.code, finding.where.line) == ("wire-outside-power", 222)
     assert finding.hint == "put it in one: with power(...), wire(...): ..."
 
 
@@ -311,7 +315,7 @@ def test_a_part_keyword_is_a_type_error() -> None:
     # The part class names the part, so part= is no keyword of a declaration.
     with pytest.raises(TypeError, match="part"):
         ferrule.record(
-            TUMBLER, source=edit(115, '"Therm card", cpu=', '"Therm card", part="X", cpu=')
+            TUMBLER, source=edit(116, '"Therm card", cpu=', '"Therm card", part="X", cpu=')
         )
 
 

@@ -121,47 +121,47 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Package]) 
     # zone too, at the places that its own sheets draw the parts.
     assert refs(found) == {
         # Sheet 2: each contactor's poles name its coil, and each overload's poles its trip.
-        (2, "C1.poles"): [(None, "(6-B-6)")],
-        (2, "OL1.poles"): [("nc", "(6-B-3)")],
-        (2, "C2.poles"): [(None, "(6-B-6)")],
-        (2, "OL2.poles"): [("nc", "(6-B-3)")],
-        # The blower motor's windings move its speed switch on sheet 8.
-        (2, "MTR2.windings"): [("no", "(8-C-4)")],
-        (4, "R4.contact"): [(None, "(8-B-8)")],
-        (4, "C1.aux[5]"): [(None, "(6-B-6)")],
-        (4, "C2.aux[5]"): [(None, "(6-B-6)")],
+        (2, "C1.poles"): [(None, "(7-B-6)")],
+        (2, "OL1.poles"): [("nc", "(7-B-3)")],
+        (2, "C2.poles"): [(None, "(7-B-6)")],
+        (2, "OL2.poles"): [("nc", "(7-B-3)")],
+        # The blower motor's windings move its speed switch on sheet 9.
+        (2, "MTR2.windings"): [("no", "(9-C-4)")],
+        (4, "R4.contact"): [(None, "(9-B-8)")],
+        (4, "C1.aux[5]"): [(None, "(7-B-6)")],
+        (4, "C2.aux[5]"): [(None, "(7-B-6)")],
         # R5-8: coil n moves channel n (the RS4N-DE internal wiring).
-        (4, "R5-8.coil[1]"): [("no", "(6-B-2)")],
-        (4, "R5-8.coil[2]"): [("no", "(6-B-2)")],
-        (4, "R5-8.coil[3]"): [("no", "(6-C-3)")],
-        (4, "R5-8.coil[4]"): [("no", "(6-D-3)")],
-        (6, "R5-8.ch[1]"): [(None, "(4-G-7)")],
-        (6, "R5-8.ch[2]"): [(None, "(4-H-7)")],
-        (6, "R5-8.ch[3]"): [(None, "(4-I-7)")],
-        (6, "R5-8.ch[4]"): [(None, "(4-I-7)")],
-        (6, "OL1.trip"): [(None, "(2-C-5)")],
-        (6, "OL2.trip"): [(None, "(2-D-5)")],
+        (5, "R5-8.coil[1]"): [("no", "(7-B-2)")],
+        (5, "R5-8.coil[2]"): [("no", "(7-B-2)")],
+        (5, "R5-8.coil[3]"): [("no", "(7-C-3)")],
+        (5, "R5-8.coil[4]"): [("no", "(7-D-3)")],
+        (7, "R5-8.ch[1]"): [(None, "(5-B-7)")],
+        (7, "R5-8.ch[2]"): [(None, "(5-B-7)")],
+        (7, "R5-8.ch[3]"): [(None, "(5-C-7)")],
+        (7, "R5-8.ch[4]"): [(None, "(5-D-7)")],
+        (7, "OL1.trip"): [(None, "(2-C-5)")],
+        (7, "OL2.trip"): [(None, "(2-D-5)")],
         # A contactor's coil names each of its three poles on sheet 2 and its aux contact on
         # sheet 4.
-        (6, "C1.coil"): [("no", "(2-C-4)")] * 3 + [("no", "(4-E-3)")],
-        (6, "C2.coil"): [("no", "(2-D-4)")] * 3 + [("no", "(4-F-3)")],
-        (8, "R4.coil"): [("no", "(4-C-3)")],
-        (8, "MTR2.speed"): [(None, "(2-D-7)")],
+        (7, "C1.coil"): [("no", "(2-C-4)")] * 3 + [("no", "(4-E-2)")],
+        (7, "C2.coil"): [("no", "(2-D-4)")] * 3 + [("no", "(4-F-2)")],
+        (9, "R4.coil"): [("no", "(4-C-2)")],
+        (9, "MTR2.speed"): [(None, "(2-D-7)")],
         # A box of a device drawn as a block names the first of its terminals on the device's
         # figure.
         (2, "PWS1.input"): [(None, "(2-A-13)")],
-        (5, "AI2.tc[1]"): [(None, "(5-A-13)")],
-        (7, "HMI1.power"): [(None, "(7-A-14)")],
+        (6, "AI2.tc[1]"): [(None, "(6-A-13)")],
+        (8, "HMI1.power"): [(None, "(8-A-14)")],
         # The end of the ground row names HMI1's ground terminal, which is in no part.
-        (7, "HMI1.None"): [(None, "(7-B-14)")],
+        (8, "HMI1.None"): [(None, "(8-B-14)")],
     }
-    # CALL_HEAT goes from sheet 6 to sheet 8, and HORN from sheet 6 to sheet 7. The secondary of
-    # T1 feeds TB3 on sheet 2, and the rails of sheets 6 and 8 start at TB3.
+    # CALL_HEAT goes from sheet 7 to sheet 9, and HORN from sheet 7 to sheet 8. The secondary of
+    # T1 feeds TB3 on sheet 2, and the rails of sheets 7 and 9 start at TB3.
     assert after(found) == {
-        (6, "R5-8:11"): "(8-A-1)",
-        (6, "R5-8:12"): "(7-B-1)",
-        (7, "R5-8:12"): "(6-D-6)",
-        (8, "R5-8:11"): "(6-C-6)",
+        (7, "R5-8:11"): "(9-A-1)",
+        (7, "R5-8:12"): "(8-B-1)",
+        (8, "R5-8:12"): "(7-D-6)",
+        (9, "R5-8:11"): "(7-C-6)",
     }
 
 
@@ -173,7 +173,7 @@ def test_the_list_of_a_coil_names_the_place_of_each_contact(
     tumbler: tuple[BuiltProject, Package],
 ) -> None:
     built, found = tumbler
-    page = found.page("6")
+    page = found.page("7")
     put = page.placed
     (coil,) = [i for i, g in enumerate(put.grid.glyphs) if (g.device, g.part) == ("C1", "coil")]
     lines = [

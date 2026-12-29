@@ -14,6 +14,10 @@ comparison writes the terminals of the supplies, such as TB2-1, as the name of
 the supply too (`without_supply_terminals`). BOX_TERMINALS has what the box of
 the 480 V machine shows about them.
 
+The box also has a terminal module, ZL1, that the PDF leaves out (README). The
+PDF ends its wires at PLC1. So the comparison writes each terminal of ZL1 as
+the pin of PLC1 that it is tied to (`past_cores`).
+
 CORRECTED lists each wire where the derived list differs from the PDF, and
 says why. Most entries are corrections from examples/tumbler/README.md, or
 places from its table of the box of the 480 V machine. Two are choices in
@@ -30,8 +34,8 @@ import pytest
 from texts import printed
 
 import ferrule
-from ferrule.built import BuiltProject
-from ferrule.ids import CoreId
+from ferrule.built import BuiltProject, drawn_cords
+from ferrule.ids import CoreId, PinId
 from ferrule.wirelist import COLUMNS, wire_list, wire_list_csv
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
@@ -215,7 +219,8 @@ SUPPLY_TERMINALS = {
 def past_cores(built: BuiltProject) -> list[Wire]:
     """Return each wire of *built*, with one wire in place of the two that end on a core of a cable.
 
-    Each core that a wire ends on has one wire into it, and one or more out of it.
+    Each core that a wire ends on has one wire into it, and one or more out of it. A wire to a
+    terminal of ZL1 ends at the pin of PLC1 that the pre-made cable ties to the terminal.
     """
     wires = [(w.number or "", w.start, w.end) for w in built.wires]
     cores = {node for _, *ends in wires for node in ends if isinstance(node, CoreId)}
@@ -224,7 +229,11 @@ def past_cores(built: BuiltProject) -> list[Wire]:
     into = {end: start for _, start, end in wires if isinstance(end, CoreId)}
     out = [(n, into.get(start, start), end) for n, start, end in wires if end not in into]
     assert not any(isinstance(node, CoreId) for _, *ends in out for node in ends)
-    return [(number, str(start), str(end)) for number, start, end in out]
+    cords = drawn_cords(built).items()
+    pins = {c.lands: pin for pin, c in cords if isinstance(pin, PinId) and pin.tag == "PLC1"}
+    return [
+        (number, str(pins.get(start, start)), str(pins.get(end, end))) for number, start, end in out
+    ]
 
 
 def without_supply_terminals(built: BuiltProject) -> list[Wire]:
@@ -331,8 +340,8 @@ def test_tumbler_spares(built: BuiltProject) -> None:
 
 def test_wire_list_rows_and_csv(built: BuiltProject) -> None:
     rows = wire_list(built)
-    assert rows[0] == ("L1", "L1", "TB1:2", "BLK", "", "", "2", "tumbler.py:152")
-    assert ("27", "TS2:2", "R3:A1", "VIO", "", "", "8", "tumbler.py:210") in rows
+    assert rows[0] == ("L1", "L1", "TB1:2", "BLK", "", "", "2", "tumbler.py:153")
+    assert ("27", "TS2:2", "R3:A1", "VIO", "", "", "9", "tumbler.py:213") in rows
     # A wire that a declaration asks for has no sheet.
     assert ("PE", "PE", "PWS1:PE", "GRN", "", "", "", "tumbler.py:98") in rows
     text = wire_list_csv(built)

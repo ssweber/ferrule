@@ -15,6 +15,7 @@ from pathlib import Path
 
 import page_checks
 import pytest
+from one_plc_sheet import tumbler_with_one_plc_sheet
 from test_build import TUMBLER, build_text
 from test_resolve import reverse, shuffle
 from test_symbols import boxed, use_flipped, whole_units
@@ -254,14 +255,17 @@ def test_a_wire_that_a_row_and_a_declaration_ask_for_keeps_the_row_sheet() -> No
     # A `.pin()` earlier in the file asks for each of these wires too.
     expected = {
         "PWS1:+>24vdc": 3,
-        "TB2:2>PLC1:V1": 4,
-        "TB3:2>R5-8:15": 6,
+        "TB2:P>PLC1:V1": 5,
+        "TB3:2>R5-8:15": 7,
         "PWS1:->0vdc": 3,
     }
     sheets = {str(w.id): w.sheet for w in built.wires}
     assert {wire: sheets[wire] for wire in expected} == expected
     rows = {f"{row.start}>{row.end}": row.page for row in wire_list(built)}
-    assert {wire: rows[wire] for wire in expected} == {k: str(v) for k, v in expected.items()}
+    # The build picks TB2-2 for the wire, and it lands on the terminal of ZL1 that is tied to V1.
+    lands = {"TB2:P>PLC1:V1": "TB2:2>ZL1:V1"}
+    printed = {lands.get(wire, wire): str(sheet) for wire, sheet in expected.items()}
+    assert {wire: rows[wire] for wire in printed} == printed
 
 
 def test_each_pin_that_a_row_lands_on_names_its_wire(small: BuiltProject) -> None:
@@ -966,7 +970,7 @@ def test_a_transformer_is_as_tall_as_its_lines_are_apart() -> None:
 
 
 def test_tumbler_burner_loop_draws_its_parts_and_terminals(tumbler: BuiltProject) -> None:
-    scene = ladder_sheet(tumbler, 8)
+    scene = ladder_sheet(tumbler, 9)
     assert set(by_ref(scene, "part")) == {
         "LS3.contact",
         "R4.coil",
@@ -986,7 +990,9 @@ def test_tumbler_burner_loop_draws_its_parts_and_terminals(tumbler: BuiltProject
     assert {"LS3:1", "LS3:2", "R3:2"} <= set(by_ref(scene, "point"))
 
 
-def test_tumbler_draws_plc1_on_sheet_4_as_two_boxes_and_v1_once(tumbler: BuiltProject) -> None:
+def test_one_sheet_draws_the_inputs_and_the_outputs_of_plc1_as_two_boxes_and_v1_once() -> None:
+    source = tumbler_with_one_plc_sheet()
+    tumbler = ferrule.build(ferrule.record(TUMBLER, source=source))
     # The inputs X1 to X6 end six rows that follow each other, and the outputs Y1 to Y4
     # start four. Each run is one box, a span. The row of Y1 draws V1, which Y1 to Y4 share,
     # and the rows after it draw no name or line to it.

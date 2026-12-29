@@ -128,6 +128,22 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
             "1",
             "T1",
         ),
+        (
+            "ZL-RTB20",
+            "Strip",
+            "AutomationDirect",
+            "ZIPLink feedthrough connector module, 20-pole",
+            "1",
+            "ZL1",
+        ),
+        (
+            "ZL-C0-CBL20",
+            "BreakoutCable",
+            "AutomationDirect",
+            "ZIPLink cable for module with 20 terminals to 24-pin connector, 24 AWG, 0.5 m",
+            "1",
+            "ZL1",
+        ),
     ]
     # Each device with no part number has a line of its own, and so does each strip, the bars
     # of each bank and each cable. The lines come in the order of the tags, and the line of
@@ -137,7 +153,7 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
         "LS3", "LS4", "MTR1", "MTR2", "OL1", "OL2", "PLC1", "PWS1", "R3", "R4", "R5-8",
         "4 included with R5-8", "SV1", "T1",
         "TB1", "TB1:L1", "TB1:L2", "TB1:L3", "TB2", "TB2:N", "TB2:P", "TB3", "TB3:A", "TB3:B",
-        "TB4", "TB5", "TB5:N", "TH1", "TS1", "TS2", "cbl1", "cbl2", "eth1",
+        "TB4", "TB5", "TB5:N", "TH1", "TS1", "TS2", "ZL1", "ZL1", "cbl1", "cbl2", "eth1",
     ]  # fmt: skip
     assert ("", "Sensor", "", "", "1", "LS4") in lines
     # A stand-in states no part number, so the Type column names it.

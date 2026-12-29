@@ -20,6 +20,7 @@ from pathlib import Path
 import page_checks
 import probes
 import pytest
+from one_plc_sheet import tumbler_with_one_plc_sheet
 from page_drawings import TWO_SHEETS
 from test_build import build_text
 from test_figures import fed_from_t1
@@ -72,7 +73,9 @@ def rails(found: Package) -> list[str]:
 
 @pytest.fixture(scope="module")
 def tumbler() -> tuple[BuiltProject, Package]:
-    built = ferrule.build(ferrule.record(TUMBLER))
+    """Return Tumbler with the rows of PLC1 on one sheet, and its pages (`one_plc_sheet`)."""
+    source = tumbler_with_one_plc_sheet()
+    built = ferrule.build(ferrule.record(TUMBLER, source=source))
     return built, package(built)
 
 
@@ -417,7 +420,7 @@ def test_a_rail_of_a_supply_output_that_names_another_place_or_none_is_reported(
 @pytest.fixture(scope="module")
 def two_supplies(tmp_path_factory: pytest.TempPathFactory) -> tuple[BuiltProject, Package]:
     """Return Tumbler with a second figure of PWS1 on sheet 6, and its package."""
-    text = TUMBLER.read_text(encoding="utf-8")
+    text = tumbler_with_one_plc_sheet()
     shown = text.replace('with Sheet("Control"):', 'with Sheet("Control", show=[PWS1]):')
     assert shown != text
     built = build_text(tmp_path_factory.mktemp("supplies"), shown, "panel.py")[1]

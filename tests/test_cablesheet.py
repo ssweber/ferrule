@@ -352,7 +352,8 @@ def test_the_cables_of_tumbler_have_what_sheet_9_of_the_pdf_prints(tmp_path: Pat
     """Sheet 9 gives the color of each core, what is at the panel, and what is on the machine.
 
     README.md: core 5 is wire 26, LS1 and LS2 have other tags on sheet 9, and GND is the name that
-    the transcription gives to the ground of the machine.
+    the transcription gives to the ground of the machine. Cores 3 and 4 end at the terminal module
+    of the box, ZL1, which the PDF leaves out.
     """
     _, built = build_all(tmp_path, TUMBLER.read_text("utf-8"))
     found = package(built)
@@ -363,7 +364,7 @@ def test_the_cables_of_tumbler_have_what_sheet_9_of_the_pdf_prints(tmp_path: Pat
     assert [one.right[core] for core in one.cores[:5]] == [
         ["FU1:1L1"], ["R3:A2"], ["LS1:2"], ["LS2:2"], ["TS2:1"],
     ]  # fmt: skip
-    assert [one.left[core] for core in one.cores[2:4]] == [["PLC1:X1"], ["PLC1:X2"]]
+    assert [one.left[core] for core in one.cores[2:4]] == [["ZL1:X1"], ["ZL1:X2"]]
     assert (one.left["9 GN"], one.right["9 GN"]) == (["PE"], ["GND:1"])
     assert two.captions == ["MainPanel", "HMIPanel", "DRAWN AT"]
     assert two.numbers == {"1 BK": "24vdc", "2 WH": "0vdc", "3 RD": "16", "4 GN": "PE"}

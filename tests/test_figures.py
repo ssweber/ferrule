@@ -14,6 +14,7 @@ from pathlib import Path
 import oracle
 import page_checks
 import pytest
+from one_plc_sheet import tumbler_with_one_plc_sheet
 from page_drawings import TWO_SHEETS, card
 from refused import class_mistake
 from test_build import TUMBLER, build_all, build_text
@@ -46,7 +47,9 @@ ZONES = Style(border="zones")
 
 @pytest.fixture(scope="module")
 def tumbler() -> tuple[BuiltProject, Package]:
-    built = ferrule.build(ferrule.record(TUMBLER))
+    """Return Tumbler with the rows of PLC1 on one sheet, and its pages (`one_plc_sheet`)."""
+    source = tumbler_with_one_plc_sheet()
+    built = ferrule.build(ferrule.record(TUMBLER, source=source))
     return built, package(built, ZONES)
 
 
@@ -337,7 +340,7 @@ def test_a_rails_name_goes_on_with_the_zone_of_its_supply_output(
 
 def fed_from_t1() -> BuiltProject:
     """Return Tumbler with the rows of sheet 6 fed from the outputs of T1, and not from TB3."""
-    text = TUMBLER.read_text(encoding="utf-8")
+    text = tumbler_with_one_plc_sheet()
     fed = text.replace("with power(TB3.A, ret=TB3.B):", "with power(AC_24V_A, ret=AC_24V_B):")
     assert fed != text
     return ferrule.build(ferrule.record(TUMBLER, source=fed))
@@ -435,7 +438,7 @@ SHOWN = 'with Sheet("Control"{show}):'
 
 def shown(tmp_path: Path, show: str) -> tuple[BuiltProject, Package]:
     """Return Tumbler with *show* on its sheet "Control", built and drawn as a package."""
-    text = TUMBLER.read_text(encoding="utf-8")
+    text = tumbler_with_one_plc_sheet()
     assert SHOWN.format(show="") in text
     text = text.replace(SHOWN.format(show=""), SHOWN.format(show=show))
     built = build_text(tmp_path, text, "tumbler.py")[1]
@@ -613,7 +616,7 @@ def test_a_box_of_several_inputs_names_each_page_that_draws_one_of_them(
 
 
 def record_shown(tmp_path: Path, show: str) -> ferrule.RecordedProject:
-    text = TUMBLER.read_text(encoding="utf-8")
+    text = tumbler_with_one_plc_sheet()
     path = tmp_path / "tumbler.py"
     path.write_text(text.replace(SHOWN.format(show=""), SHOWN.format(show=show)), encoding="utf-8")
     return ferrule.record(path)
@@ -631,7 +634,7 @@ def test_a_group_listed_twice_in_one_show_is_reported(tmp_path: Path) -> None:
 
 
 def test_a_group_shown_on_two_sheets_is_reported(tmp_path: Path) -> None:
-    text = TUMBLER.read_text(encoding="utf-8")
+    text = tumbler_with_one_plc_sheet()
     text = text.replace(SHOWN.format(show=""), SHOWN.format(show=", show=[PLC1.outputs]"))
     text = text.replace('with Sheet("PLC"):', 'with Sheet("PLC", show=[PLC1.outputs]):')
     path = tmp_path / "tumbler.py"

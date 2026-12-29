@@ -485,7 +485,7 @@ def test_an_upright_power_sheet_gives_each_long_pin_name_room(
     an output spreads the lines too.
     """
     style = reading(texts(upright_pins=side), pin=along)
-    for number in (2, 6, 8):
+    for number in (2, 7, 9):
         found = sheet_of(tumbler, number, UPRIGHT, style)
         assert overlaps(found) == [] and found.problems == ()
     text = LONG_PINS.replace("{LABELS}", WINDINGS[winding])
@@ -503,7 +503,7 @@ def test_an_upright_power_sheet_gives_each_long_pin_name_room(
 
 def test_a_text_on_a_line_of_a_cell_is_an_overlap(tumbler) -> None:
     """A text that the test moves onto a bare wire is an overlap that names the cell of the wire."""
-    found = sheet_of(tumbler, 6)
+    found = sheet_of(tumbler, 7)
     assert [each for each in overlaps(found) if each.wire is not None] == []
     at = next(at for at, held in found.grid.cells.items() if held.glyph is None and held.sides)
     x, y = found.middle(*at)
@@ -581,7 +581,7 @@ def test_what_hangs_under_lines_one_gap_apart_gets_its_room_after_the_last_of_th
 
 @WAYS
 def test_a_sheet_draws_each_cell_and_each_layer_item(tumbler, flow: Flow) -> None:
-    found = sheet_of(tumbler, 8, flow)
+    found = sheet_of(tumbler, 9, flow)
     drawn = draw(found, tumbler)
     groups = nested(drawn.items)
     cells_ = [g for g in groups if g.classes[0] == "cell"]
@@ -598,11 +598,11 @@ def test_a_sheet_draws_each_cell_and_each_layer_item(tumbler, flow: Flow) -> Non
     joined = sum(1 for g in found.grid.glyphs if g.symbol == "terminal")
     assert joined
     assert sum(1 for g in groups if g.classes[0] == "layer") == len(found.entries) - joined
-    split = draw(sheet_of(tumbler, 8, flow, SETTINGS["split"]), tumbler)
+    split = draw(sheet_of(tumbler, 9, flow, SETTINGS["split"]), tumbler)
     layer = [g for g in nested(split.items) if g.classes[0] == "layer"]
     assert len(layer) == len(found.entries)
-    eight = next(s for s in tumbler.sheets if s.number == 8)
-    assert scene(tumbler, eight, directed(STYLE, flow)) == drawn
+    burner = next(s for s in tumbler.sheets if s.number == 9)
+    assert scene(tumbler, burner, directed(STYLE, flow)) == drawn
     assert "<svg" in svg(drawn)
 
 
@@ -627,7 +627,7 @@ def test_a_level_sheet_and_an_upright_sheet_hold_the_same_texts(tumbler) -> None
             for word in text.text.split()
         )
 
-    for number in (2, 6, 8):
+    for number in (2, 7, 9):
         level, upright = sheet_of(tumbler, number), sheet_of(tumbler, number, UPRIGHT)
         # The gaps between the lines differ, because the texts reach other lines.
         bare = [Track(track.kind) for track in level.grid.tracks]
@@ -661,7 +661,7 @@ def number_of(found: Placed, glyph: int, line: int = 0) -> Text:
 def test_an_upright_part_prints_its_tag_then_its_pins_then_its_line_then_its_number(
     tumbler, along: bool
 ) -> None:
-    found = sheet_of(tumbler, 8, UPRIGHT, reading(STYLE, pin=along))
+    found = sheet_of(tumbler, 9, UPRIGHT, reading(STYLE, pin=along))
     st = found.style
     index = next(i for i, g in enumerate(found.grid.glyphs) if g.text == "TS2")
     line = found.tracks[found.grid.glyphs[index].track].at
@@ -693,7 +693,7 @@ def test_an_upright_part_prints_its_tag_then_its_pins_then_its_line_then_its_num
 
 
 def test_an_upright_part_with_its_pins_on_the_right_prints_its_number_on_the_left(tumbler) -> None:
-    found = sheet_of(tumbler, 8, UPRIGHT, SETTINGS["pins right"])
+    found = sheet_of(tumbler, 9, UPRIGHT, SETTINGS["pins right"])
     st = found.style
     index = next(i for i, g in enumerate(found.grid.glyphs) if g.text == "TS2")
     line = found.tracks[found.grid.glyphs[index].track].at
@@ -714,7 +714,7 @@ def test_a_level_number_of_an_upright_line_stands_on_the_side_that_the_pins_are_
     tumbler, side: str
 ) -> None:
     style = reading(texts(upright_pins=side), number=False)
-    found = sheet_of(tumbler, 8, UPRIGHT, style)
+    found = sheet_of(tumbler, 9, UPRIGHT, style)
     index = next(i for i, g in enumerate(found.grid.glyphs) if g.text == "TS2")
     line = found.tracks[found.grid.glyphs[index].track].at
     number = number_of(found, index)
@@ -731,7 +731,7 @@ def test_an_upright_terminal_prints_one_text_on_the_side_of_the_pin_names(
 ) -> None:
     for side, style in (("left", STYLE), ("right", SETTINGS["pins right"])):
         style = reading(style, pin=along)
-        found = sheet_of(tumbler, 8, UPRIGHT, style)
+        found = sheet_of(tumbler, 9, UPRIGHT, style)
         index = next(i for i, g in enumerate(found.grid.glyphs) if g.symbol == "terminal")
         line = found.tracks[found.grid.glyphs[index].track].at
         one = put_of(found, index, "screw")
@@ -747,7 +747,7 @@ def test_an_upright_terminal_prints_one_text_on_the_side_of_the_pin_names(
 def test_an_upright_split_terminal_prints_its_strip_left_and_its_screw_right(
     tumbler, along: bool
 ) -> None:
-    found = sheet_of(tumbler, 8, UPRIGHT, reading(SETTINGS["split"], pin=along))
+    found = sheet_of(tumbler, 9, UPRIGHT, reading(SETTINGS["split"], pin=along))
     index = next(i for i, g in enumerate(found.grid.glyphs) if g.symbol == "terminal")
     line = found.tracks[found.grid.glyphs[index].track].at
     strip, screw = put_of(found, index, "strip"), put_of(found, index, "screw")
@@ -757,7 +757,7 @@ def test_an_upright_split_terminal_prints_its_strip_left_and_its_screw_right(
 
 
 def test_a_level_split_terminal_prints_its_strip_over_it_and_its_screw_under_it(tumbler) -> None:
-    found = sheet_of(tumbler, 8, style=SETTINGS["split"])
+    found = sheet_of(tumbler, 9, style=SETTINGS["split"])
     st = found.style
     index = next(i for i, g in enumerate(found.grid.glyphs) if g.symbol == "terminal")
     ink = found.glyphs[index].box
@@ -767,7 +767,7 @@ def test_a_level_split_terminal_prints_its_strip_over_it_and_its_screw_under_it(
     assert put_of(found, index, "strip").y < ink.y and screw.y >= ink.y + ink.h
     middle = ink.x + ink.w / 2
     assert strip.x + strip.w / 2 == pytest.approx(middle) == screw.x + screw.w / 2
-    joined = sheet_of(tumbler, 8)
+    joined = sheet_of(tumbler, 9)
     assert put_of(joined, index, "screw").text == "TB4-1"
 
 
@@ -835,7 +835,7 @@ def test_a_turned_number_is_measured_as_turned(tumbler) -> None:
 
 
 def test_a_turned_number_stays_turned_when_it_gets_another_text(tumbler) -> None:
-    found = sheet_of(tumbler, 8, UPRIGHT)
+    found = sheet_of(tumbler, 9, UPRIGHT)
     index, put = next(
         (k, put)
         for k, put in enumerate(found.puts)
@@ -995,7 +995,7 @@ def test_a_text_wraps_less_when_the_glyphs_beside_it_print_nothing_there() -> No
 
 
 def test_the_loads_stand_at_the_return_rail_halfway_along_the_page(tumbler) -> None:
-    found = sheet_of(tumbler, 6)
+    found = sheet_of(tumbler, 7)
     end = found.columns[found.grid.end]
     half = STYLE.page_width / 2
     assert half - 1e-6 <= end.end < half + STYLE.grid
@@ -1003,7 +1003,7 @@ def test_the_loads_stand_at_the_return_rail_halfway_along_the_page(tumbler) -> N
     assert sorted(found.grid.glyphs[i].text for i in loads) == ["C1", "C2", "CALL_HEAT", "HORN"]
     # The lead into the column of the loads is the long one.
     assert end.before > 10 * max(c.before for c in found.columns[: found.grid.end])
-    upright = sheet_of(tumbler, 6, UPRIGHT)
+    upright = sheet_of(tumbler, 7, UPRIGHT)
     assert upright.columns[upright.grid.end].end >= STYLE.page_height / 2 - 1e-6
 
 
@@ -1020,7 +1020,7 @@ def test_the_numbers_of_the_lines_of_one_glyph_stand_one_over_the_other(tumbler)
 
 
 def test_the_name_at_an_arrow_keeps_its_wire_number(tumbler) -> None:
-    found = sheet_of(tumbler, 6)
+    found = sheet_of(tumbler, 7)
     names = {e.text for e in found.entries if e.at in [AtSlot(i, "rail") for i in range(17)]}
     assert {"CALL_HEAT 15", "HORN 16", "TB3 / 24vac-A"} <= names
     assert {"15", "16"} <= {e.text for e in found.entries if e.layer == "numbers"}
@@ -1217,7 +1217,7 @@ def test_at_returns_the_place_of_each_kind_of_anchor(tumbler, flow: Flow) -> Non
 
 
 def test_the_group_of_a_layer_entry_names_its_glyph_and_its_device(tumbler) -> None:
-    found = sheet_of(tumbler, 8)
+    found = sheet_of(tumbler, 9)
     groups = [g for g in nested(draw(found, tumbler).items) if g.classes[0] == "layer"]
     held = [dict(g.data) for g in groups]
     assert all(("glyph" in data) != ("location" in data) for data in held)
@@ -1241,9 +1241,9 @@ def test_a_glyph_lists_the_stubs_that_its_symbol_has_a_pin_for(tumbler) -> None:
 
 
 def test_a_stub_hangs_only_under_a_symbol_that_has_a_pin_for_it(tumbler) -> None:
-    eight = sheet_of(tumbler, 8)
-    assert eight.grid.stubs == ()
-    assert not [item for item in eight.entries if item.layer == "stubs"]
+    burner = sheet_of(tumbler, 9)
+    assert burner.grid.stubs == ()
+    assert not [item for item in burner.entries if item.layer == "stubs"]
     two = sheet_of(tumbler, 2)
     assert sorted(two.grid.glyphs[s.glyph].text for s in two.grid.stubs) == ["MTR1", "MTR2"]
     for stub in two.grid.stubs:
@@ -1284,7 +1284,7 @@ def test_two_stubs_under_one_symbol_are_a_problem() -> None:
 
 
 def test_the_layers_of_a_sheet_hold_each_number_of_a_lead(tumbler) -> None:
-    found = sheet_of(tumbler, 8)
+    found = sheet_of(tumbler, 9)
     numbers = {item.text for item in found.entries if item.layer == "numbers"}
     assert {"15", "24", "25", "26", "27", "8"} <= numbers
     assert layers(found.grid, tumbler, STYLE) == found.entries

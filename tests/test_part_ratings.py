@@ -283,6 +283,7 @@ def test_tumbler_lists_the_ratings_of_its_part_classes() -> None:
         *[("R5-8", AD + "RB105_DE")] * 4,
         ("R5-8", AD + "RS4N_DE"),
         ("T1", AD + "PH50MLI"),
+        ("ZL1", AD + "ZL_C0_CBL20"),
     ]
 
 

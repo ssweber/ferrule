@@ -11,7 +11,7 @@ that no row reaches are declared with `.pin(function_or_label, point)` or `.pin(
 `.spare()`. Pin functions: Return (the always-connected side of a load), Supply, Earth, Shield.
 """
 from ferrule import *
-from ferrule.hardware.automationdirect import C0_04THM, C0_10DD2E_D, PH50MLI, PSR_24_120_3, RS4N_DE
+from ferrule.hardware.automationdirect import C0_04THM, C0_10DD2E_D, PH50MLI, PSR_24_120_3, RS4N_DE, ZL_C0_CBL20, ZL_RTB20
 from ferrule.hardware.generic import (
     HMI, AuxBlock, Breaker, Contactor, ControlRelay, Fuse, GasValve, Horn, IgnitionControl, LimitSwitch,
     Motor, Overload, Sensor, TempSwitch, Thermocouple)
@@ -112,6 +112,7 @@ with MAIN:
                   "24vdc":             DC_24V,
                   Earth:               PE})  # GRD is unconnected on the PDF
             .spare("X7", "X8", "Y5", "Y6"))
+    ZL1  = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])   # the terminal module in the box. The PDF leaves it out
     AI2  = C0_04THM("AI2", "Therm card", cpu=PLC1).spare("tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")  # Commons unconnected (shields not landed)
     R5_8 = (RS4N_DE("R5-8", relays="R5..R8")
             .pin("1..4", TB2.N, jumpered=True)       # coil commons
@@ -166,7 +167,7 @@ with Sheet("AC Power"):
 with Sheet("DC & TB Blocks", show=[TB1, TB2, TB3]):
     with power(DC_24V, DC_0V):              feed((TB2.P, TB2.N))
 
-with Sheet("PLC"):
+with Sheet("PLC Inputs"):
     with power(TB2.P):
         with wire(cbl1[1], FU1("20")):                   # one fuse, two field switches
             with wire(LS1("1"), cbl1[3]):   sense(PLC1.x[1])
@@ -176,6 +177,8 @@ with Sheet("PLC"):
         with wire(C1.aux("5")):             sense(PLC1.x[5])    # RotateFB
         with wire(C2.aux("6")):             sense(PLC1.x[6])    # BlowerFB
 
+with Sheet("PLC Outputs"):
+    with power(TB2.P):
         with wire(PLC1.y[1]("9")):          load(R5)
         with wire(PLC1.y[2]("10")):         load(R6)
         with wire(PLC1.y[3]("11")):         load(R7)

@@ -214,19 +214,20 @@ def groups(items: Iterable[Item], name: str) -> list[Group]:
     return found
 
 
-# The figures of each page of Tumbler that draws one. Sheet 6 draws the contacts of R5-8, so it
-# draws a figure of R5-8 too.
+# The figures of each page of Tumbler that draws one. Sheets 4 and 5 each draw a figure of
+# PLC1, and sheet 7 draws the contacts of R5-8, so it draws a figure of R5-8 too.
 TUMBLER_FIGURES = {
     "2": ["PWS1"],
-    "4": ["PLC1", "R5-8"],
-    "5": ["AI2"],
-    "6": ["R5-8"],
-    "7": ["HMI1"],
+    "4": ["PLC1"],
+    "5": ["PLC1", "R5-8"],
+    "6": ["AI2"],
+    "7": ["R5-8"],
+    "8": ["HMI1"],
 }
 
 
 # Sheet 3 has a row that feeds TB2, and its tables of TB1, TB2 and TB3 go on the page after it.
-TUMBLER_PAGES = ["2", "3", "3.1", "4", "5", "6", "7", "8", "9"]
+TUMBLER_PAGES = ["2", "3", "3.1", "4", "5", "6", "7", "8", "9", "10"]
 
 
 def test_every_sheet_of_tumbler_is_a_page_with_its_figures(
@@ -325,7 +326,7 @@ def test_the_border_of_a_page_is_the_border_of_the_frame(
     only tables of strips numbers no line, and neither does the page that
     has only cables.
     """
-    assert [page.label for page in tumbler_pages.pages if page.tables] == ["3.1", "9"]
+    assert [page.label for page in tumbler_pages.pages if page.tables] == ["3.1", "10"]
     for page in tumbler_pages.pages:
         span = None if page.tables else frame.Frame(STYLE).span
         (mine,) = groups(draw(tumbler, page).items, "border")
@@ -572,8 +573,8 @@ def test_the_pages_do_not_depend_on_the_order_of_the_glyphs_of_a_grid(
 
 
 def test_a_page_with_no_rows_has_a_border(tumbler: BuiltProject, tumbler_pages: Package) -> None:
-    # Page 3.1 has the tables of sheet 3, and sheet 9 has only cables.
-    for label in ("3.1", "9"):
+    # Page 3.1 has the tables of sheet 3, and sheet 10 has only cables.
+    for label in ("3.1", "10"):
         page = tumbler_pages.page(label)
         assert not page.placed.grid.glyphs
         scene = draw(tumbler, page)
@@ -582,7 +583,7 @@ def test_a_page_with_no_rows_has_a_border(tumbler: BuiltProject, tumbler_pages: 
 
 def test_any_layer_can_put_a_text_with_the_comments(tumbler: BuiltProject) -> None:
     """`AtComment(track)` is a place of a track, also when no `comment()` describes a row there."""
-    sheet = next(s for s in ladders(tumbler) if s.number == 6)
+    sheet = next(s for s in ladders(tumbler) if s.number == 7)
     grid = composed(tumbler, sheet)
     put = placed(tumbler, sheet, STYLE)
     assert not [entry for entry in put.entries if isinstance(entry.at, AtComment)]
@@ -605,7 +606,7 @@ def test_a_reference_takes_the_place_of_its_stand_in(tumbler_pages: Package) -> 
 def test_another_text_keeps_the_place_and_the_alignment_of_an_entry(
     tumbler: BuiltProject,
 ) -> None:
-    sheet = next(s for s in tumbler.sheets if s.number == 6)
+    sheet = next(s for s in tumbler.sheets if s.number == 7)
     put = placed(tumbler, sheet, STYLE)
     index, old = next(
         (i, p) for i, p in enumerate(put.puts) if len(p.texts) == 1 and len(p.texts[0].text) > 2
@@ -759,13 +760,11 @@ def test_tumbler_has_these_pages_in_each_preset(
 ) -> None:
     """Sheet 2 holds the motors' power and, under it, the transformer's control row.
 
-    Both fit on one page, so the sheet is one page. The ten rows of sheet 4 don't fit side by side
-    on an upright page, with the names of their terminals, so it has a second page there.
+    Both fit on one page, so the sheet is one page. The inputs and the outputs of PLC1 are on two
+    sheets, and each fits on one page both ways.
     """
     found = package(tumbler, directed(PRESETS[preset], flow))
-    at = TUMBLER_PAGES.index("5")
-    more = [*TUMBLER_PAGES[:at], "4.1", *TUMBLER_PAGES[at:]]
-    assert [page.label for page in found.pages] == (more if flow == UPRIGHT else TUMBLER_PAGES)
+    assert [page.label for page in found.pages] == TUMBLER_PAGES
     assert found.findings == ()
 
 

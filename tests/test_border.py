@@ -242,7 +242,7 @@ def test_a_line_past_99_has_its_number_in_the_margin(tmp_path: Path, option: Bor
 def test_tumbler_cites_these_lines_in_the_us_preset(built: dict[str, BuiltProject]) -> None:
     style = PRESETS["us"]
     found = package(built["tumbler"], style)
-    page = found.page("6").placed
+    page = found.page("7").placed
     refs: dict[str, list[str]] = {}
     for put in page.puts:
         entry = page.entries[put.entry]
@@ -263,9 +263,9 @@ def test_tumbler_cites_these_lines_in_the_us_preset(built: dict[str, BuiltProjec
     assert [line.split("-")[0] for line in lines] == ["(2", "(4"]
     # Each of the three main poles has a line, and the poles stand on one line of sheet 2.
     assert refs["C1.coil"] == [lines[0]] * 3 + lines[1:]
-    # The grid draws the contacts on line 21 of sheet 2 and line 41 of sheet 4. A change that
+    # The grid draws the contacts on line 21 of sheet 2 and line 42 of sheet 4. A change that
     # moves them fails here first. The PDF cites zones, not lines, so it gives no literal here.
-    assert lines == ["(2-21)", "(4-41)"]
+    assert lines == ["(2-21)", "(4-42)"]
 
 
 def test_the_border_numbers_the_lines_that_references_name(built: dict[str, BuiltProject]) -> None:
@@ -294,7 +294,7 @@ def test_the_border_numbers_the_lines_that_references_name(built: dict[str, Buil
         assert {t.text for t in texts if t.x != column} >= {"A", "K", "1", "14"}
         if page.tables:
             # The page has only tables of strips or cables, and no reference names a line of it.
-            assert page.label in ("3.1", "9")
+            assert page.label in ("3.1", "10")
             assert (named, numbers) == (set(), set())
             continue
         # Every fifth line prints too, unless a line beside it prints its number.
