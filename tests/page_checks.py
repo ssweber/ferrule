@@ -79,7 +79,7 @@ from ferrule.grid.page import Package, Page, draw
 from ferrule.grid.placed import wires
 from ferrule.grid.refs import PART_KINDS, arrow_ends
 from ferrule.grid.sheet import composed
-from ferrule.ids import NodeId, PinId, TerminalId
+from ferrule.ids import NodeId, PinId, RailId, TerminalId
 from ferrule.scene import (
     Arc,
     Box,
@@ -274,7 +274,8 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
     outputs = source_pins(built)
     points_of = {PinId(d.tag, name): p for d in built.devices for name, p in d.points.items()}
     homes: dict[BuiltPointRef, int] = {}
-    # The pins at the end of the row of each `as` name.
+    # The pins at the end of the row of each `as` name. A row with no part of its own on the point
+    # of the name ends at the point. A build with an error can have such a row.
     last: dict[BuiltPointRef, list[NodeId]] = {}
     users: dict[tuple[int, str], set[BuiltPointRef]] = {}
     for sheet in built.sheets:
@@ -285,7 +286,8 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
                 homes |= dict.fromkeys(item.points, sheet.number)
                 pins = [at for x in item.items for ref in part_refs(x) for at in chain(*ref.pins)]
                 for name in item.points:
-                    last[name] = [at.pin for at in pins if at.point in name.points]
+                    own = [at.pin for at in pins if at.point in name.points]
+                    last[name] = own or [*name.points]
             heads = item.items if isinstance(item, BuiltRow) else (*item.sources, item.ret)
             for name in (x for head in heads if head is not None for x in point_refs(head)):
                 users.setdefault((sheet.number, name.name or ""), set()).add(name)
@@ -343,12 +345,9 @@ def line_end_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
                 *(pages_of.get(pin, ()) for each in names for pin in last.get(each, ()))
             )
             homed = {homes[each] for each in names if each in homes}
-            # An error in the header of a row can leave its name on the rails, at no pin.
-            pinned = any(last.get(each) for each in names) or not points <= rails
-            # A name can end at no pin in a drawing that the build rejects. No page then has its
-            # place, so no text refers to one.
-            placed = bool(on_page) or not any(f.level == "error" for f in built.findings)
-            away = page.number not in homed or (pinned and placed and page.label not in on_page)
+            # An error in the header of a row can leave its name on a rail. Each page names its rails.
+            on_rail = any(isinstance(pin, RailId) for each in names for pin in last.get(each, ()))
+            away = page.number not in homed or (not on_rail and page.label not in on_page)
             if names and away and all(each in homes for each in names):
                 refs_to = [each for each in names if points & set(each.points)]
                 # The name gives the place, so the pins that it lists give no other.

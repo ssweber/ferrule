@@ -1251,7 +1251,7 @@ def test_the_shape_draws_as_a_package_that_checks_clean(text: str) -> None:
 
 # The build rejects this drawing, because the row of the long name has no part. So the name ends at
 # PWS1:+ itself, and the cut asks for an arrow there. The name PWS1 / 24vdc stands for the pin too,
-# on the page of PWS1, and cites no arrow.
+# on the page of PWS1, and cites no arrow. With the arrow, the sheet fits on one page.
 NAME_ON_AN_OUTPUT = (
     "    with power(L1, L2, L3): load(PWS1)\n"
     "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
@@ -1261,12 +1261,16 @@ NAME_ON_AN_OUTPUT = (
     "    with power(Z1, ret=N1): load(R2)\n"
     "    with power(Z2_CALL_FOR_HEAT, ret=N1): load(R4)\n"
 )
+# The same, with the block of the long name on the next page.
+NAME_ON_AN_OUTPUT_TWO_PAGES = NAME_ON_AN_OUTPUT.replace(
+    "Or(X1, X1)", "Or(X1, And(R1.contact, LS5))"
+)
 
 
 @pytest.mark.parametrize(
     "rows",
-    [ARROWS_IN_ONE_ZONE, NAME_ON_AN_OUTPUT],
-    ids=["two arrows in one zone", "an as name on a supply output"],
+    [ARROWS_IN_ONE_ZONE, NAME_ON_AN_OUTPUT, NAME_ON_AN_OUTPUT_TWO_PAGES],
+    ids=["two arrows in one zone", "an as name on a supply output", "its block on the next page"],
 )
 def test_the_arrows_of_a_cut_draw_in_the_iec_preset(rows: str) -> None:
     check_grid(drawing(rows), PRESETS["iec"])
