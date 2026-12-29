@@ -1114,15 +1114,15 @@ with Sheet("S"):
 """,
     ),
     (
-        "unknown-part",
-        "selector's other side",
+        "side-spelling",
+        "a side on a contact of a selector switch",
         """\
 with MAIN:
     CR1 = ControlRelay("CR1").spare("contact")
     SS1 = Selector("SS1", positions="HAND OFF AUTO", contacts="HAND AUTO")
 with Sheet("S"):
     with power(L1, ret=N):
-        with wire(SS1.off_auto): load(CR1)
+        with wire(SS1.hand.nc): load(CR1)
 """,
     ),
     (

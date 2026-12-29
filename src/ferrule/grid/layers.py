@@ -501,7 +501,7 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
             ]
             if turn.springs:
                 found.append(Entry("labels", AtSlot(index, "spring"), turn.spring_words()))
-            text = " ".join(turn.closing(glyph.nc))
+            text = " ".join(turn.closing)
             found.append(Entry("labels", AtSlot(index, "description"), text))
         rating = under.rating_of(glyph.device, glyph.part, glyph.symbol)
         if rating:

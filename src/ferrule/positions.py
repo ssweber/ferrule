@@ -7,16 +7,17 @@ words, as in `["LOW SPEED", "OFF", "HIGH SPEED"]`. The contacts can also be
 a dict from the two printed numbers of each contact to the position that
 closes it: `{"13..14": "HAND"}`.
 
-`contacts_of()` makes a part of each contact. The part has the name that a
-row writes, such as `hand` for HAND and `hand_auto` for a contact that closes
-in HAND and in AUTO (`row_name`). A contact that a text or a list gives has
-both sides, with the numbers of a pushbutton's contact: NO on k3-k4 and NC on
-k1-k2 for the k-th contact. The NC side closes in every other position. A
-contact of a dict has the one side whose numbers the dict gives.
+`contacts_of()` makes a part of each side of each contact. The part has the
+name that a row writes, which lists the positions that close the side:
+`hand` for HAND, and `off_auto` for a side that closes in OFF and in AUTO
+(`row_name`). A contact that a text or a list gives has two sides, with the
+numbers of a pushbutton's contact. For the k-th contact, k3-k4 closes in the
+positions that the list gives, and k1-k2 closes in every other one. A contact
+of a dict has the one side whose numbers the dict gives.
 
 Each part holds a `Turn`: the positions of the switch and the ones that close
-the contact. The page reads the symbol of the contact from its `Turn`, and
-the words that it prints beside it.
+the side. The page reads the symbol of the contact from its `Turn`, and the
+words that it prints beside it.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ import keyword
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import permutations
 
 from ferrule.contacts import ends_of
@@ -72,17 +73,18 @@ class Words:
 
 @dataclass(frozen=True)
 class Turn:
-    """How the lever of a selector switch works one of its contacts.
+    """How the lever of a selector switch works one side of a contact.
 
     `positions` holds the word of each position, from left to right. `closes`
-    holds the index of each position that closes the NO side of the contact.
-    The NC side closes in the others. `springs` holds the index of each
-    position that the lever springs back from.
+    holds the index of each position that closes the side. `springs` holds
+    the index of each position that the lever springs back from. `listed` is
+    False for the other side of a contact that `contacts=` lists.
     """
 
     positions: tuple[str, ...]
     closes: tuple[int, ...]
     springs: tuple[int, ...] = ()
+    listed: bool = True
 
     @property
     def drawn(self) -> int:
@@ -93,7 +95,7 @@ class Turn:
 
     @property
     def symbol(self) -> str:
-        """The symbol of the contact: the way that the lever points, and whether its NO side is drawn closed."""
+        """The symbol of the contact: the way that the lever points, and whether the side is drawn closed."""
         way = "" if len(self.positions) == 3 else ("_left", "_right")[self.drawn]
         return f"selector{way}{'_closed' if self.drawn in self.closes else ''}"
 
@@ -109,9 +111,15 @@ class Turn:
             return letters
         return self.positions
 
-    def closing(self, nc: bool) -> tuple[str, ...]:
-        """Return the word of each position that closes the NO side, or the NC side when *nc*."""
-        return tuple(word for i, word in enumerate(self.positions) if (i in self.closes) != nc)
+    @property
+    def closing(self) -> tuple[str, ...]:
+        """The word of each position that closes the side."""
+        return tuple(self.positions[i] for i in self.closes)
+
+    @property
+    def opens(self) -> tuple[int, ...]:
+        """The index of each position that opens the side."""
+        return tuple(i for i in range(len(self.positions)) if i not in self.closes)
 
     def spring_words(self) -> str:
         """Return the words that say which positions spring back."""
@@ -206,14 +214,17 @@ def _from_dict(name: str, given: Mapping[object, object]) -> Words | Wrong:
 def contacts_of(
     kind: type, positions: Words, contacts: Words, spring: Words | None
 ) -> dict[str, Decl]:
-    """Return the contacts of a selector switch by the name that a row writes, for its `define()`.
+    """Return each side of the contacts of a selector switch by the name that a row writes, for `define()`.
 
     *kind* is the type of the switch. A row can't use the name of one of its
     attributes for a contact. *positions*, *contacts* and *spring* are its
-    options, as `Device.option()` returns them. Contacts that the same
-    positions close share a name, so each has its place in the list as an
-    index: `hand[1]`. Options that don't fit each other raise RecordError,
-    and the build then leaves the switch out, with an `option-value` finding.
+    options, as `Device.option()` returns them. Sides that the same
+    positions close share a name, so each has the place of its contact in
+    the list as an index: `hand[1]`. Options that don't fit each other raise
+    RecordError, and the build then leaves the switch out, with an
+    `option-value` finding. The name of a side that no list gives is no
+    mistake there. When a row can't write it, it starts with "pos", as
+    `pos_0_ii` does with `positions="I 0 II"`.
     """
     closing = _closing(positions)
     springs = () if spring is None else _springs(positions, spring)
@@ -224,18 +235,30 @@ def contacts_of(
     if wrong := {name: why for name in names if (why := _unwritable(name, kind))}:
         renamed = {i for name in wrong for i in closing[name]}
         raise _no_name(wrong, renamed, positions, contacts, spring)
-    times = Counter(names)
-    parts: dict[str, Decl] = {}
+    sides: list[tuple[str, int, tuple[str, str], Turn]] = []
     for place, name in enumerate(names, 1):
         turn = Turn(positions.words, closing[name], springs)
-        no, nc = (
-            (contacts.ends[place - 1], ())
-            if contacts.ends
-            else ((f"{place}3", f"{place}4"), (f"{place}1", f"{place}2"))
+        if contacts.ends:
+            sides.append((name, place, contacts.ends[place - 1], turn))
+            continue
+        other = replace(turn, closes=turn.opens, listed=False)
+        sides.append((name, place, (f"{place}3", f"{place}4"), turn))
+        sides.append((_other_name(other, closing, kind), place, (f"{place}1", f"{place}2"), other))
+    times = Counter(name for name, *_ in sides)
+    return {
+        f"{name}[{place}]" if times[name] > 1 else name: Contact(
+            no=ends, symbol=turn.symbol, position=place, turn=turn
         )
-        key = f"{name}[{place}]" if times[name] > 1 else name
-        parts[key] = Contact(no=no, nc=nc, symbol=turn.symbol, position=place, turn=turn)
-    return parts
+        for name, place, ends, turn in sides
+    }
+
+
+def _other_name(turn: Turn, closing: Mapping[str, tuple[int, ...]], kind: type) -> str:
+    """Return the name that a row writes for *turn*, a side that no list gives."""
+    name = next(name for name, closes in closing.items() if closes == turn.closes)
+    while _unwritable(name, kind) or closing.get(name, turn.closes) != turn.closes:
+        name = f"pos_{name}"
+    return name
 
 
 def _wrong(message: str, hint: str, token: str) -> RecordError:

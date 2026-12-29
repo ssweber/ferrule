@@ -33,6 +33,7 @@ from ferrule.device import (
     RefList,
     ScrewRef,
     _element_of,
+    by_position,
     contact_names,
     contact_sides,
     contacts_hint,
@@ -2036,6 +2037,9 @@ def closed_hint(item: object) -> Callable[[], Words]:
         fix = Hint("remove the `not` and write ", receiver(item.code))
     elif isinstance(item, Ref | Device):
         ref = item if isinstance(item, Ref) else Ref(item, None)
+        if (turned := by_position(ref, nc=True)) is not None:
+            fix, _ = turned
+            return lambda: fix
         side = ref._with("nc")
         if has_closed(side) and _element_of(side, "wire", None, None).doubt is None:
             fix = Hint("write ", written_side(side.code, "nc", plain=ref.plain))
@@ -2082,7 +2086,8 @@ def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> N
             hint=other_way,
         )
         return
-    kind = "NC" if nc else "NO"
+    turned = any(side.turn is not None for side in sides)
+    kind = "" if turned else "NC " if nc else "NO "
     kinds = {side.delay is None for side in contact_sides(rec, None, element.relay)}
     if doubt.family is None and len(kinds) > 1:
         tag = rec.tag if element.relay is None else element.relay.name
@@ -2102,7 +2107,7 @@ def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> N
     if doubt.sides:
         project.report_named(
             "bare-family",
-            site(element.where, f"{name} names {len(doubt.sides)} {kind} contacts"),
+            site(element.where, f"{name} names {len(doubt.sides)} {kind}contacts"),
             hint=lambda: contacts_hint(doubt.sides),
         )
         return
@@ -2111,7 +2116,7 @@ def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> N
         return
     project.report_named(
         "no-nc" if nc else "no-no",
-        site(element.where, f"{name} has no {kind} contact"),
+        site(element.where, f"{name} has no {kind}contact"),
         hint=lambda: contacts_hint(meant_sides(element)),
     )
 

@@ -183,7 +183,7 @@ def _contact_lines(names: Mapping[str, object], sides: Sequence[ContactSide]) ->
             what += f", {side.delay}"
         part = side.owner.parts[side.part]
         if isinstance(part, Contact) and part.turn is not None:
-            what = f"closed in {' or '.join(part.turn.closing(side.nc))}"
+            what = f"closed in {' or '.join(part.turn.closing)}"
         code = _code(names, side.owner, side.part, side.code, "wire", side.nc)
         out.append((name, _poles(side.ends), what, code))
     return out

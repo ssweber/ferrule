@@ -164,9 +164,15 @@ def _second_contact(
     if move is not None:
         return Hint("move ", move, ", so that it is in series with ", end)
     kind = "NC" if any(nc for _, nc in kinds) else "NO"
+    turns = [turn for turn, _ in kinds if turn is not None]
+    turned = min(turns, key=lambda turn: turn.closes, default=None)
+    if turned is None:
+        kind_text = f"{kind} contact"
+    else:
+        kind_text = f"contact that closes in {' or '.join(turned.closing)}"
     article = "an" if kind == "NC" else "a"
     # A type can declare its contacts one by one, and then the build can't tell which open together.
-    alone = not device.contacts and all(turn is None for turn, _ in kinds)
+    alone = not device.contacts and turned is None
     free = alone and any(
         side.nc == (kind == "NC") and side.delay is None and contact_use(model, side) == "free"
         for side in device.contacts_in(None)
@@ -174,7 +180,7 @@ def _second_contact(
     if free:
         first = Hint("use a free contact of ", device.code, " that opens with it")
     else:
-        first = Hint(f"add {article} {kind} contact to ", device.code)
+        first = Hint(f"add {article} {kind_text} to ", device.code)
     # The build doesn't know whether the device takes another contact, so the hint gives both ways.
     # The contact of a second device would not open when somebody pushes this e-stop, so the other
     # way is one device with two contacts.
@@ -182,13 +188,13 @@ def _second_contact(
         other = "an e-stop"
     elif device.contactor:
         other = "a contactor"
-    elif any(turn is not None for turn, _ in kinds):
+    elif turned is not None:
         other = "a selector switch"
     else:
         other = "a relay" if device.coils else "a device"
     return Hint(
         first,
-        f", or use {other} with a second {kind} contact, and put that contact in series with ",
+        f", or use {other} with a second {kind_text}, and put that contact in series with ",
         end,
     )
 

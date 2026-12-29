@@ -11,7 +11,15 @@ from typing import TYPE_CHECKING
 
 from ferrule.findings import Where
 from ferrule.hints import Code
-from ferrule.names import marked_text, receiver_text, span, with_side, without_side
+from ferrule.names import (
+    marked_text,
+    number_of,
+    receiver_text,
+    span,
+    with_part,
+    with_side,
+    without_side,
+)
 
 if TYPE_CHECKING:
     from ferrule.project import RecordedProject, SideWord
@@ -109,6 +117,21 @@ def moved_side(code: Code, side: SideWord) -> Code:
     frame = user_frame()
     text = None if frame is None else marked_text(current(), frame)
     return Code((text and with_side(text, side)) or code)
+
+
+def other_part(code: Code, family: str | None, spot: str, *, plain: bool) -> Code:
+    """Return the expression that the running `~`, `.no` or `.nc` is in, with *spot* for its part.
+
+    It is `modes[0].off_auto("7")` for `modes[0].hand.nc("7")`. *family* and
+    *spot* are those of `with_part`, and *code* and *plain* those of `written_side`.
+    """
+    frame = user_frame()
+    if frame is None or (text := receiver_text(current(), frame)) is None:
+        return code
+    if text.isidentifier() and not plain:
+        return code
+    text = marked_text(current(), frame) or text
+    return Code(with_part(text, family, spot) or Code(code, number_of(text)))
 
 
 def without_no(code: Code) -> Code:

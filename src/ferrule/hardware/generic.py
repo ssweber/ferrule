@@ -37,7 +37,8 @@ a changeover contact.
 
 `Selector` lists the contacts of a selector switch in `contacts=` too, each
 by the position that closes it, such as `contacts="HAND AUTO"`. A row names
-a contact by that word, `SS1.hand`.
+each side of a contact by the positions that close it: `SS1.hand` and
+`SS1.off_auto`.
 
 The lamp of a `PilotLight` or an illuminated button is on X1-X2.
 
@@ -1964,18 +1965,22 @@ class Selector(Device):
     `hoa = Selector("SS1", "Pump", positions="HAND OFF AUTO", contacts="HAND AUTO")`.
     A row names a contact by that word, such as `hoa.hand`, and the page
     prints the word under the contact. A contact that closes in two
-    positions has both words, joined with an underscore: `contacts="HAND_AUTO"`
-    is `hoa.hand_auto`, and the page prints HAND AUTO.
+    positions has both words, in the order of `positions` and joined with an
+    underscore: `contacts="HAND_AUTO"` is `hoa.hand_auto`, and the page
+    prints HAND AUTO.
 
-    `hoa.hand.nc` is the NC contact on the HAND side. It is closed in every
-    position but HAND. The k-th contact is marked as a pushbutton's is: NO on
-    k3-k4 and NC on k1-k2. When the maker prints other numbers, write a dict
-    from the two numbers of each contact to the position that closes it:
+    Each contact also has a side that is closed in every other position, and
+    its name lists those: `hoa.off_auto` is the other side of `hoa.hand`. The
+    k-th contact is marked as a pushbutton's is, so `hoa.hand` is 13-14 and
+    `hoa.off_auto` is 11-12. When the maker prints other numbers, write a
+    dict from the two numbers of each contact to the position that closes it:
     `contacts={"13..14": "HAND", "21..22": "OFF_AUTO"}`. Such a contact has no
     other side.
 
     `contacts="HAND HAND"` lists two contacts that close in HAND. A row names
-    one by its place in the list, `hoa.hand[2]`.
+    one by its place in the list, `hoa.hand[2]`, or by its numbers,
+    `hoa.hand["23..24"]`. When one contact of the list and the other side of
+    another one have the same name, the plain name is the one of the list.
 
     `spring` lists the positions that the lever springs back from, such as
     `spring="HAND"`. The page prints them beside the tag. Without it, the

@@ -23,7 +23,7 @@ from ferrule.flow import LEVEL
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Page, package
 from ferrule.hardware.generic import Pushbutton, Selector
-from ferrule.positions import Turn, Words, read_words, row_name
+from ferrule.positions import Turn, Words, WordsText, read_words, row_name
 from ferrule.scene import Circle, Line, Polygon
 from ferrule.style import PRESETS
 
@@ -76,12 +76,12 @@ def test_a_row_names_a_contact_by_the_position_that_closes_it(tmp_path: Path) ->
     text = drawing(
         HOA,
         "with wire(Or(hoa.hand, And(hoa.auto, LS1.no))): load(R1)",
-        "with wire(hoa.hand.nc): load(R2)",
+        "with wire(hoa.off_auto): load(R2)",
         "load(R3)",
     )
     _, found = build_all(tmp_path, text)
     assert [str(f) for f in found.findings if f.level != "info"] == []
-    # The numbers of a pushbutton's contacts: NO on k3-k4 and NC on k1-k2.
+    # The numbers of a pushbutton's contacts: k3-k4 closes in HAND, and k1-k2 in the others.
     assert wires(found) >= {
         ("L1", "SS1:13", "L1"),
         ("L1", "SS1:23", "L1"),
@@ -93,22 +93,34 @@ def test_a_row_names_a_contact_by_the_position_that_closes_it(tmp_path: Path) ->
 @pytest.mark.parametrize(
     ("positions", "contacts", "names"),
     [
-        ('"HAND OFF AUTO"', '"HAND AUTO HAND_AUTO"', ["hand", "auto", "hand_auto"]),
-        ('"hand off auto"', '"Hand"', ["hand"]),
-        ('"HAND OFF AUTO"', '["HAND AUTO", "OFF"]', ["hand_auto", "off"]),
-        ('["LOW SPEED", "OFF", "HIGH SPEED"]', '["LOW SPEED"]', ["low_speed"]),
-        ('["LOW SPEED", "OFF", "HIGH SPEED"]', '"HIGH_SPEED OFF"', ["high_speed", "off"]),
-        ('"OFF ON"', '"ON"', ["on"]),
-        ('"HAND OFF AUTO"', '"HAND AUTO HAND"', ["hand[1]", "auto", "hand[3]"]),
-        ('"HAND OFF AUTO"', '{"5..6": "HAND", "7..8": "OFF_AUTO"}', ["hand", "off_auto"]),
+        ('"HAND OFF AUTO"', '"HAND HAND_AUTO"', "hand off_auto hand_auto off"),
+        ('"hand off auto"', '"Hand"', "hand off_auto"),
+        ('"HAND OFF AUTO"', '["HAND AUTO", "HAND"]', "hand_auto off hand off_auto"),
+        ('["LOW SPEED", "OFF", "HIGH SPEED"]', '["LOW SPEED"]', "low_speed off_high_speed"),
+        ('["LOW SPEED", "OFF", "HIGH SPEED"]', '"OFF"', "off low_speed_high_speed"),
+        ('"OFF ON"', '"ON"', "on off"),
+        # Sides with one name have the place of their contact in the list.
+        (
+            '"HAND OFF AUTO"',
+            '"HAND AUTO HAND"',
+            "hand[1] off_auto[1] auto hand_off hand[3] off_auto[3]",
+        ),
+        ('"ON OFF"', '"ON OFF"', "on[1] off[1] off[2] on[2]"),
+        ('"HAND OFF AUTO"', '"HAND OFF_AUTO"', "hand[1] off_auto[1] off_auto[2] hand[2]"),
+        # A dict gives one side of each contact.
+        ('"HAND OFF AUTO"', '{"5..6": "HAND", "7..8": "OFF_AUTO"}', "hand off_auto"),
+        # Python can't read `.0_ii`, and `.spare` has another use.
+        ('"I 0 II"', '"I"', "i pos_0_ii"),
+        ('"SPARE ON"', '"ON"', "on pos_spare"),
+        ('"0 POS_0"', '"POS_0"', "pos_0 pos_pos_0"),
     ],
 )
-def test_each_contact_has_the_words_of_its_positions_as_its_name(
-    positions: str, contacts: str, names: list[str]
+def test_each_side_of_a_contact_has_the_words_of_its_positions_as_its_name(
+    positions: str, contacts: str, names: str
 ) -> None:
     switch = f'hoa = Selector("SS1", positions={positions}, contacts={contacts})'
     (device,) = [d for d in built(drawing(switch, "load(R1)")).devices if d.tag == "SS1"]
-    assert [part.name for part in device.parts] == names
+    assert [part.name for part in device.parts] == names.split()
 
 
 def test_a_dict_gives_the_numbers_that_the_maker_prints() -> None:
@@ -116,6 +128,7 @@ def test_a_dict_gives_the_numbers_that_the_maker_prints() -> None:
     text = drawing(switch, "with wire(hoa.hand): load(R1)")
     assert of_switch(text) == []
     assert ("L1", "SS1:5", "L1") in wires(built(text))
+    # The contact has no other side.
     code, label, _ = finding_of(drawing(switch, "with wire(hoa.hand.nc): load(R1)"))
     assert (code, label) == ("no-nc", "no normally closed side")
 
@@ -152,9 +165,9 @@ def test_print_lists_what_closes_each_side_of_a_contact() -> None:
         ferrule.record(Path("panel.py"), source=text)
     assert [line.split("  ")[-1].strip() for line in out.getvalue().splitlines()[1:]] == [
         "hoa.hand",
-        "hoa.hand.nc",
+        "hoa.off_auto",
         "hoa.auto",
-        "hoa.auto.nc",
+        "hoa.hand_off",
     ]
     assert "11-12  closed in OFF or AUTO" in out.getvalue()
 
@@ -162,11 +175,9 @@ def test_print_lists_what_closes_each_side_of_a_contact() -> None:
 # ── Findings ───────────────────────────────────────────────────────────
 
 
-HAND_ONLY = "hoa.hand closes in HAND, and hoa.hand.nc in OFF or AUTO"
-AUTO_ONLY = "hoa.auto closes in AUTO, and hoa.auto.nc in HAND or OFF"
-TWO_HANDS = (
-    "hoa.hand[1] closes in HAND, and hoa.hand[1].nc in OFF or AUTO; "
-    "hoa.hand[2] closes in HAND, and hoa.hand[2].nc in OFF or AUTO"
+HAND_AUTO = (
+    "hoa.hand closes in HAND, hoa.off_auto closes in OFF or AUTO, "
+    "hoa.auto closes in AUTO, hoa.hand_off closes in HAND or OFF"
 )
 
 
@@ -174,33 +185,20 @@ TWO_HANDS = (
     ("positions", "contacts", "item", "hint"),
     [
         # The name of a contact in another case, or with its words in another order.
-        ("HAND OFF AUTO", "HAND AUTO", "HAND", HAND_ONLY),
-        ("HAND OFF AUTO", "HAND HAND", "HAND", TWO_HANDS),
-        ("OFF ON", "ON OFF", "OFF", "hoa.off closes in OFF, and hoa.off.nc in ON"),
+        ("HAND OFF AUTO", "HAND AUTO", "HAND", "hoa.hand closes in HAND"),
         (
             "HAND OFF AUTO",
-            "HAND OFF_AUTO",
-            "auto_off",
-            "hoa.off_auto closes in OFF or AUTO, and hoa.off_auto.nc in HAND",
+            "HAND HAND",
+            "HAND",
+            "hoa.hand[1] closes in HAND, hoa.hand[2] closes in HAND",
         ),
-        (
-            "AUTO HAND OFF",
-            "AUTO HAND_OFF",
-            "HAND_OFF",
-            "hoa.hand_off closes in HAND or OFF, and hoa.hand_off.nc in AUTO",
-        ),
-        (
-            "ON OFF",
-            "ON OFF OFF",
-            "Off",
-            "hoa.off[2] closes in OFF, and hoa.off[2].nc in ON; "
-            "hoa.off[3] closes in OFF, and hoa.off[3].nc in ON",
-        ),
-        # Any other word gets each contact of the switch, also when an NC side closes there.
-        ("HAND OFF AUTO", "HAND AUTO", "off_auto", f"{HAND_ONLY}; {AUTO_ONLY}"),
-        ("HAND OFF AUTO", "HAND AUTO", "manual", f"{HAND_ONLY}; {AUTO_ONLY}"),
-        ("HAND OFF AUTO", "HAND HAND", "off_auto", TWO_HANDS),
-        ("OFF ON", "ON", "off", "hoa.on closes in ON, and hoa.on.nc in OFF"),
+        ("OFF ON", "ON OFF", "OFF", "hoa.off[1] closes in OFF, hoa.off[2] closes in OFF"),
+        ("HAND OFF AUTO", "HAND", "auto_off", "hoa.off_auto closes in OFF or AUTO"),
+        ("AUTO HAND OFF", "HAND_OFF", "HAND_OFF", "hoa.hand_off closes in HAND or OFF"),
+        # Any other word gets each contact of the switch.
+        ("HAND OFF AUTO", "HAND AUTO", "off", HAND_AUTO),
+        ("HAND OFF AUTO", "HAND AUTO", "manual", HAND_AUTO),
+        ("OFF ON", "ON", "run", "hoa.on closes in ON, hoa.off closes in OFF"),
     ],
 )
 @pytest.mark.parametrize("side", ["", ".nc"])
@@ -233,6 +231,122 @@ def test_the_switch_alone_names_no_contact_when_it_has_two() -> None:
     (found,) = [f for f in of_switch(text) if f.code != "unconnected-pin"]
     assert (found.code, "hoa.hand" in found.hint) == ("no-default", True)
     assert of_switch(drawing(MODE, "with wire(mode): load(R1)")) == []
+
+
+def row_of(item: str, positions: str, contacts: WordsText) -> str:
+    """Return a drawing whose one row goes through *item* of the switch `hoa`."""
+    switch = f'hoa = Selector("SS1", positions="{positions}", contacts={contacts!r})'
+    return drawing(switch, f"with wire({item}): load(R1)")
+
+
+def pins_of(text: str) -> str:
+    """Return the pins of SS1 that the wires of *text* land on."""
+    ends = {end for start, stop, _ in wires(built(text)) for end in (start, stop)}
+    return " ".join(sorted(end.removeprefix("SS1:") for end in ends if end.startswith("SS1:")))
+
+
+@pytest.mark.parametrize(
+    ("positions", "contacts", "item", "pins"),
+    [
+        ("HAND OFF AUTO", "HAND AUTO", "hoa.hand", "13 14"),
+        ("HAND OFF AUTO", "HAND AUTO", "hoa.off_auto", "11 12"),
+        ("HAND OFF AUTO", "HAND AUTO", "hoa.auto", "23 24"),
+        ("HAND OFF AUTO", "HAND AUTO", "hoa.hand_off", "21 22"),
+        ("OFF ON", "ON", "hoa", "13 14"),
+        ("OFF ON", "ON", "hoa.off", "11 12"),
+        # The contact that the declaration lists comes first, and an index names the other one.
+        ("ON OFF", "ON OFF", "hoa.on", "13 14"),
+        ("ON OFF", "ON OFF", "hoa.off", "23 24"),
+        ("ON OFF", "ON OFF", "hoa.off[1]", "11 12"),
+        ("ON OFF", "ON OFF", 'hoa.off["11..12"]', "11 12"),
+        ("ON OFF", "ON OFF", "hoa.on[2]", "21 22"),
+        ("HAND OFF AUTO", "HAND HAND", "hoa.off_auto[2]", "21 22"),
+        ("HAND OFF AUTO", {"13..14": "HAND", "21..22": "OFF_AUTO"}, "hoa.off_auto", "21 22"),
+        ("I 0 II", "I II", "hoa.pos_0_ii", "11 12"),
+    ],
+)
+def test_the_name_of_a_side_lists_the_positions_that_close_it(
+    positions: str, contacts: WordsText, item: str, pins: str
+) -> None:
+    text = row_of(item, positions, contacts)
+    assert (of_switch(text), pins_of(text)) == ([], pins)
+
+
+HANDS = ("HAND OFF AUTO", "HAND AUTO")
+
+
+@pytest.mark.parametrize(
+    ("switch", "item", "hint", "pins"),
+    [
+        (HANDS, "hoa.hand.nc", "hoa.off_auto", "11 12"),
+        (HANDS, "hoa.auto.nc", "hoa.hand_off", "21 22"),
+        (HANDS, "hoa.off_auto.nc", "hoa.hand", "13 14"),
+        (HANDS, "hoa.hand.no", "hoa.hand", "13 14"),
+        (HANDS, "~hoa.hand", "hoa.off_auto", "11 12"),
+        (HANDS, 'hoa.hand.nc("5")', 'hoa.off_auto("5")', "11 12"),
+        (HANDS, 'hoa.hand("5").nc', 'hoa.off_auto("5")', "11 12"),
+        (HANDS, '~hoa.hand("5")', 'hoa.off_auto("5")', "11 12"),
+        (HANDS, 'hoa.hand.no("5")', 'hoa.hand("5")', "13 14"),
+        (HANDS, "[hoa][0].hand.nc", "hoa.off_auto", "11 12"),
+        (HANDS, 'hoa.hand["13..14"].nc', "hoa.off_auto", "11 12"),
+        (("HAND OFF AUTO", "HAND HAND"), "hoa.hand[2].nc", "hoa.off_auto[2]", "21 22"),
+        (("HAND OFF AUTO", "HAND HAND"), "hoa.hand[2].no", "hoa.hand[2]", "23 24"),
+        (("ON OFF", "ON OFF"), "hoa.off.nc", "hoa.on[2]", "21 22"),
+        (("OFF ON", "ON"), "hoa.nc", "hoa.off", "11 12"),
+        (("OFF ON", "ON"), "hoa.no", "hoa", "13 14"),
+        (("OFF ON", "ON"), '~hoa("5")', 'hoa.off("5")', "11 12"),
+        (("I 0 II", "I II"), "hoa.i.nc", "hoa.pos_0_ii", "11 12"),
+        # A contact with the numbers of its maker has one side, and another contact can be closed
+        # in the other positions.
+        (("ON OFF", {"3..4": "ON", "1..2": "OFF"}), "hoa.on.nc", "hoa.off", "1 2"),
+    ],
+)
+def test_a_side_on_a_selector_contact_gets_the_name_to_write(
+    switch: tuple[str, WordsText], item: str, hint: str, pins: str
+) -> None:
+    text = row_of(item, *switch)
+    mark = "~" if "~" in item else ".no" if ".no" in item else ".nc"
+    assert finding_of(text) == (
+        "side-spelling",
+        f"{mark} on a contact of a selector switch, whose name says where it is closed",
+        f"write {hint}",
+    )
+    # The row goes on with that contact.
+    assert pins_of(text) == pins
+    written = row_of(hint, *switch)
+    assert (of_switch(written), pins_of(written)) == ([], pins)
+
+
+@pytest.mark.parametrize(
+    ("contacts", "item", "hint"),
+    [
+        ("HAND HAND", "hoa.hand.nc", "write hoa.off_auto[1] or hoa.off_auto[2]"),
+        ("HAND HAND", "hoa.hand.no", "write hoa.hand[1] or hoa.hand[2]"),
+        ("HAND AUTO", "hoa.nc", HAND_AUTO),
+        ("HAND AUTO", "hoa.no", HAND_AUTO),
+        ("HAND AUTO", "~hoa", HAND_AUTO),
+    ],
+)
+def test_a_side_on_several_selector_contacts_lists_the_names(
+    contacts: str, item: str, hint: str
+) -> None:
+    switch = f'hoa = Selector("SS1", positions="HAND OFF AUTO", contacts="{contacts}")'
+    code, _, said = finding_of(drawing(switch, f"with wire({item}): load(R1)"))
+    assert (code, said) == ("side-spelling", hint)
+
+
+def test_not_on_a_selector_contact_gets_the_name_to_write() -> None:
+    code, _, hint = finding_of(drawing(HOA, "with wire(not hoa.hand): load(R1)"))
+    assert (code, hint) == ("no-truth", "write hoa.off_auto")
+
+
+def test_the_numbers_of_the_other_side_get_its_name() -> None:
+    text = drawing(HOA, 'with wire(hoa.hand["11..12"]): load(R1)')
+    assert finding_of(text) == (
+        "unknown-part",
+        "11..12 is closed in OFF or AUTO",
+        "write hoa.off_auto",
+    )
 
 
 WRONG = [
@@ -340,7 +454,7 @@ def test_the_hint_names_the_other_parts_and_the_screws_of_a_switch() -> None:
         (found,) = (f for f in built(text).findings if f.code == "unknown-part")
         return found.hint
 
-    assert hint("light") == f"{HAND_ONLY}; {AUTO_ONLY}; it also has hoa.lamp"
+    assert hint("light") == f"{HAND_AUTO}; it also has hoa.lamp"
     assert hint("X1").startswith("X1 is a screw of SS1, not a part")
 
 
@@ -439,11 +553,11 @@ LONG = (
 WIDE = 'wide = Selector("SS5", "Fan", positions="MANUAL AUTOMATIC", contacts="MANUAL AUTOMATIC")'
 PAGES = {
     "one contact": (HOA, ["with wire(hoa.hand): load(R1)"]),
-    "in series": (JOG, ["with wire(LS1.no, jog.jog_run, jog.run.nc): load(R1)"]),
+    "in series": (JOG, ["with wire(LS1.no, jog.jog_run, jog.jog_off): load(R1)"]),
     "in an or": (HOA, ["with wire(Or(hoa.hand, And(hoa.auto, LS1.no))): load(R1)"]),
     "two in an or": (JOG, ["with wire(LS1.no, Or(jog.jog, jog.run)): load(R1)"]),
     "two rows": (HOA, ["with wire(hoa.hand): load(R1)", "with wire(hoa.auto): load(R2)"]),
-    "both sides": (MODE, ["with wire(mode): load(R1)", "with wire(mode.nc): load(R2)"]),
+    "both sides": (MODE, ["with wire(mode): load(R1)", "with wire(mode.off): load(R2)"]),
     "long words": (
         LONG,
         [
@@ -451,7 +565,7 @@ PAGES = {
             "with wire(Or(long.fast_reverse, long.full_stop)): load(R2)",
         ],
     ),
-    "wide words": (WIDE, ["with wire(LS1.no, Or(wide.manual, wide.automatic.nc)): load(R1)"]),
+    "wide words": (WIDE, ["with wire(LS1.no, Or(wide.manual, wide.manual[2])): load(R1)"]),
 }
 
 
@@ -483,7 +597,7 @@ def test_each_contact_prints_the_positions_that_close_it(way: str) -> None:
     text = drawing(
         JOG,
         "with wire(jog.jog_run): load(R1)",
-        "with wire(jog.jog.nc): load(R2)",
+        "with wire(jog.off_run): load(R2)",
     )
     (page,) = package(built(text), WAYS[way]).pages
     texts = texts_of(page, "SS3")

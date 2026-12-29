@@ -75,6 +75,7 @@ from ferrule.contacts import ContactList, Contacts, ContactsText, ends_of, parts
 from ferrule.context import (
     current,
     moved_side,
+    other_part,
     receiver,
     recording,
     user_frame,
@@ -590,7 +591,7 @@ class Ref(NoParts):
     @property
     def nc(self) -> Ref:
         """The normally closed side of this contact: `LS1.nc`, `OL1.trip.nc("17")`."""
-        return self._picked("nc")
+        return self._picked("nc") if (turned := self._turned(".nc")) is None else turned
 
     @property
     def no(self) -> Ref:
@@ -600,7 +601,7 @@ class Ref(NoParts):
         """
         if any(side.two_sided for side in self._meant()):
             return self._picked("no")
-        return self._no_side()
+        return self._no_side() if (turned := self._turned(".no")) is None else turned
 
     def _no_side(self) -> Any:
         """Report `.no` on a contact that a row names without it."""
@@ -623,10 +624,32 @@ class Ref(NoParts):
 
     def __invert__(self) -> Ref:
         """Report `~`, and use the normally closed side of this contact."""
+        if (turned := self._turned("~")) is not None:
+            return turned
         side = self._with("nc")
         fix = Hint("write ", written_side(side.code, "nc", plain=self.plain))
         _report_spelling("~ does not pick the normally closed contact", fix, side)
         return side
+
+    def _turned(self, mark: str) -> Ref | None:
+        """Report *mark* on a contact of a selector switch, and return what the row goes on with.
+
+        That is the other side of the contact, or with `.no` the contact
+        itself. When the name fits several contacts, it is a `StandIn`. Return
+        None when the contact is on any other device, or has no other side.
+        """
+        if (found := by_position(self, nc=mark != ".no")) is None:
+            return None
+        label = f"{mark} on a contact of a selector switch, whose name says where it is closed"
+        fix, side = found
+        if side is None:
+            return self._not_one(label, fix)
+        _report_spelling(label, fix, side)
+        return side
+
+    @stands_in
+    def _not_one(self, label: str, fix: Hint) -> Any:
+        raise UnknownName("side-spelling", where(), label, fix)
 
     def _with(self, side: SideWord) -> Ref:
         """Return this reference with *side* on it."""
@@ -648,6 +671,9 @@ class Ref(NoParts):
             if name in self.device._parts or family_members(self.device, name):
                 rec = self.device._rec
                 return _moved_hint(rec.code, name, self._side, rec.contacts_in(name))
+        if any(side.turn is not None for side in self._meant()):
+            # The text of the file can have a mark that a finding has replaced.
+            return Hint("write ", self.code)
         return Hint("write ", receiver(self.code))
 
     @stands_in
@@ -708,6 +734,50 @@ def _moved_hint(owner: Code, name: str, side: SideWord, contacts: Sequence[Conta
     if side == "no" and not any(each.two_sided for each in contacts):
         return Hint("write ", without_no(Code(owner, f".{name}")))
     return Hint("write ", moved_side(Code(owner, f".{name}.{side}"), side))
+
+
+def by_position(ref: Ref, nc: bool) -> tuple[Hint, Ref | None] | None:
+    """Return the hint for a side on *ref*, a contact of a selector switch, and the contact it means.
+
+    With *nc*, that is the contact that closes in the other positions. The
+    contact is None when *ref* fits several. Return None for a contact of any
+    other device, and when no contact closes in the other positions.
+    """
+    rec = ref.device._rec
+    one = _contact_of(ref) if isinstance(ref, ContactRef) else ref.part or default_part(rec, "wire")
+    sides = rec.contacts_in(None)
+    meant = [side for side in sides if side.name == one] if isinstance(one, str) else ref._meant()
+    if any(side.turn is None for side in meant):
+        return None
+    if len(meant) > 1 and ref.part is None and not isinstance(ref, ContactRef):
+        return _turned_hint(rec, "") or Hint(), None
+    if nc:
+        others = [other for side in meant for other in _other_sides(sides, side)]
+        meant = list(dict.fromkeys(others))
+    if not meant:
+        return None
+    if len(meant) > 1:
+        return Hint("write ", spread([side.code for side in meant], last=" or ")), None
+    (side,) = meant
+    family = family_of(side.name)
+    found = ContactRef(ref.device, family, side.name, ref.labels, details=ref.details)
+    if not nc:
+        return Hint("write ", without_no(found.code)), found
+    of = ref.family if isinstance(ref, ContactRef) else None
+    code = other_part(found.code, of, rec.spot(side.name), plain=ref.plain)
+    return Hint("write ", code), found
+
+
+def _other_sides(sides: Sequence[ContactSide], side: ContactSide) -> list[ContactSide]:
+    """Return the other side of *side*, a contact of a selector switch, from *sides* of that switch.
+
+    A contact with one side has none. The result is then each contact that is
+    closed in exactly the positions that open *side*.
+    """
+    opens = None if side.turn is None else side.turn.opens
+    fit = [each for each in sides if each.turn is not None and each.turn.closes == opens]
+    own = [each for each in fit if (each.owner, each.position) == (side.owner, side.position)]
+    return own or fit
 
 
 def _report_spelling(label: str, fix: Hint, side: Ref) -> None:
@@ -882,6 +952,10 @@ class ContactRef(Ref):
             problem = f"{tag} has no part {self.family}[{one_line(index)}]"
             return UnknownName("unknown-part", where(), problem, contacts_hint(sides))
         ends = ends_of(index)
+        for side in self.device._rec.contacts_in(None):
+            if side.turn is not None and side.ends == (ends,):
+                closed = f"{index} is closed in {' or '.join(side.turn.closing)}"
+                return UnknownName("unknown-part", where(), closed, Hint("write ", side.code))
         problem = f"{index} is not one contact of {tag}. "
         turned = [side for side in sides if ends is not None and side.ends == (ends[::-1],)]
         if len(turned) == 1:
@@ -1208,13 +1282,15 @@ def one_contact(sides: Sequence[ContactSide], family: str | None, nc: bool) -> s
 
     *family* is the family of the contacts, or None when they are in
     several. The row means the only NO contact, or with *nc* the only NC
-    one. When there is one contact, it is that one, and a finding then says
+    one. On a selector switch, it means the only one that the declaration
+    lists. When there is one contact, it is that one, and a finding then says
     that it has no such side. Return a Doubt with the contacts that fit when
     there are several of them, or none.
     """
     fitting = tuple(side for side in sides if side.nc == nc)
-    if len(fitting) == 1:
-        return fitting[0].name
+    listed = [side for side in fitting if side.turn is not None and side.turn.listed]
+    if len(listed or fitting) == 1:
+        return (listed or fitting)[0].name
     names = {side.name for side in sides}
     return names.pop() if len(names) == 1 else Doubt(family, fitting)
 
@@ -2285,8 +2361,8 @@ class Device(NoTruth):
         if spoiled(self):
             return STAND_IN  # ty: ignore[invalid-explicit-return]
         ref = Ref(self, None)
-        two_sided = any(side.two_sided for side in ref._meant())
-        return ref.no if two_sided else self._lookup("no")  # ty: ignore[invalid-explicit-return]
+        sided = any(side.two_sided or side.turn is not None for side in ref._meant())
+        return ref.no if sided else self._lookup("no")  # ty: ignore[invalid-explicit-return]
 
     def __invert__(self) -> Ref:
         """Report `~`, and use the normally closed contact of the device."""
@@ -2786,32 +2862,25 @@ class Device(NoTruth):
 def _turned_hint(rec: DeviceRec, name: str) -> Hint | None:
     """Return the hint for *name*, which names no contact of the selector switch *rec*.
 
-    It says which positions close each side of a contact, because the row can
-    have a `.nc` after *name*. If *name* differs from the name of a contact
-    only in case or in the order of its words, the hint lists that contact.
-    Otherwise it lists every contact, and the other parts after them. It is
-    None on any other device.
+    It says which positions close each contact. If *name* differs from the
+    name of a contact only in case or in the order of its words, the hint
+    lists that contact. Otherwise it lists every contact, and the other parts
+    after them. It is None on any other device.
     """
     found: list[tuple[bool, Hint]] = []
     others: list[Code] = []
     for key, part in rec.parts.items():
         if isinstance(part, Contact) and (turn := part.turn) is not None:
-            code = rec.part_code(key)
-            sides = [
-                Hint(Code(code, part.mark(False)), f" closes in {' or '.join(turn.closing(False))}")
-            ]
-            if part.nc:
-                sides.append(Hint(Code(code, ".nc"), f" in {' or '.join(turn.closing(True))}"))
-            named = closes_of(name, turn.positions) == turn.closes
-            found.append((named, spread(sides, last=", and ")))
+            hint = Hint(rec.part_code(key), f" closes in {' or '.join(turn.closing)}")
+            found.append((closes_of(name, turn.positions) == turn.closes, hint))
         else:
             others.append(rec.part_code(key))
     if not found:
         return None
     if meant := [hint for named, hint in found if named]:
-        return spread(meant, "; ")
-    rest = [Hint("it also has ", spread(others, last=" and "))] if others else []
-    return spread([*(hint for _, hint in found), *rest], "; ")
+        return spread(meant)
+    contacts = spread([hint for _, hint in found])
+    return Hint(contacts, "; it also has ", spread(others, last=" and ")) if others else contacts
 
 
 def _part_list(device: Device, as_key: bool) -> str:
@@ -6084,6 +6153,8 @@ def default_part(rec: DeviceRec, verb: Verb, nc: bool = False) -> str | Doubt | 
     A host with no part of its own means a block's part only when it is the one
     part that rows can name on the host, as on a pushbutton operator with one
     block.
+    Of the contacts of a selector switch, only those that its declaration
+    lists count, and not the other side of each.
     A Window goes only in wire(). The name of a device means it there when no
     other part of the device goes in wire().
     """
@@ -6100,7 +6171,7 @@ def default_part(rec: DeviceRec, verb: Verb, nc: bool = False) -> str | Doubt | 
     if windows and verb == "wire":
         fitting = [name for name, key in own.items() if rec.parts[key].role in ROLES[verb]]
         return fitting[0] if len(fitting) == 1 else None
-    own = {name: key for name, key in own.items() if name not in windows}
+    own = {n: key for n, key in own.items() if n not in windows and _is_listed(rec.parts[key])}
     if verb in ("wire", "power") and rec.contacts:
         sides, family = rec.contacts_in(None), None
         if all(side.delay is None for side in sides):
@@ -6115,6 +6186,11 @@ def default_part(rec: DeviceRec, verb: Verb, nc: bool = False) -> str | Doubt | 
     if not own and len(names) == 1:
         return next(iter(names))
     return None
+
+
+def _is_listed(part: Part) -> bool:
+    """Say whether *part* is anything but the side of a selector's contact that no list gives."""
+    return not isinstance(part, Contact) or part.turn is None or part.turn.listed
 
 
 def meant_load(rec: DeviceRec, relay: Relay | None) -> tuple[DeviceRec, str, Load] | None:

@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from ferrule.grammar import And, Or
     from ferrule.mount import Pair, Request
     from ferrule.names import Asked
+    from ferrule.positions import Turn
     from ferrule.quantities import Delay, Kind, Unusable, Value
     from ferrule.strips import Strip
 
@@ -356,6 +357,11 @@ class ContactSide:
         if (relay := rec.relay_at(name)) is not None:
             code = Code(Named(relay, code, spot))
         return Code(code, self.mark)
+
+    @property
+    def turn(self) -> Turn | None:
+        """What the lever of a selector switch does to the side, or None for any other contact."""
+        return self._contact.turn
 
     @property
     def delay(self) -> Delay | None:

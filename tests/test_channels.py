@@ -693,11 +693,20 @@ def test_a_mistake_in_one_channel_warns(tmp_path: Path, text: str, expected: lis
     assert {f.code for f in found} == codes
 
 
+def again(closed: str) -> str:
+    """Return the hint that asks for a second contact of SS1 that closes in *closed*."""
+    kind = f"contact that closes in {closed}"
+    return (
+        f"add a {kind} to SS1, or use a selector switch with a second {kind}, "
+        "and put that contact in series with SR1.s22"
+    )
+
+
 @pytest.mark.parametrize(
     ("contacts", "used", "hint"),
     [
-        ("HAND AUTO", "SS1.hand", way("NO", "SS1", "a selector switch", "SR1.s22")),
-        ("HAND AUTO", "SS1.hand.nc", way("NC", "SS1", "a selector switch", "SR1.s22")),
+        ("HAND AUTO", "SS1.hand", again("HAND")),
+        ("HAND AUTO", "SS1.off_auto", again("OFF or AUTO")),
         ("AUTO HAND HAND", "SS1.hand[2]", "put SS1.hand[3] in series with SR1.s22"),
     ],
 )

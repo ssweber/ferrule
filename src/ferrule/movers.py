@@ -48,9 +48,7 @@ def throw_of(rec: DeviceRec, name: str, nc: bool) -> Throw:
     host, called = rec.named_part(name)
     part = rec.parts[name]
     if isinstance(part, Contact) and (turn := part.turn) is not None:
-        count = len(turn.positions)
-        spots = frozenset(i for i in range(count) if (i in turn.closes) != nc)
-        return (id(host), "lever"), spots, count
+        return (id(host), "lever"), frozenset(turn.closes), len(turn.positions)
     movers = _movers(rec, name)
     family = isinstance(part, Contact) and (
         host.channels or (host.positions.get(called) or part.position) is not None

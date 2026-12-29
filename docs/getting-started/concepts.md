@@ -302,16 +302,16 @@ with panel:
 with Sheet("Blower"):
     with power(DC_24V, ret=DC_0V):
         with wire(Or(blower_mode.hand, And(blower_mode.auto, door.no))):  load(blower)
-        with wire(blower_mode.hand.nc):                                   load(not_in_hand)
+        with wire(blower_mode.off_auto):                                  load(not_in_hand)
 ```
 
 ![The Blower sheet, with a contact of the selector switch in each of three branches](../images/concepts-blower.svg)
 
-`positions=` lists the positions from left to right. `contacts=` lists each contact by the position that closes it, and a row names the contact by that word alone: `blower_mode.hand` is closed in HAND. The drawing prints the word under the contact.
+`positions=` lists the positions from left to right. `contacts=` lists each contact by the position that closes it. The name of a contact is the list of positions in which it is closed: `blower_mode.hand` is closed in HAND. The drawing prints the same words under the contact.
 
 A contact that closes in two positions has both words, joined with an underscore. List it as `contacts="HAND_AUTO"` and write `blower_mode.hand_auto`.
 
-`blower_mode.hand.nc` is closed in every position but HAND, so the drawing prints OFF AUTO under it.
+Each contact has a second side, which is closed in every other position. `blower_mode.off_auto` is the other side of the HAND contact, so a row never writes `.nc` on a selector switch. A red NC block opens in the position that pushes it, so the one behind HAND is `off_auto`.
 
 `spring="HAND"` says that the switch springs back from HAND.
 

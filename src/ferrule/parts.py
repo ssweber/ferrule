@@ -640,9 +640,9 @@ class Through(Part):
     def two_sided(self) -> bool:
         """Whether a row has to say which side it uses, with `.no` or `.nc`.
 
-        It is a contact with both sides. The contact of a selector switch is
-        no such contact, because its name says when the plain side closes, as
-        `mode.hand` does. This is the only place that decides it.
+        It is a contact with both sides. Each side of a contact on a selector
+        switch is a part of its own, with a name that says when it closes, so
+        a row picks neither one with a mark.
         """
         return False
 
@@ -711,14 +711,14 @@ class Contact(Through):
 
     `turn=` holds the positions of a selector switch and the ones that close
     the contact. It is None for any other contact. `Selector` gives it to
-    each contact that the switch lists (`ferrule.positions`).
+    each side of each contact that the switch lists (`ferrule.positions`).
     """
 
     contact = True
 
     @property
     def two_sided(self) -> bool:
-        return bool(self.poles and self.nc) and self.turn is None
+        return bool(self.poles and self.nc)
 
     def __init__(
         self,

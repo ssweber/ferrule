@@ -215,22 +215,10 @@ def test_no_on_a_contact_with_one_side_is_a_finding(tmp_path: Path, item: str, h
 # ── a selector ──────────────────────────────────────────────────────────
 
 
-def test_a_position_of_a_selector_keeps_its_plain_name(tmp_path: Path) -> None:
-    # The word of the position says when the contact closes, and its two sides have screws of their
-    # own. So the plain name leaves nothing open.
-    for item in ("mode.hand", "mode.hand.nc", 'mode.auto("4")', "one", "one.on", "one.nc"):
+def test_a_contact_of_a_selector_has_the_name_of_its_positions(tmp_path: Path) -> None:
+    # The name says when the contact is closed, so it takes no side (`tests/test_selectors.py`).
+    for item in ("mode.hand", "mode.off_auto", 'mode.auto("4")', "one", "one.on", "one.off"):
         assert found(tmp_path, ROW.format(item))[0] == [], item
-
-
-@pytest.mark.parametrize(
-    ("item", "plain"),
-    [('mode.hand.no("4")', 'mode.hand("4")'), ("one.on.no", "one.on"), ("one.no", "one")],
-)
-def test_no_on_a_position_of_a_selector_is_a_finding(tmp_path: Path, item: str, plain: str) -> None:
-    said, _ = found(tmp_path, ROW.format(item))
-    assert [(code, hint) for code, _, hint, _ in said] == [
-        ("unknown-part", f"write {plain} for the normally open contact")
-    ]
 
 
 # ── what names a contact and no side ────────────────────────────────────
@@ -326,7 +314,7 @@ def test_the_repr_and_the_printout_name_the_side(capsys: pytest.CaptureFixture[s
         ],
         "FS1": ["FS1.no", "FS1.nc"],
         "PB1": ["PB1", "PB1.nc"],
-        "SS1": ["SS1.hand", "SS1.hand.nc", "SS1.auto", "SS1.auto.nc"],
+        "SS1": ["SS1.hand", "SS1.off_auto", "SS1.auto", "SS1.hand_off"],
     }
 
 

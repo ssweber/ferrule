@@ -366,6 +366,33 @@ def without_side(text: str) -> str | None:
     return None if named is None or not named[2] else named[0] + named[1]
 
 
+def number_of(text: str) -> str:
+    """Return the wire number after the contact that *text* names, such as `("5")`, or nothing."""
+    named = _contact_name(text)
+    return "" if named is None else named[1]
+
+
+def with_part(text: str, family: str | None, spot: str) -> str | None:
+    """Return *text*, which names a contact, with *spot* in place of its last part: `mode.off_auto("5")`.
+
+    *spot* is the dot and the name, such as ".off_auto", and *family* the part
+    that *text* names now. It is None when *text* names a device alone. The
+    result has no side and keeps the wire number. Return None when *text* is
+    no name of a contact, or ends in a variable that stands for the part.
+    """
+    if (named := _contact_name(text)) is None:
+        return None
+    name, number, _ = named
+    if family is None:
+        return name + spot + number
+    node = ast.parse(name, mode="eval").body
+    if isinstance(node, ast.Subscript):
+        node = node.value
+    if not isinstance(node, ast.Attribute) or node.attr != family:
+        return None
+    return f"{ast.get_source_segment(name, node.value)}{spot}{number}"
+
+
 def _contact_name(text: str) -> tuple[str, str, bool] | None:
     """Return the name of the contact that *text* writes, its wire number, and if it has a mark.
 
