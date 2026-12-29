@@ -103,6 +103,12 @@ class TerminalRef(Ref):
         misused_point(self.text, self.kind, ".nc", self.code)
         return self
 
+    @property
+    def no(self) -> Ref:
+        """Report `.no`, because a terminal, a bank or a core is no contact."""
+        misused_point(self.text, self.kind, ".no", self.code)
+        return self
+
     @stands_in
     def __getitem__(self, index: object) -> StandIn:
         """Report `unknown-part`, because a terminal, a bank or a core has no index: `TB4.P[3]`."""

@@ -32,7 +32,7 @@ from types import CodeType, FrameType
 from typing import Any
 
 from ferrule.findings import Where
-from ferrule.project import RecordedProject
+from ferrule.project import RecordedProject, SideWord
 
 NOT_FOUND = object()
 """Returned when the source of the running file can't be read or matched."""
@@ -345,22 +345,22 @@ def _word(node: ast.AST) -> ast.boolop | ast.Not | None:
     return node.op if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not) else None
 
 
-def with_nc(text: str) -> str | None:
-    """Return *text*, which names a contact, with `.nc` in its place: `C1.aux[2].nc("5")`.
+def with_side(text: str, side: SideWord) -> str | None:
+    """Return *text*, which names a contact, with *side* in its place: `C1.aux[2].nc("5")`.
 
     The place is after the last part or index, and before the wire number.
-    *text* can have `~` or `not` before the name, or `.nc` in another place.
+    *text* can have `~` or `not` before the name, or a side in another place.
     Return None when *text* is no name of a contact, or is on several lines.
     """
     named = _contact_name(text)
-    return None if named is None else f"{named[0]}.nc{named[1]}"
+    return None if named is None else f"{named[0]}.{side}{named[1]}"
 
 
-def without_nc(text: str) -> str | None:
+def without_side(text: str) -> str | None:
     """Return *text*, which names a contact, without each `.nc`, `.no`, `~` and `not`: `C1.aux("5")`.
 
     Return None when *text* has none of them. A variable can stand for the
-    contact and its `.nc`, as in `stop = PB1.contact.nc`.
+    contact and its side, as in `stop = PB1.contact.nc`.
     """
     named = _contact_name(text)
     return None if named is None or not named[2] else named[0] + named[1]
@@ -399,7 +399,8 @@ def _contact_name(text: str) -> tuple[str, str, bool] | None:
             case ast.Call(func=on, args=args, keywords=keywords):
                 call = f"({', '.join(map(code, [*args, *keywords]))})"
                 # A call before the last part is no wire number, as in `relay("R1").contact`.
-                numbered = not after or (isinstance(on, ast.Attribute) and on.attr == "nc")
+                sided = isinstance(on, ast.Attribute) and on.attr in ("nc", "no")
+                numbered = sided or not after
                 (calls if numbered else after).append(call)
             case _:
                 return None

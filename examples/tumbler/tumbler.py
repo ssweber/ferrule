@@ -172,7 +172,7 @@ with Sheet("PLC Inputs", show=[PLC1]):
         with wire(cbl1[1], FU1("20")):                   # one fuse, two field switches
             with wire(LS1("1"), cbl1[3]):   sense(PLC1.x[1])
             with wire(LS2("2"), cbl1[4]):   sense(PLC1.x[2])
-        with wire(R4.contact("3")):         sense(PLC1.x[3])    # airflow proven, via SailRelay
+        with wire(R4.contact.no("3")):      sense(PLC1.x[3])    # airflow proven, via SailRelay
         with wire(LS4("4")):                sense(PLC1.x[4])
         with wire(C1.aux("5")):             sense(PLC1.x[5])    # RotateFB
         with wire(C2.aux("6")):             sense(PLC1.x[6])    # BlowerFB

@@ -117,15 +117,19 @@ def test_a_text_that_is_no_time_says_what_to_write(given: object, message: str, 
 @pytest.mark.parametrize(
     ("declaration", "contact", "pins"),
     [
-        (TIMER.format(', off_delay="30 s"'), "TR1", ("15", "18")),
+        (TIMER.format(', off_delay="30 s"'), "TR1.no", ("15", "18")),
         (TIMER.format(', off_delay="30 s"'), "TR1.nc", ("15", "16")),
-        (TIMER.format(', on_delay="30 s"'), "TR1.timed", ("15", "18")),
+        (TIMER.format(', on_delay="30 s"'), "TR1.timed.no", ("15", "18")),
         (TIMER.format(', on_delay="30 s", timed="NO"'), "TR1", ("17", "18")),
         (TIMER.format(', on_delay="30 s", timed="DPDT"'), "TR1.timed[2].nc", ("25", "26")),
-        (TIMER.format(', on_delay="30 s", timed="DPDT"'), 'TR1.timed["25..28"]', ("25", "28")),
-        (TIMER.format(', on_delay="30 s", contacts="SPDT"'), "TR1.timed", ("15", "18")),
+        (TIMER.format(', on_delay="30 s", timed="DPDT"'), 'TR1.timed["25..28"].no', ("25", "28")),
+        (TIMER.format(', on_delay="30 s", contacts="SPDT"'), "TR1.timed.no", ("15", "18")),
         (TIMER.format(', on_delay="30 s", contacts="SPDT"'), "TR1.contact.nc", ("21", "22")),
-        (TIMER.format(', on_delay="30 s", timed={"8..6": "NO", "8..5": "NC"}'), "TR1", ("8", "6")),
+        (
+            TIMER.format(', on_delay="30 s", timed={"8..6": "NO", "8..5": "NC"}'),
+            "TR1.no",
+            ("8", "6"),
+        ),
         # The numbers of Schneider's LADT and LADR (`TimerBlock`).
         (BLOCK.format("", 'on_delay="5 s"'), "M1.timed", ("67", "68")),
         (BLOCK.format("", 'on_delay="5 s"'), "M1.timed.nc", ("55", "56")),
@@ -153,7 +157,7 @@ def test_a_timer_row_is_the_row_of_a_relay(tmp_path: Path) -> None:
 with Sheet("S"):
     with power(L1, ret=N):
         with wire(start_relay): load(fan_timer)
-        with wire(fan_timer): load(fan_starter)
+        with wire(fan_timer.no): load(fan_starter)
 """
     built = build(tmp_path, text)
     assert built.findings == []
@@ -181,7 +185,7 @@ with Sheet("S"):
     with power(L1, ret=N):
         load(TR1)
         with wire(LS1): sense(TR1.start)
-        with wire(TR1): load(R9)
+        with wire(TR1.no): load(R9)
 """
     built = build(tmp_path, text)
     assert [f for f in built.findings if f.level == "error"] == []
@@ -189,7 +193,9 @@ with Sheet("S"):
 
 
 def test_a_timed_contact_is_a_contact_to_the_build(tmp_path: Path) -> None:
-    built = build(tmp_path, drawing(TIMER.format(', on_delay="1 s", contacts="NO"'), "TR1.timed"))
+    built = build(
+        tmp_path, drawing(TIMER.format(', on_delay="1 s", contacts="NO"'), "TR1.timed.no")
+    )
     (device,) = [d for d in built.devices if d.tag == "TR1"]
     parts = {p.name: p for p in device.parts}
     assert parts["timed"].contact and parts["contact"].contact
@@ -351,13 +357,13 @@ def test_a_mistake_of_a_block_hides_no_other_name(tmp_path: Path) -> None:
 def test_a_position_beyond_the_list_lists_the_contacts(tmp_path: Path) -> None:
     found, _ = refused(tmp_path, TIMER.format(', on_delay="1 s"'), "TR1.timed[2]")
     assert found.code == "unknown-part"
-    assert "TR1.timed is 15..18 and TR1.timed.nc is 15..16" in str(found.hint)
+    assert "TR1.timed.no is 15..18 and TR1.timed.nc is 15..16" in str(found.hint)
 
 
 @pytest.mark.parametrize(
     ("contact", "names"),
     [
-        ("TR1", "TR1.timed is 15..18 and TR1.contact is 21..24"),
+        ("TR1", "TR1.timed.no is 15..18 and TR1.contact.no is 21..24"),
         ("TR1.nc", "TR1.timed.nc is 15..16 and TR1.contact.nc is 21..22"),
     ],
 )
@@ -431,7 +437,7 @@ def test_a_contact_that_no_list_has_is_an_instant_one(tmp_path: Path) -> None:
     )
     found = the_finding(build(tmp_path, text))
     assert found.code == "bare-family"
-    assert "TR1.quick is 31..34" in str(found.hint) and "TR1.timed is 15..18" in str(found.hint)
+    assert "TR1.quick is 31..34" in str(found.hint) and "TR1.timed.no is 15..18" in str(found.hint)
 
 
 @pytest.mark.parametrize(
@@ -462,7 +468,7 @@ def test_the_plain_name_of_a_contactor_is_its_poles(
 def test_an_instant_name_leads_to_the_timed_one(tmp_path: Path) -> None:
     found, marked = refused(tmp_path, TIMER.format(', on_delay="1 s"'), "TR1.contact")
     assert (found.code, marked) == ("unknown-part", "contact")
-    assert "TR1.timed or TR1.timed.nc" in str(found.hint)
+    assert "TR1.timed.no or TR1.timed.nc" in str(found.hint)
 
 
 def test_a_timed_name_with_no_block_leads_to_the_block(tmp_path: Path) -> None:
@@ -561,8 +567,8 @@ ROWS = {
         with wire(TR1): load(M1)
         with wire(TR1.nc): load(PL3)
         with wire(CR1.contact[2]): load(TR2)
-        with wire(TR2.timed): load(M2)
-        with wire(TR2.contact): load(M3)
+        with wire(TR2.timed.no): load(M2)
+        with wire(TR2.contact.no): load(M3)
         with wire(M2.timed): load(PL1)
         with wire(M2.timed.nc): load(PL2)
 """,
@@ -571,14 +577,14 @@ ROWS = {
         with wire(CR1.contact[1]):
             load(TR1)
             load(TR2)
-        with wire(TR1, TR2.timed): load(M2)
+        with wire(TR1, TR2.timed.no): load(M2)
         with wire(M2.timed.nc): load(M3)
-        with wire(M2.timed, M3.timed.nc, TR2.contact): load(PL1)
+        with wire(M2.timed, M3.timed.nc, TR2.contact.no): load(PL1)
 """,
     "timed contacts in parallel": """\
         with wire(LS1): load(CR1)
         with wire(Or(CR1.contact[1], TR1)): load(TR1)
-        with wire(Or(TR1.nc, And(CR1.contact[2], TR2.timed), TR2.contact.nc)):
+        with wire(Or(TR1.nc, And(CR1.contact[2], TR2.timed.no), TR2.contact.nc)):
             load(TR2)
             load(M2)
         with wire(Or(M2.timed, M1.aux)): load(M1)
@@ -629,7 +635,7 @@ def test_the_coil_prints_the_delay_above_its_description(tmp_path: Path, way: st
 
 def test_the_mark_and_the_text_come_from_one_delay(tmp_path: Path) -> None:
     for way in ("on", "off"):
-        built = build(tmp_path, drawing(TIMER.format(f', {way}_delay="5 s"'), "TR1"))
+        built = build(tmp_path, drawing(TIMER.format(f', {way}_delay="5 s"'), "TR1.no"))
         (device,) = [d for d in built.devices if d.tag == "TR1"]
         symbols = {p.name: p.symbol for p in device.parts}
         assert symbols == {"coil": f"{way}_delay_coil", "timed": f"{way}_delay_contact"}
@@ -686,7 +692,7 @@ class Card(TimerRelay):
 def test_a_timed_contact_keeps_its_delay_under_another_name(tmp_path: Path) -> None:
     text = drawing(
         'TR1 = Card("TR1", off_delay="3 s").spare("coil")',
-        "TR1",
+        "TR1.no",
         CARD.format(ch='parts["timed"]'),
     )
     built = build(tmp_path, text)

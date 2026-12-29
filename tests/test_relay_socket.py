@@ -52,7 +52,7 @@ ICE_CUBE = (
     + 'with Sheet("S"):\n'
     + "    with power(DC_24V, ret=DC_0V): load(CR1)\n"
     + "    with power(DC_24V, ret=DC_0V):\n"
-    + "        with wire(CR1.contact[1]): load(CR2)\n"
+    + "        with wire(CR1.contact[1].no): load(CR2)\n"
     + "    with power(DC_24V, ret=DC_0V):\n"
     + "        with wire(CR1.contact[2].nc): load(H1)\n"
 )
@@ -194,7 +194,7 @@ def timer(faces: str, device: str, contact: str) -> str:
         (
             'relay = Attach("A1", "A2", "15", "16", "18", kind="relay")',
             'TimerRelay("TR1", on_delay="5 s").mount(Socket())',
-            "TR1",
+            "TR1.no",
             ("15", "18"),
         ),
         (
@@ -208,13 +208,13 @@ def timer(faces: str, device: str, contact: str) -> str:
             'relay = Attach("2", "7", "1", "4", "3", kind="relay", '
             'numbers=("A1", "A2", "15", "16", "18"))\n    module = Attach("2", "7", kind="coil")',
             'TimerRelay("TR1", off_delay="5 s").mount(Socket())',
-            "TR1",
+            "TR1.no",
             ("1", "3"),
         ),
         (
             'relay = Attach("A1", "A2", "B1", "15", "16", "18", kind="relay")',
             'Started("TR1", off_delay="5 s").mount(Socket()).spare("start")',
-            "TR1",
+            "TR1.no",
             ("15", "18"),
         ),
     ],
@@ -249,7 +249,7 @@ def test_the_generic_socket_warns_about_the_contacts_of_a_timer_and_the_hint_men
     tmp_path: Path, contacts: str, missing: str, screws: str
 ) -> None:
     device = f'TimerRelay("TR1", on_delay="5 s"{contacts}).mount(RelaySocket())'
-    text = timer("pass", device, "TR1.timed")
+    text = timer("pass", device, "TR1.timed.no")
     _, built = build_all(tmp_path, text)
     (found,) = built.findings
     assert (found.code, found.level) == ("mount-misfit", "warning")
@@ -261,7 +261,7 @@ def test_the_generic_socket_warns_about_the_contacts_of_a_timer_and_the_hint_men
     assert line in str(found.hint)
     # A socket class with the line of the hint has no finding.
     _, built = build_all(
-        tmp_path, timer(line, device.replace("RelaySocket", "Socket"), "TR1.timed")
+        tmp_path, timer(line, device.replace("RelaySocket", "Socket"), "TR1.timed.no")
     )
     assert built.findings == []
 
@@ -429,7 +429,8 @@ def test_a_relay_with_a_plug_of_its_own_gets_no_second_one(
         f'relay = Attach({pins}, kind="{plug}")\n\n\n'
         f'class Own({kind}):\n    base = Attach({pins}, kind="{plug}", plug=True)'
     )
-    text = timer(faces, f'Own("TR1"{delay}).mount(Socket())', "TR1")
+    contact = "TR1.no" if kind == "TimerRelay" else "TR1"
+    text = timer(faces, f'Own("TR1"{delay}).mount(Socket())', contact)
     _, built = build_all(tmp_path, text)
     assert built.findings == []
 
@@ -461,7 +462,7 @@ def test_a_relay_with_a_contact_that_its_plug_lacks_gets_no_second_plug(tmp_path
         '    H1, H2 = PilotLight("H1"), PilotLight("H2")\n'
         '    K1 = Own("K1", on_delay="5 s", contacts="SPDT").mount(Socket())\n'
         'with Sheet("S"):\n    with power(P, ret=N):\n        load(K1)\n'
-        "        with wire(K1.timed): load(H1)\n        with wire(K1.contact): load(H2)\n"
+        "        with wire(K1.timed.no): load(H1)\n        with wire(K1.contact.no): load(H2)\n"
     )
     _, built = build_all(tmp_path, text)
     assert built.findings == []

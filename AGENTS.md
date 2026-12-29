@@ -13,7 +13,7 @@ The docstring of a module says what the module does. `docs/grid.md` explains how
 ## Principles
 
 - **Reads like the drawing.** A sheet file passes the glance test. Detail lives one level down (declarations, lock), never missing.
-- **Fourteen words.** `Sheet power wire as load sense feed`, pin verbs `.pin() .spare()`, the device verb `.mount()`, `.nc` on a contact, and from pyrung `Or And comment`. A new word needs the rule in `docs/decisions.md`, "Language", and Sam's agreement.
+- **Fifteen words.** `Sheet power wire as load sense feed`, pin verbs `.pin() .spare()`, the device verb `.mount()`, `.no .nc` on a contact, and from pyrung `Or And comment`. A new word needs the rule in `docs/decisions.md`, "Language", and Sam's agreement.
 - **Never guess a connection.** Every pin connected somewhere, or an error whose message says how to fix it.
 - **Library computes, agent judges.** Calculations return facts and Options; choosing parts is not library code.
 - **Uniform over clever.** One way to do each thing.

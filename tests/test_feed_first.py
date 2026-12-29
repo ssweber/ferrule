@@ -23,7 +23,7 @@ def gates(bank: str, name: str = "TB.F", *, feed: str = FEED, feed_last: bool = 
     text = drawing(bank, TAGS, "ROWS")
     rows = [
         feed,
-        f"with power(P, ret=N), wire({name}, Or({TAGS.replace(' ', ', ')})): load(R_F1)",
+        f"with power(P, ret=N), wire({name}, Or({', '.join(f'{tag}.no' for tag in TAGS.split())})): load(R_F1)",
     ]
     if feed_last:
         rows.reverse()
@@ -109,13 +109,11 @@ def test_the_lock_a_named_terminal_and_a_spare_come_before_the_feed(tmp_path: Pa
     _, built = build_any(tmp_path, gates("F=Bank(4)).spare(1"))
     assert landed(built)["P"] == 2
 
-    named = (
-        "with power(TB[1], ret=N):\n    with wire(F1): load(R_F1)\n    with wire(F2): load(R_F2)"
-    )
+    named = "with power(TB[1], ret=N):\n    with wire(F1.no): load(R_F1)\n    with wire(F2.no): load(R_F2)"
     text = drawing("F=Bank(4)", "F1 F2 F3", FEED, named)
     text = text.replace(
-        "        with wire(F1): load(R_F1)\n        with wire(F2): load(R_F2)\n        with wire(F3)",
-        "        with wire(F3)",
+        "        with wire(F1.no): load(R_F1)\n        with wire(F2.no): load(R_F2)\n        with wire(F3.no)",
+        "        with wire(F3.no)",
     )
     _, built = build_any(tmp_path, text)
     assert built.errors == []
@@ -123,7 +121,7 @@ def test_the_lock_a_named_terminal_and_a_spare_come_before_the_feed(tmp_path: Pa
 
 
 def test_several_feeds_take_a_terminal_each(tmp_path: Path) -> None:
-    more = "with power(P), wire(F6): feed(TB.F)"
+    more = "with power(P), wire(F6.no): feed(TB.F)"
     text = drawing("F=Bank(4)", "F1 F2 F3 F4", FEED, more)
     text = text.replace("with FIELD: F1 ", 'with FIELD: F6 = FloatSwitch("F6")\nwith FIELD: F1 ')
     _, built = build_any(tmp_path, text)

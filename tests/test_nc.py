@@ -15,7 +15,7 @@ from test_build import build_all, caret_text
 import ferrule
 from ferrule.findings import Finding
 from ferrule.hardware.generic import Contactor, ControlRelay, Pushbutton
-from ferrule.names import with_nc, without_nc
+from ferrule.names import with_side, without_side
 
 HEAD = """\
 from ferrule import *
@@ -104,7 +104,7 @@ def test_a_wrong_spelling_gives_one_finding_with_the_right_one(
     tmp_path: Path, item: str, message: str, right: str
 ) -> None:
     row = "with wire({}, start): load(C1)"
-    assert one(tmp_path, row.format(item)) == ("nc-spelling", message, f"write {right}", item)
+    assert one(tmp_path, row.format(item)) == ("side-spelling", message, f"write {right}", item)
     assert findings(tmp_path, row.format(right)) == []
 
 
@@ -153,7 +153,7 @@ with Sheet("S"):
     (found,) = [f for f in built.findings if f.code == "unknown-part"]
     assert (found.message, str(found.hint)) == ("R5.nc has no part 'ch'", 'write R5.ch.nc("5")')
     _, built = build_all(tmp_path, text.format('R5.ch.nc("5")'))
-    assert not [f for f in built.findings if f.code in ("unknown-part", "nc-spelling")]
+    assert not [f for f in built.findings if f.code in ("unknown-part", "side-spelling")]
 
 
 def test_a_variable_that_holds_the_mark_gets_the_name_of_the_contact(tmp_path: Path) -> None:
@@ -167,7 +167,7 @@ def test_a_variable_that_holds_the_mark_gets_the_name_of_the_contact(tmp_path: P
 
 def test_a_variable_with_a_tilde_gives_one_finding_for_all_its_rows(tmp_path: Path) -> None:
     rows = ("with wire(stop, start): load(C1)", "with wire(stop, C1.aux[1]): load(lamp)")
-    found = [f for f in findings(tmp_path, "stop = ~estop", *rows) if f.code == "nc-spelling"]
+    found = [f for f in findings(tmp_path, "stop = ~estop", *rows) if f.code == "side-spelling"]
     assert [caret_text(f) for f in found] == ["~estop"]
 
 
@@ -238,7 +238,6 @@ def test_nc_on_something_with_no_closed_side(
         ('C1.aux.no("5")', 'write C1.aux("5") for the normally open contact'),
         ("C1.aux.no", "write C1.aux for the normally open contact"),
         ("C1.aux[1].no", "write C1.aux[1] for the normally open contact"),
-        ("relays[0].no", "write relays[0] for the normally open contact"),
         ("C1.aux[2].no", "C1.aux[2] has no normally open side; use a contact with an NO side"),
     ],
 )
@@ -299,7 +298,7 @@ def test_a_second_hint_does_not_repeat_the_wrong_spelling(
 ) -> None:
     found = findings(tmp_path, f"with wire({item}, start): load(C1)")
     (hint,) = [str(f.hint) for f in found if f.code != "nc-point"]
-    assert start in hint and ".nc)" not in hint
+    assert start in hint and f"({item})" not in hint
 
 
 # ── the names of parts ──────────────────────────────────────────────────
@@ -320,8 +319,7 @@ def test_a_part_cannot_be_called_nc_or_no(tmp_path: Path, name: str) -> None:
     _, built = build_all(tmp_path, text + "\n")
     (found,) = [f for f in built.findings if f.code == "part-name"]
     assert found.message == (
-        f"a part can't be called '{name}', because a row writes .nc for a normally closed "
-        "contact, and nothing for a normally open one"
+        f"a part can't be called '{name}', because a row writes .no or .nc for a side of a contact"
     )
     assert str(found.hint) == f"rename the part, such as {name}_pin"
 
@@ -352,8 +350,8 @@ def test_a_reference_prints_the_spelling() -> None:
         ("estop(", None),
     ],
 )
-def test_with_nc(text: str, spelled: str | None) -> None:
-    assert with_nc(text) == spelled
+def test_with_side(text: str, spelled: str | None) -> None:
+    assert with_side(text, "nc") == spelled
 
 
 @pytest.mark.parametrize(
@@ -368,5 +366,5 @@ def test_with_nc(text: str, spelled: str | None) -> None:
         ("nc", None),
     ],
 )
-def test_without_nc(text: str, plain: str | None) -> None:
-    assert without_nc(text) == plain
+def test_without_side(text: str, plain: str | None) -> None:
+    assert without_side(text) == plain

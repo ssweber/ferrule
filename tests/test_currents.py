@@ -318,7 +318,7 @@ STATES: dict[str, tuple[str, str, dict[str, list[float]], list[tuple[str, str]]]
         # One throw is open, so F1 carries 6 A.
         'F1 = Fuse("F1", amps=10)\nLS1 = FloatSwitch("LS1")\n' + HEATERS.replace("AMPS", "6"),
         "with power(P):\n    with wire(F1) as A: ...\nwith power(A):\n"
-        "    with wire(LS1): feed(TB[1])\nwith power(A):\n    with wire(LS1.nc): feed(TB[2])\n"
+        "    with wire(LS1.no): feed(TB[1])\nwith power(A):\n    with wire(LS1.nc): feed(TB[2])\n"
         "with power(TB[1], N): load(H1)\nwith power(TB[2], N): load(H2)",
         {"F1": [6]},
         [],
@@ -656,7 +656,7 @@ STATES: dict[str, tuple[str, str, dict[str, list[float]], list[tuple[str, str]]]
         # H1 is on from the moment that the coil turns on until the delay is over.
         FUSE
         + 'TR1 = TimerRelay("TR1", on_delay="5 s", contacts="SPDT")\nH1 = Horn("H1", ma=12000)',
-        ON_DC + "with power(A, ret=N):\n    with wire(TR1.contact, TR1.timed.nc): load(H1)",
+        ON_DC + "with power(A, ret=N):\n    with wire(TR1.contact.no, TR1.timed.nc): load(H1)",
         {"F1": [12]},
         errors("F1", text="carries 12 A for H1, over its rating of 10 A"),
     ),

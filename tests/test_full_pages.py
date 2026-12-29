@@ -43,7 +43,7 @@ with Sheet("Control"):
                 load(TR1)
             with wire(CR1.contact[2]):
                 comment("Horn sounds first")
-                with wire(TR1): load(M1)
+                with wire(TR1.no): load(M1)
                 with wire(TR1.nc): load(PL1)
         with wire(M1.aux): load(PL3)
         with wire(Or(C, D)): load(PL2)

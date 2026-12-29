@@ -202,10 +202,10 @@ def _code(
     relay = rec.relay_at(name)
     if relay is not None and (known := _relay_name(names, relay)) is not None:
         bare = verb is not None and relay_part(relay, verb, nc) == name
-        whole = Code(relay.code, ".nc" if nc else "") if bare else code
+        whole = Code(relay.code, owner.side_mark(key, nc)) if bare else code
         return whole.text(Names({relay: known}))
     bare = verb is not None and default_part(rec, verb, nc) == name
-    return _named(names, rec, Code(rec.row_code, ".nc" if nc else "") if bare else code)
+    return _named(names, rec, Code(rec.row_code, owner.side_mark(key, nc)) if bare else code)
 
 
 def _relay_name(names: Mapping[str, object], relay: Relay) -> str | None:

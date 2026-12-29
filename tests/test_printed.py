@@ -365,9 +365,9 @@ def test_a_relay_with_changeover_contacts_in_a_socket(tmp_path: Path) -> None:
     assert printed(tmp_path, declared) == (
         "CR1  ADC_782_2C_24D\n"
         "  coil        A1-A2                  load(CR1)\n"
-        "  contact[1]  11-14  changeover, NO  CR1.contact[1]\n"
+        "  contact[1]  11-14  changeover, NO  CR1.contact[1].no\n"
         "              11-12  changeover, NC  CR1.contact[1].nc\n"
-        "  contact[2]  41-44  changeover, NO  CR1.contact[2]\n"
+        "  contact[2]  41-44  changeover, NO  CR1.contact[2].no\n"
         "              41-42  changeover, NC  CR1.contact[2].nc\n"
         "  suppressor  A1-A2                  load(CR1.suppressor)\n"
     )

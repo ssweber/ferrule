@@ -126,7 +126,7 @@ PARTS = {
     ),
     "a contact by its position": (
         'with MAIN: R9 = ControlRelay("R9", contacts="DPDT")\n',
-        'R9.contact[1]("7", {})',
+        'R9.contact[1].no("7", {})',
     ),
     "a relay of a module": (
         "from ferrule.hardware.automationdirect import RS4N_DE\n"

@@ -81,8 +81,8 @@ def form_c(*rows: str, extra: str = "") -> str:
 
 
 FORM_C = form_c(
-    "with power(P): feed(CR1.contact)",
-    "with power(CR1): load(R1)",
+    "with power(P): feed(CR1.contact.no)",
+    "with power(CR1.no): load(R1)",
     "with power(CR1.nc): load(R2)",
 )
 NC_ONLY = form_c(
@@ -206,28 +206,28 @@ NOT_STARTED = {
     # A header uses the NC side, and nothing starts from the NO side that the feed names.
     "other side in a header": (
         form_c(
-            "with power(P):\n    feed(CR1.contact)\n    load(R1)\n"
+            "with power(P):\n    feed(CR1.contact.no)\n    load(R1)\n"
             "    with wire(CR1.contact.nc): load(R2)"
         ),
-        "No power() starts from CR1.contact.",
-        'start a row from it with power(CR1.contact), or declare CR1.spare("14") if its load '
+        "No power() starts from CR1.contact.no.",
+        'start a row from it with power(CR1.contact.no), or declare CR1.spare("14") if its load '
         "side is left open",
     ),
     "other side only": (
         form_c(
-            "with power(P):\n    feed(CR1.contact)\n    load(R1)",
+            "with power(P):\n    feed(CR1.contact.no)\n    load(R1)",
             "with power(CR1.contact.nc): load(R2)",
         ),
-        "power() starts only from CR1.contact.nc, and this feed() names CR1.contact.",
+        "power() starts only from CR1.contact.nc, and this feed() names CR1.contact.no.",
         "write feed(CR1.contact.nc)",
     ),
     "other side only, NC fed": (
         form_c(
             "with power(P):\n    feed(CR1.contact.nc)\n    load(R2)",
-            "with power(CR1.contact): load(R1)",
+            "with power(CR1.contact.no): load(R1)",
         ),
-        "power() starts only from CR1.contact, and this feed() names CR1.contact.nc.",
-        "write feed(CR1.contact)",
+        "power() starts only from CR1.contact.no, and this feed() names CR1.contact.nc.",
+        "write feed(CR1.contact.no)",
     ),
 }
 # Nothing starts from the part, and a declaration or a shared side says that this is fine.
@@ -246,8 +246,8 @@ STARTED_OR_OPEN = {
         'FU1.pin("2", X)\n',
     ),
     "one feed, both sides started": form_c(
-        "with power(P): feed(CR1.contact)",
-        "with power(CR1.contact): load(R1)",
+        "with power(P): feed(CR1.contact.no)",
+        "with power(CR1.contact.no): load(R1)",
         "with power(CR1.contact.nc): load(R2)",
     ),
 }
@@ -429,8 +429,8 @@ SYMMETRIC = panel(
     "with power(P): feed(K1.ch[1])\nwith power(K1.ch[1]): load(R1)",
 )
 SHARED = form_c(
-    "with power(P): feed(CR1.contact)",
-    "with power(CR1.contact): load(R1)",
+    "with power(P): feed(CR1.contact.no)",
+    "with power(CR1.contact.no): load(R1)",
     "with power(CR1.contact.nc): load(R2)",
 )
 
@@ -716,7 +716,7 @@ K8 = (
     'K1 = RelayModule("K1").spare("1", "2", "3", "4", "5", "6", "7", "8")'
     '.spare("10", "14", "11", "15", "12", "16")'
 )
-SIDES = ("with power(CR1): load(R1)", "with power(CR1.nc): load(R2)")
+SIDES = ("with power(CR1.no): load(R1)", "with power(CR1.nc): load(R2)")
 AB = ("with power(D1.a): load(R1)", "with power(D1.b): load(R2)")
 # A row that feeds OL1, which is mounted on C1, when another row passes through C1.
 MOUNT_TWO = three_lines(
@@ -734,11 +734,11 @@ MOUNT_TWO = three_lines(
 # Each text, and the pin that the finding names.
 JOINED = {
     "changeover feeds": (
-        pair(CR, "feed(CR1.contact)", "feed(CR1.contact.nc)", *SIDES),
+        pair(CR, "feed(CR1.contact.no)", "feed(CR1.contact.nc)", *SIDES),
         "CR1:11",
     ),
     "changeover feed and header": (
-        pair(CR, "feed(CR1.contact)", "with wire(CR1.contact.nc): load(R2)", SIDES[0]),
+        pair(CR, "feed(CR1.contact.no)", "with wire(CR1.contact.nc): load(R2)", SIDES[0]),
         "CR1:11",
     ),
     "shared pin": (pair(SH, "feed(D1.a)", "feed(D1.b)", *AB), "D1:1"),
@@ -763,7 +763,7 @@ JOINED = {
     ),
     "mounted": (MOUNT_TWO, "OL1:1L1"),
     "two headers": (
-        pair(CR, "with wire(CR1.contact): load(R1)", "with wire(CR1.contact.nc): load(R2)"),
+        pair(CR, "with wire(CR1.contact.no): load(R1)", "with wire(CR1.contact.nc): load(R2)"),
         "CR1:11",
     ),
     # LS2 goes through D1.a to pin 2, which the jumper ties to pin 5. LS1 lands on pin 5.
@@ -811,14 +811,14 @@ JOINED = {
         types(
             panel(
                 f"{CR}\n{LS1}\n{R1}\n{R2}",
-                "with power(P):\n    feed(CR1.contact)\n"
+                "with power(P):\n    feed(CR1.contact.no)\n"
                 "    with wire(LS1): feed(CR1.contact.nc)\n" + "\n".join(SIDES),
             )
         ),
         "CR1:11",
     ),
     "numbers": (
-        pair(CR, "feed(CR1.contact)", "feed(CR1.contact.nc)", *SIDES)
+        pair(CR, "feed(CR1.contact.no)", "feed(CR1.contact.nc)", *SIDES)
         .replace("wire(LS1)", 'wire(LS1("7"))')
         .replace("wire(LS2)", 'wire(LS2("7"))'),
         "CR1:11",
@@ -826,15 +826,15 @@ JOINED = {
 }
 # The rows bring the same point, so there is nothing to report.
 ONE_POINT = {
-    "changeover feeds": pair(CR, "feed(CR1.contact)", "feed(CR1.contact.nc)", *SIDES, one=True),
+    "changeover feeds": pair(CR, "feed(CR1.contact.no)", "feed(CR1.contact.nc)", *SIDES, one=True),
     "changeover feed and header": pair(
-        CR, "feed(CR1.contact)", "with wire(CR1.contact.nc): load(R2)", SIDES[0], one=True
+        CR, "feed(CR1.contact.no)", "with wire(CR1.contact.nc): load(R2)", SIDES[0], one=True
     ),
     "shared pin": pair(SH, "feed(D1.a)", "feed(D1.b)", *AB, one=True),
     "shared pin and header": pair(SH, "feed(D1.a)", "with wire(D1.b): load(R2)", AB[0], one=True),
     "jumper": pair(TI, "feed(D1.a)", "feed(D1.b)", *AB, one=True),
     "two headers": pair(
-        CR, "with wire(CR1.contact): load(R1)", "with wire(CR1.contact.nc): load(R2)", one=True
+        CR, "with wire(CR1.contact.no): load(R1)", "with wire(CR1.contact.nc): load(R2)", one=True
     ),
     # LS1 and LS2 meet at the coil, which is tied to D1:3. Both then feed E1.
     "rows that already meet at a coil": types(
@@ -1026,7 +1026,7 @@ def test_plc_outputs_that_share_a_supply_terminal(tmp_path: Path, one: bool) -> 
 def test_a_named_point_and_its_source_are_one_point(tmp_path: Path) -> None:
     text = panel(
         f"{CR}\n{LS1}\n{R1}\n{R2}",
-        "with power(P):\n    with wire(LS1) as X:\n        feed(CR1.contact)\n"
+        "with power(P):\n    with wire(LS1) as X:\n        feed(CR1.contact.no)\n"
         "with power(X): feed(CR1.contact.nc)\n" + "\n".join(SIDES),
     )
     _, built = build_text(tmp_path, TYPES + text.split("\n", 2)[2], "panel.py")

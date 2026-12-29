@@ -34,7 +34,7 @@ with Location("Main"):
     r = ControlRelay("R1").spare("contact")
 with Sheet("Pump"):
     with power(P, ret=N):
-        with wire(sw{".nc" if nc else ""}): load(r)
+        with wire(sw.{"nc" if nc else "no"}): load(r)
 """
     _, built = build_text(tmp_path, text, "pump.py")
     assert not built.findings

@@ -351,6 +351,9 @@ class Glyph:
     pin lists it, and so does each name and each symbol of another sheet that
     stands for the pin. For the name of a row, that is the pin where the row
     ends. It is empty on every other glyph.
+
+    `mark` is the side of a contact as the row writes it, ".nc", ".no" or nothing.
+    The page does not print it.
     """
 
     kind: GlyphKind
@@ -379,6 +382,7 @@ class Glyph:
     output: PinId | None = None
     cites: tuple[NodeId, ...] = ()
     colors: tuple[tuple[str, str], ...] = ()
+    mark: str = ""
 
     @property
     def printed(self) -> tuple[tuple[str, ...], ...]:

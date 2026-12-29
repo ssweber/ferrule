@@ -12,7 +12,7 @@ from ferrule.findings import Finding, finding
 from ferrule.grammar import And, Or, elements
 from ferrule.hints import Code, Hint, code_list
 from ferrule.model import Model
-from ferrule.names import without_nc
+from ferrule.names import without_side
 from ferrule.parts import Terminal, Through
 from ferrule.project import (
     Element,
@@ -142,7 +142,7 @@ def _one_header(ways: Sequence[tuple[PowerBlock | WireBlock, ...]]) -> Hint | No
     }
     for el in (el for *_, block in ways for el in elements(block)):
         words = str(el.words)
-        text = without_nc(words) or words
+        text = without_side(words) or words
         # In `SW[0].contact[1]`, the device is `SW[0]`.
         device = re.split(r"(?<=\])|[.(]", text)[0]
         # A bare `K1` is the contact in a header, and the coil at an end.

@@ -820,7 +820,7 @@ def test_a_line_through_any_part_that_meets_another_line_has_one_answer(
             parts.setdefault(family, (part_name, part))
     found, expected = {}, {}
     for part_name, part in parts.values():
-        for nc, poles in [side for side in (("", part.poles), (".nc", part.nc)) if side[1]]:
+        for nc, poles in [side for side in ((False, part.poles), (True, part.nc)) if side[1]]:
             state = "a short while contacts are closed"
             if f"{name}.{part_name}" in CLOSED:
                 state = "a short"
@@ -832,7 +832,7 @@ def test_a_line_through_any_part_that_meets_another_line_has_one_answer(
                 state = "two loops"
             lines = ", ".join(["L1", "L3", "L3"][: len(poles)])
             ends = ", ".join(["X", "Y", "Z"][: len(poles)])
-            way = f"with power({lines}), wire({rec.part_text(part_name)}{nc}) as ({ends},): ...\n"
+            way = f"with power({lines}), wire({rec.part_text(part_name)}{part.mark(nc)}) as ({ends},): ...\n"
             power = power_to(recs, part)
             for place in ("a coil", "a terminal"):
                 one, two, after = ROWS[place]

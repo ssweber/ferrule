@@ -453,7 +453,8 @@ class BuiltPartRef:
     - `written` is the text in the source, such as `DC_24V` for
       `PWS1.pos("24vdc")`. It is None when the recorder can't read the
       source.
-    - `nc` is True when the row writes `.nc`.
+    - `nc` is True when the row writes `.nc`. `mark` is the side as the row
+      writes it: ".nc", ".no" or nothing.
     - `labels` are the wire numbers or supply names that the row writes on
       the part, one for each line.
     - `screw` is the pin that the row names in brackets, such as "X1" for
@@ -490,6 +491,7 @@ class BuiltPartRef:
     screw: str | None = None
     terminal: str | None = None
     pins: tuple[tuple[BuiltPinAt, ...], ...] = ()
+    mark: str = ""
     kind: Literal["part"] = field(default="part", init=False)
 
 

@@ -11,10 +11,10 @@ from typing import TYPE_CHECKING
 
 from ferrule.findings import Where
 from ferrule.hints import Code
-from ferrule.names import marked_text, receiver_text, span, with_nc, without_nc
+from ferrule.names import marked_text, receiver_text, span, with_side, without_side
 
 if TYPE_CHECKING:
-    from ferrule.project import RecordedProject
+    from ferrule.project import RecordedProject, SideWord
 
 _PACKAGE_DIR = os.path.normcase(os.path.dirname(os.path.abspath(__file__)))
 _active: ContextVar[RecordedProject | None] = ContextVar("ferrule_project", default=None)
@@ -82,30 +82,33 @@ def receiver(code: Code) -> Code:
     return Code(text) if text else code
 
 
-def nc_code(code: Code, *, plain: bool) -> Code:
-    """Return how the file writes the NC side of the contact that the running `~` or `.nc` is on.
+def written_side(code: Code, side: SideWord, *, plain: bool) -> Code:
+    """Return how the file writes *side* of the contact that the running `~`, `.no` or `.nc` is on.
 
     It is `relays[0].nc("7")` for `~relays[0]("7")`. *code* names the side
     from its device, for when the source can't be read. *plain* is False
-    when the contact has a wire number or a `.nc` already. If the file then
+    when the contact has a wire number or a side already. If the file then
     writes a variable, only *code* shows what the variable has.
     """
     frame = user_frame()
-    text = None if frame is None else receiver_text(current(), frame)
-    if text is None or (text.isidentifier() and not plain):
+    if frame is None or (text := receiver_text(current(), frame)) is None:
         return code
-    return Code(with_nc(text) or code)
+    if text.isidentifier() and not plain:
+        return code
+    # With what follows it: `LS1.nc("7")` for `LS1.nc.nc("7")`.
+    text = marked_text(current(), frame) or text
+    return Code(with_side(text, side) or code)
 
 
-def moved_nc(code: Code) -> Code:
-    """Return the running expression with its `.nc` in the right place.
+def moved_side(code: Code, side: SideWord) -> Code:
+    """Return the running expression with its *side* in the right place.
 
     It is `C1.aux[2].nc` while the `.aux` of `C1.nc.aux[2]` runs. Return
     *code* when the source can't be read.
     """
     frame = user_frame()
     text = None if frame is None else marked_text(current(), frame)
-    return Code((text and with_nc(text)) or code)
+    return Code((text and with_side(text, side)) or code)
 
 
 def without_no(code: Code) -> Code:
@@ -116,7 +119,7 @@ def without_no(code: Code) -> Code:
     """
     frame = user_frame()
     text = None if frame is None else marked_text(current(), frame)
-    return Code((text and without_nc(text)) or code)
+    return Code((text and without_side(text)) or code)
 
 
 def _skipped(frame: FrameType) -> bool:

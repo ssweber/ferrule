@@ -348,7 +348,7 @@ with wire(PB1.nc, Or(PB2, KM)):
     load(KM)
     load(KT)
     with wire(KT.nc, KD.nc): load(KS)
-    with wire(KT, KS.nc): load(KD)
+    with wire(KT.no, KS.nc): load(KD)
 """,
             ("219 VA", "KS", "356 VA"),
             id="a star-delta start",
@@ -378,7 +378,7 @@ K2 = Big("K2")
 """,
             """
 with wire(PB2): load(KT)
-with wire(KT.timed): load(K1)
+with wire(KT.timed.no): load(K1)
 with wire(KT.contact.nc): load(K2)
 """,
             ("212 VA", "K2", "281 VA"),

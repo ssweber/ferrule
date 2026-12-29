@@ -141,7 +141,7 @@ def test_a_row_picks_the_nc_side_and_one_of_several_contacts() -> None:
         'K1, K2 = pair.relays\nL2 = PilotLight("L2")',
         "load(K2)",
         "with wire(K2.ch[1].nc): load(L1)",
-        "with wire(K2.ch[2]): load(L2)",
+        "with wire(K2.ch[2].no): load(L2)",
         before=OWN,
     )
     assert findings(text) == []
@@ -152,7 +152,7 @@ def test_a_row_picks_the_nc_side_and_one_of_several_contacts() -> None:
 @pytest.mark.parametrize(
     ("contact", "screw"),
     [
-        ('K2.ch[2]("13", color="VIO")', "44"),
+        ('K2.ch[2].no("13", color="VIO")', "44"),
         ('K2.ch[1].nc("13", color="VIO")', "32"),
     ],
 )
@@ -246,7 +246,7 @@ def test_a_relay_with_several_contacts_leaves_a_bare_row_in_doubt() -> None:
     assert of_names(text) == (
         "bare-family",
         "K2 names 2 NO contacts",
-        "name one by its position or its numbers: K2.ch[1] is 31..34 and K2.ch[2] is 41..44",
+        "name one by its position or its numbers: K2.ch[1].no is 31..34 and K2.ch[2].no is 41..44",
     )
 
 
@@ -901,13 +901,13 @@ def test_feed_takes_the_contact_of_a_relay_and_not_its_name() -> None:
     [
         (
             'K2.ch["31..34"].nc',
-            'write K2.ch["31..34"], or K2.ch["31..32"].nc for its normally closed side',
+            'write K2.ch["31..34"].no, or K2.ch["31..32"].nc for its normally closed side',
         ),
         (
             'K2.ch["41..42"]',
-            'write K2.ch["41..42"].nc, or K2.ch["41..44"] for its normally open side',
+            'write K2.ch["41..42"].nc, or K2.ch["41..44"].no for its normally open side',
         ),
-        ('K2.ch["34..31"]', 'write K2.ch["31..34"]'),
+        ('K2.ch["34..31"]', 'write K2.ch["31..34"].no'),
     ],
 )
 def test_a_hint_with_the_numbers_of_a_contact_names_the_relay(contact: str, hint: str) -> None:

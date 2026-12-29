@@ -40,7 +40,7 @@ with Sheet("Controls"):
     with power(P, ret=N):
         load(safety)
         load(starter)
-        with wire(monitor): load(ssr)
+        with wire(monitor.no): load(ssr)
         with wire(safety.out1): load(k1)
         with wire(safety.out2): load(k2)
     with power(P):

@@ -916,7 +916,19 @@ with Sheet("S"):
 """,
     ),
     (
-        "nc-spelling",
+        "contact-side",
+        "a contact with two sides, and no side named",
+        """\
+with MAIN:
+    CR1 = ControlRelay("CR1", contacts="DPDT")
+    CR2 = ControlRelay("CR2")
+with Sheet("S"):
+    with power(L1, ret=N), wire(CR1.contact[1]("5")): load(CR2)
+    with power(L1, ret=N): load(CR1)
+""",
+    ),
+    (
+        "side-spelling",
         "a tilde on a contact",
         """\
 with MAIN:
@@ -928,7 +940,7 @@ with Sheet("S"):
 """,
     ),
     (
-        "nc-spelling",
+        "side-spelling",
         "the wire number before .nc",
         """\
 with MAIN:

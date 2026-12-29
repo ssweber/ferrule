@@ -173,7 +173,7 @@ CHECKS = [
     (
         "guard-not-in-series",
         192,
-        [(192, 'OL1.trip.nc("17")', 'OL1.trip("17")')],
+        [(192, 'OL1.trip.nc("17")', 'OL1.trip.no("17")')],
         "put OL1.trip.nc in series with C1.coil",
     ),
     (
@@ -244,7 +244,7 @@ CHECKS = [
     (
         "contacts-unused",
         121,
-        [(175, 'with wire(R4.contact("3")):', "if False:")],
+        [(175, 'with wire(R4.contact.no("3")):', "if False:")],
         'R4.spare("contact")',
     ),
 ]
@@ -1721,11 +1721,11 @@ def test_a_trip_contact_in_no_row_is_not_in_series(tmp_path: Path) -> None:
 
 
 def test_a_trip_contact_on_its_no_side_is_not_in_series(tmp_path: Path) -> None:
-    path, built = build_text(tmp_path, tumbler((192, 'OL1.trip.nc("17")', 'OL1.trip("17")')))
+    path, built = build_text(tmp_path, tumbler((192, 'OL1.trip.nc("17")', 'OL1.trip.no("17")')))
     assert [f.code for f in built.errors] == []
     finding = found(built.findings, "guard-not-in-series", path, 192)
     assert finding.level == "warning"
-    assert caret_text(finding) == 'OL1.trip("17")'
+    assert caret_text(finding) == 'OL1.trip.no("17")'
 
 
 GUARD = """\
@@ -1844,17 +1844,17 @@ with Sheet("S"):
 """
 # Each way that a row uses CR3's contact, or a declaration names it: (decl, rows).
 READ = {
-    "plain name": ("", "        with wire(LS2, CR3.contact): load(R1)\n"),
+    "plain name": ("", "        with wire(LS2, CR3.contact.no): load(R1)\n"),
     ".nc": ("", "        with wire(LS2, CR3.contact.nc): load(R1)\n"),
-    "bare name": ("", "        with wire(LS2, CR3): load(R1)\n"),
-    "Or": ("", "        with wire(Or(LS2, CR3.contact)): load(R1)\n"),
+    "bare name": ("", "        with wire(LS2, CR3.no): load(R1)\n"),
+    "Or": ("", "        with wire(Or(LS2, CR3.contact.no)): load(R1)\n"),
     "named point": (
         "",
-        "        with wire(CR3.contact) as RUN: ...\n    with power(RUN):\n" + R1_ROW,
+        "        with wire(CR3.contact.no) as RUN: ...\n    with power(RUN):\n" + R1_ROW,
     ),
     "other sheet": (
         "",
-        'with Sheet("T"):\n    with power(DC_24V):\n        with wire(LS2, CR3.contact): load(R1)\n',
+        'with Sheet("T"):\n    with power(DC_24V):\n        with wire(LS2, CR3.contact.no): load(R1)\n',
     ),
     ".pin()": ('.pin("11", DC_24V)', R1_ROW),
     ".spare() on the part": ('.spare("contact")', R1_ROW),
@@ -1870,7 +1870,7 @@ def test_a_coil_whose_contacts_are_never_used(tmp_path: Path) -> None:
     assert finding.message == "CR3.coil is in a row, and CR3.contact is in none"
     assert caret_text(finding) == 'FormC("CR3")'
     assert finding.hint == (
-        'use CR3.contact in a row, or declare CR3.spare("contact") if it stays unwired'
+        'use CR3.contact.no or CR3.contact.nc in a row, or declare CR3.spare("contact") if it stays unwired'
     )
     # The pins of the contact have no finding of their own.
     assert codes(built) == [("contacts-unused", CR3_LINE)]

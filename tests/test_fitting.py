@@ -1332,7 +1332,7 @@ GOOD_FITS = {
     "socket, NO side": (
         '    X1 = Socket("X1")\n    K1 = SocketRelay("K1").mount(X1)\n' + RELAY.format(n=1),
         "    with power(DC_24V, ret=DC_0V): load(K1)\n"
-        "    with power(DC_24V):\n        with wire(K1.contact): load(R1)\n",
+        "    with power(DC_24V):\n        with wire(K1.contact.no): load(R1)\n",
     ),
     "socket, NC side": (
         '    X1 = Socket("X1")\n    K1 = SocketRelay("K1").mount(X1)\n' + RELAY.format(n=1),

@@ -228,7 +228,7 @@ with Sheet("Outputs"):
 
 A relay is a coil and a contact, drawn apart. The bare name is the part that fits the place: `load(stop_relay)` is the coil, and `wire(stop_relay)` is the contact. Write the part's name when you mean another one, such as `pump_starter.aux` in the quickstart, or when there are several, such as `plc.y[1]`.
 
-`.nc` picks the normally closed contact. The plain name of a contact is the normally open one. The stop button in the quickstart is `stop.nc` because the button has a normally closed contact.
+`.nc` picks the normally closed contact. The plain name of a contact is the normally open one. The stop button in the quickstart is `stop.nc` because the button has a normally closed contact. When one contact has both sides, as on a changeover relay or an overload's trip, the row says which side it uses, `.no` or `.nc`.
 
 Contacts in series are separated by commas. Contacts in parallel go in `Or(...)`. When two contacts switch one coil or input, write one row with an `Or`, not two rows. Python's `and`, `or` and `not` don't work on a device, and neither does `if contact:`. In a helper, write `if contact is not None:`.
 
@@ -255,7 +255,7 @@ with Sheet("Fan"):
 
 `aux=` lists the contacts of a contactor in physical order. ferrule numbers them by position, so these are 13-14, 23-24 and 31-32. A relay and a button list theirs in `contacts=`. `NO` and `NC` are single contacts, `SPDT` is one changeover contact, and `DPDT` is two.
 
-A row names a contact by its position, `fan.aux[1]`, or by its printed numbers, `fan.aux["23..24"]`. Leave the brackets out for the only contact of its kind, as `fan.aux.nc` does. On a changeover contact, `.nc` picks the normally closed side.
+A row names a contact by its position, `fan.aux[1]`, or by its printed numbers, `fan.aux["23..24"]`. Leave the brackets out for the only contact of its kind, as `fan.aux.nc` does. On a changeover contact, write the side, `.no` or `.nc`.
 
 An `AuxBlock` on the front of a contactor lists its contacts the same way: `.mount(AuxBlock(aux="NO NC"))`. Its positions start at 5, so `aux[5]` is 53-54 and `aux[6]` is 61-62.
 
@@ -274,17 +274,17 @@ with panel:
 with Sheet("Exhaust"):
     with power(GUARD_CLOSED, ret=DC_0V):          load(run_on)
     with power(DC_24V, ret=DC_0V):
-        with wire(run_on):                        load(exhaust)
+        with wire(run_on.no):                     load(exhaust)
         with wire(exhaust.timed):                 load(at_speed)
 ```
 
 ![The Exhaust sheet, with the timer's coil in the first row and its delay printed under it, and a timed contact in each of the other rows](../images/concepts-exhaust.svg)
 
-A row names a timer as it names a relay. The declaration states the delay once. With `on_delay=`, the contact waits after the coil turns on. With `off_delay=`, it waits after the coil turns off. The time has a unit, `ms`, `s`, `min` or `h`, and it can be the range of a dial, such as `"0-30 s"`.
+A row names a timer as it names a relay. This one has a changeover contact, so the row writes `run_on.no`. The declaration states the delay once. With `on_delay=`, the contact waits after the coil turns on. With `off_delay=`, it waits after the coil turns off. The time has a unit, `ms`, `s`, `min` or `h`, and it can be the range of a dial, such as `"0-30 s"`.
 
 A `TimerBlock` puts timed contacts on the front of a contactor. A row names them `exhaust.timed` and `exhaust.timed.nc`.
 
-A timer can also have contacts that don't wait, which it lists in `contacts=`. The plain name could then mean either kind, so write `run_on.timed` or `run_on.contact`.
+A timer can also have contacts that don't wait, such as `contacts="SPDT"`. A row then names the kind too, `run_on.timed.no` or `run_on.contact.no`.
 
 ## Selector switches
 
@@ -305,7 +305,7 @@ with Sheet("Blower"):
 
 ![The Blower sheet, with a contact of the selector switch in each of three branches](../images/concepts-blower.svg)
 
-`positions=` lists the positions from left to right. `contacts=` lists each contact by the position that closes it, and a row names the contact by that word: `blower_mode.hand` is closed in HAND. The drawing prints the word under the contact.
+`positions=` lists the positions from left to right. `contacts=` lists each contact by the position that closes it, and a row names the contact by that word alone: `blower_mode.hand` is closed in HAND. The drawing prints the word under the contact.
 
 A contact that closes in two positions has both words, joined with an underscore. List it as `contacts="HAND_AUTO"` and write `blower_mode.hand_auto`.
 

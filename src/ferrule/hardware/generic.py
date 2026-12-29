@@ -27,7 +27,9 @@ and an NC that share a number are one changeover contact.
 
 A row names a contact by its position, `C1.aux[2]`, or by its numbers,
 `C1.aux["23..24"]`. `C1.aux` is the only NO contact, and `C1.aux.nc` the only
-NC one. With two of a kind, the row names one of them.
+NC one. With two of a kind, the row names one of them. A changeover contact
+is one contact with two sides, and a row says which: `CR1.contact[2].no` or
+`CR1.contact[2].nc`.
 
 `TimerRelay` and `TimerBlock` list their timed contacts in `timed=`. The
 function digits of a timed contact are 7-8 for NO, 5-6 for NC, and 5-6-8 for
@@ -765,7 +767,7 @@ class ControlRelay(Device):
 
     With no `contacts=`, it has one NO contact on 13-14, which rows name
     `CR1` or `CR1.contact`. `contacts="DPDT"` has the changeover contacts
-    11-12-14 and 21-22-24. `CR1.contact[2]` is the NO side of the second
+    11-12-14 and 21-22-24. `CR1.contact[2].no` is the NO side of the second
     one, and `CR1.contact[2].nc` its NC side.
 
     You can plug the relay into a socket: `ControlRelay("CR1").mount(RelaySocket())`.
@@ -843,13 +845,13 @@ class TimerRelay(Device):
     each timed contact and prints the delay at the coil.
 
     A row writes the timer as it writes a relay: `load(fan_timer)` is the
-    coil, `wire(fan_timer)` the NO side of the contact, and
+    coil, `wire(fan_timer.no)` the NO side of the contact, and
     `wire(fan_timer.nc)` the NC side. `timed=` lists the timed contacts, and
     without it the timer has one changeover contact on 15-16-18.
 
     `contacts=` lists the instant contacts, which move at once with the
     coil. Such a timer has two kinds of contact, so a row says which it
-    means: `TR1.timed` or `TR1.contact`. The instant contacts start at
+    means: `TR1.timed.no` or `TR1.contact.no`. The instant contacts start at
     position 2, so `contacts="SPDT"` is 21-22-24. If the timer has two timed
     contacts, position 2 is taken, so write the maker's numbers in a dict.
 
@@ -1088,7 +1090,7 @@ class SoftStarter(Device):
 # https://download.se.com/files?p_Doc_Ref=S1A1958600&p_enDocType=Instruction+sheet
 @dataclass(kw_only=True)
 class MonitoringRelay(Device):
-    """A phase monitor with a changeover contact. Use `.nc` for the 11-12 side.
+    """A phase monitor with a changeover contact. `.no` is the 11-14 side, and `.nc` the 11-12 side.
 
     The contact closes 11-14 while the phases are present and in the right
     order. It closes 11-12 on a fault, and when the relay has no power.

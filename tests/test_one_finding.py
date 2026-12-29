@@ -433,7 +433,11 @@ EACH_NC = "write .nc on each contact that is normally closed, such as Or(LS1.nc,
             "PLC1.x has no part 'no'",
             "name one of its parts: PLC1.x[1] to PLC1.x[8]",
         ),
-        ("wire(PB1.nc, LS2, TB.A.no): load(R1)", "TB.A has no part 'no'", "write TB.A"),
+        (
+            "wire(PB1.nc, LS2, TB.A.no): load(R1)",
+            "TB.A is a terminal, not a contact",
+            "remove .no and write TB.A",
+        ),
         (
             "wire(TB[1, 2].no, PB1.nc, LS2): load(R1)",
             "a list of terminals or cores has no part 'no'",
@@ -456,7 +460,8 @@ def test_a_dot_too_many_is_one_finding(tmp_path: Path, row: str, label: str, hin
         f'with Sheet("S", show=[PLC1]):\n    with power(P, ret=N), {row}\n'
     )
     found = [f for f in build(tmp_path / "panel.py", text) if f.level != "info"]
-    assert [(f.code, f.message, f.hint) for f in found] == [("unknown-part", label, hint)]
+    code = "nc-point" if "is a terminal" in label else "unknown-part"
+    assert [(f.code, f.message, f.hint) for f in found] == [(code, label, hint)]
 
 
 def test_a_dot_after_an_index_that_two_contacts_have(tmp_path: Path) -> None:

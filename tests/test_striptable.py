@@ -648,7 +648,7 @@ with Sheet("Rows"):
     with power(P, M): feed((TB1.A, TB1.B))
     with power(TB1.A, ret=TB1.B):
         load(CR1)
-        with wire(CR1.contact[1]): load(H1)
+        with wire(CR1.contact[1].no): load(H1)
 """,
 }
 

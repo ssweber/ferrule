@@ -271,7 +271,7 @@ def test_no_on_a_rail_or_a_named_point(
     assert (found.message, str(found.hint)) == (message, hint)
 
 
-WHY = "because a row writes .nc for a normally closed contact, and nothing for a normally open one"
+WHY = "because a row writes .no or .nc for a side of a contact"
 
 
 @pytest.mark.parametrize("name", ["nc", "no"])

@@ -398,6 +398,7 @@ class Drawing:
                 )
                 for i, path in enumerate(paths)
             ),
+            mark=el.device.side_mark(el.part, el.nc),
         )
 
     def bank(self, el: Element, paths: list[tuple[int, ...]]) -> BuiltBankRef:

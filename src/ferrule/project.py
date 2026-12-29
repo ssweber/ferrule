@@ -52,7 +52,7 @@ from ferrule.hints import (
     spread,
 )
 from ferrule.ids import PinId
-from ferrule.parts import Attach, Contact, Group, Jumper, Part, Pin, Terminal
+from ferrule.parts import Attach, Contact, Group, Jumper, Part, Pin, Terminal, Through
 from ferrule.quantities import shown
 from ferrule.truth import NoTruth
 
@@ -66,6 +66,8 @@ if TYPE_CHECKING:
     from ferrule.strips import Strip
 
 Verb = Literal["wire", "load", "sense", "feed", "power"]
+SideWord = Literal["no", "nc"]
+"""The side of a contact that a row writes after its name, as `.no` or `.nc`."""
 Side = Literal["north", "south", "east", "west"]
 """A face of a device that is drawn as a block, as its figure shows it."""
 
@@ -185,18 +187,18 @@ def labeled_code(
     plain: Code,
     labels: tuple[str, ...],
     details: Details = NONE_STATED,
-    nc: bool = False,
+    mark: str = "",
 ) -> Code:
     """Return *plain*, the code of *part* on *rec*, with the call that writes *labels* and *details*.
 
-    With *nc*, `.nc` stands before the call. A name that the file binds to
-    the part with the same labels and details, as in
+    *mark* is the `.no` or the `.nc` before the call, or "". A name that the
+    file binds to the part with the same labels and details, as in
     `DC_24V = PWS1.pos("24vdc")`, stands for the whole. No name stands for
-    an NC side (`record._things`).
+    a side (`record._things`).
     """
     call = labels_code(labels, details)
-    code = Code(plain, ".nc" if nc else "", call)
-    if not call or nc or part is None:
+    code = Code(plain, mark, call)
+    if not call or mark or part is None:
         return code
     return Code(Named((*rec.named_part(part), call), code))
 
@@ -317,14 +319,30 @@ class ContactSide:
     poles: tuple[tuple[Pin, Pin], ...]
 
     @property
+    def two_sided(self) -> bool:
+        """Whether a row that names the contact has to say which side it uses."""
+        return self._contact.two_sided
+
+    @property
+    def mark(self) -> str:
+        """What a row writes after the name of the contact for this side: `.nc`, `.no` or nothing."""
+        return self._contact.mark(self.nc)
+
+    @property
+    def _contact(self) -> Contact:
+        part = self.owner.parts[self.part]
+        assert isinstance(part, Contact)
+        return part
+
+    @property
     def code(self) -> Code:
-        """The side in the code of a hint: `C1.aux[2]`, or `C1.aux[2].nc`.
+        """The side in the code of a hint: `C1.aux[2]`, `C1.aux[2].nc`, or `R1.contact.no`.
 
         A later `.mount()` call can change it, so a hint reads it once the file has run.
         """
         if ".." in self.owner.named_part(self.part)[1]:
             return self.by_number
-        return Code(self.owner.part_code(self.part), ".nc" if self.nc else "")
+        return Code(self.owner.part_code(self.part), self.mark)
 
     @property
     def by_number(self) -> Code:
@@ -337,12 +355,12 @@ class ContactSide:
         code = Code(rec.code, spot)
         if (relay := rec.relay_at(name)) is not None:
             code = Code(Named(relay, code, spot))
-        return Code(code, ".nc" if self.nc else "")
+        return Code(code, self.mark)
 
     @property
     def delay(self) -> Delay | None:
         """The delay of a contact that a timer moves, or None for an instant contact."""
-        return self.owner.parts[self.part].delay
+        return self._contact.delay
 
     @property
     def ends(self) -> tuple[tuple[str, str], ...]:
@@ -1118,6 +1136,11 @@ class DeviceRec:
         own = self.own_name(name)
         return own if ".." in own else name
 
+    def side_mark(self, part: str | None, nc: bool) -> str:
+        """Return what a row writes after the name of *part* for a side: `.nc`, `.no` or nothing."""
+        it = self.parts.get(part or "")
+        return it.mark(nc) if isinstance(it, Through) else ".nc" if nc else ""
+
     def contacts_in(self, family: str | None) -> list[ContactSide]:
         """Return each side of each contact in *family* on this device, in physical order.
 
@@ -1148,7 +1171,8 @@ class Element:
 
     `part` is the part the row means. For a bare device name it is the part
     the type marks as the default for the verb, or None when there is none
-    (a finding says so). `nc` is True when the row wrote `.nc`. `labels` are the
+    (a finding says so). `nc` is True when the row wrote `.nc`, and `no` when it wrote
+    `.no`. `labels` are the
     wire numbers or supply names written on it, in line order. `where` is the
     line where the row names it. `written` is the text the row wrote, such as
     `DC_24V` for `PWS1.pos("24vdc")`, or None when the source can't be read.
@@ -1186,6 +1210,7 @@ class Element:
     details: Details = NONE_STATED
     relay: Relay | None = None
     start: str | None = None
+    no: bool = False
 
     @property
     def earth(self) -> str | None:
@@ -1203,7 +1228,7 @@ class Element:
 
     @property
     def text(self) -> str:
-        """The element as the row wrote it, without labels: `OL1.trip.nc`."""
+        """The element as a row writes it, without labels: `OL1.trip.nc`."""
         name = py_name(self.device.tag)
         if self._in_relay:
             name = self.device.part_text(self.part or "")
@@ -1211,13 +1236,14 @@ class Element:
             name = self.via
         elif not self.bare:
             name = part_name(self.device.tag, self.part or "None")
-        return f"{name}.nc" if self.nc else name
+        return name + self.device.side_mark(self.part, self.nc)
 
     @property
     def code(self) -> Code:
         """The element in the code of a hint: `starter_overload.trip.nc("17")`."""
         plain = self.plain_code
-        return labeled_code(self.device, self.part, plain, self.labels, self.details, self.nc)
+        mark = self.device.side_mark(self.part, self.nc)
+        return labeled_code(self.device, self.part, plain, self.labels, self.details, mark)
 
     @property
     def words(self) -> Code:
@@ -1226,9 +1252,9 @@ class Element:
         It is `code` too when the row writes `~`, or `.nc` on what is no contact.
         """
         # The names module imports this one.
-        from ferrule.names import without_nc
+        from ferrule.names import without_side
 
-        misused = not self.nc and without_nc(self.written or "")
+        misused = not (self.nc or self.no) and without_side(self.written or "")
         if not self.written or self.written.startswith("~") or misused:
             return self.code
         return Code(self.written)
@@ -1245,7 +1271,7 @@ class Element:
 
     @property
     def plain_code(self) -> Code:
-        """`code` without the `.nc` and the wire numbers."""
+        """`code` without its side and the wire numbers."""
         if self.relay is not None:
             return self.relay.code
         if self._in_relay:
@@ -1646,6 +1672,9 @@ class RecordedProject:
         self.points: list[Point] = []
         self.findings: list[Finding] = []
         self.covered: list[tuple[DeviceRec, str]] = []
+        # Each contact with two sides that a row names without a side, as (id(device), part).
+        # The row can mean either one, so no check compares the rows on it.
+        self.sideless: set[tuple[int, str | None]] = set()
         self.named: list[DeviceRec] = []
         self.left_out = LeftOut()
         self.mounts: list[Request] = []

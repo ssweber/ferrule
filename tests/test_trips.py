@@ -368,7 +368,7 @@ RIGHT = {
     "an NO trip contact at a PLC input": (
         STARTER + PLC,
         REVERSING,
-        rungs("with wire(OL1.trip): sense(PLC1.x1)", *OUTPUTS),
+        rungs("with wire(OL1.trip.no): sense(PLC1.x1)", *OUTPUTS),
     ),
     "a relay between the trip and a PLC input": (
         STARTER + PLC + CR1.replace("NO NO", "NO"),
@@ -403,7 +403,7 @@ RIGHT = {
         STARTER + PLC + CR1.replace("NO NO", "NO"),
         REVERSING,
         rungs(
-            "with wire(OL1.trip): load(CR1)",
+            "with wire(OL1.trip.no): load(CR1)",
             "with wire(CR1): sense(PLC1.x1)",
             *OUTPUTS,
         ),
@@ -429,7 +429,7 @@ RIGHT = {
         BYPASSED.replace("KB", "KM") + DRIVE,
         LINES + DRIVE_ROWS + "with power(A, B, C), wire(KM, OL1): load(M1)\n",
         rungs(
-            "with wire(OL1.trip): sense(VFD1.run)",
+            "with wire(OL1.trip.no): sense(VFD1.run)",
             "with wire(VFD1.ok): load(KM)",
         ),
     ),
@@ -594,7 +594,7 @@ def test_the_trip_in_the_return_of_one_coil(tmp_path: Path) -> None:
 
 def test_the_hint_puts_an_nc_side_that_no_row_uses(tmp_path: Path) -> None:
     lamp = 'PL1 = PilotLight("PL1")\n'
-    control = rungs(*NO_TRIP, "with wire(OL1.trip): load(PL1)")
+    control = rungs(*NO_TRIP, "with wire(OL1.trip.no): load(PL1)")
     (finding,) = warned(build(tmp_path, drawing(STARTER + lamp, REVERSING, control)))
     assert finding.hint.startswith("put OL1.trip.nc in a place that MD.coil and MU.coil share")
 
@@ -615,7 +615,7 @@ def test_a_contactor_with_two_coils_is_named_once(tmp_path: Path) -> None:
         + "with power(D, E, F), wire(RV1.fp): load(M1)\n"
         + "with power(F, E, D), wire(RV1.rp): load(M1)\n",
         rungs(
-            "with wire(OL1.trip): load(PL1)",
+            "with wire(OL1.trip.no): load(PL1)",
             "with wire(PB1): load(RV1.rev)",
             "with wire(PB2): load(RV1.fwd)",
         ),

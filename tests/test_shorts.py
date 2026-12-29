@@ -224,9 +224,9 @@ LS3.pin("13", A).pin("14", B)
         # The coil of a timer has power while the delay to turn on runs, and none while the
         # delay to turn off runs.
         (TIMED.format("on_delay"), TIMED_ROWS.format("TR1.contact"), False),
-        (TIMED.format("on_delay"), TIMED_ROWS.format("TR1.timed"), False),
+        (TIMED.format("on_delay"), TIMED_ROWS.format("TR1.timed.no"), False),
         (TIMED.format("off_delay"), TIMED_ROWS.format("TR1.contact"), False),
-        (TIMED.format("off_delay"), TIMED_ROWS.format("TR1.timed"), True),
+        (TIMED.format("off_delay"), TIMED_ROWS.format("TR1.timed.no"), True),
         (MODULE, MODULE_ROWS.format("S1.hand", "S1.auto"), False),
         (MODULE, MODULE_ROWS.format("LS1", "LS2"), True),
         (R1, 'R1.pin("13", P).pin("14", N)', False),
@@ -291,7 +291,7 @@ RIGHT = {
     ),
     "a phase monitor": (
         'PM1 = MonitoringRelay("PM1")\nH1 = PilotLight("H1")',
-        "with power(L1, L2, L3): load(PM1)\nwith power(P, ret=N), wire(PM1.contact): load(H1)",
+        "with power(L1, L2, L3): load(PM1)\nwith power(P, ret=N), wire(PM1.contact.no): load(H1)",
     ),
     "DC that brakes a motor": (
         'M2 = Motor("M2")\nPS1 = PowerSupply("PS1", volts_out="24vdc")\nK1 = Contactor("K1")\n'

@@ -775,7 +775,7 @@ class _Collector:
             self._report(
                 "unknown-part",
                 site(el.where, f"{used.tag} adds its parts to {on.tag}"),
-                hint=Hint("write ", Code(rec.part_code(el.part), ".nc" if el.nc else "")),
+                hint=Hint("write ", Code(rec.part_code(el.part), rec.side_mark(el.part, el.nc))),
             )
         return rec.parts.get(el.part)
 
@@ -927,6 +927,8 @@ class _Collector:
         passed = {(id(el.device), el.part, el.nc) for el in self.out.uses}
         unfed = Counter((id(el.device), el.part, el.nc) for el in self.unfed)
         for el in self.unfed:
+            if (id(el.device), el.part) in self.project.sideless:
+                continue
             text = side_text(el)
             side = side_code(el.device, el.part or "", el.nc)
             part = el.device.parts.get(el.part or "")
@@ -2129,13 +2131,13 @@ def side_name(rec: DeviceRec, part: str, nc: bool) -> str:
         name = py_name(rec.tag)
     else:
         name = rec.part_text(part)
-    return f"{name}.nc" if nc else name
+    return name + rec.side_mark(part, nc)
 
 
 def side_code(rec: DeviceRec, part: str, nc: bool) -> Code:
     """Return one side of the Through part *part* of *rec*, as `side_name` writes it, in code."""
     whole = len(rec.parts) == 1 and rec.named_on is None and len(rec.names) < 2
-    return Code(rec.code if whole else rec.part_code(part), ".nc" if nc else "")
+    return Code(rec.code if whole else rec.part_code(part), rec.side_mark(part, nc))
 
 
 # What a load with one pin and one `Return` pin takes (`Load.lands`).

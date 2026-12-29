@@ -583,8 +583,8 @@ FORM_C = (
     f'{TB}\n{LS1}\n{LS2}\nCR1 = FormC("CR1").pin(Return, N1)\n{R1N}\n{R2N}',
     "with power(P):\n    load(CR1.coil)\n    with wire(LS1): feed(TB[1])\n"
     "    with wire({other}): feed(CR1.contact.nc)\n"
-    "with power(TB[1]): feed(CR1.contact)\n"
-    "with power(CR1.contact): load(R1)\nwith power(CR1.contact.nc): load(R2)",
+    "with power(TB[1]): feed(CR1.contact.no)\n"
+    "with power(CR1.contact.no): load(R1)\nwith power(CR1.contact.nc): load(R2)",
 ).replace(
     "MAIN = ",
     "@dataclass(kw_only=True)\nclass FormC(Device):\n"

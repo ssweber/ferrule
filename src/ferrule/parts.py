@@ -636,6 +636,20 @@ class Through(Part):
         self._address(address)
         self._signal(signal)
 
+    @property
+    def two_sided(self) -> bool:
+        """Whether a row has to say which side it uses, with `.no` or `.nc`.
+
+        It is a contact with both sides. The contact of a selector switch is
+        no such contact, because its name says when the plain side closes, as
+        `mode.hand` does. This is the only place that decides it.
+        """
+        return False
+
+    def mark(self, nc: bool) -> str:
+        """Return what a row writes after the name for the NC side, or for the NO side."""
+        return ".nc" if nc else ".no" if self.two_sided else ""
+
     def with_pins(self, new: Callable[[Pin], Pin]) -> Self:
         out = super().with_pins(new)
         out.poles = tuple((new(a), new(b)) for a, b in self.poles)
@@ -661,9 +675,10 @@ class Capacitance(Resistance):
 class Contact(Through):
     """A contact with a normally open side, a normally closed side, or both.
 
-    The plain name in a row means the NO side, and `.nc` means the NC side. Give
-    each side as one (in, out) pair or as several pairs. A changeover contact
+    Give each side as one (in, out) pair or as several pairs. A changeover contact
     lists the common pin on both sides: `Contact(no=("C", "NO"), nc=("C", "NC"))`.
+    A row picks a side of a contact with both, with `.no` or `.nc`. For a contact
+    with one side, it writes the plain name of an NO contact, and `.nc` on an NC one.
 
     `solid_state=True` marks a transistor output that switches like a
     contact, such as a sensor's. Rows from two such outputs that meet are the
@@ -700,6 +715,10 @@ class Contact(Through):
     """
 
     contact = True
+
+    @property
+    def two_sided(self) -> bool:
+        return bool(self.poles and self.nc) and self.turn is None
 
     def __init__(
         self,

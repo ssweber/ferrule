@@ -29,7 +29,7 @@ from ferrule.checks.grounding import (
 from ferrule.checks.headers import bank_for_each, chained_or, or_jumpers
 from ferrule.checks.strips import open_mates
 from ferrule.collected import Connection
-from ferrule.connect import side_code, side_text
+from ferrule.connect import side_code, side_name, side_text
 from ferrule.feeders import Past, supply_of
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.groups import groups
@@ -401,6 +401,8 @@ def contact_twice(model: Model) -> list[Finding]:
     for el in [*col.uses, *started.values()]:
         if el.device.parts_on_host and col.dropped(el.device):
             continue
+        if _side(el)[:2] in model.project.sideless:
+            continue
         # Only power() names this side, so there is no second row.
         if el is started.get(_side(el)) and _side(el) not in first:
             continue
@@ -503,7 +505,7 @@ def not_started(model: Model) -> list[Finding]:
         text = side_text(el)
         other = (device, part, not nc)
         if other in started and other not in fed:
-            right = text.removesuffix(".nc") if nc else f"{text}.nc"
+            right = side_name(el.device, part or "", not nc)
             problem = f"power() starts only from {right}, and this feed() names {text}."
             hint = Hint("write ", Code("feed(", side_code(el.device, part or "", not nc), ")"))
         else:
@@ -526,6 +528,7 @@ def not_started(model: Model) -> list[Finding]:
 def _not_started(model: Model) -> list[tuple[Element, _LoadSide]]:
     """Return the first feed of each side that is never started, and what its load side leads to.
 
+    It leaves out a contact that a row names without a side (`contact-side`).
     It leaves out a side that `.spare()` leaves open, or that a `.pin()`
     connects. It also leaves out a side that another finding covers: its load
     pins lose a connection, a `wire()` header names it, or a `power()` on the
@@ -538,7 +541,7 @@ def _not_started(model: Model) -> list[tuple[Element, _LoadSide]]:
     failed = {id(el.device) for el in col.failed_starts}
     found: dict[tuple[int, str | None, bool], tuple[Element, _LoadSide]] = {}
     for el in sorted(col.feeds, key=lambda el: _spot(el.where)):
-        if _side(el) in started | passed:
+        if _side(el) in started | passed or _side(el)[:2] in model.project.sideless:
             continue
         if el.device.parts_on_host and col.dropped(el.device):
             continue

@@ -172,7 +172,7 @@ def _things(value: object) -> list[object]:
             return [value.relay] if value.plain else []
         case StartRef():
             return [(value.device._rec, value.part, value.spot_text)]
-        case Ref() if value.part is not None and not value._nc:
+        case Ref() if value.part is not None and not value._side:
             named = value.device._rec.named_part(value.part)
             calls = [labels_code(value.labels, value.details)]
             if value.labels and value.details:

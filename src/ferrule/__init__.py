@@ -1,8 +1,8 @@
 """ferrule: control panel wiring as code.
 
 A drawing file does `from ferrule import *` and gets what `__all__` lists:
-the words of the language (`as`, `.nc`, `.pin()` and `.spare()` need no
-import), the pin functions, the declarations around the rows, and
+the words of the language (`as`, `.no`, `.nc`, `.pin()` and `.spare()`
+need no import), the pin functions, the declarations around the rows, and
 `tolerance_of` for a declaration's `tolerance=`. No device type comes with
 it. The types that ferrule ships are in the type catalog, `ferrule.hardware`,
 and a drawing file imports each one that it uses by name:

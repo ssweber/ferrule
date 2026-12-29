@@ -2754,6 +2754,7 @@ class _Composer:
                 None if strip else self.described.get(ref.device),
                 ref.device,
                 ref.part,
+                mark=ref.mark if isinstance(ref, BuiltPartRef) else "",
                 stubs=frozenset()
                 if strip
                 else ANY

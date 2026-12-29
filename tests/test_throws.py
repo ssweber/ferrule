@@ -219,7 +219,7 @@ def test_with_too_many_positions_all_loads_add_up(relays: int, amps: float) -> N
     )
     text += 'with Sheet("S"):\n    with power(P):\n        with wire(F1) as X: ...\n'
     text += "    with power(X, ret=M):\n" + "".join(
-        f"        with wire(A{n}.contact): load(H{n})\n        with wire(A{n}.contact.nc): load(G{n})\n"
+        f"        with wire(A{n}.contact.no): load(H{n})\n        with wire(A{n}.contact.nc): load(G{n})\n"
         for n in range(1, relays + 1)
     )
     assert currents(build(text), "fuse") == [pytest.approx(amps)] * 2

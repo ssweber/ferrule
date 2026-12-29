@@ -133,7 +133,7 @@ TUMBLER_SHEETS = [
                             ['wire(LS2("2"), cbl1[4])', ["sense(PLC1.x[2])"]],
                         ],
                     ],
-                    ['wire(R4.contact("3"))', ["sense(PLC1.x[3])"]],
+                    ['wire(R4.contact.no("3"))', ["sense(PLC1.x[3])"]],
                     ['wire(LS4("4"))', ["sense(PLC1.x[4])"]],
                     ['wire(C1.aux("5"))', ["sense(PLC1.x[5])"]],
                     ['wire(C2.aux("6"))', ["sense(PLC1.x[6])"]],

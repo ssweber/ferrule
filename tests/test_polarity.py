@@ -100,10 +100,10 @@ def test_a_right_wire_and_a_part_without_signs_give_no_warning(tmp_path: Path, r
 def test_a_part_that_contacts_switch_to_either_side_gives_no_warning(tmp_path: Path) -> None:
     rows = (
         "with power(TB1.P, TB1.M): sense(AI1.ch1)",
-        'with power(TC1["-"]), wire(CR1.contact[1]): feed(TB1.P)',
-        'with power(TC1["+"]), wire(CR1.contact[2]): feed(TB1.M)',
-        'with power(TC1["+"]), wire(CR2.contact[1]): feed(TB1.P)',
-        'with power(TC1["-"]), wire(CR2.contact[2]): feed(TB1.M)',
+        'with power(TC1["-"]), wire(CR1.contact[1].no): feed(TB1.P)',
+        'with power(TC1["+"]), wire(CR1.contact[2].no): feed(TB1.M)',
+        'with power(TC1["+"]), wire(CR2.contact[1].no): feed(TB1.P)',
+        'with power(TC1["-"]), wire(CR2.contact[2].no): feed(TB1.M)',
     )
     assert warnings(tmp_path, *rows) == []
     # Without CR2, the contacts only make the reversed pair.

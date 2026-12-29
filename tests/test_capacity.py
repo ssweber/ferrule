@@ -638,6 +638,7 @@ NO_PIN_TYPES = {
         '    path = Through("1", "2")\n'
         'SW1 = Part("SW1", ma=20)',
         "SW1.path",
+        "SW1",
     ),
     "prox with no Supply pin": (
         "class Part(Device):\n"
@@ -646,6 +647,7 @@ NO_PIN_TYPES = {
         '    ret = Return("BU")\n'
         'SW1 = Part("SW1", ma=20).pin("BU", DC_0V)',
         "SW1.path",
+        "SW1",
     ),
     "contact with a draw": (
         "class Part(Device):\n"
@@ -654,16 +656,17 @@ NO_PIN_TYPES = {
         '    ret = Return("R")\n'
         'SW1 = Part("SW1", ma=20).pin("R", DC_0V).spare("NC")',
         "SW1.co",
+        "SW1.no",
     ),
 }
 
 
-@pytest.mark.parametrize("devices, listed", NO_PIN_TYPES.values(), ids=NO_PIN_TYPES)
+@pytest.mark.parametrize("devices, listed, item", NO_PIN_TYPES.values(), ids=NO_PIN_TYPES)
 def test_a_part_with_a_draw_and_no_pin_to_count_it_through_is_listed(
-    tmp_path: Path, devices: str, listed: str
+    tmp_path: Path, devices: str, listed: str, item: str
 ) -> None:
     devices = f'{PLC}\nSV1 = GasValve("SV1", ma=50)\n{devices}'
-    sheet = "with power(DC_24V, ret=DC_0V):\n    with wire(PLC1.y[1], SW1): load(SV1)"
+    sheet = f"with power(DC_24V, ret=DC_0V):\n    with wire(PLC1.y[1], {item}): load(SV1)"
     built = build(tmp_path, devices, sheet)
     text = f"{listed}: no pin to count its draw through"
     outputs = group(built, "PLC1", "outputs")

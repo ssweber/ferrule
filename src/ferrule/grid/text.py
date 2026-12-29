@@ -68,9 +68,7 @@ def _token(grid: Grid, cell: Cell) -> str:
         return _WIRES.get(cell.sides, "?")
     assert cell.glyph is not None
     glyph = grid.glyphs[cell.glyph]
-    text = glyph.text
-    if glyph.nc:
-        text += ".nc"
+    text = glyph.text + glyph.mark
     if glyph.pins and cell.line is not None and cell.line < len(glyph.pins):
         w, e = glyph.pins[cell.line]
         text = f"{text}[{w or ''}{'|' + e if e else ''}]"

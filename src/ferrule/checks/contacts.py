@@ -5,7 +5,7 @@ from __future__ import annotations
 from ferrule.checks._common import joined
 from ferrule.checks.devices import open_guards
 from ferrule.findings import Finding, finding, site
-from ferrule.hints import Code, Hint
+from ferrule.hints import Code, Hint, spread
 from ferrule.model import Model
 from ferrule.parts import Load, Part, Through, is_contact_set
 from ferrule.project import DeviceRec, py_name
@@ -170,7 +170,9 @@ def _unused(
         label += f". A trip of {device} would stop nothing"
     relay = rec.relay_at(moved[0])
     contact = Code(rec.code, f".{moved[0]}") if relay is None else rec.part_code(moved[0])
-    use = contact if only else "one of them"
+    sides = [side.code for side in rec.contacts_in(None) if side.name == moved[0]]
+    use = spread(sides, last=" or ") if sides else contact
+    use = use if only else "one of them"
     stays = "it stays" if only else "they stay"
     spare = Code(rec.code, f".spare({keys})")
     hint = Hint("use ", use, " in a row, or declare ", spare, f" if {stays} unwired")

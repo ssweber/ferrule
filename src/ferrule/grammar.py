@@ -21,10 +21,11 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import replace
 from typing import Any, Literal, Self, assert_never
 
-from ferrule.context import _active, current, nc_code, receiver, user_frame, where
+from ferrule.context import _active, current, receiver, user_frame, where, written_side
 from ferrule.declare import Cable, Rail
 from ferrule.device import (
     ROLES,
+    ContactRef,
     Device,
     GroupRef,
     NoParts,
@@ -67,9 +68,9 @@ from ferrule.names import (
     Written,
     call_args,
     call_keyword,
-    with_nc,
+    with_side,
     with_target,
-    without_nc,
+    without_side,
 )
 from ferrule.parts import Core, Part, Pin, Source, Through, Window
 from ferrule.project import (
@@ -93,6 +94,7 @@ from ferrule.project import (
     WireBlock,
     _Comment,
     earth_rails,
+    labels_code,
     lines_code,
     lines_text,
     misplaced_detail,
@@ -956,7 +958,7 @@ def _element(
         _report_strip(project, item, site(place, label), _row_lines(project))
         return to_element(Ref(item, None), verb, at=place, written=arg.text)
     element = to_element(item, verb, at=place, written=arg.text)
-    check_element(project, element, verb)
+    check_element(project, item, element, verb)
     return element
 
 
@@ -1292,7 +1294,7 @@ def _ret(
             hint=_RET_FIX,
         )
         return None
-    check_element(project, element, "power")
+    check_element(project, item, element, "power")
     return element
 
 
@@ -1828,8 +1830,13 @@ def _named_part(rec: DeviceRec, name: str) -> Part:
     return owner.parts[key]
 
 
-def check_element(project: RecordedProject, element: Element, verb: Verb) -> None:
-    """Report a part that *verb* doesn't take, a misused `.nc`, or an empty label."""
+def check_element(
+    project: RecordedProject, item: Ref | Device, element: Element, verb: Verb
+) -> None:
+    """Report a part that *verb* doesn't take, a side that is missing or misused, or an empty label.
+
+    *element* is what *item* means in the row.
+    """
     if element.screw is not None:
         if verb != "power" and not (verb == "feed" and element.earth is not None):
             _screw_item(project, element, verb)
@@ -1906,6 +1913,16 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
                 site(element.where, "normally closed only"),
                 hint=lambda: Hint("write ", _closed(element)),
             )
+        elif part.two_sided and not (element.nc or element.no):
+            project.covered += [(rec, pin) for pin in part.pin_names]
+            project.sideless.add((id(rec), element.part))
+            project.report_named(
+                "contact-side",
+                site(
+                    element.where, "a contact with an NO and an NC side, and the row names neither"
+                ),
+                hint=lambda: _both_sides(item, element),
+            )
     elif element.nc:
         # In a group, wire(CT1) would go around the other lines too.
         lead, end = ("", "") if isinstance(part, Window) else (f"{verb}(", ")")
@@ -1975,6 +1992,35 @@ def _no_side_fix(element: Element) -> Hint:
     return hint if contacts is None else Hint(hint, ", or name an NC contact: ", contacts)
 
 
+def _both_sides(item: Ref | Device, element: Element) -> Hint:
+    """Return the hint that names each side of the two-sided contact that *item* means.
+
+    The names are those of the row when each of them means this contact with
+    its side. The name of a family, or of a device, can mean another contact
+    with `.nc`.
+    """
+    ref = item if isinstance(item, Ref) else Ref(item, None)
+    call = labels_code(ref.labels, ref.details)
+    words = element.written or ""
+    # A name can stand for the contact and its wire number, and a side comes before the number.
+    known = bool(words) and not (call and words.isidentifier()) and not _on_block(element)
+    codes: list[Code] = []
+    for side in ("no", "nc"):
+        meant = _element_of(ref._with(side), "wire", None, None)
+        same = (meant.device, meant.part) == (element.device, element.part)
+        code = Code(with_side(words, side) or "") if known else meant.code
+        if not same or not code:
+            break
+        codes.append(code)
+    else:
+        return Hint("write ", codes[0], " or ", codes[1])
+    owner = element.device
+    sides = [each for each in owner.contacts_in(None) if each.part == element.part]
+    named = isinstance(ref, ContactRef) and ref.named is not None
+    names = [Code(each.by_number if named else each.code, call) for each in sides]
+    return Hint("write ", spread(names, last=" or "))
+
+
 def _open_only(element: Element) -> Hint:
     """Return the hint for `.nc` on *element*, a contact with an NO side alone."""
     end = " for its normally open side, or use a contact with an NC side"
@@ -1990,9 +2036,9 @@ def closed_hint(item: object) -> Callable[[], Words]:
         fix = Hint("remove the `not` and write ", receiver(item.code))
     elif isinstance(item, Ref | Device):
         ref = item if isinstance(item, Ref) else Ref(item, None)
-        side = ref._closed()
+        side = ref._with("nc")
         if has_closed(side) and _element_of(side, "wire", None, None).doubt is None:
-            fix = Hint("write ", nc_code(side.code, plain=ref.plain))
+            fix = Hint("write ", written_side(side.code, "nc", plain=ref.plain))
         else:
             element = _element_of(side, "wire", None, f"not {receiver(ref.code)}")
             return lambda: _no_closed(element)
@@ -2020,6 +2066,7 @@ def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> N
     project.covered += side_pins(sides)
     project.named += [side.owner for side in sides]
     name = element.text.removesuffix(".nc")
+    wrote = "has .no" if element.no else "has no .nc"
     if doubt.named is not None:
         named = doubt.named
 
@@ -2028,7 +2075,7 @@ def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> N
             state = "open" if named.nc else "closed"
             return Hint("write ", codes[0], ", or ", codes[-1], f" for its normally {state} side")
 
-        closed = "closed, and the row has no .nc" if named.nc else "open, and the row has .nc"
+        closed = f"closed, and the row {wrote}" if named.nc else "open, and the row has .nc"
         project.report_named(
             "no-no" if named.nc else "no-nc",
             site(element.where, f"{named.spans} is normally {closed}"),
@@ -2097,20 +2144,17 @@ def _screw_item(project: RecordedProject, element: Element, verb: Verb) -> None:
         if verb == "feed" and (ground := ground_hint(project, rec, pin)) is not None:
             return ground
         ways: tuple[Verb, ...] = ("wire",) if verb == "wire" else ("load", "sense", "feed")
-        fits = [
-            Code(f"{way}(", rec.part_code(name), ")")
+        fits = {
+            (way, name): [
+                Code(f"{way}(", rec.part_code(name), rec.side_mark(name, nc), ")") for nc in sides
+            ]
             for way in ways
             for name, part in rec.parts.items()
-            if pin in part.pin_names and part.role in ROLES[way]
-            # A row that ends on a contact lands on its line side, so its other side takes no row.
-            if way != "feed"
-            or not isinstance(part, Through)
-            or any(pole[0].name == pin for pole in (*part.poles, *part.nc))
-        ]
+            if part.role in ROLES[way] and (sides := _sides_at(part, pin, way))
+        }
+        fit = spread(next(iter(fits.values())), last=" or ") if len(fits) == 1 else None
         if verb == "wire":
-            start: Words = (
-                Hint("write ", fits[0]) if len(fits) == 1 else "name a part of the device"
-            )
+            start: Words = Hint("write ", fit) if fit is not None else "name a part of the device"
             power_at = Code("power(", element.words, ")")
             return Hint(start, ", or start a row from the screw with ", power_at)
         if (decl := _pinned(project, rec, pin)) is not None:
@@ -2119,8 +2163,8 @@ def _screw_item(project: RecordedProject, element: Element, verb: Verb) -> None:
                     ends = Code("feed(", place.code, ")")
                     return Hint("end the row where .pin() connects the screw, with ", ends)
             return Hint(f"a .pin() connects this screw already, so remove the {verb}()")
-        if len(fits) == 1:
-            return Hint("write ", fits[0])
+        if fit is not None:
+            return Hint("write ", fit)
         # Many parts can share a screw, such as the common of the outputs of a PLC.
         name = json.dumps(rec.written(pin), ensure_ascii=False)
         names = ". NAME is the terminal that the row ends on, or the `as` name of its wire"
@@ -2131,6 +2175,19 @@ def _screw_item(project: RecordedProject, element: Element, verb: Verb) -> None:
         site(element.where, "a screw, and only power(), ret= and .pin() accept a screw"),
         hint=hint,
     )
+
+
+def _sides_at(part: Part, pin: str, verb: Verb) -> list[bool]:
+    """Return the sides of *part* that *verb* can take *pin* on: True for NC, and False for any other."""
+    if not isinstance(part, Through):
+        return [False] if pin in part.pin_names else []
+    # A row that ends on a contact lands on its line side, so its other side takes no row.
+    ends = slice(1) if verb == "feed" else slice(2)
+    return [
+        nc
+        for nc, poles in ((False, part.poles), (True, part.nc))
+        if any(end.name == pin for pole in poles for end in pole[ends])
+    ]
 
 
 def _pinned(project: RecordedProject, rec: DeviceRec, pin: str) -> PinDecl | None:
@@ -2152,15 +2209,15 @@ def _plain(element: Element) -> Code:
     if _on_block(element):
         return element.device.part_code(element.part)
     words = element.written or ""
-    if element.nc:
-        # A name can stand for the part and its `.nc`, as in `stop = PB1.contact.nc`.
-        words = without_nc(words) or ""
+    if element.nc or element.no:
+        # A name can stand for the part and its side, as in `stop = PB1.contact.nc`.
+        words = without_side(words) or ""
     return Code(words) if words else element.plain_code
 
 
 def _closed(element: Element) -> Code:
     """Return the NC side of the part that *element* means, as `_plain()` writes the part."""
-    words = None if _on_block(element) else with_nc(element.written or "")
+    words = None if _on_block(element) else with_side(element.written or "", "nc")
     return Code(words) if words else Code(_plain(element), ".nc")
 
 
@@ -2202,7 +2259,9 @@ def _no_default(rec: DeviceRec, verb: Verb, relay: Relay | None) -> Hint:
         return Hint(lead or f"no part of it goes in {verb}()", listed)
     owner, key = _owner(rec, fitting[0])
     lead = Hint(lead, ", or ") if lead else ""
-    return Hint(lead, "name the part, such as ", owner.part_code(key), listed)
+    part = owner.parts[key]
+    mark = part.mark(not part.poles) if isinstance(part, Through) else ""
+    return Hint(lead, "name the part, such as ", Code(owner.part_code(key), mark), listed)
 
 
 def _in_location(project: RecordedProject, what: str, at: Where) -> None:
@@ -2423,7 +2482,7 @@ def written_code(item: Any, arg: Written) -> Code:
     if not arg.text:
         return code_of(item)
     # Without the `.nc` or the `~` that a finding reports on what is no contact.
-    plain = isinstance(item, Rail | Point | TerminalRef | ScrewRef) and without_nc(arg.text)
+    plain = isinstance(item, Rail | Point | TerminalRef | ScrewRef) and without_side(arg.text)
     return Code(plain or arg.text)
 
 

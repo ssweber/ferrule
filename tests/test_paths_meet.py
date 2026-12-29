@@ -188,7 +188,7 @@ class FormC(Device):
 MAIN = """
 COMMON = (
     "with power(P):\n    load(CR1.coil)\n    with wire(LS1) as X: ...\n"
-    "with power(X):\n    with wire(CR1.contact): feed(TB1[4])\n    with wire(CR1.contact.nc): load(R2)\n"
+    "with power(X):\n    with wire(CR1.contact.no): feed(TB1[4])\n    with wire(CR1.contact.nc): load(R2)\n"
     "with power(P):\n    with wire(LS2): feed(TB1[4])"
 )
 TO_R1 = "2 paths from P lead to TB1:4: LS1 / LS2"
@@ -220,7 +220,7 @@ MEET |= {
         plain(COMMON, f'CR1 = FormC("CR1").pin(Return, N1)\n{R2}\n{LS1}\n{LS2}').replace(
             "MAIN = ", TYPES, 1
         ),
-        ["2 paths from P lead to TB1:4: LS1, CR1.contact / LS2"],
+        ["2 paths from P lead to TB1:4: LS1, CR1.contact.no / LS2"],
     ),
     "two poles of one switch": (
         plain(

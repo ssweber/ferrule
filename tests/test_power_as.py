@@ -79,10 +79,10 @@ USES = {
     "power": "with power(U): load(M2)",
     "power, one of three lines": "with power(U, L2, L3): load(M2)",
     "ret": "with power(PS1.pos, ret=U): load(PL1)",
-    "or": "with power(PS1.pos, ret=PS1.neg), wire(Or(U, OL1.trip)): load(PL1)",
+    "or": "with power(PS1.pos, ret=PS1.neg), wire(Or(U, OL1.trip.no)): load(PL1)",
     "feed": "with power(PS1.pos): feed(U)",
     "a name again": "with power(U) as (X, Y): load(M2)",
-    "a wire": "with power(U), wire(OL1.trip) as X: ...",
+    "a wire": "with power(U), wire(OL1.trip.no) as X: ...",
     "pin": 'PL1.pin("X1", U)',
 }
 

@@ -389,7 +389,7 @@ with Location("Main"):
 with Sheet("S"):
     with power(P, ret=N):
         load(R1.coil)
-        with wire(R1.one): load(R2)
+        with wire(R1.one.no): load(R2)
 """
 
 
@@ -415,7 +415,7 @@ def test_only_a_contact_set_with_a_wire_needs_its_other_pins_marked(
 
 def test_a_coil_and_a_plc_point_still_need_a_connection_or_a_spare(tmp_path: Path) -> None:
     text = RELAY.format(more="\n    R3 = ControlRelay('R3')").replace(
-        "with wire(R1.one)", "with wire(R1.one, R3.contact)"
+        "with wire(R1.one.no)", "with wire(R1.one.no, R3.contact)"
     )
     built = build_text(tmp_path, text, "panel.py")[1]
     assert {f.message for f in built.findings if f.code == "unconnected-pin"} == {
@@ -635,7 +635,7 @@ HOOKED_UP: dict[str, tuple[str, str, str, list[str]]] = {
     "a relay with one set used": (
         TWO_SETS,
         "Q1",
-        "load(R1)\n        with wire(R1.one): load(H1)",
+        "load(R1)\n        with wire(R1.one.no): load(H1)",
         [],
     ),
     "an overload with its NC side used": (

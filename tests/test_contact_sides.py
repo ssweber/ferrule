@@ -1,0 +1,289 @@
+"""A row names the side of a contact that has both, with `.no` or `.nc`.
+
+The plain name of such a contact leaves open which screw the wire lands on, so it is the finding
+`contact-side`. The hint gives both spellings as the user would type them, and the row goes on as
+if it said `.no`. A contact with one side keeps its plain name, and so does a selector's.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from test_build import build_all, caret_text
+
+import ferrule
+from ferrule.built import BuiltProject
+from ferrule.grid.page import package
+from ferrule.grid.text import dump
+from ferrule.hardware.generic import ControlRelay, FloatSwitch, Overload, Pushbutton, Selector
+from ferrule.style import PRESETS
+
+HEAD = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.automationdirect import RS4N_DE
+from ferrule.hardware.generic import *
+from ferrule.parts import Contact
+
+class Limit(Device):
+    contact = Contact(no=("13", "14"), nc=("21", "22"))
+
+P, N = Rail.supply("24V", "0V", volts="24vdc")
+MAIN = Location("Main")
+with MAIN:
+    R1 = ControlRelay("R1", contacts="SPDT").pin(Return, N)
+    relay = ControlRelay("CR4", contacts="DPDT").pin(Return, N)
+    mixed = ControlRelay("R5", contacts="SPDT NC").pin(Return, N)
+    OL1 = Overload("OL1")
+    FS1 = FloatSwitch("FS1")
+    LS9 = Limit("LS9")
+    start = Pushbutton("PB2", contacts="NO")
+    K1 = Contactor("K1", aux="NO NC NC").pin(Return, N)
+    mode = Selector("SS1", positions="HAND OFF AUTO", contacts="HAND AUTO")
+    one = Selector("SS2", positions="OFF ON", contacts="ON")
+    R6, R7 = RS4N_DE("R6-9", relays="R6..R9").relays[:2]
+    H1 = PilotLight("LT1").pin(Return, N)
+with Sheet("S"):
+    with power(P):
+"""
+ROW = "        with wire({}): load(H1)\n"
+IDLE = {"unconnected-pin", "device-unused", "contacts-unused", "relay-unused"}
+MESSAGE = "a contact with an NO and an NC side, and the row names neither"
+
+
+def found(folder: Path, rows: str) -> tuple[list[tuple[str, str, str, str]], BuiltProject]:
+    """Build *rows* and return the code, message, hint and caret of each finding on them."""
+    _, built = build_all(folder, HEAD + rows)
+    said = [
+        (f.code, f.message, str(f.hint), caret_text(f))
+        for f in built.findings
+        if f.level != "info" and f.code not in IDLE
+    ]
+    return said, built
+
+
+def ends(built: BuiltProject) -> set[tuple[str, str, str | None]]:
+    """Return the two ends and the number of each wire."""
+    return {(str(w.start), str(w.end), w.number) for w in built.wires}
+
+
+# ── the plain name of a contact with both sides ─────────────────────────
+
+
+BOTH = [
+    ("R1", "R1.no", "R1.nc"),
+    ('R1("3")', 'R1.no("3")', 'R1.nc("3")'),
+    ('R1.contact("3")', 'R1.contact.no("3")', 'R1.contact.nc("3")'),
+    ('relay.contact[2]("3")', 'relay.contact[2].no("3")', 'relay.contact[2].nc("3")'),
+    ('relay.contact["11..14"]', 'relay.contact["11..14"].no', 'relay.contact["11..12"].nc'),
+    ("mixed", "mixed.contact[1].no", "mixed.contact[1].nc"),
+    ('OL1.trip("7")', 'OL1.trip.no("7")', 'OL1.trip.nc("7")'),
+    ("FS1", "FS1.no", "FS1.nc"),
+    ("LS9", "LS9.no", "LS9.nc"),
+]
+
+
+@pytest.mark.parametrize(("item", "no", "nc"), BOTH)
+def test_a_plain_name_is_one_finding_with_both_spellings(
+    tmp_path: Path, item: str, no: str, nc: str
+) -> None:
+    said, built = found(tmp_path, ROW.format(item))
+    assert said == [("contact-side", MESSAGE, f"write {no} or {nc}", item)]
+    # The row goes on as if it said `.no`.
+    clean, as_no = found(tmp_path, ROW.format(no))
+    assert clean == []
+    assert ends(built) == ends(as_no)
+    # Each spelling of the hint builds, and the other one lands on another screw.
+    clean, as_nc = found(tmp_path, ROW.format(nc))
+    assert clean == []
+    assert ends(as_nc) != ends(as_no)
+
+
+def test_the_name_in_a_variable_is_the_name_in_the_hint(tmp_path: Path) -> None:
+    said, _ = found(
+        tmp_path, '        side = relay.contact[1]\n        with wire(side("5")): load(H1)\n'
+    )
+    assert said == [("contact-side", MESSAGE, 'write side.no("5") or side.nc("5")', 'side("5")')]
+
+
+def test_each_name_in_a_row_and_in_a_group_has_its_own_finding(tmp_path: Path) -> None:
+    said, _ = found(tmp_path, ROW.format("FS1, Or(R1, OL1.trip.nc)"))
+    assert {(code, caret) for code, _, _, caret in said} == {
+        ("contact-side", "FS1"),
+        ("contact-side", "R1"),
+    }
+    assert len(said) == 2
+
+
+@pytest.mark.parametrize("second", ["R1.no", "R1.nc", "R1"])
+def test_a_plain_name_beside_another_row_gives_no_second_finding(
+    tmp_path: Path, second: str
+) -> None:
+    # Until the row says its side, the build can't know that two rows use one side.
+    said, _ = found(tmp_path, ROW.format("R1") + ROW.format(second).replace("H1", "K1"))
+    assert {code for code, *_ in said} == {"contact-side"}
+    assert len(said) == (2 if second == "R1" else 1)
+
+
+def test_a_plain_name_where_a_row_starts_or_ends_is_one_finding(tmp_path: Path) -> None:
+    for feed, start in (("R1.contact", "R1.nc"), ("R1.contact.nc", "R1")):
+        rows = f"        with wire(start): feed({feed})\n    with power({start}): load(H1)\n"
+        said, _ = found(tmp_path, rows)
+        assert [code for code, *_ in said] == ["contact-side"], feed
+
+
+def test_a_contact_in_a_pin_names_its_side(tmp_path: Path) -> None:
+    rows = "        with wire(start): load(LAMP)\n"
+    declared = '    LAMP = PilotLight("LT2").pin(Return, And({}, N))\nwith Sheet("S"):\n'
+    for item, codes in (("R1", ["contact-side"]), ("R1.no", []), ("R1.nc", [])):
+        text = HEAD.replace('with Sheet("S"):\n', declared.format(item)) + rows
+        _, built = build_all(tmp_path, text)
+        said = [f for f in built.findings if f.level != "info" and f.code not in IDLE]
+        assert [f.code for f in said] == codes, item
+        assert [str(f.hint) for f in said] == ["write R1.no or R1.nc"] * len(codes)
+
+
+# ── the order of `.no`, as of `.nc` ─────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("item", "code", "message", "hint"),
+    [
+        ('R1("3").no', "side-spelling", ".no after the wire number", 'write R1.no("3")'),
+        ("R1.no.no", "side-spelling", ".no twice", "write R1.no"),
+        ("R1.no.nc", "side-spelling", ".nc after .no", "write R1.nc or R1.no"),
+        ("R1.nc.no", "side-spelling", ".no after .nc", "write R1.no or R1.nc"),
+        (
+            'relay.contact.no[2]("3")',
+            "unknown-part",
+            ".no on CR4.contact, which is a family and not one part",
+            'write relay.contact[2].no("3")',
+        ),
+        ("R1.no.contact", "unknown-part", "R1.no has no part 'contact'", "write R1.contact.no"),
+        (
+            "TB[1].no",
+            "nc-point",
+            "TB[1] is a terminal, not a contact",
+            "remove .no and write TB[1]",
+        ),
+    ],
+)
+def test_no_in_the_wrong_place_is_one_finding(
+    tmp_path: Path, item: str, code: str, message: str, hint: str
+) -> None:
+    strip = '    TB = Strip("TB", T=Terminals(2))\nwith Sheet("S"):\n'
+    _, built = build_all(tmp_path, HEAD.replace('with Sheet("S"):\n', strip) + ROW.format(item))
+    said = [f for f in built.findings if f.level != "info" and f.code not in IDLE]
+    assert [(f.code, str(f.hint)) for f in said] == [(code, hint)]
+    assert said[0].message == message
+
+
+# ── a contact with one side ─────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "item", ["start", "K1.aux[1]", "K1.aux[2].nc", "mixed.contact[2].nc", "R6"]
+)
+def test_a_contact_with_one_side_keeps_its_name(tmp_path: Path, item: str) -> None:
+    # K1 has separate NO and NC contacts. R6 is a relay of a module with an NO contact of its own.
+    assert found(tmp_path, ROW.format(item))[0] == []
+
+
+@pytest.mark.parametrize(
+    ("item", "hint"),
+    [
+        ("start.no", "write start for the normally open contact"),
+        ("K1.aux.no", "write K1.aux for the normally open contact"),
+        ("R6.no", "write R6 for the normally open contact"),
+        (
+            "mixed.contact[2].no",
+            "R5.contact[2] has no normally open side; use a contact with an NO side",
+        ),
+    ],
+)
+def test_no_on_a_contact_with_one_side_is_a_finding(tmp_path: Path, item: str, hint: str) -> None:
+    said, _ = found(tmp_path, ROW.format(item))
+    assert [(code, text) for code, _, text, _ in said] == [("unknown-part", hint)]
+
+
+# ── a selector ──────────────────────────────────────────────────────────
+
+
+def test_a_position_of_a_selector_keeps_its_plain_name(tmp_path: Path) -> None:
+    # The word of the position says when the contact closes, and its two sides have screws of their
+    # own. So the plain name leaves nothing open.
+    for item in ("mode.hand", "mode.hand.nc", 'mode.auto("4")', "one", "one.on", "one.nc"):
+        assert found(tmp_path, ROW.format(item))[0] == [], item
+
+
+@pytest.mark.parametrize(
+    ("item", "plain"),
+    [('mode.hand.no("4")', 'mode.hand("4")'), ("one.on.no", "one.on"), ("one.no", "one")],
+)
+def test_no_on_a_position_of_a_selector_is_a_finding(tmp_path: Path, item: str, plain: str) -> None:
+    said, _ = found(tmp_path, ROW.format(item))
+    assert [(code, hint) for code, _, hint, _ in said] == [
+        ("unknown-part", f"write {plain} for the normally open contact")
+    ]
+
+
+# ── what names a contact and no side ────────────────────────────────────
+
+
+def test_a_spare_and_a_pin_by_terminal_name_no_side(tmp_path: Path) -> None:
+    declared = (
+        '    R2 = ControlRelay("R2", contacts="DPDT").pin(Return, N).spare("contact[1]")\n'
+        '    R2.pin("21", P).spare("22", "24")\nwith Sheet("S"):\n'
+    )
+    text = HEAD.replace('with Sheet("S"):\n', declared) + "        load(R2)\n" + ROW.format("start")
+    _, built = build_all(tmp_path, text)
+    assert [f for f in built.findings if "R2" in f.message or f.code == "contact-side"] == []
+
+
+def test_a_side_that_no_row_uses_gives_no_finding(tmp_path: Path) -> None:
+    for item in ("LS9.no", "LS9.nc", "FS1.no", "R1.nc"):
+        _, built = build_all(tmp_path, HEAD + ROW.format(item))
+        tag = item.split(".")[0]
+        about = [f.message for f in built.findings if f.message.startswith((f"{tag}:", f"{tag}."))]
+        assert [m for m in about if "contact" in m or not m.startswith(f"{tag}:A")] == [], item
+
+
+# ── what prints a contact back ──────────────────────────────────────────
+
+
+def test_the_repr_and_the_printout_name_the_side(capsys: pytest.CaptureFixture[str]) -> None:
+    with ferrule.Location("Main"):
+        relay = ControlRelay("CR1", contacts="DPDT")
+        level = FloatSwitch("FS1")
+        trip = Overload("OL1").trip
+        start = Pushbutton("PB1", contacts="NO NC")
+        mode = Selector("SS1", positions="HAND OFF AUTO", contacts="HAND AUTO")
+    assert repr(relay.contact[2].no("3")) == '<CR1.contact[2].no("3")>'
+    assert repr(trip.no) == "<OL1.trip.no>"
+    names = {}
+    for device in (relay, level, start, mode):
+        print(device)
+        names[device.tag] = [line.split()[-1] for line in capsys.readouterr().out.splitlines()[1:]]
+    assert names == {
+        "CR1": [
+            "load(CR1)",
+            *("CR1.contact[1].no", "CR1.contact[1].nc"),
+            *("CR1.contact[2].no", "CR1.contact[2].nc"),
+        ],
+        "FS1": ["FS1.no", "FS1.nc"],
+        "PB1": ["PB1", "PB1.nc"],
+        "SS1": ["SS1.hand", "SS1.hand.nc", "SS1.auto", "SS1.auto.nc"],
+    }
+
+
+def test_the_text_of_a_page_names_the_side(tmp_path: Path) -> None:
+    for item, name in (
+        ("R1.no", "R1.no"),
+        ("R1.nc", "R1.nc"),
+        ("start", "PB2"),
+        ("mode.hand", "SS1"),
+    ):
+        _, built = found(tmp_path, ROW.format(item))
+        page = package(built, PRESETS["us"]).pages[0]
+        assert f"-{name}[" in dump(page.placed.grid), item

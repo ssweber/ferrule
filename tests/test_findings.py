@@ -58,7 +58,7 @@ TUMBLER_EDITS = [
     ("unused-point", 197, 202, "power(HORN,", "power(TB2.P,", "power(HORN)"),
     ("comment-twice", 222, 222, "...", 'comment("a"); comment("b")', "keep one"),
     ("comment-dangling", 222, 222, "...", 'comment("a")', "directly above"),
-    ("not-through", 175, 175, 'R4.contact("3")', "R4.coil", "load(R4.coil)"),
+    ("not-through", 175, 175, 'R4.contact.no("3")', "R4.coil", "load(R4.coil)"),
     (
         "not-through",
         217,

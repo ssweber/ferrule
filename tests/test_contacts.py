@@ -306,12 +306,12 @@ NAMED = [
     (THREE, "C1.aux[3].nc", ("31", "32")),
     (THREE, 'C1.aux["31..32"].nc', ("31", "32")),
     (THREE, "C1.aux.nc", ("31", "32")),
-    (THROWS, "C1.contact[1]", ("11", "14")),
+    (THROWS, "C1.contact[1].no", ("11", "14")),
     (THROWS, "C1.contact[1].nc", ("11", "12")),
-    (THROWS, 'C1.contact["21..24"]', ("21", "24")),
+    (THROWS, 'C1.contact["21..24"].no', ("21", "24")),
     (THROWS, 'C1.contact["21..22"].nc', ("21", "22")),
     (THROWS, "C1.contact[3]", ("33", "34")),
-    (ONE_THROW, "C1", ("11", "14")),
+    (ONE_THROW, "C1.no", ("11", "14")),
     (ONE_THROW, "C1.nc", ("11", "12")),
     (ONE_THROW, "C1.contact[1].nc", ("11", "12")),
     (declared("Contactor", '"NO"'), "C1.aux", ("13", "14")),
@@ -386,14 +386,14 @@ DOUBTS = [
         'C1.contact["11..12"]',
         "no-no",
         "11..12 is normally closed, and the row has no .nc",
-        'write C1.contact["11..12"].nc, or C1.contact["11..14"] for its normally open side',
+        'write C1.contact["11..12"].nc, or C1.contact["11..14"].no for its normally open side',
     ),
     (
         THROWS,
         'C1.contact["11..14"].nc',
         "no-nc",
         "11..14 is normally open, and the row has .nc",
-        'write C1.contact["11..14"], or C1.contact["11..12"].nc for its normally closed side',
+        'write C1.contact["11..14"].no, or C1.contact["11..12"].nc for its normally closed side',
     ),
     (
         declared("EStop", '"NC NC"'),
@@ -903,9 +903,9 @@ def test_a_relay_lands_on_the_screws_with_its_labels_in_any_order(
     tmp_path: Path, pins: tuple[str, ...]
 ) -> None:
     for contact, ends in (
-        ("C1", ("11", "14")),
+        ("C1.no", ("11", "14")),
         ("C1.nc", ("11", "12")),
-        ('C1.contact["11..14"]', ("11", "14")),
+        ('C1.contact["11..14"].no', ("11", "14")),
         ('C1.contact["11..12"].nc', ("11", "12")),
     ):
         _, built = build_all(tmp_path, drawing(SPDT_RELAY, contact, socket(pins)))
@@ -921,9 +921,9 @@ def test_a_relay_with_two_changeovers_lands_on_its_labels(
     relay = 'C1 = ControlRelay("C1", contacts="DPDT").mount(Socket()).spare("coil")'
     classes = socket(tuple(f"A1 A2 {second} {first}".split()))
     for contact, ends in (
-        ("C1.contact[1]", ("11", "14")),
+        ("C1.contact[1].no", ("11", "14")),
         ("C1.contact[1].nc", ("11", "12")),
-        ("C1.contact[2]", ("21", "24")),
+        ("C1.contact[2].no", ("21", "24")),
         ("C1.contact[2].nc", ("21", "22")),
     ):
         _, built = build_all(tmp_path, drawing(relay, contact, classes))
@@ -1039,7 +1039,7 @@ def test_each_pin_lands_on_the_screw_that_prints_its_label(
 
 
 def test_a_relay_whose_coil_is_renamed_puts_its_contact_on_its_screws(tmp_path: Path) -> None:
-    for contact, ends in (("C1", ("9", "5")), ("C1.nc", ("9", "1"))):
+    for contact, ends in (("C1.no", ("9", "5")), ("C1.nc", ("9", "1"))):
         _, built = plugged(tmp_path, "coil renamed", socket(("13", "14", "9", "5", "1")), contact)
         assert through(built) == ends
 
@@ -1101,7 +1101,7 @@ def test_a_changeover_on_screws_with_other_labels_asks_for_the_numbers(
 
 def test_the_order_in_numbers_decides_which_screw_takes_a_pin(tmp_path: Path) -> None:
     text = socket(("K1", "K2", "COM", "NO", "NC"), ', numbers=("A1", "A2", "11", "14", "12")')
-    for contact, ends in (("C1", ("COM", "NO")), ("C1.nc", ("COM", "NC"))):
+    for contact, ends in (("C1.no", ("COM", "NO")), ("C1.nc", ("COM", "NC"))):
         _, built = plugged(tmp_path, "SPDT", text, contact)
         assert through(built) == ends
         assert "mount-misfit" not in {f.code for f in built.findings}
@@ -1313,7 +1313,9 @@ def test_a_plug_with_numbers_of_its_own_warns_about_a_pin_with_no_screw(tmp_path
         'from ferrule.parts import Attach\nclass K(ControlRelay, contacts="SPDT"):\n'
         f'    plug = Attach({pins}, kind="relay", plug=True, numbers=({pins}))\n'
     )
-    _, built = build_all(tmp_path, drawing(PLUGGED.replace("Socket", "RelaySocket"), "C1", relay))
+    _, built = build_all(
+        tmp_path, drawing(PLUGGED.replace("Socket", "RelaySocket"), "C1.no", relay)
+    )
     assert through(built) == ("11", "14")
     assert "has no screw for 11 and 12 of C1" in the_finding(built).message
 
@@ -1361,7 +1363,7 @@ def test_the_numbers_of_a_connector_are_no_labels_of_the_plug(tmp_path: Path) ->
 
 
 def test_the_generic_socket_says_which_other_face_to_declare_again(tmp_path: Path) -> None:
-    text = drawing(PLUGGED.replace("Socket", "RelaySocket"), "C1", RELAYS["coil renamed"][0])
+    text = drawing(PLUGGED.replace("Socket", "RelaySocket"), "C1.no", RELAYS["coil renamed"][0])
     _, built = build_all(tmp_path, text)
     found = the_finding(built)
     assert 'relay = Attach("13", "14", "1", "5", "9", kind="relay")' in found.hint
@@ -1531,9 +1533,9 @@ OTHER_CONTACTS = {
         "starter.aux[2]",
     ),
     "a relay in its socket": (
-        ('ADC_782_2C_24D("CR1").mount(ADC_782_2C_SKT())', "starter.contact[1]", STARTER[0]),
-        "use starter.contact[2] here, or end ",
-        "starter.contact[2]",
+        ('ADC_782_2C_24D("CR1").mount(ADC_782_2C_SKT())', "starter.contact[1].no", STARTER[0]),
+        "use starter.contact[2].no here, or end ",
+        "starter.contact[2].no",
     ),
     "an NC contact": (
         ('Contactor("M1", aux="NC NC")', "starter.aux[1].nc", *STARTER),

@@ -20,6 +20,11 @@ from ferrule.style import Style
 FEED = "with power(P): feed(TB.F)"
 
 
+def side(tag: str) -> str:
+    """Return how a row names the switch *tag*. A float switch has two sides."""
+    return f"{tag}.no" if tag[0] == "F" else tag
+
+
 def drawing(bank: str, tags: str, *rows: str, feed_last: bool = False, rail: str = "") -> str:
     """Return a drawing whose strip TB has *bank*, with a row from the bank F to each of *tags*.
 
@@ -30,7 +35,7 @@ def drawing(bank: str, tags: str, *rows: str, feed_last: bool = False, rail: str
     names = tags.split()
     floats = [tag for tag in names if tag[0] == "F"]
     switches = [tag for tag in names if tag[0] != "F"]
-    body = "".join(f"    with wire({tag}): load(R_{tag})\n" for tag in names)
+    body = "".join(f"    with wire({side(tag)}): load(R_{tag})\n" for tag in names)
     parts = [*(rows or [FEED]), f"with power(TB.F, ret=N):\n{body}"]
     if feed_last:
         parts.reverse()
@@ -77,7 +82,7 @@ with Location("Field"):
 with Sheet("Tank levels"):
     with power(P, ret=N), wire(FU1, TB1.F):
         for n in (1, 2, 3, 4):
-            with wire(FS[n], TB1[4 + n]): load(R[n])
+            with wire(FS[n].no, TB1[4 + n]): load(R[n])
 """
 
 
@@ -192,7 +197,7 @@ def test_field_wires_that_go_to_a_joined_bank_get_terminals_of_their_own(tmp_pat
 
 def test_a_field_wire_that_a_row_puts_on_a_terminal_counts_first(tmp_path: Path) -> None:
     text = drawing(
-        "F=Bank(4)", "F1 F2 F3", FEED, "with power(TB[1], ret=N):\n    with wire(F4): load(R_F4)"
+        "F=Bank(4)", "F1 F2 F3", FEED, "with power(TB[1], ret=N):\n    with wire(F4.no): load(R_F4)"
     )
     more = '    R_F4 = ControlRelay("RF4").spare("contact")\nwith FIELD: F4 = FloatSwitch("F4")\n'
     _, built = build_any(tmp_path, text.replace("with FIELD:", f"{more}with FIELD:", 1))
@@ -292,14 +297,14 @@ def test_two_branches_that_name_the_bank_meet_on_its_bar(tmp_path: Path, style: 
 @pytest.mark.parametrize(
     ("header", "tags"),
     [
-        ("F1, TB.F, F2", "F1 F2"),
-        ("C1, TB.F, F2", "C1 F2"),
-        ("F1, TB.F, C2", "F1 C2"),
+        ("F1.no, TB.F, F2.no", "F1 F2"),
+        ("C1, TB.F, F2.no", "C1 F2"),
+        ("F1.no, TB.F, C2", "F1 C2"),
         ("C1, TB.F, C2", "C1 C2"),
-        ("Or(F1, F2), TB.F", "F1 F2"),
+        ("Or(F1.no, F2.no), TB.F", "F1 F2"),
         ("Or(And(C1, TB.F), C2)", "C1 C2"),
-        ("Or(And(C1, TB.F), F2)", "C1 F2"),
-        ("Or(And(F1, TB.F), F2)", "F1 F2"),
+        ("Or(And(C1, TB.F), F2.no)", "C1 F2"),
+        ("Or(And(F1.no, TB.F), F2.no)", "F1 F2"),
     ],
 )
 @pytest.mark.parametrize("strip", ["F=Bank(4)", "G=Bank(2), J=Comb(), F=Bank(4)"])
@@ -307,7 +312,7 @@ def test_a_line_through_a_written_name_uses_one_terminal(
     tmp_path: Path, header: str, tags: str, strip: str
 ) -> None:
     # The rows of F8 and F9 stand first, so other field wires are on the bank already.
-    ahead = "".join(f"with power(P), wire({tag}): feed(TB.F)\n" for tag in ("F8", "F9"))
+    ahead = "".join(f"with power(P), wire({tag}.no): feed(TB.F)\n" for tag in ("F8", "F9"))
     first = tags.split()[0]
     row = f"with power(P, ret=N), wire({header}): load(R_{first})"
     text = drawing(strip, f"{tags} F8 F9", ahead + row)
@@ -350,8 +355,8 @@ def test_no_other_line_takes_the_rest_of_a_line_that_a_join_began(
     got = _landed_rows(
         tmp_path,
         f"F=Bank(6), {comb}G=Bank(5)",
-        "with power(P, ret=N), wire(F1, TB.G, TB.F, C1): load(R_C1)",
-        "with power(P, ret=N), wire(C2, TB.G, TB.F, F4): load(R_C2)",
+        "with power(P, ret=N), wire(F1.no, TB.G, TB.F, C1): load(R_C1)",
+        "with power(P, ret=N), wire(C2, TB.G, TB.F, F4.no): load(R_C2)",
     )
     # The wire that joins the banks stands for both rows. C1 leaves the terminal of that wire.
     assert (got["TB:F TB:G"], got["TB:F C1:13"], got["TB:F F4:1"]) == (1, 1, 2)
@@ -364,7 +369,7 @@ def test_a_field_wire_of_another_row_leaves_room_for_a_line_that_a_join_began(
     got = _landed_rows(
         tmp_path,
         "F=Bank(6), G=Bank(5)",
-        "with power(TB.G, ret=N), wire(F1): load(R_F1)",
+        "with power(TB.G, ret=N), wire(F1.no): load(R_F1)",
         "with power(P, ret=N), wire(C1, TB.F, TB.G, C2): load(R_C1)",
     )
     assert got["TB:F C1:14"] == got["TB:F TB:G"]
@@ -378,11 +383,11 @@ def test_two_panel_branches_that_name_the_bank_land_on_two_terminals(tmp_path: P
 
 
 @pytest.mark.parametrize("wires", [2, 3, 4])
-@pytest.mark.parametrize("first", ["C1", "F4", "Or(C1, C2)"])
+@pytest.mark.parametrize("first", ["C1", "F4.no", "Or(C1, C2)"])
 def test_a_name_that_fans_out_gives_each_field_wire_a_terminal(
     tmp_path: Path, first: str, wires: int
 ) -> None:
-    body = "".join(f"\n    with wire({tag}): load(R_{tag})" for tag in ("F1", "F2", "F3"))
+    body = "".join(f"\n    with wire({tag}.no): load(R_{tag})" for tag in ("F1", "F2", "F3"))
     row = f"with power(P, ret=N), wire({first}, TB.F):{body}"
     got = _landed_rows(tmp_path, f"F=Bank(4, wires={wires})", row)
     assert [got[f"TB:F {tag}:1"] for tag in ("F1", "F2", "F3")] == [1, 2, 3]
@@ -394,7 +399,7 @@ def test_a_name_that_fans_out_gives_each_field_wire_a_terminal(
 def test_the_panel_wires_of_a_name_leave_the_field_wires_a_terminal(
     tmp_path: Path, order: str, wires: int
 ) -> None:
-    body = "".join(f"\n    with wire({tag}): load(R_{tag})" for tag in order.split())
+    body = "".join(f"\n    with wire({side(tag)}): load(R_{tag})" for tag in order.split())
     row = f"with power(P, ret=N), wire(C1, TB.F):{body}"
     got = _landed_rows(tmp_path, f"F=Bank(4, wires={wires})", row)
     on = [got[f"TB:F {tag}:1"] for tag in ("F1", "F2", "F3")]
@@ -405,7 +410,7 @@ def test_the_panel_wires_of_a_name_leave_the_field_wires_a_terminal(
 @pytest.mark.parametrize(
     ("bank", "row", "after", "together"),
     [
-        ("F=Bank(3)", "F1, TB.F): load(R_F1)", "F2 F3 F4", ("F1:4", "RF1:A1")),
+        ("F=Bank(3)", "F1.no, TB.F): load(R_F1)", "F2 F3 F4", ("F1:4", "RF1:A1")),
         ("F=Bank(2, wires=3)", "C1, TB.F): {F1 C2}", "F2 F3", ("C1:14", "F1:1", "C2:13")),
     ],
 )
@@ -413,7 +418,7 @@ def test_a_panel_wire_with_room_at_its_name_stays_there(
     tmp_path: Path, bank: str, row: str, after: str, together: tuple[str, ...]
 ) -> None:
     def body(tags: str) -> str:
-        return "".join(f"\n    with wire({tag}): load(R_{tag})" for tag in tags.split())
+        return "".join(f"\n    with wire({side(tag)}): load(R_{tag})" for tag in tags.split())
 
     first = row.replace(" {F1 C2}", body("F1 C2"))
     rows = f"with power(P, ret=N), wire({first}", f"with power(TB.F, ret=N):{body(after)}"
@@ -442,7 +447,7 @@ def test_a_wire_to_a_cable_core_is_a_field_wire(tmp_path: Path) -> None:
     rail = 'CBL = Cable("CBL", cores=["BN", "BU", "BK"], ends=(MAIN, FIELD))'
     text = drawing("F=Bank(4)", "F1 F2 F3", rail=rail)
     for tag, core in (("F1", "BN"), ("F2", "BU"), ("F3", "BK")):
-        text = text.replace(f"wire({tag})", f"wire(CBL.{core}, {tag})")
+        text = text.replace(f"wire({side(tag)})", f"wire(CBL.{core}, {side(tag)})")
     _, built = build_any(tmp_path, text)
     assert built.errors == []
     assert [picks(built)[f"TB:F CBL:{core}"] for core in ("BN", "BU", "BK")] == [1, 2, 3]
