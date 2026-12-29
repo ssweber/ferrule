@@ -604,15 +604,11 @@ with Sheet("S"):
 """,
     "motors under each other on the second page": """
 with Location("Main"):
-    CB1, CB2, CB3, CB4, CB5, CB6, CB7 = [Breaker(f"CB{n}", poles=3) for n in range(1, 8)]
+    CB1, CB2, CB3, CB4, CB5, CB6, CB7, CB8 = [Breaker(f"CB{n}", poles=3) for n in range(1, 9)]
     MTR1, MTR2, MTR3 = [Motor(f"MTR{n}").pin(Earth, PE) for n in (1, 2, 3)]
 with Sheet("S"):
     with power(L1, L2, L3):
-        with wire(CB1) as T1: ...
-    with power(L1, L2, L3):
-        with wire(CB3) as T2: ...
-    with power(T1):
-        with wire(Or(And(CB2, Or(T1, T2, T1)), T1), CB4, CB5) as Z1:
+        with wire(Or(And(CB1, Or(CB2, CB3, CB8)), CB4), CB5) as Z1:
             with wire(CB6, CB7):
                 with power(Z1): load(MTR1)
                 load(MTR2)
