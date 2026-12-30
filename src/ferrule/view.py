@@ -204,6 +204,10 @@ class PartView:
 class DeviceView:
     """One device as a `check(view)` rule sees it.
 
+    `tag` is the tag of the device, and `type` the name of its class. `where`
+    is the line that declares the device. Pass it to `site()` for a finding
+    about the device.
+
     `options` are the declaration's options. `stated_by` maps each option that
     a class line or a keyword of the declaration writes to "class" or
     "declaration". `parts` maps the name of each part that the type

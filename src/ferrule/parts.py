@@ -703,15 +703,15 @@ class Contact(Through):
     contact of a block whose host prints the position in front of that
     digit. A pin that `digits` leaves out prints its own label. When
     `digits` is None, the pins have their function digits as names.
-    `ferrule.contacts.parts_of` states both for the contacts that a device
-    lists in `aux=` or `contacts=`.
+    ferrule states both for the contacts that a device lists in `aux=` or
+    `contacts=`.
 
     `delay` is the delay of a contact that a timer moves, and None for any
     other. The device states it, in `on_delay=` or `off_delay=`.
 
     `turn=` holds the positions of a selector switch and the ones that close
     the contact. It is None for any other contact. `Selector` gives it to
-    each side of each contact that the switch lists (`ferrule.positions`).
+    each side of each contact that the switch lists.
     """
 
     contact = True
@@ -852,9 +852,8 @@ class Load(_Ends):
     pins are then U1, V1, W1, U2, V2 and W2, in this order. The build reads
     from the pairs whether the wires can put the windings in delta. The draw
     is the current of a line in delta, and a pole that feeds one winding
-    carries 1/√3 of it (currents.py). Without the pairs, the build can't
-    tell which two leads belong together, and each pole counts the whole
-    draw.
+    carries 1/√3 of it. Without the pairs, the build can't tell which two
+    leads belong together, and each pole counts the whole draw.
 
     `draw=` is what the load draws: `Watts(1.5)`, `VA(sealed=7, inrush=70)`,
     `Amps(0.05)`, or `HP(5)` for a motor.
@@ -874,8 +873,7 @@ class Load(_Ends):
     heater, "control" for a coil. The wire list reads it for the color of
     the wires that feed the load. Without it, the load is on a power circuit
     when the build knows that it is a motor, or when its voltage is too high
-    for a control circuit. Otherwise it is on a control circuit
-    (wire_colors.py).
+    for a control circuit. Otherwise it is on a control circuit.
     """
 
     role = "Load"
@@ -1030,8 +1028,8 @@ class Source(_Ends):
     `circuit=` names the kind of circuit that starts here, such as
     `Source("DCM", circuit="drive_signal")` on the common of a drive's
     inputs. Any name is allowed. A line of that name in the `wire_colors`
-    table of ferrule.toml gives the wires of the circuit their color
-    (wire_colors.py). `circuit` is None when the part names none.
+    table of ferrule.toml gives the wires of the circuit their color.
+    `circuit` is None when the part names none.
     """
 
     role = "Source"
@@ -1172,7 +1170,7 @@ class Attach(Declared):
     A face is a socket unless it is declared with `plug=True`. The name of
     the attribute is the face's name. `C1.mount(OL1)` puts a plug of one
     device into a free socket of the same kind on the other, and a keyword
-    names a face: `MI1.mount(left=C1, right=C2)` (`ferrule.mount`). Each
+    names a face: `MI1.mount(left=C1, right=C2)`. Each
     socket takes one plug. A mounted device brings its own sockets, so a
     contact block with a plug and a socket can carry the next block. Each
     plug of a mounted device needs a socket. A mechanical interlock has two
@@ -1461,8 +1459,6 @@ class Group(Declared):
     common carries. A generic type leaves them out, and the part class
     restates the group with them, as `C0_10DD2E_D` does. An input group
     records its common only, and either keyword on it is `rating-value`.
-    `owner` is the device type whose own `define()` made the group, or
-    whose body holds it, as on a Part.
     """
 
     def __init__(
@@ -1540,8 +1536,7 @@ class Bus(Declared):
     the name of the draw. `draw=` states the draw, and a part class
     restates the Bus with it, as `C0_04THM` does. The draw counts on the
     supply output pair that gives the host's part its voltage. No row names
-    a Bus. `owner` is the device type whose own `define()` made it, or
-    whose body holds it, as on a Part.
+    a Bus.
     """
 
     def __init__(self, option: str, part: str, *, draw: Watts | VA | Amps | None = None) -> None:

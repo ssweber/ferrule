@@ -699,8 +699,7 @@ class Strip(Places):
     `Box4("BOX1").mount(HomeRun(), port1=PX1)`. When a pre-made cable such
     as a home run plugs into the box with loose leads at its far end, a
     row's wire to a pin of the sensor lands on the lead of the cable at
-    that place (`ferrule.resolve`). With no such cable, it lands on the
-    terminal under the pin.
+    that place. With no such cable, it lands on the terminal under the pin.
     """
 
     part: ClassVar[str | type[Terminals] | None] = None

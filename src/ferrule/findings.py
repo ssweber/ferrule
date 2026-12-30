@@ -128,7 +128,7 @@ class Finding:
     `frames` lists the sites. The first is where the finding points. `problem`
     leads when no caret label says what is wrong. `hint` is the fix. `fix` is
     the hint before the names of the drawing file are written in it. It is
-    None for a hint of plain text. Until `carets.place()` writes the names,
+    None for a hint of plain text. Until the build writes those names,
     `hint` names each device by its tag.
     """
 
@@ -137,6 +137,7 @@ class Finding:
     frames: tuple[Frame, ...]
     problem: str = ""
     hint: str = ""
+    # `carets.place()` writes the names of the drawing file in the hint.
     fix: Hint | None = field(default=None, compare=False, repr=False)
 
     def hinted(self, hint: Words) -> Finding:

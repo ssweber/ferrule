@@ -203,10 +203,10 @@ class Rail(NoTruth):
     does not take is a finding too, and the build goes on without it.
 
     A rail declared inside a `Location` block is mounted there, where its
-    bar is. A supply comes from there too. When
-    no switch says `main=True`, the build reads the location to find the
-    supplies from another panel (another_panel.py). A rail declared outside every
-    block has no location, and that is no mistake.
+    bar is. A supply comes from there too. When no switch says `main=True`,
+    the build reads the location to find the supplies from another panel. A
+    rail declared outside every block has no location, and that is no
+    mistake.
 
     A name that is not a non-empty str is a `rail-name` finding, and a name
     with a colon is a `name-colon` finding.
@@ -349,9 +349,9 @@ class Rail(NoTruth):
 
         `L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N",
         volts="208y/120vac")`. `volts=` is the voltage between two lines,
-        and a long form also gives the voltage from a line to the neutral
-        (`supply_voltage()`). With one line, a short form is the voltage to
-        the neutral too. A load sees a voltage only between rails of one
+        and a long form also gives the voltage from a line to the neutral.
+        With one line, a short form is the voltage to the neutral too. A
+        load sees a voltage only between rails of one
         supply. A supply with no `volts=` builds, and so does a DC supply of
         three or more rails. The `volts-missing` check notes both. A voltage
         that doesn't fit the supply is a `rating-value` finding, and the

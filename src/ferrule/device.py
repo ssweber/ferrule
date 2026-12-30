@@ -1396,10 +1396,12 @@ class Each(Declared):
 
 
 V = TypeVar("V")
-# The default of an option that each declaration must give: `connector: Connector = REQUIRED`.
-# It is typed Any, so a type checker accepts it as the default of any option. A declaration
-# that leaves the option out gets `option-value`.
 REQUIRED: Any = object()
+"""The default of an option that each declaration must give: `connector: Connector = REQUIRED`.
+
+A declaration that leaves the option out gets `option-value`. REQUIRED is
+typed Any, so a type checker accepts it as the default of any option.
+"""
 
 
 class PartOption(Generic[V]):
@@ -1539,7 +1541,7 @@ class Device(NoTruth):
 
     **A switch that can be the main one of a panel** has the option
     `main: bool = Main()`. The build opens each device whose declaration says
-    `main=True`, to find the circuits that stay live (`ferrule.outside`).
+    `main=True`, to find the circuits that stay live.
 
     **A mistake in a class.** While a file records, a class statement that
     is refused is one `part-class` finding at the line of the mistake. The
@@ -1596,9 +1598,11 @@ class Device(NoTruth):
     - `"volts_out": ("volts", "output")`. One Source part with three pins,
       such as a drive's, is a three-phase output, and the voltage is between
       any two of its lines.
-    - `"volts": ("volts", "x1", "x2")`, `"left": ("volts", "x1", "x0")` and
-      `"right": ("volts", "x0", "x2")`. A winding with a center tap is three
-      Source parts, with a voltage for each pair.
+    - `"left": ("volts", "x1", "x0")` and `"right": ("volts", "x0", "x2")`. A
+      winding with a center tap is three Source parts, with a voltage for
+      each pair. These two options state the voltage of each half. The
+      keyword `volts` states that of the whole winding, with
+      `"volts": ("volts", "x1", "x2")`.
     - `"signal": ("signal", "out")` on a transmitter gives the analog signal
       of its parts. The recorder reads it as a `Signal`, from text such as
       "4..20ma" or "0..10vdc".
@@ -1664,18 +1668,18 @@ class Device(NoTruth):
     word_lists: ClassVar[Mapping[str, str]] = {}
     """The options that list words, such as the positions of a selector switch.
 
-    It maps each such option to an example for its findings. The declaration
-    and the class line parse the option into `ferrule.positions.Words`.
-    Annotate the option `WordsText`, or `WordsText | None` when a declaration
-    can leave it out.
+    It maps each such option to an example for its findings. Annotate the
+    option `WordsText`, or `WordsText | None` when a declaration can leave it
+    out. In `define()`, `self.option()` returns the words already read, in the
+    form that `contacts_of()` accepts.
     """
     contactor: ClassVar[bool] = False
     """True for a contactor. Its main poles are its Through parts that are not Contacts."""
     soft_starter: ClassVar[bool] = False
     """True when the main poles start and stop a motor themselves, as a soft starter's do.
 
-    A contactor on the same lines may then bypass them (`ferrule.feeders`). A
-    subclass of `SoftStarter` inherits it.
+    A contactor on the same lines may then bypass them. A subclass of
+    `SoftStarter` inherits it.
     """
     resistive: ClassVar[bool] = False
     """True when each load of the type is resistive, such as a heater.
@@ -1699,8 +1703,7 @@ class Device(NoTruth):
     """True for an emergency stop.
 
     The build then warns when the device breaks only one channel of a safety
-    relay, even if another one breaks the other channel
-    (`ferrule.checks.channels`).
+    relay, even if another one breaks the other channel.
     """
     premade: ClassVar[bool] = False
     """True for a pre-made cable, whose connector fixes which core carries which pin.
@@ -2603,9 +2606,9 @@ class Device(NoTruth):
         keyword names a face, `MI1.mount(left=C1, right=C2)`. It names this
         device's face of that name, or else the face of the device that it
         mounts. The call works both ways, so `OL1.mount(C1)` is the same as
-        `C1.mount(OL1)`. Several calls add up. `ferrule.mount` says how the
-        faces pair, and the build reports a device that fits no face or
-        fits more than one. Add to a device before you use it: a call that
+        `C1.mount(OL1)`. Several calls add up. The build reports a device
+        that fits no face or fits more than one. `Attach` says which faces
+        fit each other. Add to a device before you use it: a call that
         puts a plug into a socket of a device that a row, `.pin()` or
         `.spare()` has used is `mount-late`. A call that a
         part class makes on the device in its own `__post_init__` mounts

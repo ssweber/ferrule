@@ -865,8 +865,8 @@ class Value:
       the voltage between the two outputs.
     - "tolerance", how far the part may run from its own voltage, as a
       Tolerance. The recorder keeps a `TableTolerance` as it is, and the
-      build looks its number up (`ferrule.data.with_tolerances()`). A
-      `tolerance=` that does not read is an `UnreadTolerance`.
+      build looks its number up. A `tolerance=` that does not read is an
+      `UnreadTolerance`.
     - "signal", the analog signal that an input reads or an output puts
       out, as a Signal. A `signal=` that does not read is an
       `UnreadSignal`.
