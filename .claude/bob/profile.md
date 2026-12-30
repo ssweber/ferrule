@@ -11,7 +11,8 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 - Worktrees: `R worktree new <name> --branch <type>/<name>` (`feat/`, `fix/`, `chore/`,
   `refactor/`, `docs/`), which makes `../ferrule-wt/<name>` from `origin/main`.
 - `<jobs>` is `../ferrule-wt/.bob/jobs`: one folder per job (`BRIEF.md`, `HANDOFF.md`,
-  `REVIEW.md`, `PR.md`) and the arc's `LEDGER.md`.
+  `REVIEW.md`, `PR.md`). The live ledger is `<jobs>/catalog/QUEUE.md`. Sam's rulings are in
+  `SAM.md` beside it.
 - The GitHub issues are the plan of record. Arc docs live under `<jobs>/<arc>/ARC.md`, outside
   the repo. When an arc closes, open an issue for each question that it leaves.
 
@@ -20,7 +21,7 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 - `AGENTS.md` and `docs/decisions.md` are the contract. Read them before writing code. If the
   code needs a ruling to change, the builder stops and says so in its hand-back. Once Sam
   agrees, the branch changes the line in `docs/decisions.md`. Nobody changes a ruling silently.
-- The vocabulary is fourteen words. A new word in the language needs the rule in
+- The vocabulary is fifteen words. A new word in the language needs the rule in
   `docs/decisions.md`, "Language", and Sam's agreement.
 - `examples/tumbler/tumbler.py` is the answer key. Code changes to fit it, not the other way
   round. A change to that file needs a reason in the hand-back.
@@ -43,8 +44,11 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
   working tree. A test that needs one skips when it is missing.
 - Never copy renders of a reference drawing into the repo or send them anywhere. The Tumbler
   title block holds a company address and an email.
-- Files on Sam's Desktop (the lift project, the washer drawings) are his or his clients'.
-  Agents do not open them. Nothing derived from them goes into the repo without Sam's word.
+- Sam's local reference files are in `<jobs>/refs-local` and `<jobs>/oracles-local`. Some belong to
+  Sam's clients. Never commit one, and put nothing derived from a client's file into the repo
+  without Sam's word.
+- Files on Sam's Desktop are Sam's or Sam's clients'. Agents do not open them, and nothing
+  derived from them goes into the repo without Sam's word.
 - Nothing from Sam's own PLC programs goes into the repo.
 
 ## Gate
@@ -83,14 +87,17 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
     branch. The fix's pull request closes the issue.
   - Once several branches land together, a train may run the grid files once more on the
     merged branches, as `../pyrung` does.
-- There is no CHANGELOG until the first release. Sam decides when to start one.
+- There is no CHANGELOG yet. Sam decides when to start one.
+- ferrule may break compatibility in any 0.x release (Sam, 2026-12-30). Each breaking change gets
+  a line in the release notes that says what the user must do.
 
 ## Models
 
-- Builders: Opus at `effort: high` for the recorder, the build (points, numbering, the lock)
-  and the checks; Sonnet for docs-only, tests-only or a single device type.
+- Builders: Opus at `effort: high` by default. Sonnet for docs-only, tests-only or a single
+  device type.
 - Reviewers: Opus at `effort: high` for any code branch; Sonnet for docs-only and tests-only.
 - Read-only questions about the code or the docs: `bob:bob-investigator`, Sonnet.
+- Use Fable only when Sam asks for it.
 
 ## Machine budget
 
@@ -99,19 +106,19 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 - A run of `tests/` ends any of its processes that uses more than 2 GB, and names the test
   (`PYTEST_MEMORY_CAP_MB`, in `tests/conftest.py`).
 - Run every script that builds drawings through `R --timeout N`, also a script that a shell script
-  starts. On 2026-12-19 a builder's script ran six processes with no bound on wide sheets. They
-  used about 24 GB, and Windows ran out of memory. The hook wraps `uv run python` and
-  `bash <file>.sh`, but it can't see every way to start a script.
+  starts. Without the bound, one script can use all the memory of the machine. The hook wraps
+  `uv run python` and `bash <file>.sh`, but it can't see every way to start a script.
 - Read a command's exit code directly. Never read it through a pipe without `pipefail`.
 - Do not put multi-line content inline in a shell command. Write a file with Write, then run
   it.
 
 ## Ground truth
 
-The Tumbler PDF and Sam. Tests compare derived output (points, wire numbers, the wire list)
-with what the PDF shows, and `examples/tumbler/README.md` lists the PDF's known mistakes. Ask
-Sam about shop practice (terminals, jumpers, colors, numbering) rather than guess. A pull
-request that depends on an answer stays open.
+The Tumbler PDF, the control box of the 480 V machine, and Sam. Tests compare derived output
+(points, wire numbers, the wire list) with what the PDF shows. Where the box is wired in another
+way than the PDF, the box counts, except for the lead colors, which follow the PDF.
+`examples/tumbler/README.md` lists those places and the PDF's known mistakes. Ask Sam about shop practice (terminals, jumpers, colors, numbering) rather than
+guess. A pull request that depends on an answer stays open.
 
 ## Gotcha
 
