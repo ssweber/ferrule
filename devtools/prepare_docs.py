@@ -2,8 +2,9 @@
 
 The nav of `mkdocs.yml` lists every page of the site. A page of the nav that stands in `docs/` is
 copied, with the pictures that it shows. Nothing else of `docs/` gets on the site, so a file for
-people who work on ferrule stays off it until somebody adds it to the nav. A script writes each
-other page of the nav, and `check_docs_site.py` reports a page that no script wrote.
+people who work on ferrule stays off it until somebody adds it to the nav. Every page in
+`docs/getting-started/` is for users, so one that the nav lacks stops the build. A script writes
+each other page of the nav, and `check_docs_site.py` reports a page that no script wrote.
 
 The pages in `docs/` work on GitHub too. There, a link can lead to any file of the repo. In the
 copy, a link to a file that is not on the site leads to that file on GitHub.
@@ -110,6 +111,9 @@ def prepare(root: Path, pages: list[Page], output: Path, ref: str) -> list[str]:
     The stylesheets of the site and the pictures of the pages are copied too.
     """
     docs = root / "docs"
+    guide = {path.relative_to(docs).as_posix() for path in docs.glob("getting-started/*.md")}
+    if missing := sorted(guide - {page.path for page in pages}):
+        raise SystemExit(f"Add to the nav of mkdocs.yml: {', '.join(missing)}")
     if output.exists():
         shutil.rmtree(output)
     shutil.copytree(docs / "stylesheets", output / "stylesheets")

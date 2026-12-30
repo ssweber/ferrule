@@ -15,13 +15,10 @@ from check_docs_site import broken_links, wrong_pages
 from prepare_docs import Page, llms_text, pages_of, prepare
 
 import ferrule
+from ferrule.device import Device
 
 ROOT = Path(__file__).parent.parent
 SITE = "https://pyrung.com/ferrule/"
-
-pytestmark = pytest.mark.skipif(
-    not (ROOT / "docs").exists(), reason="docs/ and devtools/ are not in the sdist"
-)
 
 
 @pytest.fixture(scope="module")
@@ -102,6 +99,14 @@ def test_a_link_to_a_missing_file_stops_the_build(tmp_path: Path) -> None:
         prepare(tmp_path, [Page(None, "a", "index.md")], tmp_path / "out", "main")
 
 
+def test_a_page_of_the_guide_that_the_nav_lacks_stops_the_build(tmp_path: Path) -> None:
+    files = ("index.md", "decisions.md", "getting-started/a.md", "getting-started/new.md")
+    write(tmp_path, {f"docs/{name}": "" for name in files})
+    pages = [Page(None, "a", "index.md"), Page(None, "b", "getting-started/a.md")]
+    with pytest.raises(SystemExit, match=r"nav of mkdocs.yml: getting-started/new.md$"):
+        prepare(tmp_path, pages, tmp_path / "out", "main")
+
+
 def test_the_check_reports_each_link_that_leads_nowhere(tmp_path: Path) -> None:
     links = [
         *("start/", "start/#one", f"{SITE}start/", "/ferrule/start/", "a.css", "#top", "."),
@@ -139,6 +144,30 @@ def test_a_public_name_with_no_page_is_a_problem(reference: ModuleType) -> None:
         f"ferrule.quantities.{name} is public, and it has no page"
         for name in ("Amps", "HP", "VA", "Watts")
     ]
+
+
+def test_a_fact_of_device_that_no_page_shows_is_a_problem(
+    reference: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        Device, "__annotations__", {**Device.__annotations__, "wet": "ClassVar[bool]"}
+    )
+    monkeypatch.setattr(Device, "dry", lambda self: None, raising=False)
+    assert reference.problems() == [
+        f"Device.{name} is public, and the page device does not list it" for name in ("dry", "wet")
+    ]
+
+
+def test_a_docstring_may_name_only_what_a_reader_of_the_site_can_find(
+    reference: ModuleType,
+) -> None:
+    text = "currents.py ferrule.mount `ferrule.data.with_tolerances()` `carets.place()` `voltage()`"
+    assert reference.internal_names(text) == [
+        *("carets.place()", "currents.py", "ferrule.data.with_tolerances()", "ferrule.mount"),
+        "voltage()",
+    ]
+    text = "`ferrule.toml` ferrule.hardware.generic ferrule.parts. `define()` `.pin()` `super().__init__()`"
+    assert reference.internal_names(text) == []
 
 
 def test_the_check_on_the_page_about_checks_works(reference: ModuleType, tmp_path: Path) -> None:

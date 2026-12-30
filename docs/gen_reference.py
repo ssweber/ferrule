@@ -4,26 +4,42 @@ Each page lists names of ferrule, and mkdocstrings writes the text of each from 
 the site is built. The public names are those in the `__all__` of a module of ferrule. `problems()`
 compares them with `PAGES`, and the script stops when a public name has no page. The names of
 `ferrule.hardware` are the exception. They are device types, and each has an entry in the device
-pages.
+pages. The script also stops when a docstring on a page names a file, a module or a function that
+a reader of the site can't find.
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib
+import inspect
 import pkgutil
+import re
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import ferrule
+from ferrule.device import Device
+from ferrule.symbols import ANSI
 
 ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = "reference"
 # Modules whose `__all__` is for ferrule itself. `ferrule.device` has the names of
 # `ferrule.contacts` that a device type needs.
 INTERNAL = {"ferrule.contacts"}
+# The public attributes of `Device` that its page does not list. The text of `Device` itself
+# describes the first three. A row writes the last two on a contact, and a device refuses them.
+UNLISTED = {"part", "maker", "catalog", "nc", "no"}
+
+
+def symbols_text() -> str:
+    """Return the names that `symbol=` accepts, and which of them are drawn as a box."""
+    boxes = sorted(name for name, entry in ANSI.items() if entry is ANSI["box"])
+    others = sorted(ANSI.keys() - set(boxes))
+    drawn, plain = (", ".join(f"`{name}`" for name in names) for names in (others, boxes))
+    return f"The names are {drawn}.\n\nThese names draw a plain box: {plain}."
 
 
 @dataclass(frozen=True)
@@ -33,7 +49,8 @@ class Page:
     `names` lists its names, from the module of `module`. `more` lists names of other modules, each
     with its module. `members` lists the methods and attributes of a class that its entry shows. The
     entry of any other class shows its call and its docstring only. `no_call` lists the names whose
-    entry shows the docstring without the call.
+    entry shows the docstring without the call. `shared` is a section about what several names have
+    in common, and it stands before the entries.
     """
 
     slug: str
@@ -44,6 +61,7 @@ class Page:
     more: tuple[str, ...] = ()
     members: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     no_call: tuple[str, ...] = ()
+    shared: str = ""
 
     @property
     def paths(self) -> tuple[str, ...]:
@@ -126,6 +144,26 @@ functions, such as `Return`.""",
             *("Attach", "Connector", "Host", "Bus", "Jumper", "Joins", "Group", "Faces"),
             *("Main", "Decl"),
         ),
+        shared=f"""\
+## Arguments that several parts accept
+
+**`default=True`** marks the part that a row means when it names only the device. A contactor marks
+its coil for `load()` and its poles for `wire()`, so `load(pump_starter)` is the coil. Mark at most
+one part for each word. A type with one part needs no mark. If a type has several parts and no mark,
+a row must name the part, such as `load(fan.motor)`. One exception is a device whose declaration lists
+one contact, because `wire()` then takes the device for that contact.
+
+**`confirmed=False`** says that nobody has checked the pin names of the part against a drawing or
+the maker's sheet. It is a note in the device type. The build doesn't report it.
+
+**`guards=`** names what a contact must be in series with: a pin, a label or a part of the same
+device. The trip contact of an overload relay has `guards="top:coil"`. That is the part `coil` of
+the device mounted on the face `top`, the contactor. You get the warning `guard-not-in-series` when
+the guarded part still has power after the contact trips.
+
+**`symbol=`** names the drawing of the part, such as `symbol="valve"`. Without it, a `Load` is drawn
+as a coil, a `Contact` as a plain contact, a `Window` as a current transformer, and any other part
+as a box. You can't add a symbol of your own. {symbols_text()}""",
     ),
     Page(
         "ratings",
@@ -185,6 +223,8 @@ hold. You read them and don't import them.""",
             "DeviceView": ("name", "hosts", "host", "mounted", "powered"),
             "Finding": ("where", "message"),
         },
+        # The build makes each view, and the call shows private fields.
+        no_call=("DeviceView",),
     ),
 )
 
@@ -232,6 +272,61 @@ def problems(pages: tuple[Page, ...] = PAGES) -> list[str]:
                 for name in members
                 if not hasattr(values[path], name)
             ]
+            if values[path] is Device:
+                found += [
+                    f"Device.{name} is public, and the page {page.slug} does not list it"
+                    for name in sorted(device_members() - set(members) - UNLISTED)
+                ]
+    return found
+
+
+def device_members() -> set[str]:
+    """Return the name of each public fact and method of `Device`."""
+    facts = {name for name, kind in Device.__annotations__.items() if "ClassVar" in str(kind)}
+    methods = {name for name, _ in inspect.getmembers(Device, inspect.isroutine)}
+    return {name for name in facts | methods if not name.startswith("_")}
+
+
+def internal_names(text: str) -> list[str]:
+    """Return each file, module and function that *text* names and that is on no page.
+
+    A function counts when *text* calls it with nothing in the brackets, such as `define()`.
+    """
+    public = {path.rpartition(".")[0] for path in public_names()} | {"ferrule.hardware"}
+    shown = {path.rpartition(".")[2] for page in PAGES for path in page.paths} | {"super"}
+    shown |= {name for page in PAGES for names in page.members.values() for name in names}
+    found = set(re.findall(r"\b\w+\.py\b", text))
+    for name, call in re.findall(r"\b((?:\w+\.)*[a-z_]\w*)(\(\))?", text):
+        module = ".".join(name.split(".")[:2])
+        if module.startswith("ferrule.") and module not in public | {"ferrule.toml"}:
+            found.add(name + call)
+        # Every Python class has a method such as `__post_init__()`.
+        elif call and not (last := name.rpartition(".")[2]).startswith("__") and last not in shown:
+            found.add(name + call)
+    return sorted(found)
+
+
+def docstring_problems() -> list[str]:
+    """Return a line for each name in a docstring on a page that `internal_names()` returns."""
+    # Only the dependency group `docs` has griffe, with which mkdocstrings reads the docstrings.
+    import griffe
+
+    package = griffe.load("ferrule", search_paths=[ROOT / "src"])
+    found = []
+    for page in PAGES:
+        for path in page.paths:
+            entry = package[path.removeprefix("ferrule.")]
+            entry = entry.final_target if entry.is_alias else entry
+            members = page.members.get(path.rpartition(".")[2], ())
+            for one in (entry, *(entry.all_members[name] for name in members)):
+                if one.docstring is None:
+                    found.append(f"{one.path} has no docstring")
+                    continue
+                at = f"{one.relative_filepath.as_posix()}:{one.docstring.lineno}"
+                found += [
+                    f"{at}: the docstring of {one.path} names {name}, which is not on the site"
+                    for name in internal_names(one.docstring.value)
+                ]
     return found
 
 
@@ -243,6 +338,8 @@ def page_text(page: Page, public: set[str]) -> str:
     lines = [f"# {page.title}", "", page.intro, "", "| Import from | Names |", "| --- | --- |"]
     for module, names in page.imports(public).items():
         lines.append(f"| `{module}` | {', '.join(f'`{name}`' for name in names)} |")
+    if page.shared:
+        lines += ["", page.shared]
     for path in page.paths:
         owner = path.rpartition(".")[2]
         lines += ["", f"::: {path}", "    options:"]
@@ -281,11 +378,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Write the pages of the API reference.")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "docs_build")
     args = parser.parse_args()
-    if wrong := problems():
-        raise SystemExit(
-            "The API reference is out of date. Correct PAGES in docs/gen_reference.py:\n"
-            + "\n".join(f"  {line}" for line in wrong)
-        )
+    for wrong, fix in (
+        (problems(), "The API reference is out of date. Correct PAGES in docs/gen_reference.py:"),
+        (docstring_problems(), "Correct these docstrings, which the API reference shows:"),
+    ):
+        if wrong:
+            raise SystemExit("\n".join([fix, *(f"  {line}" for line in wrong)]))
     folder = args.output_dir / REFERENCE
     (folder / "api").mkdir(parents=True, exist_ok=True)
     (folder / "index.md").write_text(index_text(), encoding="utf-8", newline="\n")
