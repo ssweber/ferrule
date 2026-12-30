@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Tag or commit to build (default: the latest release)"
+        description: "Tag or full commit id to build (default: the latest release)"
         required: false
         default: ""
 
@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  docs-site:
     runs-on: ubuntu-latest
     steps:
       - name: Choose the release to build
@@ -35,6 +35,10 @@ jobs:
           fi
           if [ -z "$REF" ]; then
             REF=$(gh release view --json tagName --jq .tagName)
+          fi
+          # The checkout reads a short commit id as the name of a branch, and fails.
+          if [[ "$REF" =~ ^[0-9a-f]{7,39}$ ]]; then
+            REF=$(gh api "repos/$GH_REPO/commits/$REF" --jq .sha)
           fi
           echo "Building the docs of $REF"
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
@@ -79,7 +83,7 @@ jobs:
 
   deploy:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: docs-site
     runs-on: ubuntu-latest
     permissions:
       pages: write
