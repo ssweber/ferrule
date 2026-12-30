@@ -1,6 +1,6 @@
 # ferrule documentation: style guide
 
-This guide is for the user pages: `index.md` and everything in `getting-started/`. The other files in this folder are for people who work on ferrule.
+This guide is for the user pages: `index.md`, everything in `getting-started/`, and the cheat sheet. The cheat sheet is `src/ferrule/cheatsheet.md`, so that it ships with the version that it describes. `cheatsheet.md` in this folder includes it. The other files in this folder are for people who work on ferrule.
 
 ## The reader
 
@@ -43,8 +43,14 @@ Use American spelling: color, gray, center, labeled.
 
 The nav of `mkdocs.yml` lists the pages of the docs site, and no other file of this folder goes on it. A page works on GitHub too, so write its links as links to files. On the site, a link to a file that is not a page leads to that file on GitHub. Scripts write the API reference from the docstrings. Run `make docs-check` after a change to a page.
 
+## The device pages
+
+`docs/gen_devices.py` writes a page for each group of device types, from the entries in `docs/devices.toml` and from ferrule itself. A new device type needs an entry there, and so do a new part and a new option of a type: `tests/test_gen_devices.py` fails without it. Write only what a thing is. The script adds the pins, the names of the parts and the symbols. Its docstring explains the keys of an entry.
+
 ## Examples and pictures
 
 `tests/test_docs.py` runs every Python block and checks every picture and every link to a file. The Python blocks of a page are one drawing file, in order. In the quickstart, the second block replaces a line of the first.
 
 A picture is a page that the build wrote, cropped to the corner that has the rows. Never edit one by hand. After a change to the drawing, write them again with `uv run python tests/test_docs.py`.
+
+`tests/test_cheatsheet.py` checks the cheat sheet. It builds each example, and it checks each piece of code in a table or a sentence. When you add a piece, add its check there. The links of the cheat sheet are full addresses, because the installed file has no pages beside it.

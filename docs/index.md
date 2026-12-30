@@ -37,8 +37,10 @@ Read the last line like the drawing: from L, through the fuse and the button, to
 
 1. [Quickstart](getting-started/quickstart.md): a pump panel, from an empty folder to a drawing.
 2. [Core concepts](getting-started/concepts.md): the rest of the vocabulary, on a conveyor with a CLICK PLC.
-3. [The look of the pages](getting-started/look.md): the borders, which way the circuits run, and where comments print.
+3. [The look of the pages](getting-started/look.md): US and IEC symbols, which way the circuits run, the borders and the paper.
 4. [Common circuits](getting-started/circuits.md): a control transformer, a reversing starter, an emergency stop with a safety relay, a solenoid valve, and a device type with several parts.
-5. [`examples/tumbler/tumbler.py`](../examples/tumbler/tumbler.py): a real package of nine sheets.
+5. [Cheat sheet](cheatsheet.md): the words, the contacts, the terminals, the cables and the settings on one page, to keep open while you write.
+6. [Devices](https://pyrung.com/ferrule/devices/): each device type, with its declaration, its rows and its US and IEC symbols.
+7. [`examples/tumbler/tumbler.py`](../examples/tumbler/tumbler.py): a real package of nine sheets.
 
 ferrule is the companion to [pyrung](https://pyrung.com), which writes and tests the ladder logic. The examples are not designs to build from.

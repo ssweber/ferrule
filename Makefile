@@ -64,6 +64,7 @@ DOCS_RUN = uv run --group docs
 
 docs-generate:
 	$(DOCS_RUN) python devtools/prepare_docs.py --output-dir docs_build --ref "$(DOCS_REF)"
+	$(DOCS_RUN) python docs/gen_devices.py --output-dir docs_build
 	$(DOCS_RUN) python docs/gen_reference.py --output-dir docs_build
 
 docs-build: docs-generate

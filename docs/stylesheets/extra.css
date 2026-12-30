@@ -20,3 +20,19 @@
 .md-typeset img[src$=".svg"] {
   background: #fff;
 }
+
+/* The tables of the device pages: all as wide as the page, with the symbols in line down the page. */
+.md-typeset .device .md-typeset__table,
+.md-typeset .device table:not([class]) {
+  display: table;
+  width: 100%;
+}
+
+.md-typeset .device th:nth-child(2),
+.md-typeset .device th:nth-child(3) {
+  width: 30%;
+}
+
+.md-typeset .device table:not([class]) td {
+  vertical-align: middle;
+}

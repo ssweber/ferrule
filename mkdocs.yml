@@ -22,6 +22,17 @@ nav:
       - Quickstart: getting-started/quickstart.md
       - Core concepts: getting-started/concepts.md
       - Common circuits: getting-started/circuits.md
+  - Cheat sheet: cheatsheet.md
+  - Devices:
+      - Overview: devices/index.md
+      - Protection and power: devices/power.md
+      - Buttons and motor control: devices/motor-control.md
+      - Relays and timers: devices/relays.md
+      - Switches and sensors: devices/sensors.md
+      - Lamps, horns and valves: devices/loads.md
+      - Terminals and cables: devices/cables.md
+      - PLC cards and HMIs: devices/plc.md
+      - AutomationDirect parts: devices/automationdirect.md
   - Looks: getting-started/look.md
   - API reference:
       - Overview: reference/index.md

@@ -54,18 +54,22 @@ PICTURES = {
     "circuits-estop.svg": (CIRCUITS, "circuits.page-5.svg", "0 0 766 445"),
     "circuits-valve.svg": (CIRCUITS, "circuits.page-6.svg", "0 0 766 165"),
     "circuits-controller.svg": (CIRCUITS, "circuits.page-7.svg", "0 0 766 255"),
-    "look-letter.svg": (LOOK, "lamp.page-2.svg", "0 0 612 792"),
+    "look-us.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
+    "look-iec.svg": (LOOK, "lamp.page-2.svg", "0 0 420 710"),
+    "look-horizontal.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
+    "look-vertical.svg": (LOOK, "lamp.page-2.svg", "0 0 420 710"),
     "look-both.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     "look-zones.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     "look-lines.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     "look-hundreds.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
-    "look-horizontal.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
-    "look-vertical.svg": (LOOK, "lamp.page-2.svg", "0 0 420 710"),
-    "look-ladder-end.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     "look-ladder-start.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     # The foot of the page, from the loads down to the title band.
     "look-upright-end.svg": (LOOK, "lamp.page-2.svg", "0 480 320 230"),
     "look-upright-start.svg": (LOOK, "lamp.page-2.svg", "0 0 320 230"),
+    "look-landscape.svg": (LOOK, "lamp.page-2.svg", "0 0 792 612"),
+    "look-letter.svg": (LOOK, "lamp.page-2.svg", "0 0 612 792"),
+    "look-spares.svg": (LOOK, "lamp.page-3.svg", "0 0 790 145"),
+    "look-no-spares.svg": (LOOK, "lamp.page-3.svg", "0 0 790 145"),
 }
 
 pytestmark = pytest.mark.skipif(not INDEX.exists(), reason="docs/ is not in the sdist")

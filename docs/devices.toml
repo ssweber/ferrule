@@ -1,0 +1,1889 @@
+# The words of the device pages of the docs site, and a small drawing for each device type.
+# docs/gen_devices.py builds each drawing and writes the pages. Its docstring explains the keys.
+
+index = '''
+# Devices
+
+These pages show each device type that ferrule has. For each one, they show how to declare it, what a row writes for each of its parts, and how that part looks in the `us` and the `iec` [look](../getting-started/look.md).
+
+A declaration starts with the tag that the drawing prints. A description can follow it, as in `Pushbutton("PB1", "Start")`. Most device types also take these:
+
+- `leads=`: The colors of its factory leads, by pin, such as `leads={"1": "RD", "2": "BK"}`.
+- `tolerance=`: On a type that has `volts=`, how far the voltage may be from it, such as `tolerance=0.1` for 10 percent each way.
+- `.pin(...)`: What a pin connects to when no row lands on it, as in `.pin(Earth, PE)`.
+- `.spare(...)`: The pins that you leave empty on purpose.
+- `.mount(...)`: The devices that plug together with it.
+
+`print(device)` lists the parts of a device with their pins, and the code that names each one.
+
+The examples use the rails `L` and `N`, `L1` to `L3`, `DC_24V` and `DC_0V`, and the ground `PE`. [Locations and supplies](../getting-started/concepts.md#locations-and-supplies) shows how to declare `L`, `N`, `PE`, and locations such as `panel` and `machine`. `L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")` declares three phases, and [a power supply](../getting-started/concepts.md#devices) gives `DC_24V` and `DC_0V`.
+
+When your part prints other labels on its terminals, write a subclass that maps them:
+
+```python
+class MySwitch(LimitSwitch):
+    labels = {"13": "1", "14": "2", "21": "3", "22": "4"}
+```
+
+For the contacts that you list in `contacts=` or `aux=`, write the labels there, as in `aux={"25..26": "NO"}`. When ferrule has no type for your part, [write your own](../getting-started/concepts.md#your-own-devices).
+'''
+
+# ── Protection and power ─────────────────────────────────────────────────
+
+[[page]]
+slug = "power"
+title = "Protection and power"
+text = "Breakers, fuses and disconnects, and the devices that change one supply into another."
+
+[page.device.Breaker]
+text = "A circuit breaker with one, two or three poles."
+declare = '''
+pump_breaker = Breaker("CB1", "Pump", poles=3, amps=15)
+'''
+setup = 'motor = Motor("MTR1", "Pump").pin(Earth, PE)'
+rows = '''
+with power(L1, L2, L3), wire(pump_breaker): load(motor)
+'''
+[page.device.Breaker.parts]
+"wire(pump_breaker)" = "The poles"
+[page.device.Breaker.options]
+poles = "The number of poles, from 1 to 3"
+amps = "The rating of each pole"
+main = "`main=True` says that it is the main switch of the panel"
+
+[page.device.Fuse]
+text = "A fuse holder with one, two or three fuses."
+declare = '''
+control_fuse = Fuse("FU1", "Control", amps=2)
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L, ret=N), wire(control_fuse): load(lamp)
+'''
+[page.device.Fuse.parts]
+"wire(control_fuse)" = "The fuse"
+[page.device.Fuse.options]
+poles = "The number of fuses, from 1 to 3. Without `poles=`, there is one"
+amps = "The rating of each fuse"
+
+[page.device.Disconnect]
+text = "A three-pole disconnect switch with no overcurrent protection."
+declare = '''
+main_switch = Disconnect("DS1", "Main", main=True)
+'''
+setup = 'motor = Motor("MTR1", "Pump").pin(Earth, PE)'
+rows = '''
+with power(L1, L2, L3), wire(main_switch): load(motor)
+'''
+[page.device.Disconnect.parts]
+"wire(main_switch)" = "The poles"
+[page.device.Disconnect.options]
+main = "`main=True` says that it is the main switch of the panel"
+
+[page.device.FusedDisconnect]
+text = "A three-pole disconnect switch with a fuse in each line."
+declare = '''
+main_switch = FusedDisconnect("DS1", "Main", amps=30, main=True)
+'''
+setup = 'motor = Motor("MTR1", "Pump").pin(Earth, PE)'
+rows = '''
+with power(L1, L2, L3), wire(main_switch): load(motor)
+'''
+[page.device.FusedDisconnect.parts]
+"wire(main_switch)" = "The poles, each with its fuse"
+[page.device.FusedDisconnect.options]
+amps = "The rating of each fuse"
+main = "`main=True` says that it is the main switch of the panel"
+
+[page.device.PowerSupply]
+text = "A DC power supply with a single-phase or a three-phase input."
+declare = '''
+power_supply  = (PowerSupply("PS1", volts_in="120vac", volts_out="24vdc", amps=5)
+                 .pin(Earth, PE))
+DC_24V, DC_0V = power_supply.pos("24vdc"), power_supply.neg("0vdc")
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L, ret=N): load(power_supply)
+with power(DC_24V, ret=DC_0V): load(lamp)
+'''
+note = '''
+`pos` and `neg` are the two sides of the output. The text in the parentheses is the name that the drawing prints. A row starts there with `power(DC_24V, ret=DC_0V)`.
+'''
+[page.device.PowerSupply.parts]
+"load(power_supply)" = "The input"
+[page.device.PowerSupply.options]
+volts_in = "The voltage of the input"
+volts_out = "The voltage of the output"
+phases = "`phases=3` is a three-phase input, on L1, L2 and L3. Without it, the input is on L and N"
+amps = "The current that the output can give"
+
+[page.device.Transformer]
+text = "A single-phase control transformer."
+declare = '''
+transformer = Transformer("T1", "Control", primary="480vac", secondary="120vac", va=100)
+X1, X2      = transformer.x1("X1"), transformer.x2("X2")
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L1, L2): load(transformer)
+with power(X1, ret=X2): load(lamp)
+'''
+note = '''
+`x1` and `x2` are the two ends of the secondary, and a row starts there with `power(X1, ret=X2)`. [Common circuits](../getting-started/circuits.md#a-control-transformer) shows the fuses around a transformer and how to ground X2.
+'''
+[page.device.Transformer.parts]
+"load(transformer)" = "The primary"
+[page.device.Transformer.options]
+primary = "The voltage of the primary"
+secondary = "The voltage of the secondary"
+va = "The volt-amps that the transformer can give"
+inrush_va = "The volt-amps that it can give for a moment, while a coil closes"
+
+[page.device.Reactor]
+text = "A line reactor, a load reactor or a DC choke."
+declare = '''
+line_reactor = Reactor("LR1", "Drive", poles=3, amps=8)
+'''
+setup = 'motor = Motor("MTR1", "Pump").pin(Earth, PE)'
+rows = '''
+with power(L1, L2, L3), wire(line_reactor): load(motor)
+'''
+[page.device.Reactor.parts]
+"wire(line_reactor)" = "A coil for each line"
+[page.device.Reactor.options]
+poles = "The number of coils, from 1 to 3"
+amps = "The current that each coil can carry"
+
+[page.device.Resistor]
+text = "A resistor. Write its ohms and its watts in the description."
+declare = '''
+lamp_resistor = Resistor("R1", "1 kΩ 5 W")
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L, ret=N), wire(lamp_resistor): load(lamp)
+'''
+[page.device.Resistor.parts]
+"wire(lamp_resistor)" = "The resistor"
+
+[page.device.Capacitor]
+text = "A capacitor. Write its value in the description."
+declare = '''
+capacitor = Capacitor("C1", "30 µF")
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L, ret=N), wire(capacitor): load(lamp)
+'''
+[page.device.Capacitor.parts]
+"wire(capacitor)" = "The capacitor"
+
+# ── Buttons and motor control ────────────────────────────────────────────
+
+[[page]]
+slug = "motor-control"
+title = "Buttons and motor control"
+text = "The devices that a person pushes or turns, then the contactors, overloads, drives and motors."
+
+[page.device.Pushbutton]
+text = "A pushbutton, with its own contacts or with contact blocks mounted on its back."
+declare = '''
+start = Pushbutton("PB1", "Start", contacts="NO")
+stop  = Pushbutton("PB2", "Stop", contacts="NC")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L, ret=N), wire(start): load(lamp)
+with power(L, ret=N), wire(stop.nc): load(lamp2)
+'''
+[page.device.Pushbutton.parts]
+"wire(start)" = "NO contact"
+"wire(stop.nc)" = "NC contact"
+[page.device.Pushbutton.options]
+contacts = 'The contacts in their physical order, such as `"NO NC"`'
+color = "The color of the button"
+lamp = "`lamp=True` is an illuminated button. Its lamp is `load(start.lamp)`, on X1-X2"
+
+[page.device.MaintainedPushbutton]
+text = "A pushbutton that stays in when you push it, until you push it again."
+declare = '''
+lights_on = MaintainedPushbutton("PB1", "Lights", contacts="NO NC")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L, ret=N), wire(lights_on): load(lamp)
+with power(L, ret=N), wire(lights_on.nc): load(lamp2)
+'''
+[page.device.MaintainedPushbutton.parts]
+"wire(lights_on)" = "NO contact"
+"wire(lights_on.nc)" = "NC contact"
+[page.device.MaintainedPushbutton.options]
+contacts = 'The contacts in their physical order, such as `"NO NC"`'
+color = "The color of the button"
+lamp = "`lamp=True` is an illuminated button. Its lamp is `load(lights_on.lamp)`, on X1-X2"
+
+[page.device.EStop]
+text = "An emergency stop button. Its mushroom head stays in until you pull or turn it."
+declare = '''
+estop = EStop("ES1", "Emergency stop", contacts="NC NC")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L, ret=N), wire(estop.contact[1].nc): load(lamp)
+with power(L, ret=N), wire(estop.contact[2].nc): load(lamp2)
+'''
+note = '''
+With one NC contact, write `estop.nc`. [Common circuits](../getting-started/circuits.md#an-emergency-stop-with-a-safety-relay) shows an emergency stop with a safety relay.
+'''
+[page.device.EStop.parts]
+"wire(estop.contact[1].nc)" = "The first NC contact"
+[page.device.EStop.options]
+contacts = "The contacts in their physical order. Without `contacts=`, the button has one NC contact"
+color = "The color of the button"
+lamp = "`lamp=True` is an illuminated button. Its lamp is `load(estop.lamp)`, on X1-X2"
+
+[page.device.Selector]
+text = "A selector switch with two or three positions."
+declare = '''
+pump_mode = Selector("SS1", "Pump", positions="HAND OFF AUTO", contacts="HAND AUTO")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+lamp3 = PilotLight("LT3", "Lamp")
+lamp4 = PilotLight("LT4", "Lamp")
+'''
+rows = '''
+with power(L, ret=N), wire(pump_mode.hand): load(lamp)
+with power(L, ret=N), wire(pump_mode.auto): load(lamp2)
+with power(L, ret=N), wire(pump_mode.off_auto): load(lamp3)
+with power(L, ret=N), wire(pump_mode.hand_off): load(lamp4)
+'''
+note = '''
+[Selector switches](../getting-started/concepts.md#selector-switches) explains the names of the contacts.
+'''
+[page.device.Selector.parts]
+"wire(pump_mode.hand)" = "The contact that is closed in HAND"
+"wire(pump_mode.auto)" = "The contact that is closed in AUTO"
+"wire(pump_mode.off_auto)" = "The other side of the HAND contact, closed in OFF and in AUTO"
+"wire(pump_mode.hand_off)" = "The other side of the AUTO contact, closed in HAND and in OFF"
+[page.device.Selector.options]
+positions = "The positions, from left to right"
+contacts = 'Each contact by the position that closes it. `"HAND_AUTO"` is one contact that closes in both'
+spring = 'The positions that the switch springs back from, such as `spring="HAND"`'
+
+[page.device.ContactBlock]
+text = "A contact block for the back of a button. It takes the tag of the button, and rows name its contact on the button."
+declare = '''
+start = Pushbutton("PB1", "Start").mount(
+    [ContactBlock(contacts="NO"), ContactBlock(contacts="NC")]
+)
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L, ret=N), wire(start): load(lamp)
+with power(L, ret=N), wire(start.nc): load(lamp2)
+'''
+[page.device.ContactBlock.parts]
+"wire(start)" = "The contact of the first block"
+"wire(start.nc)" = "The contact of the second block"
+[page.device.ContactBlock.options]
+contacts = 'The contacts of the block, such as `"NO"`'
+
+[page.device.FootSwitch]
+text = "A foot switch."
+declare = '''
+cycle_start = FootSwitch("FS1", "Cycle start", contacts="NO NC")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L, ret=N), wire(cycle_start): load(lamp)
+with power(L, ret=N), wire(cycle_start.nc): load(lamp2)
+'''
+[page.device.FootSwitch.parts]
+"wire(cycle_start)" = "NO contact"
+"wire(cycle_start.nc)" = "NC contact"
+[page.device.FootSwitch.options]
+contacts = "The contacts in their physical order. Without `contacts=`, the switch has one NO contact"
+
+[page.device.Contactor]
+text = "A three-pole contactor, with the auxiliary contacts that you list."
+declare = '''
+pump_starter = Contactor("C1", "Pump", aux="NO NC", volts="120vac")
+'''
+setup = '''
+motor = Motor("MTR1", "Pump").pin(Earth, PE)
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L, ret=N): load(pump_starter)
+with power(L1, L2, L3), wire(pump_starter): load(motor)
+with power(L, ret=N), wire(pump_starter.aux): load(lamp)
+with power(L, ret=N), wire(pump_starter.aux.nc): load(lamp2)
+'''
+[page.device.Contactor.parts]
+"load(pump_starter)" = "The coil"
+"wire(pump_starter)" = "The main poles"
+"wire(pump_starter.aux)" = "NO auxiliary contact"
+"wire(pump_starter.aux.nc)" = "NC auxiliary contact"
+[page.device.Contactor.options]
+aux = 'The auxiliary contacts, such as `"NO NO NC"`'
+volts = "The voltage of the coil"
+"va watts ma" = "What the coil draws"
+hp = "The horsepower that the poles can switch"
+single_phase = "`single_phase=True` says that a single-phase motor runs through all three poles. It needs an [`Overload`](#overload) mounted on the contactor"
+
+[page.device.AuxBlock]
+text = "A block of auxiliary contacts for the front of a contactor. Rows name its contacts on the contactor."
+declare = '''
+pump_starter = Contactor("C1", "Pump").mount(AuxBlock(aux="NO NC"))
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+motor = Motor("MTR1", "Pump").pin(Earth, PE)
+'''
+rows = '''
+with power(L, ret=N), wire(pump_starter.aux): load(lamp)
+with power(L, ret=N), wire(pump_starter.aux.nc): load(lamp2)
+with power(L, ret=N): load(pump_starter)
+with power(L1, L2, L3), wire(pump_starter): load(motor)
+'''
+note = '''
+The contacts of a front block count from position 5. When the contactor has an NO contact too, write `pump_starter.aux[5]` for this one.
+'''
+[page.device.AuxBlock.parts]
+"wire(pump_starter.aux)" = "NO contact of the block"
+"wire(pump_starter.aux.nc)" = "NC contact of the block"
+[page.device.AuxBlock.options]
+aux = 'The contacts of the block, such as `"NO NC"`'
+
+[page.device.TimerBlock]
+text = "A block of timed contacts for the front of a contactor. The coil of the contactor starts the delay."
+declare = '''
+star_contactor = Contactor("C1", "Star").mount(TimerBlock(on_delay="5 s"))
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+motor = Motor("MTR1", "Pump").pin(Earth, PE)
+'''
+rows = '''
+with power(L, ret=N), wire(star_contactor.timed): load(lamp)
+with power(L, ret=N), wire(star_contactor.timed.nc): load(lamp2)
+with power(L, ret=N): load(star_contactor)
+with power(L1, L2, L3), wire(star_contactor): load(motor)
+'''
+note = '''
+[Timers](../getting-started/concepts.md#timers) explains the two delays.
+'''
+[page.device.TimerBlock.parts]
+"wire(star_contactor.timed)" = "NO contact, which closes after the delay"
+"wire(star_contactor.timed.nc)" = "NC contact, which opens after the delay"
+[page.device.TimerBlock.options]
+on_delay = 'The delay after the coil turns on, such as `"5 s"`'
+off_delay = "The delay after the coil turns off. Write one of the two"
+timed = "The timed contacts. Without `timed=`, the block has one NO and one NC contact"
+
+[page.device.MechInterlock]
+text = "A mechanical interlock, which stops two contactors from closing together."
+declare = '''
+forward   = Contactor("C1", "Forward", aux="NC")
+reverse   = Contactor("C2", "Reverse", aux="NC")
+interlock = MechInterlock("MI1").mount(forward, reverse)
+'''
+setup = '''
+breaker = Breaker("CB1", "Gate", poles=3)
+motor   = Motor("MTR1", "Gate").pin(Earth, PE)
+'''
+rows = '''
+with power(L, ret=N):
+    with wire(reverse.aux.nc): load(forward)
+    with wire(forward.aux.nc): load(reverse)
+with power(L1, L2, L3), wire(breaker) as (A, B, C):
+    with wire(forward): load(motor)
+    with power(C, B, A), wire(reverse): load(motor)
+'''
+note = '''
+The interlock has no pins, so no row names it. [Common circuits](../getting-started/circuits.md#a-reversing-starter) shows a reversing starter.
+'''
+[page.device.MechInterlock.parts]
+"wire(forward)" = "The poles of the two contactors, with the mark of the interlock between them"
+
+[page.device.Overload]
+text = "A motor overload relay. It plugs onto the load side of its contactor."
+declare = '''
+pump_overload = Overload("OL1", "Pump", amps=(2.5, 4))
+pump_starter  = Contactor("C1", "Pump").mount(pump_overload)
+'''
+setup = '''
+motor = Motor("MTR1", "Pump").pin(Earth, PE)
+lamp  = PilotLight("LT1", "Lamp")
+'''
+rows = '''
+with power(L1, L2, L3), wire(pump_starter, pump_overload): load(motor)
+with power(L, ret=N), wire(pump_overload.trip.nc): load(pump_starter)
+with power(L, ret=N), wire(pump_overload.trip.no): load(lamp)
+'''
+[page.device.Overload.parts]
+"wire(pump_starter, pump_overload)" = "The main poles, after those of the contactor"
+"wire(pump_overload.trip.nc)" = "The trip contact that stops the contactor"
+"wire(pump_overload.trip.no)" = "The trip contact that closes on a trip"
+[page.device.Overload.options]
+amps = "The lowest and the highest setting, or one number"
+
+[page.device.Motor]
+text = "An AC motor with one or three phases."
+declare = '''
+pump  = Motor("MTR1", "Pump", hp=2, volts="460vac").pin(Earth, PE)
+mixer = Motor("MTR2", "Mixer", phases=1, speed_switch="NO").pin(Earth, PE)
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L1, L2, L3): load(pump)
+with power(L, ret=N): load(mixer)
+with power(L, ret=N), wire(mixer.speed): load(lamp)
+'''
+[page.device.Motor.parts]
+"load(pump)" = "A three-phase motor"
+"load(mixer)" = "A single-phase motor"
+"wire(mixer.speed)" = "The speed switch in the motor, closed when it runs"
+[page.device.Motor.options]
+phases = "`phases=1` is a single-phase motor, on T1 and T4. Without it, the motor has three phases"
+hp = "The horsepower on the nameplate"
+fla = "The full-load current on the nameplate, in amps"
+volts = "The voltage on the nameplate"
+speed_switch = '`speed_switch="NO"` gives the motor a speed switch'
+
+[page.device.SpeedSwitch]
+text = "A speed switch whose contact closes when the motor turns."
+declare = '''
+mixer_turning = SpeedSwitch("SS1", "Mixer turning")
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L, ret=N), wire(mixer_turning): load(lamp)
+'''
+[page.device.SpeedSwitch.parts]
+"wire(mixer_turning)" = "NO contact"
+
+[page.device.AntiPluggingSwitch]
+text = "A speed switch whose contact opens when the motor turns. It keeps the starter for the other direction off until the motor slows down."
+declare = '''
+motor_stopped = AntiPluggingSwitch("SS1", "Motor stopped")
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L, ret=N), wire(motor_stopped.nc): load(lamp)
+'''
+[page.device.AntiPluggingSwitch.parts]
+"wire(motor_stopped.nc)" = "NC contact"
+
+[page.device.Drive]
+text = "A three-phase variable-frequency drive."
+declare = '''
+fan_drive = (Drive("VFD1", "Fan", volts_in="480vac", volts_out="460vac", amps=5)
+             .pin(Earth, PE))
+'''
+setup = 'motor = Motor("MTR1", "Fan").pin(Earth, PE)'
+rows = '''
+with power(L1, L2, L3): load(fan_drive)
+with power(fan_drive.output): load(motor)
+'''
+note = '''
+The labels are those of an AutomationDirect GS20. A drive with control terminals is a [type of your own](../getting-started/concepts.md#your-own-devices).
+'''
+[page.device.Drive.parts]
+"load(fan_drive)" = "The input"
+"power(fan_drive.output)" = "The output, where the row of the motor starts"
+[page.device.Drive.options]
+volts_in = "The voltage of the input"
+volts_out = 'The voltage of the output, or a range such as `"380..480vac"`'
+amps = "The current that the output can give"
+
+[page.device.SoftStarter]
+text = "A soft starter with a control supply, a start input and a run contact."
+declare = '''
+pump_starter = SoftStarter("SST1", "Pump", volts="120vac", amps=9)
+'''
+setup = '''
+motor = Motor("MTR1", "Pump").pin(Earth, PE)
+start = Pushbutton("PB1", "Start", contacts="NO")
+lamp  = PilotLight("LT1", "Lamp")
+'''
+rows = '''
+with power(L1, L2, L3), wire(pump_starter): load(motor)
+with power(L, ret=N): load(pump_starter)
+with power(L), wire(start): sense(pump_starter.start)
+with power(L, ret=N), wire(pump_starter.run): load(lamp)
+'''
+note = '''
+The labels are those of an ABB PSR.
+'''
+[page.device.SoftStarter.parts]
+"wire(pump_starter)" = "The main poles"
+"load(pump_starter)" = "The control supply"
+"sense(pump_starter.start)" = "The start input"
+"wire(pump_starter.run)" = "The run contact"
+[page.device.SoftStarter.options]
+volts = "The voltage of the control supply"
+"va watts ma" = "What the control supply draws"
+amps = "The current that each pole can carry"
+
+# ── Relays and timers ────────────────────────────────────────────────────
+
+[[page]]
+slug = "relays"
+title = "Relays and timers"
+text = "Control relays and timers, their sockets and suppressors, and the relays that watch a circuit."
+
+[page.device.ControlRelay]
+text = "A control relay with the contacts that you list."
+declare = '''
+pump_run = ControlRelay("CR1", "Pump run", contacts="DPDT", volts="120vac")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L, ret=N): load(pump_run)
+with power(L, ret=N), wire(pump_run.contact[1].no): load(lamp)
+with power(L, ret=N), wire(pump_run.contact[2].nc): load(lamp2)
+'''
+note = '''
+A relay with one contact needs no index. Write `wire(pump_run)` for an NO contact and `wire(pump_run.nc)` for an NC contact. Write `wire(pump_run.no)` or `wire(pump_run.nc)` for a changeover contact.
+'''
+[page.device.ControlRelay.parts]
+"load(pump_run)" = "The coil"
+"wire(pump_run.contact[1].no)" = "The NO side of a contact"
+"wire(pump_run.contact[2].nc)" = "The NC side of a contact"
+[page.device.ControlRelay.options]
+contacts = 'The contacts, such as `"NO NC"`, `"SPDT"` or `"DPDT"`. Without `contacts=`, the relay has one NO contact'
+volts = "The voltage of the coil"
+"va watts ma" = "What the coil draws"
+
+[page.device.RelaySocket]
+text = "A socket for a plug-in relay. It takes the tag of the relay."
+declare = '''
+pump_run = ControlRelay("CR1", "Pump run").mount(RelaySocket())
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L, ret=N): load(pump_run)
+with power(L, ret=N), wire(pump_run): load(lamp)
+'''
+note = '''
+Rows name the relay, and the parts list has a line for each of the two. This socket has the four screws of a relay with one NO contact. The socket of another relay is a part class of its own, such as [`ADC_782_2C_SKT`](automationdirect.md#adc_782_2c_skt).
+'''
+
+[page.device.Suppressor]
+told = ["suppressor"]
+text = "A coil suppressor, such as a diode or a varistor module, which plugs in across a coil."
+declare = '''
+pump_starter = Contactor("C1", "Pump").mount(Suppressor(volts="120vac"))
+'''
+setup = 'motor = Motor("MTR1", "Pump").pin(Earth, PE)'
+rows = '''
+with power(L, ret=N): load(pump_starter)
+with power(L1, L2, L3), wire(pump_starter): load(motor)
+'''
+note = '''
+No row names it, because its two pins are on those of the coil.
+'''
+[page.device.Suppressor.options]
+volts = 'The voltage that it is made for, or a range such as `"6..250vdc"`'
+
+[page.device.TimerRelay]
+text = "A relay whose contacts move after a delay."
+declare = '''
+fan_timer  = TimerRelay("TR1", "Fan run-on", off_delay="30 s")
+horn_timer = TimerRelay("TR2", "Horn", on_delay="5 s", contacts="NO")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+lamp3 = PilotLight("LT3", "Lamp")
+lamp4 = PilotLight("LT4", "Lamp")
+lamp5 = PilotLight("LT5", "Lamp")
+'''
+rows = '''
+with power(L, ret=N): load(fan_timer)
+with power(L, ret=N), wire(fan_timer.no): load(lamp)
+with power(L, ret=N), wire(fan_timer.nc): load(lamp2)
+with power(L, ret=N): load(horn_timer)
+with power(L, ret=N), wire(horn_timer.timed.no): load(lamp3)
+with power(L, ret=N), wire(horn_timer.timed.nc): load(lamp4)
+with power(L, ret=N), wire(horn_timer.contact): load(lamp5)
+'''
+note = '''
+[Timers](../getting-started/concepts.md#timers) explains the two delays.
+'''
+[page.device.TimerRelay.parts]
+"load(fan_timer)" = "The coil, with an off delay"
+"wire(fan_timer.no)" = "The NO side, which opens late"
+"wire(fan_timer.nc)" = "The NC side, which closes late"
+"load(horn_timer)" = "The coil, with an on delay"
+"wire(horn_timer.timed.no)" = "The NO side, which closes late"
+"wire(horn_timer.timed.nc)" = "The NC side, which opens late"
+"wire(horn_timer.contact)" = "A contact that moves at once"
+[page.device.TimerRelay.options]
+on_delay = 'The delay after the coil turns on, such as `"5 s"` or `"0-30 s"`'
+off_delay = "The delay after the coil turns off. Write one of the two"
+timed = "The timed contacts. Without `timed=`, the relay has one changeover contact"
+contacts = "The contacts that move at once with the coil"
+volts = "The voltage of the coil"
+"va watts ma" = "What the coil draws"
+
+[page.device.RelayModule]
+text = "A base for four plug-in relays, with one tag."
+declare = '''
+module = RelayModule("R5-8", relays="R5..R8").mount(
+    RB105_DE(), RB105_DE(), RB105_DE(), RB105_DE()
+)
+horn_relay, fan_relay, R7, R8 = module.relays
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+lamp3 = PilotLight("LT3", "Lamp")
+lamp4 = PilotLight("LT4", "Lamp")
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V): load(horn_relay)
+with power(DC_24V, ret=DC_0V): load(fan_relay)
+with power(DC_24V, ret=DC_0V): load(R7)
+with power(DC_24V, ret=DC_0V): load(R8)
+with power(L, ret=N), wire(horn_relay): load(lamp)
+with power(L, ret=N), wire(fan_relay): load(lamp2)
+with power(L, ret=N), wire(R7): load(lamp3)
+with power(L, ret=N), wire(R8): load(lamp4)
+'''
+note = '''
+[`RS4N_DE`](automationdirect.md#rs4n_de) comes with its four relays. [Relay modules](../getting-started/concepts.md#relay-modules) shows a sheet with one.
+'''
+[page.device.RelayModule.parts]
+"load(horn_relay)" = "The coil of the first relay"
+"wire(horn_relay)" = "The contact of the first relay"
+[page.device.RelayModule.options]
+relays = 'The names of the relays in the order of the module, such as `"R5..R8"` or `"R5 R6 R9 R10"`'
+
+[page.device.MonitoringRelay]
+text = "A phase monitor. Its contact changes over when a phase is lost or the phases are in the wrong order."
+declare = '''
+phase_monitor = MonitoringRelay("PM1", "Phases", volts="480vac")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L1, L2, L3): load(phase_monitor)
+with power(L, ret=N), wire(phase_monitor.no): load(lamp)
+with power(L, ret=N), wire(phase_monitor.nc): load(lamp2)
+'''
+note = '''
+The labels are those of a Schneider Electric RM17 TG00.
+'''
+[page.device.MonitoringRelay.parts]
+"load(phase_monitor)" = "The three phases that it watches"
+"wire(phase_monitor.no)" = "The side that is closed while the phases are good"
+"wire(phase_monitor.nc)" = "The side that is closed on a fault, and with no power"
+[page.device.MonitoringRelay.options]
+volts = "The voltage between two phases"
+"va watts ma" = "What it draws"
+
+[page.device.SafetyRelay]
+text = "A safety relay with two input channels, a reset input, three NO outputs and an NC auxiliary contact."
+declare = '''
+safety = SafetyRelay("SR1", "Emergency stop", volts="24vdc")
+'''
+setup = '''
+estop = EStop("ES1", "Emergency stop", contacts="NC NC")
+reset = Pushbutton("PB1", "Reset", contacts="NO")
+K1    = Contactor("K1", "Machine power", aux="NC").spare("poles")
+K2    = Contactor("K2", "Machine power", aux="NC").spare("poles")
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V): load(safety)
+with power(safety.s11):
+    sense(safety.s52)
+    with wire(estop.contact[1].nc) as CHANNEL_1: sense(safety.s12)
+with power(CHANNEL_1), wire(reset, K1.aux.nc, K2.aux.nc): sense(safety.reset)
+with power(safety.s21), wire(estop.contact[2].nc): sense(safety.s22)
+with power(DC_24V, ret=DC_0V), wire(safety.out1): load(K1)
+with power(DC_24V, ret=DC_0V), wire(safety.out2): load(K2)
+with power(DC_24V, ret=DC_0V), wire(safety.out3): load(lamp)
+with power(DC_24V, ret=DC_0V), wire(safety.aux.nc): load(lamp2)
+'''
+note = '''
+The labels are those of a Rockwell MSR127TP. [Common circuits](../getting-started/circuits.md#an-emergency-stop-with-a-safety-relay) shows the two channels and the reset. ferrule never says that a safety function is right.
+'''
+[page.device.SafetyRelay.parts]
+"load(safety)" = "The supply"
+"wire(safety.out1)" = { text = "A safety output", also = ["out2", "out3"] }
+"wire(safety.aux.nc)" = "The auxiliary contact"
+"power(safety.s21)" = { text = "The start of a channel", also = ["s11"] }
+"sense(safety.s22)" = { text = "The end of a channel", also = ["s12"] }
+"sense(safety.s52)" = "Joined to S11 when each channel has two wires"
+"sense(safety.reset)" = "The reset input"
+[page.device.SafetyRelay.options]
+volts = "The voltage of the supply"
+"va watts ma" = "What the supply draws"
+
+[page.device.SolidStateRelay]
+text = "A solid-state relay with a DC control input and an AC output."
+declare = '''
+heater_relay = SolidStateRelay("SSR1", "Heater", volts="3..32vdc", amps=25)
+'''
+setup = 'heater = HeatingElement("HTR1", "Heater")'
+rows = '''
+with power(DC_24V, ret=DC_0V): load(heater_relay)
+with power(L, ret=N), wire(heater_relay): load(heater)
+'''
+note = '''
+The labels are those of a Sensata Crydom Series 1.
+'''
+[page.device.SolidStateRelay.parts]
+"load(heater_relay)" = "The control input"
+"wire(heater_relay)" = "The output"
+[page.device.SolidStateRelay.options]
+volts = "The voltage of the control input"
+"va watts ma" = "What the control input draws"
+amps = "The current that the output can carry"
+
+[page.device.IgnitionControl]
+text = "A burner control. A call for heat goes in, and the power for the gas valve comes out."
+declare = '''
+burner = IgnitionControl("BC1", "Burner", volts="24vac")
+'''
+setup = '''
+AC_24V, AC_0V = Rail.supply("24VAC", neutral="0VAC", volts="24vac")
+valve = GasValve("SV1", "Gas")
+'''
+rows = '''
+with power(AC_24V, ret=AC_0V): load(burner.call)
+with power(burner.valve, ret=AC_0V): load(valve)
+'''
+[page.device.IgnitionControl.parts]
+"load(burner.call)" = "The call for heat"
+"power(burner.valve, ret=AC_0V)" = "The power for the gas valve"
+[page.device.IgnitionControl.options]
+volts = "The voltage of the call input"
+"va watts ma" = "What the call input draws"
+
+# ── Switches and sensors ─────────────────────────────────────────────────
+
+[[page]]
+slug = "sensors"
+title = "Switches and sensors"
+text = "Switches that the machine or the process moves, sensors, and devices that measure."
+
+[page.device.LimitSwitch]
+text = "A limit switch with an NO side and an NC side."
+declare = '''
+door_closed = LimitSwitch("LS1", "Door closed")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L, ret=N), wire(door_closed.no): load(lamp)
+with power(L, ret=N), wire(door_closed.nc): load(lamp2)
+'''
+[page.device.LimitSwitch.parts]
+"wire(door_closed.no)" = "NO side"
+"wire(door_closed.nc)" = "NC side"
+
+[page.device.HeldLimitSwitch]
+text = "A limit switch that is already pressed in the position that the drawing shows."
+declare = '''
+arm_home = HeldLimitSwitch("LS1", "Arm home")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L, ret=N), wire(arm_home.no): load(lamp)
+with power(L, ret=N), wire(arm_home.nc): load(lamp2)
+'''
+[page.device.HeldLimitSwitch.parts]
+"wire(arm_home.no)" = "NO side, drawn held closed in `us`"
+"wire(arm_home.nc)" = "NC side, drawn held open in `us`"
+
+[page.device.FloatSwitch]
+text = "A float switch with one changeover contact."
+declare = '''
+tank_full = FloatSwitch("FS1", "Tank full")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L, ret=N), wire(tank_full.no): load(lamp)
+with power(L, ret=N), wire(tank_full.nc): load(lamp2)
+'''
+note = "The labels are the pins of a WIKA FLS with an M12 plug."
+[page.device.FloatSwitch.parts]
+"wire(tank_full.no)" = "The side that closes when the level rises"
+"wire(tank_full.nc)" = "The side that opens when the level rises"
+
+[page.device.FlowSwitch]
+text = "A flow switch with one changeover contact."
+declare = '''
+water_flows = FlowSwitch("FL1", "Water flows")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L, ret=N), wire(water_flows.no): load(lamp)
+with power(L, ret=N), wire(water_flows.nc): load(lamp2)
+'''
+note = "The labels are the terminal colors of a Johnson Controls F61KB."
+[page.device.FlowSwitch.parts]
+"wire(water_flows.no)" = "The side that closes when the flow rises"
+"wire(water_flows.nc)" = "The side that opens when the flow rises"
+
+[page.device.PressureSwitch]
+text = "A pressure switch with one changeover contact."
+declare = '''
+air_pressure = PressureSwitch("PS1", "Air pressure")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L, ret=N), wire(air_pressure.no): load(lamp)
+with power(L, ret=N), wire(air_pressure.nc): load(lamp2)
+'''
+[page.device.PressureSwitch.parts]
+"wire(air_pressure.no)" = "The side that closes when the pressure rises"
+"wire(air_pressure.nc)" = "The side that opens when the pressure rises"
+
+[page.device.TempSwitch]
+text = "A high-limit temperature switch, closed when it is cool."
+declare = '''
+cabinet_limit = TempSwitch("TS1", "Cabinet limit")
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L, ret=N), wire(cabinet_limit.nc): load(lamp)
+'''
+[page.device.TempSwitch.parts]
+"wire(cabinet_limit.nc)" = "NC contact"
+
+[page.device.Sensor]
+told = ["power"]
+text = "A DC sensor with three or four wires, such as a proximity switch or a photo eye."
+declare = '''
+box_present = Sensor("PX1", "Box present", contacts="NO NC")
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V), wire(box_present.contact[1]): load(lamp)
+with power(DC_24V, ret=DC_0V), wire(box_present.contact[2].nc): load(lamp2)
+'''
+note = '''
+On a PNP sensor, BU lands on the `ret=` of the row, so no row names it. `box_present.power` is the supply of the sensor itself, from BN to BU. A sensor with one output needs no index: write `wire(box_present)`, or `wire(box_present.nc)` for an NC output.
+'''
+[page.device.Sensor.parts]
+"wire(box_present.contact[1])" = "The first output, on BK"
+"wire(box_present.contact[2].nc)" = "The second output, on WH"
+[page.device.Sensor.options]
+contacts = 'The outputs, such as `"NO"` or `"NO NC"`. Without `contacts=`, the sensor has one NO output'
+switching = '`switching="NPN"` switches the 0 V side. The row then starts at 0 V, and `.pin(Supply, DC_24V)` connects BN. Without `switching=`, the output is PNP'
+connector = "The connector on the sensor: `M8_3`, `M8_4` or `M12_4`. A [`Cordset`](cables.md#cordset) plugs into it"
+volts = "The voltage that it runs on"
+ma = "The current that it draws for itself"
+
+[page.device.Sensor2W]
+text = "A switched sensor with two wires, which go in series with the load."
+declare = '''
+lid_closed = Sensor2W("PX1", "Lid closed")
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(DC_24V, ret=DC_0V), wire(lid_closed): load(lamp)
+'''
+[page.device.Sensor2W.parts]
+"wire(lid_closed)" = "The sensor"
+[page.device.Sensor2W.options]
+contacts = '`"NO"` or `"NC"`. Without `contacts=`, the sensor is NO. Write `wire(lid_closed.nc)` for an NC sensor'
+volts = "The voltage that it runs on"
+
+[page.device.LoopTransmitter]
+text = "A two-wire 4-20 mA transmitter. The loop powers it."
+declare = '''
+tank_pressure = LoopTransmitter("PT1", "Tank pressure")
+'''
+setup = '''
+from ferrule.device import Device
+from ferrule.parts import Group, Input, Pin
+class Meter(Device):
+    current = Input("I", signal="4..20ma")
+    common  = Pin("COM")
+    inputs  = Group("current", common="COM")
+meter = Meter("AM1", "Meter").pin("COM", DC_0V)
+'''
+rows = '''
+with power(DC_24V), wire(tank_pressure): sense(meter.current)
+'''
+[page.device.LoopTransmitter.parts]
+"wire(tank_pressure)" = "The transmitter, between the supply and the analog input"
+[page.device.LoopTransmitter.options]
+signal = 'The range that it puts out. Without `signal=`, it is `"4..20ma"`'
+volts = "The voltage that it runs on"
+
+[page.device.Transmitter]
+text = "An analog transmitter with three wires."
+declare = '''
+tank_level = Transmitter("LT1", "Tank level", signal="0..10vdc", volts="24vdc")
+'''
+setup = '''
+from ferrule.device import Device
+from ferrule.parts import Group, Input, Pin
+class Meter(Device):
+    volts_in = Input("V", signal="0..10vdc")
+    common   = Pin("COM")
+    inputs   = Group("volts_in", common="COM")
+meter = Meter("AM1", "Meter").pin("COM", DC_0V)
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V): load(tank_level)
+with power(tank_level.out): sense(meter.volts_in)
+'''
+[page.device.Transmitter.parts]
+"load(tank_level)" = "Its supply"
+"power(tank_level.out)" = "Its signal, where the row to the analog input starts"
+[page.device.Transmitter.options]
+signal = 'The range that it puts out, such as `"4..20ma"` or `"0..10vdc"`'
+volts = "The voltage of its supply"
+ma = "The current that it draws"
+
+[page.device.Thermocouple]
+text = "A thermocouple."
+declare = '''
+oven_temperature = Thermocouple("TC1", "Oven", type="J")
+'''
+setup = '''
+from ferrule.device import Device
+from ferrule.parts import Input
+class Meter(Device):
+    current = Input("+", "-")
+meter = Meter("AM1", "Meter")
+'''
+rows = '''
+with power(oven_temperature): sense(meter.current)
+'''
+[page.device.Thermocouple.parts]
+"power(oven_temperature)" = "Its two legs, where the row to the input starts"
+[page.device.Thermocouple.options]
+type = 'The type of the thermocouple, such as `"J"` or `"K"`'
+
+[page.device.Rtd]
+text = "A resistance temperature detector with three wires."
+declare = '''
+bath_temperature = Rtd("RT1", "Bath")
+'''
+setup = '''
+from ferrule.device import Device
+from ferrule.parts import Input
+class Meter(Device):
+    current = Input("1", "2", "3")
+meter = Meter("AM1", "Meter")
+'''
+rows = '''
+with power(bath_temperature): sense(meter.current)
+'''
+[page.device.Rtd.parts]
+"power(bath_temperature)" = "Its three wires, where the row to the input starts"
+
+[page.device.Potentiometer]
+text = "A potentiometer that sets an analog input."
+declare = '''
+speed_knob = Potentiometer("POT1", "Speed", signal="0..10vdc")
+'''
+setup = '''
+from ferrule.device import Device
+from ferrule.parts import Group, Input, Pin
+DC_10V, AI_COM = Rail.supply("10V", neutral="ACM", volts="10vdc")
+class Meter(Device):
+    volts_in = Input("AI1", signal="0..10vdc")
+    common   = Pin("COM")
+    inputs   = Group("volts_in", common="COM")
+meter = Meter("AM1", "Meter").pin("COM", AI_COM)
+'''
+rows = '''
+with power(DC_10V, ret=AI_COM): load(speed_knob)
+with power(speed_knob.wiper): sense(meter.volts_in)
+'''
+[page.device.Potentiometer.parts]
+"load(speed_knob)" = "The two ends, across the supply of the input"
+"power(speed_knob.wiper)" = "The wiper, where the row to the analog input starts"
+[page.device.Potentiometer.options]
+signal = 'The range that the wiper puts out, such as `"0..10vdc"`'
+volts = "The voltage across its ends"
+ma = "The current from end to end"
+
+[page.device.CurrentTransformer]
+text = "A current transformer around one wire."
+declare = '''
+pump_current = CurrentTransformer("CT1", "Pump current", ratio="100:5")
+'''
+setup = '''
+from ferrule.device import Device
+from ferrule.parts import Input
+class Meter(Device):
+    current = Input("I1", "I2")
+meter   = Meter("AM1", "Meter")
+breaker = Breaker("CB1", "Pump", poles=3)
+motor   = Motor("MTR1", "Pump").pin(Earth, PE)
+'''
+rows = '''
+with power(L1, L2, L3), wire(breaker, (pump_current, ..., ...)): load(motor)
+with power(pump_current): sense(meter.current)
+'''
+note = '''
+`...` means that a line goes straight on, so this transformer is around the first of the three lines. [Current sensors](../getting-started/concepts.md#current-sensors) explains more.
+'''
+[page.device.CurrentTransformer.parts]
+"wire(breaker, (pump_current, ..., ...))" = "The opening, with the wire that passes through it"
+"power(pump_current)" = "The secondary, where the row to the meter starts"
+[page.device.CurrentTransformer.options]
+ratio = 'The primary and the secondary current, such as `"100:5"`'
+
+[page.device.GroundFaultTransformer]
+text = "A current transformer around every line of a circuit, for a ground-fault relay."
+declare = '''
+ground_sensor = GroundFaultTransformer("GF1", "Pump ground fault")
+'''
+setup = '''
+from ferrule.device import Device
+from ferrule.parts import Input
+class Meter(Device):
+    current = Input("I1", "I2")
+meter   = Meter("AM1", "Meter")
+breaker = Breaker("CB1", "Pump", poles=3)
+motor   = Motor("MTR1", "Pump").pin(Earth, PE)
+'''
+rows = '''
+with power(L1, L2, L3), wire(breaker, ground_sensor): load(motor)
+with power(ground_sensor): sense(meter.current)
+'''
+[page.device.GroundFaultTransformer.parts]
+"wire(breaker, ground_sensor)" = "The opening, with every line of the circuit"
+"power(ground_sensor)" = "The secondary, where the row to the relay starts"
+[page.device.GroundFaultTransformer.options]
+ratio = "The primary and the secondary current"
+
+[page.device.CurrentSwitch]
+text = "A switch that closes when the current of the wire through it is high enough."
+declare = '''
+heat_on = CurrentSwitch("CS1", "Heat on", amps=(0, 50))
+'''
+setup = '''
+fuse   = Fuse("FU1", "Heater")
+heater = HeatingElement("HTR1", "Heater")
+lamp   = PilotLight("LT1", "Lamp")
+'''
+rows = '''
+with power(L, ret=N), wire(fuse, heat_on.line): load(heater)
+with power(L, ret=N), wire(heat_on.contact): load(lamp)
+'''
+[page.device.CurrentSwitch.parts]
+"wire(fuse, heat_on.line)" = "The opening, with the wire that passes through it"
+"wire(heat_on.contact)" = "NO contact"
+[page.device.CurrentSwitch.options]
+amps = "The lowest and the highest current that it measures"
+
+[page.device.CurrentTransducer]
+text = "A sensor that puts out an analog signal for the current of the wire through it."
+declare = '''
+heater_current = CurrentTransducer("CT1", amps=(0, 50), signal="4..20ma", volts="24vdc")
+'''
+setup = '''
+from ferrule.device import Device
+from ferrule.parts import Input
+class Meter(Device):
+    current = Input("I+", "I-", signal="4..20ma")
+meter  = Meter("AM1", "Meter")
+fuse   = Fuse("FU1", "Heater")
+heater = HeatingElement("HTR1", "Heater")
+'''
+rows = '''
+with power(L, ret=N), wire(fuse, heater_current): load(heater)
+with power(DC_24V, ret=DC_0V): load(heater_current)
+with power(heater_current.out): sense(meter.current)
+'''
+[page.device.CurrentTransducer.parts]
+"wire(fuse, heater_current)" = "The opening, with the wire that passes through it"
+"load(heater_current)" = "Its supply"
+"power(heater_current.out)" = "Its signal, where the row to the analog input starts"
+[page.device.CurrentTransducer.options]
+amps = "The lowest and the highest current that it measures"
+signal = 'The range that it puts out, such as `"4..20ma"`'
+volts = "The voltage of its supply"
+ma = "The current that it draws from its supply"
+
+# ── Lamps, horns and valves ──────────────────────────────────────────────
+
+[[page]]
+slug = "loads"
+title = "Lamps, horns and valves"
+text = "The loads that a row ends on. For a load that has no type here, see [a load of your own type](../getting-started/circuits.md#a-solenoid-valve-and-a-load-of-your-own-type)."
+
+[page.device.PilotLight]
+text = "A pilot light."
+declare = '''
+pump_runs = PilotLight("PL1", "Pump runs", color="green")
+'''
+rows = '''
+with power(L, ret=N): load(pump_runs)
+'''
+note = '''
+A push-to-test light is a [`Pushbutton`](motor-control.md#pushbutton) with `lamp=True` and `contacts=`.
+'''
+[page.device.PilotLight.parts]
+"load(pump_runs)" = "The lamp"
+[page.device.PilotLight.options]
+color = "The color. The `us` symbol prints the first letter of red, green, amber, yellow, white or blue"
+volts = "The voltage of the lamp"
+"va watts ma" = "What the lamp draws"
+
+[page.device.Horn]
+text = "An alarm horn."
+declare = '''
+alarm = Horn("AH1", "Alarm")
+'''
+rows = '''
+with power(L, ret=N): load(alarm)
+'''
+[page.device.Horn.parts]
+"load(alarm)" = "The horn"
+[page.device.Horn.options]
+volts = "The voltage of the horn"
+"va watts ma" = "What the horn draws"
+
+[page.device.SolenoidValve]
+text = "A solenoid valve for air, water or oil."
+declare = '''
+fill_valve = SolenoidValve("SV1", "Fill", volts="24vdc", watts=4)
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V): load(fill_valve)
+'''
+[page.device.SolenoidValve.parts]
+"load(fill_valve)" = "The coil"
+[page.device.SolenoidValve.options]
+volts = "The voltage of the coil"
+"va watts ma" = "What the coil draws"
+
+[page.device.GasValve]
+text = "A solenoid valve for fuel gas."
+declare = '''
+gas_valve = GasValve("SV1", "Gas", volts="24vac")
+'''
+setup = 'AC_24V, AC_0V = Rail.supply("24VAC", neutral="0VAC", volts="24vac")'
+rows = '''
+with power(AC_24V, ret=AC_0V): load(gas_valve)
+'''
+[page.device.GasValve.parts]
+"load(gas_valve)" = "The coil"
+[page.device.GasValve.options]
+volts = "The voltage of the coil"
+"va watts ma" = "What the coil draws"
+
+[page.device.HeatingElement]
+text = "A heating element."
+declare = '''
+tank_heater = HeatingElement("HTR1", "Tank", volts="480vac", watts=3000)
+'''
+rows = '''
+with power(L1, L2): load(tank_heater)
+'''
+note = '''
+Three elements in delta are three devices, with a row for each: L1 to L2, L2 to L3 and L3 to L1.
+'''
+[page.device.HeatingElement.parts]
+"load(tank_heater)" = "The element"
+[page.device.HeatingElement.options]
+volts = "The voltage that it is made for"
+"watts va amps ma" = "What it draws. The power factor of a heater is 1, so its watts give a current on AC too"
+
+# ── Terminals and cables ─────────────────────────────────────────────────
+
+[[page]]
+slug = "cables"
+title = "Terminals and cables"
+text = "Terminal strips, cables whose cores a row picks, and pre-made cables that you plug in."
+
+[page.device.Strip]
+text = "A terminal strip. You name each group of its terminals."
+declare = '''
+TB1 = Strip("TB1", P=Bank(4), T=Terminals(4))
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(L): feed(TB1.P)
+with power(TB1.P, ret=N): load(lamp)
+with power(L, ret=N), wire(TB1[5]): load(lamp2)
+'''
+note = '''
+The groups count on: `P` has terminals 1 to 4, and `T` has 5 to 8. [Terminals](../getting-started/concepts.md#terminals) explains how a row names them, and a sheet can [show the strip as a table](../getting-started/concepts.md#a-strip-as-a-table).
+'''
+[page.device.Strip.parts]
+"wire(TB1[5])" = "One terminal, by its number"
+[page.device.Strip.options]
+part = "The part class of every terminal on the strip, such as [`KN_T12`](automationdirect.md#kn_t12)"
+color = "The color of every terminal on the strip. It needs `part=` too"
+
+[page.device.Terminals]
+text = "A group of separate terminals on a strip."
+declare = '''
+TB1 = Strip("TB1", T=Terminals(6), G=Terminals(["GND"]))
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+motor = Motor("MTR1", "Pump").pin(Earth, PE)
+'''
+rows = '''
+with power(L, ret=N), wire(TB1[1]): load(lamp)
+with power(L1, L2, L3), wire(TB1["4..6"]): load(motor)
+'''
+note = '''
+Give the number of the terminals, or a list with the marking of each one.
+'''
+[page.device.Terminals.parts]
+"wire(TB1[1])" = "One terminal"
+'wire(TB1["4..6"])' = "Three terminals, for a row of three lines"
+[page.device.Terminals.options]
+color = 'The color. Write it on a part class, as in `Terminals(KN_T12(10, "red"))`'
+wires = "How many wires each terminal takes. It is 2 unless the part says otherwise"
+level = "The level of the block that they are on. Level 1 is the bottom"
+stop_after = "`stop_after=True` puts an end stop after the group"
+
+[page.device.Bank]
+text = "Terminals of a strip that are jumpered together, so they are one point."
+declare = '''
+TB1 = Strip("TB1", P=Bank(4), N=Bank(4))
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+'''
+rows = '''
+with power(DC_24V): feed(TB1.P)
+with power(TB1.P, ret=TB1.N): load(lamp)
+with power(DC_0V): feed(TB1.N)
+'''
+note = '''
+The build picks a terminal of the bank for each wire. A row can also name one, as in `TB1[2]`.
+'''
+[page.device.Bank.parts]
+"feed(TB1.P)" = "The wire that feeds the bank"
+"power(TB1.P, ret=TB1.N)" = "A row that starts at one bank and returns to another"
+[page.device.Bank.options]
+wires = "How many wires each terminal takes. It is 2 unless the part says otherwise"
+level = "The level of the block that the bank is on. Level 1 is the bottom"
+stop_after = "`stop_after=True` puts an end stop after the bank"
+
+[page.device.Comb]
+text = "A jumper comb that joins the bank before it to the bank after it."
+declare = '''
+TB1 = Strip("TB1", P1=Bank(4), J=Comb(), P2=Bank(4))
+'''
+setup = '''
+lamp = PilotLight("LT1", "Lamp")
+'''
+show = "TB1"
+rows = '''
+with power(L): feed(TB1.P1)
+with power(TB1.P2, ret=N): load(lamp)
+'''
+note = '''
+No row names the comb. It takes no terminal of the strip. In the picture, it joins terminals 4 and 5.
+'''
+[page.device.Comb.options]
+level = "The level of the two banks that it joins. Without `level=`, it is 1, the bottom one"
+
+[page.device.Cable]
+text = "A cable with several cores between two locations. A row picks each core."
+declare = '''
+W1 = Cable("W1", "Pump", cores=["BN", "BK", "GY", "GNYE"], ends=(panel, machine))
+W2 = Cable("W2", "Lamp", cores=2, colors=["BK", "WH"], ends=(panel, machine))
+'''
+outside = true
+setup = '''
+machine = Location("Machine")
+with machine:
+    motor = Motor("MTR1", "Pump motor")
+    lamp  = PilotLight("LT1", "Pump runs")
+'''
+rest = '''
+lamp.pin("X2", W2[2])
+'''
+rows = '''
+with power(L1, L2, L3), wire((W1.BN, W1.BK, W1.GY)): load(motor)
+with power(PE), wire(W1.GNYE): feed(motor.earth)
+with power(L), wire(W2[1]): load(lamp)
+with power(N): feed(W2[2])
+'''
+note = '''
+Declare a cable outside the `with` blocks of the locations. `.spare()` marks a core that you leave unused, as in `W3.spare(3, note="cut")`. A sheet can [show a cable with its cores](../getting-started/concepts.md#a-cable-with-its-cores).
+'''
+[page.device.Cable.parts]
+"wire((W1.BN, W1.BK, W1.GY))" = "Three cores, one for each line"
+"wire(W2[1])" = "One core, by its number"
+[page.device.Cable.options]
+cores = "How many cores the cable has, or a list of their markings"
+colors = "The color of each core, in the order of the cores"
+ends = "The two locations that the cable runs between, or two ports such as `ends=(plc.ethernet, hmi.ethernet)`"
+shield = "The location where the drain of the shield is grounded"
+
+[page.device.Cordset]
+text = "A cable with the socket for a sensor on one end and loose leads on the other."
+covers = ["M8_3", "M8_4", "M12_4"]
+declare = '''
+class Prox(Sensor, connector=M12_4):
+    part = "PROX-18"
+class Cord(Cordset, connector=M12_4):
+    part = "CORD-5M"
+
+box_present = Prox("PX1", "Box present").mount(Cord())
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(DC_24V, ret=DC_0V), wire(box_present): load(lamp)
+'''
+note = '''
+Write a class for your sensor and one for your cordset, so that the parts list has their part numbers. Both have the same connector: `M8_3` and `M8_4` are M8 with 3 or 4 pins, and `M12_4` is M12 with 4. The cordset takes the tag of the sensor. The page draws a chevron at each pin that meets a plug.
+'''
+[page.device.Cordset.parts]
+"wire(box_present)" = "The output of the sensor, through the plug of its cordset"
+[page.device.Cordset.options]
+connector = "The connector at the sensor. It is the same as that of the sensor"
+
+[page.device.Extension]
+text = "A cable with a connector at each end, between a sensor and its cordset."
+declare = '''
+class Prox(Sensor, connector=M12_4):
+    part = "PROX-18"
+class Whip(Extension, connector=M12_4):
+    part = "WHIP-1M"
+class Cord(Cordset, connector=M12_4):
+    part = "CORD-5M"
+
+box_present = Prox("PX1", "Box present").mount([Whip(), Cord()])
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(DC_24V, ret=DC_0V), wire(box_present): load(lamp)
+'''
+note = '''
+The list goes from the sensor outward.
+'''
+[page.device.Extension.parts]
+"wire(box_present)" = "The output of the sensor, through the two plugs"
+[page.device.Extension.options]
+connector = "The connector at both ends"
+
+[page.device.FieldBox]
+text = "A box in the field with a port for each sensor, and one cable to the panel."
+declare = '''
+from ferrule.parts import Attach, Pin
+
+class Prox(Sensor, connector=M12_4):
+    part = "PROX-18"
+class Box2(FieldBox, connector=M12_4):
+    part = "BOX-2"
+    BN, BU, WH, GN = Pin("BN", wires=1), Pin("BU", wires=1), Pin("WH"), Pin("GN")
+    port1 = Attach("BN", "BU", "WH", kind="connector", numbers=["1", "3", "4"])
+    port2 = Attach("BN", "BU", "GN", kind="connector", numbers=["1", "3", "4"])
+
+box_left  = Prox("PX1", "Box left")
+box_right = Prox("PX2", "Box right")
+field_box = Box2("BOX1").mount(port1=box_left, port2=box_right)
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V):
+    with wire(box_left): load(lamp)
+    with wire(box_right): load(lamp2)
+'''
+note = '''
+Each port lists the core of the cable at each pin of its connector. Rows name the sensors, and the wire lands on the core. The two sensors share the cores for 24 V and 0 V.
+'''
+[page.device.FieldBox.options]
+connector = "The connector of the ports"
+
+[page.device.BreakoutCable]
+text = "The base for the class of a pre-made cable from a PLC card to a terminal module."
+declare = '''
+plc    = C0_10DD2E_D("PLC1")
+module = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), plc])
+'''
+rest = "plc.pin(Earth, PE).spare()"
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L, ret=N): load(lamp)
+'''
+note = '''
+[`ZL_C0_CBL20`](automationdirect.md#zl_c0_cbl20) is one, for a CLICK PLC. Write your own class only for a cable that ferrule does not have.
+'''
+
+[page.device.PremadeCable]
+text = "The base for the class of any other cable whose connectors fix which core goes to which pin."
+note = '''
+A cordset, an extension, a field box and a breakout cable are made from it. A pin named by a color is a core, and an `Attach` from `ferrule.parts` is an end that plugs in. A cable whose cores a row picks is a [`Cable`](#cable).
+'''
+
+# ── PLC cards and HMIs ───────────────────────────────────────────────────
+
+[[page]]
+slug = "plc"
+title = "PLC cards and HMIs"
+text = "The CLICK cards that ferrule has, how to write a card of another make, and an operator panel."
+
+[page.device.PlcModule]
+text = "The base for the class of a PLC card. A card of any make is a class that lists its terminals."
+declare = '''
+from ferrule.parts import Group, Input, Pin
+
+class InputCard(PlcModule):
+    part, maker = "IN-4", "Your maker"
+    x1 = Input("1", volts="24vdc", symbol="plc_input", address="I0.0")
+    x2 = Input("2", volts="24vdc", symbol="plc_input", address="I0.1")
+    common = Pin("C")
+    inputs = Group("x1", "x2", common="C")
+
+inputs_1 = InputCard("DI1", "Inputs").pin("C", DC_0V)
+'''
+setup = '''
+door_closed = LimitSwitch("LS1", "Door closed")
+tank_full   = LimitSwitch("LS2", "Tank full")
+'''
+rows = '''
+with power(DC_24V), wire(door_closed.no): sense(inputs_1.x1)
+with power(DC_24V), wire(tank_full.no): sense(inputs_1.x2)
+'''
+note = '''
+`address=` is the PLC address that the page prints. An output is a `Through`, and an analog output is a `Source`. All of them come from `ferrule.parts`.
+'''
+[page.device.PlcModule.parts]
+"sense(inputs_1.x1)" = { text = "An input", also = ["x2"] }
+[page.device.PlcModule.options]
+cpu = "The CPU that the card plugs into"
+
+[page.device.C0_10DD2E_D]
+told = ["ethernet"]
+text = "A CLICK CPU with 8 DC inputs, 6 sourcing DC outputs and an Ethernet port."
+declare = '''
+plc = (C0_10DD2E_D("PLC1")
+       .pin({("C1", "C2", "C0"): DC_0V, ("V1", "V2"): DC_24V, Earth: PE})
+       .spare("X2..X8", "Y2..Y6", "ETH"))
+'''
+setup = '''
+door_closed = LimitSwitch("LS1", "Door closed")
+pump_run    = ControlRelay("CR1", "Pump run").spare("contact")
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V): load(plc.logic)
+with power(DC_24V), wire(door_closed.no): sense(plc.x[1])
+with power(DC_24V, ret=DC_0V), wire(plc.y[1]): load(pump_run)
+'''
+note = '''
+`.pin()` says what the commons, the supply of the outputs and the ground connect to. `plc.ethernet` is the port, which you name in the `ends=` of a [`Cable`](cables.md#cable).
+'''
+[page.device.C0_10DD2E_D.parts]
+"load(plc.logic)" = "The supply of the CPU"
+"sense(plc.x[1])" = "An input"
+"wire(plc.y[1])" = "An output"
+[page.device.C0_10DD2E_D.options]
+cpu = "Leave it out, because this card is the CPU"
+
+[page.device.C0_16ND3]
+text = "A CLICK card with 16 DC inputs."
+declare = '''
+plc    = C0_10DD2E_D("PLC1")
+inputs = (C0_16ND3("DI1", cpu=plc)
+          .pin(("C1", "C2", "C3", "C4"), DC_0V)
+          .spare("2..16"))
+'''
+rest = "plc.pin(Earth, PE).spare()"
+setup = 'door_closed = LimitSwitch("LS1", "Door closed")'
+rows = '''
+with power(DC_24V), wire(door_closed.no): sense(inputs.x[1])
+'''
+[page.device.C0_16ND3.parts]
+"sense(inputs.x[1])" = "An input"
+[page.device.C0_16ND3.options]
+cpu = "The CPU that the card plugs into"
+
+[page.device.C0_16TD2]
+text = "A CLICK card with 16 sourcing DC outputs."
+declare = '''
+plc     = C0_10DD2E_D("PLC1")
+outputs = (C0_16TD2("DO1", cpu=plc)
+           .pin({("V1", "V2"): DC_24V, ("C1", "C2"): DC_0V})
+           .spare("2..16"))
+'''
+rest = "plc.pin(Earth, PE).spare()"
+setup = 'pump_run = ControlRelay("CR1", "Pump run").spare("contact")'
+rows = '''
+with power(DC_24V, ret=DC_0V), wire(outputs.y[1]): load(pump_run)
+'''
+[page.device.C0_16TD2.parts]
+"wire(outputs.y[1])" = "An output"
+[page.device.C0_16TD2.options]
+cpu = "The CPU that the card plugs into"
+
+[page.device.C0_04AD_1]
+text = "A CLICK card with 4 analog current inputs."
+declare = '''
+plc    = C0_10DD2E_D("PLC1")
+analog = (C0_04AD_1("AI1", cpu=plc)
+          .pin("0V-1", DC_0V)
+          .spare("CH2", "CH3", "CH4"))
+'''
+rest = "plc.pin(Earth, PE).spare()"
+setup = 'tank_pressure = LoopTransmitter("PT1", "Tank pressure")'
+rows = '''
+with power(DC_24V), wire(tank_pressure): sense(analog.ch[1])
+with power(DC_24V, ret=DC_0V): load(analog.field)
+'''
+[page.device.C0_04AD_1.parts]
+"sense(analog.ch[1])" = "An analog input"
+"load(analog.field)" = "The supply of the inputs"
+[page.device.C0_04AD_1.options]
+cpu = "The CPU that the card plugs into"
+
+[page.device.C0_04THM]
+text = "A CLICK card with 4 thermocouple inputs."
+declare = '''
+plc          = C0_10DD2E_D("PLC1")
+temperatures = (C0_04THM("AI1", cpu=plc)
+                .spare("tc[2..4]", "Common-1", "Common-2", "Common-3"))
+'''
+rest = "plc.pin(Earth, PE).spare()"
+setup = 'oven_temperature = Thermocouple("TC1", "Oven", type="J")'
+rows = '''
+with power(oven_temperature): sense(temperatures.tc[1])
+'''
+[page.device.C0_04THM.parts]
+"sense(temperatures.tc[1])" = "A thermocouple input"
+[page.device.C0_04THM.options]
+cpu = "The CPU that the card plugs into"
+
+[page.device.HMI]
+told = ["ethernet"]
+text = "An operator panel with a DC supply and an Ethernet port."
+declare = '''
+screen = (HMI("HMI1", "Operator panel", volts="24vdc", watts=8)
+          .pin(Earth, PE)
+          .spare("ETH"))
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V): load(screen)
+'''
+note = '''
+`screen.ethernet` is the port, which you name in the `ends=` of a [`Cable`](cables.md#cable).
+'''
+[page.device.HMI.parts]
+"load(screen)" = "The supply"
+[page.device.HMI.options]
+volts = "The voltage of the supply"
+"va watts ma" = "What the panel draws"
+
+# ── AutomationDirect parts ───────────────────────────────────────────────
+
+[[page]]
+slug = "automationdirect"
+title = "AutomationDirect parts"
+text = "Types for parts that AutomationDirect sells. Each one has the terminals and the ratings of the part, and the parts list prints its part number. The CLICK cards are on [their own page](plc.md)."
+
+[page.device.PSR_24_120_3]
+like = "PowerSupply"
+declare = '''
+power_supply  = PSR_24_120_3("PS1", volts_in="480vac").pin(Earth, PE)
+DC_24V, DC_0V = power_supply.pos("24vdc"), power_supply.neg("0vdc")
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L1, L2, L3): load(power_supply)
+with power(DC_24V, ret=DC_0V): load(lamp)
+'''
+
+[page.device.PH50MLI]
+like = "Transformer"
+declare = '''
+transformer = PH50MLI("T1", primary="480vac", secondary="24vac")
+X1, X2      = transformer.x1("24vac-A"), transformer.x2("24vac-B")
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L1, L2): load(transformer)
+with power(X1, ret=X2): load(lamp)
+'''
+note = '''
+`primary=` and `secondary=` pick the taps of the windings.
+'''
+
+[page.device.ECX1040]
+like = "ContactBlock"
+text = "Its contact is NO."
+declare = '''
+start = Pushbutton("PB1", "Start").mount(ECX1040())
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L, ret=N), wire(start): load(lamp)
+'''
+
+[page.device.ECX1030]
+like = "ContactBlock"
+text = "Its contact is NC."
+declare = '''
+stop = Pushbutton("PB1", "Stop").mount(ECX1030())
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L, ret=N), wire(stop.nc): load(lamp)
+'''
+
+[page.device.GCX3221_24]
+like = "Pushbutton"
+covers = ["GCX3221_120"]
+told = ["lamp"]
+text = "`GCX3221_120` is the same button for 120 V."
+note = "`load(stop.lamp)` lights its lamp."
+declare = '''
+stop = GCX3221_24("PB1", "Stop")
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(DC_24V, ret=DC_0V), wire(stop.nc): load(lamp)
+with power(DC_24V, ret=DC_0V): load(stop.lamp)
+'''
+
+[page.device.GCX3226_24]
+like = "EStop"
+covers = ["GCX3226_120"]
+told = ["lamp"]
+text = "`GCX3226_120` is the same button for 120 V."
+note = "`load(estop.lamp)` lights its lamp."
+declare = '''
+estop = GCX3226_24("ES1", "Emergency stop")
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(DC_24V, ret=DC_0V), wire(estop.nc): load(lamp)
+with power(DC_24V, ret=DC_0V): load(estop.lamp)
+'''
+
+[page.device.ADC_782_2C_24D]
+like = "ControlRelay"
+told = ["suppressor"]
+note = "[`AD_BSMD_250`](#ad_bsmd_250) is a suppressor for the coil. No row names it."
+declare = '''
+pump_run = ADC_782_2C_24D("CR1", "Pump run").mount(ADC_782_2C_SKT(), AD_BSMD_250())
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V): load(pump_run)
+with power(L, ret=N), wire(pump_run.contact[1].no): load(lamp)
+with power(L, ret=N), wire(pump_run.contact[2].nc): load(lamp2)
+'''
+
+[page.device.ADC_782_2C_SKT]
+like = "RelaySocket"
+declare = '''
+pump_run = ADC_782_2C_24D("CR1", "Pump run").mount(ADC_782_2C_SKT())
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V): load(pump_run)
+with power(L, ret=N), wire(pump_run.contact[1].no): load(lamp)
+with power(L, ret=N), wire(pump_run.contact[2].nc): load(lamp2)
+'''
+
+[page.device.AD_BSMD_250]
+like = "Suppressor"
+declare = '''
+pump_run = ADC_782_2C_24D("CR1", "Pump run").mount(ADC_782_2C_SKT(), AD_BSMD_250())
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V): load(pump_run)
+with power(L, ret=N), wire(pump_run.contact[1].no): load(lamp)
+with power(L, ret=N), wire(pump_run.contact[2].nc): load(lamp2)
+'''
+
+[page.device.AD_BSMM_24]
+like = "Suppressor"
+note = "It is rated for 24 V, AC or DC."
+declare = '''
+pump_run = ADC_782_2C_24D("CR1", "Pump run").mount(ADC_782_2C_SKT(), AD_BSMM_24())
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V): load(pump_run)
+with power(L, ret=N), wire(pump_run.contact[1].no): load(lamp)
+with power(L, ret=N), wire(pump_run.contact[2].nc): load(lamp2)
+'''
+
+[page.device.RS4N_DE]
+like = "RelayModule"
+told = ["suppressor"]
+note = "The module has a suppressor across each coil, so the sides of the coil matter. Terminals 5 to 8 go to the + side of the supply, and 1 to 4 to the - side."
+declare = '''
+module = RS4N_DE("R5-8", relays="R5..R8").spare("coil[3..4]", "ch[3..4]")
+horn_relay, fan_relay, R7, R8 = module.relays
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V): load(horn_relay)
+with power(DC_24V, ret=DC_0V): load(fan_relay)
+with power(L, ret=N), wire(horn_relay): load(lamp)
+with power(L, ret=N), wire(fan_relay): load(lamp2)
+'''
+
+[page.device.RB105_DE]
+like = "ControlRelay"
+told = ["ch"]
+text = "It plugs into a relay module, and its pins are the terminals of its place there."
+note = "A row names a relay of the module by its place, as in `load(module.relays[0])` and `wire(module.relays[0])`."
+declare = '''
+module = RelayModule("R5-8", relays="R5..R8").mount(
+    RB105_DE(), RB105_DE(), RB105_DE(), RB105_DE()
+)
+'''
+setup = '''
+lamp  = PilotLight("LT1", "Lamp")
+lamp2 = PilotLight("LT2", "Lamp")
+lamp3 = PilotLight("LT3", "Lamp")
+lamp4 = PilotLight("LT4", "Lamp")
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V):
+    load(module.relays[0])
+    load(module.relays[1])
+    load(module.relays[2])
+    load(module.relays[3])
+with power(L, ret=N):
+    with wire(module.relays[0]): load(lamp)
+    with wire(module.relays[1]): load(lamp2)
+    with wire(module.relays[2]): load(lamp3)
+    with wire(module.relays[3]): load(lamp4)
+'''
+
+[page.device.KN_T12]
+like = "Terminals"
+declare = '''
+TB1 = Strip("TB1", P=Bank(KN_T12(10, "red")), T=Terminals(KN_T12(10)))
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(L): feed(TB1.P)
+with power(TB1.P, ret=N): load(lamp)
+'''
+
+[page.device.KN_TL14]
+like = "Terminals"
+declare = '''
+class SensorStrip(Strip):
+    part = KN_TL14
+    P = Bank(10, level=1)
+    N = Bank(10, level=2)
+    S = Terminals(10, level=3)
+
+TB1 = SensorStrip("TB1")
+'''
+setup = 'lamp = PilotLight("LT1", "Lamp")'
+rows = '''
+with power(DC_24V): feed(TB1.P)
+with power(TB1.P, ret=TB1.N): load(lamp)
+with power(DC_0V): feed(TB1.N)
+'''
+
+[page.device.ZL_RTB20]
+like = "Strip"
+declare = '''
+plc    = C0_10DD2E_D("PLC1")
+module = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), plc])
+'''
+rest = '''
+plc.pin({"C1": DC_0V, "24vdc": DC_24V, "0V": DC_0V, Earth: PE})
+plc.spare("X2..X8", "C2", "V1", "V2", "C0", "Y1..Y6", "ETH")
+'''
+setup = 'door_closed = LimitSwitch("LS1", "Door closed")'
+rows = '''
+with power(DC_24V), wire(door_closed.no): sense(plc.x[1])
+'''
+note = '''
+A row still names the card, as in `sense(plc.x[1])`. The wire lands on the terminal of the module that the cable joins to that pin.
+'''
+
+[page.device.ZL_C0_CBL20]
+like = "BreakoutCable"
+covers = ["ZL_C0_CBL20_1", "ZL_C0_CBL20_2"]
+text = "`ZL_C0_CBL20_1` is 1 m long, and `ZL_C0_CBL20_2` is 2 m."
+declare = '''
+plc    = C0_10DD2E_D("PLC1")
+module = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), plc])
+'''
+rest = '''
+plc.pin({"C1": DC_0V, "24vdc": DC_24V, "0V": DC_0V, Earth: PE})
+plc.spare("X2..X8", "C2", "V1", "V2", "C0", "Y1..Y6", "ETH")
+'''
+setup = 'door_closed = LimitSwitch("LS1", "Door closed")'
+rows = '''
+with power(DC_24V), wire(door_closed.no): sense(plc.x[1])
+'''
