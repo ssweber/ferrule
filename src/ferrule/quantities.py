@@ -81,6 +81,20 @@ def accepted(read: T | Wrong, at: Where | None = None) -> T | None:
 
 
 class _Short(reprlib.Repr):
+    def repr_set(self, x: set[object], level: int) -> str:
+        # Elements that can't be compared keep hash order in the base class, and that
+        # order changes from run to run, so a set is written sorted by its elements' text.
+        if not x:
+            return "set()"
+        ordered = sorted(x, key=lambda item: self.repr1(item, level - 1))
+        return self._repr_iterable(ordered, level, "{", "}", self.maxset)
+
+    def repr_frozenset(self, x: frozenset[object], level: int) -> str:
+        if not x:
+            return "frozenset()"
+        ordered = sorted(x, key=lambda item: self.repr1(item, level - 1))
+        return self._repr_iterable(ordered, level, "frozenset({", "})", self.maxfrozenset)
+
     def repr_int(self, x: int, level: int) -> str:
         # Python refuses to turn a whole number of more than 4300 digits into text.
         # On it, 3.11 raises, and 3.13 shows an address that changes from run to run.
