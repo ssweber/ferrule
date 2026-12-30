@@ -329,6 +329,7 @@ def test_the_border_of_a_page_is_the_border_of_the_frame(
                 span,
                 STYLE,
                 tumbler.title_block,
+                tumbler.draft,
             )
         )
 

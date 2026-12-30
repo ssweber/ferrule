@@ -163,11 +163,11 @@ def test_a_wire_that_is_split(tmp_path: Path) -> None:
         "is 2.",
     )
     assert lost.hint == (
-        "change the markers at TB:2 and R2:A1 from 1 to 2. Or, to have 1 at these ends, write "
-        '"1" = ["TB:2"] under [numbers], in place of any other entry of 1 there. The part at LS1:14 '
+        "change the markers at TB:2 and R2:A1 from 1 to 2 once `ferrule lock` has run. Or, to have 1 "
+        'at these ends, write "1" = ["TB:2"] under [numbers], in place of any other entry of 1 there. The part at LS1:14 '
         "then gets another number, and its markers change too"
     )
-    # The lock follows the drawing, so the next build has nothing to report.
+    # `write_lock()` made the lock fit the drawing, so the next build has nothing to report.
     assert about_lock(save(tmp_path, *parts)) == []
     # The hint works.
     edit(tmp_path, '"1" = ["LS1:14", "TB:1", "R1:A1"]', '"1" = ["TB:2"]')
@@ -187,7 +187,9 @@ def test_two_wires_that_are_joined(tmp_path: Path) -> None:
         "warning",
         "The lock has the wires 2 and 1, and the drawing joins them. The number of the wire is 1.",
     )
-    assert "change the markers at TB:2 and R2:A1 from 2 to 1." in str(lost.hint)
+    assert "change the markers at TB:2 and R2:A1 from 2 to 1 once `ferrule lock` has run." in str(
+        lost.hint
+    )
     assert about_lock(save(tmp_path, *whole)) == []
     # The two wires come back with their numbers.
     back = save(tmp_path, *parts)
@@ -213,7 +215,7 @@ def test_a_wire_that_goes_on_a_rail_leaves_its_number(tmp_path: Path) -> None:
     assert (lost.level, lost.message, lost.hint) == (
         "warning",
         "The lock has 1 on the wire at TB:1 and R1:A1, and that wire is on P.",
-        "change the markers at TB:1 and R1:A1 from 1 to P",
+        "change the markers at TB:1 and R1:A1 from 1 to P once `ferrule lock` has run",
     )
 
 
@@ -341,7 +343,9 @@ def test_a_number_by_hand_and_a_join_in_one_build(tmp_path: Path) -> None:
     assert lost.message == (
         "The lock has the wires 2 and 50, and the drawing joins them. The number of the wire is 50."
     )
-    assert "change the markers at TB:2 and R2:A1 from 2 to 50." in str(lost.hint)
+    assert "change the markers at TB:2 and R2:A1 from 2 to 50 once `ferrule lock` has run." in str(
+        lost.hint
+    )
     assert [*table(tmp_path, "removed")] == ["2"]
 
 
@@ -353,7 +357,10 @@ def test_the_hint_of_a_join_before_the_lock_is_written(tmp_path: Path) -> None:
     built = save(tmp_path, *whole)
     assert [*table(tmp_path)] == ["2"]
     (lost,) = [f for f in built.findings if f.code == "lock-renumbered"]
-    assert "change the markers at LS1:14, TB:1 and R1:A1 from 1 to 2." in str(lost.hint)
+    assert (
+        "change the markers at LS1:14, TB:1 and R1:A1 from 1 to 2 once `ferrule lock` has run."
+        in str(lost.hint)
+    )
     assert [*table(tmp_path, "removed")] == ["1"]
 
 
@@ -365,7 +372,10 @@ def test_a_number_by_hand_that_waits_for_its_pin(tmp_path: Path) -> None:
     built = save(tmp_path, "with wire(Or(LS1.no, LS3.no)): load(R1)", other)
     assert table(tmp_path)["50"][0] == "LS3:14"
     (lost,) = [f for f in built.findings if f.code == "lock-renumbered"]
-    assert "change the markers at LS1:14 and R1:A1 from 1 to 50." in str(lost.hint)
+    assert (
+        "change the markers at LS1:14 and R1:A1 from 1 to 50 once `ferrule lock` has run."
+        in str(lost.hint)
+    )
 
 
 MODULE = """\
@@ -504,8 +514,8 @@ def test_a_person_adds_a_second_number_with_every_end(tmp_path: Path) -> None:
         "The lock has two numbers for the wire at LS1:14 and R1:A1, 70 and 1. The wire is 1."
     )
     assert two.hint == (
-        "if the markers there say 70, change them to 1. Or, to have 70 on the wire, write "
-        '"70" = ["LS1:14"] under [numbers], in place of any other entry of 70 there'
+        "if the markers there say 70, change them to 1 once `ferrule lock` has run. Or, to have 70 "
+        'on the wire, write "70" = ["LS1:14"] under [numbers], in place of any other entry of 70 there'
     )
     # The 70 was never on a marker, so it can't come back.
     assert table(tmp_path, "removed") == {}
@@ -553,8 +563,8 @@ def test_a_lock_with_the_pin_before_the_number(
     rows = [f"with wire(LS{n}.no): load(R{n})" for n in (1, 2, 3)]
     path = tmp_path / "panel.py"
     path.write_text(drawing(*rows), encoding="utf-8")
-    # Each entry is an error, so the build changes no number in the file.
-    assert cli.main(["build", str(path)]) == 1
+    # Each entry is an error, so `ferrule lock` changes no number in the file.
+    assert cli.main(["lock", str(path)]) == 1
     assert lock.read_text(encoding="utf-8") == text
     errors = ferrule.build(ferrule.record(path)).errors
     assert [(f.code, f.where.line) for f in errors] == [("lock-value", n) for n in (4, 5, 6)]
@@ -564,7 +574,7 @@ def test_a_lock_with_the_pin_before_the_number(
     )
     # An entry the right way round keeps its number.
     lock.write_text(re.sub(r'(".*:.*") = "?(\d)"?', r'"\2" = [\1]', text), encoding="utf-8")
-    assert cli.main(["build", str(path)]) == 0
+    assert cli.main(["lock", str(path)]) == 0
     assert table(tmp_path) == {
         "7": ["LS1:14", "R1:A1"],
         "9": ["LS2:14", "R2:A1"],
@@ -666,7 +676,7 @@ def test_an_entry_over_several_lines_becomes_one_line_when_it_changes() -> None:
     )
 
 
-def test_the_build_command_counts_the_removed_numbers(
+def test_the_lock_command_counts_the_removed_numbers(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "panel.py"
@@ -677,7 +687,7 @@ def test_the_build_command_counts_the_removed_numbers(
         (("with wire(LS1.no):", "    load(R1)", "    load(R3)"), ".\n"),
     ):
         path.write_text(drawing(*rows), encoding="utf-8")
-        assert cli.main(["build", str(path)]) == 0
+        assert cli.main(["lock", str(path)]) == 0
         assert f"ferrule.lock{said}" in capsys.readouterr().out
 
 
@@ -801,7 +811,7 @@ def _wires(built: BuiltProject) -> dict[frozenset[str], str | None]:
 def _sentence(ends: list[str], old: str, new: str) -> str:
     """Return what the hint of a finding says about the markers at *ends*."""
     *most, last = ends
-    return f"change the markers at {', '.join(most)} and {last} from {old} to {new}"
+    return f"change the markers at {', '.join(most)} and {last} from {old} to {new} once `ferrule lock` has run"
 
 
 def _wrong_markers(
@@ -900,6 +910,8 @@ def test_no_edit_changes_the_number_of_a_wire_that_is_left(
         last = build(text)
         assert _wires(last) == after
         assert "lock-renumbered" not in {f.code for f in last.findings}
+        # The lock has all that the build picked.
+        assert not last.draft
         # When a person undoes an edit, each wire has the number that it had before the edit.
         # After other edits in between, a wire can have another number, and a finding says so.
         # When the build read a number of the person in between, an earlier finding can say it.

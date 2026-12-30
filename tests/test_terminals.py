@@ -335,20 +335,20 @@ def test_a_lock_that_cannot_take_new_terminals(tmp_path: Path) -> None:
     assert picks(built)["TB:P P"] == 2
 
 
-def test_build_writes_the_terminals_only_without_errors(
+def test_lock_writes_the_terminals_only_without_errors(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "panel.py"
     lock = tmp_path / "ferrule.lock"
     path.write_text(BANK.replace("        load(R3)\n", ""), encoding="utf-8")
-    assert main(["build", str(path)]) == 1
+    assert main(["lock", str(path)]) == 1
     assert not lock.exists()
     path.write_text(BANK, encoding="utf-8")
-    assert main(["build", str(path)]) == 0
+    assert main(["lock", str(path)]) == 0
     assert "8 new terminals." in capsys.readouterr().out
     text = lock.read_text(encoding="utf-8")
     assert text.endswith('"TB:N R3:A2" = "4"\n')
-    assert main(["build", str(path)]) == 0
+    assert main(["lock", str(path)]) == 0
     assert lock.read_text(encoding="utf-8") == text
 
 

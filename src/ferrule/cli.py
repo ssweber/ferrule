@@ -1,4 +1,4 @@
-"""The `ferrule` command: `ferrule init`, `check FILE`, `build FILE` and `unlock FILE POINT`.
+"""The `ferrule` command: `ferrule init`, `check FILE`, `build FILE`, `lock FILE` and `unlock FILE POINT`.
 
 `init` asks a few questions and writes `ferrule.toml` and a first drawing in
 the current folder (`ferrule.init`). Its exit code is 0 when it wrote its
@@ -8,7 +8,7 @@ files, and 1 otherwise.
 other file. Its exit code is 0 when it deleted the entry, 1 when it changed
 nothing, and 2 when the file does not exist.
 
-The other two commands record the drawing file, run the full build and draw every
+The other three commands record the drawing file, run the full build and draw every
 page of the package (`ferrule.grid.page`). They draw in the style preset
 that ferrule.toml or pyproject.toml names (`ferrule.config`), or in `us`
 with an info that says so. Drawing the pages adds their findings, such as
@@ -30,27 +30,39 @@ Windows, Excel does this with a list that it shows, and Acrobat with a PDF.
 `build` writes the other files and prints a line for each file that it
 could not write or remove.
 
-When the build finds no error, `build` also makes `ferrule.lock` fit the
-drawing. When the build finds an error, `build` leaves the lock
-alone, and each list starts with a line that says it is not clean and
-counts the errors. Each page prints such a line above its border. An
-error that drawing a page finds, such as `row-not-drawn`, marks every
-page, because a row can be missing from them. It does not change the lock
-and does not mark the lists.
+`build` never writes `ferrule.lock`. `lock` does what `build` does, and it also
+makes `ferrule.lock` fit the drawing. Until then, the numbers, terminals and
+chains that the build picked can change with each edit. Each page then says DRAFT
+above its border and in its title band. `build` prints a line that says how many
+wires, terminals and chains are not locked, and which command locks them
+(`ferrule.lock.draft_note`). The same line starts each list that has rows, except
+the BOM. There the command names only the drawing file, because a person can send a
+list to somebody else. It is no finding, so `--strict` passes with it. The files that `lock` writes
+fit the lock, so they don't say DRAFT. They do only when the lock can't hold something
+that the build picked, such as the terminals of two wires with one key. Then `lock`
+prints the line too, and it says what to change.
 
-If the lock changed after the build read it, `build` writes no file and
-says to build again. The lists and pages would print numbers that the lock
-no longer gives.
+When the build finds an error, `lock` leaves the lock alone. With both commands,
+each list then starts with a line that says it is not clean and
+counts the errors, in place of the line about a draft. Each page prints such a line
+above its border. An
+error that drawing a page finds, such as `row-not-drawn`, marks every
+page, because a row can be missing from them. It does not keep `lock` from
+writing the lock, and it does not mark the lists.
+
+If the lock changed after the build read it, `build` and `lock` write no file and
+say to run the command again. The lists and pages would print numbers that the
+lock no longer gives. `lock` writes no file either when it can't write the lock.
 
 `--nicknames FILE` reads the nickname file of the CLICK program. The I/O
 list then prints each channel's nickname, and the build warns about each
 wired channel without one and each nickname on a channel that no row wires.
 
-`check` and `build` print every finding as a diagnostic with its source line and
+`check`, `build` and `lock` print every finding as a diagnostic with its source line and
 caret, then a count. `--concise` prints one line per finding instead,
 `file:line:col: level[code]: message`, and `--json` prints the findings'
 structure. The exit code is 1 when there are errors, page errors included,
-or warnings with `--strict`, or when `build` could not write or remove a
+or warnings with `--strict`, or when `build` or `lock` could not write or remove a
 file or the lock changed. It is 2 when the file does not exist, and 0
 otherwise. An info never changes it.
 """
@@ -78,14 +90,20 @@ from ferrule.grid.page import Package, draw, package
 from ferrule.init import start
 from ferrule.iolist import io_list_csv
 from ferrule.lock import (
+    PICKED,
     LockChanged,
+    as_locked,
+    draft_note,
+    lock_command,
     lock_path,
     new_chains,
     new_numbers,
     new_terminals,
+    not_locked,
     read_lock,
     removed_numbers,
     reread,
+    uv_run,
     write_lock,
 )
 from ferrule.pdf import missing, pdf
@@ -95,7 +113,7 @@ from ferrule.scene import Scene
 from ferrule.style import Style
 from ferrule.svg import svg
 from ferrule.terminallist import terminal_list_csv
-from ferrule.unlock import UNLOCKED, unlock
+from ferrule.unlock import unlock
 from ferrule.wirelist import wire_list_csv
 
 
@@ -118,9 +136,15 @@ def main(argv: list[str] | None = None) -> int:
         return _unlock(file, args.point, args.table)
     style = preset(file)
     built = build(_record(file), nicknames=args.nicknames, colors=style.colors)
-    pages = package(built, style.style)
-    fronts = covers(built, pages, style.style)
-    scenes = [draw(built, page) for page in pages.pages]
+    drawn, command = built, ""
+    if args.command != "check":
+        command = lock_command(str(file), args.out, args.nicknames, uv_run())
+        # The files of `ferrule lock` are those of a build that reads the lock that it writes.
+        if args.command == "lock" and not built.errors:
+            drawn = as_locked(built)
+    pages = package(drawn, style.style)
+    fronts = covers(drawn, pages, style.style)
+    scenes = [draw(drawn, page) for page in pages.pages]
     findings = [
         *style.findings,
         *built.findings,
@@ -129,10 +153,17 @@ def main(argv: list[str] | None = None) -> int:
     ]
     _print_findings(findings, args.form)
     written = True
-    if args.command == "build":
-        written = _write_outputs(
-            built, pages, scenes, fronts, style.style, file, args.out, quiet=args.form == "json"
-        )
+    if args.command != "check":
+        # The findings go to stdout as JSON, and nothing else may.
+        stream = sys.stderr if args.form == "json" else sys.stdout
+        written = False
+        if _lock_is_ready(built, file, args.command, command, stream):
+            written = _write_outputs(
+                drawn, pages, scenes, fronts, style.style, file, args.out, stream
+            )
+            # `ferrule lock` would lock nothing while there is an error.
+            if drawn.draft and not built.errors:
+                print(draft_note(drawn, command), file=stream)
     errors = any(f.level == "error" for f in findings)
     warnings = any(f.level == "warning" for f in findings)
     return 1 if errors or (args.strict and warnings) or not written else 0
@@ -249,7 +280,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ferrule",
         description="Start a project, check or build a control panel described in a ferrule "
-        "drawing file, or free an entry of its lock.",
+        "drawing file, lock its numbers, or free one of them.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     text = (
@@ -262,8 +293,14 @@ def _parser() -> argparse.ArgumentParser:
         (
             "build",
             "Run the build and write the pages as SVG files and as one PDF, the wire, terminal, field connection and "
-            "I/O lists, and the BOM. If the build finds no error, also update the wire numbers and "
-            "the terminals in ferrule.lock. With an error, the files are marked not clean.",
+            "I/O lists, and the BOM. The pages and the lists say DRAFT until `ferrule lock` has locked the wire "
+            "numbers and the terminals. With an error, the files are marked not clean.",
+        ),
+        (
+            "lock",
+            "Do what `ferrule build` does, and also write the wire numbers, the terminals and the "
+            "chains to ferrule.lock, so that later edits don't change them. With an error, "
+            "the lock stays as it was.",
         ),
     ):
         command = commands.add_parser(name, help=text, description=text)
@@ -294,7 +331,7 @@ def _parser() -> argparse.ArgumentParser:
             help="print the findings as JSON",
         )
         command.set_defaults(form="full")
-        if name == "build":
+        if name != "check":
             command.add_argument(
                 "--out",
                 type=Path,
@@ -316,7 +353,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     command.add_argument(
         "--table",
-        choices=UNLOCKED,
+        choices=PICKED,
         default=None,
         help="read POINT as the key of an entry in this table of the lock",
     )
@@ -341,6 +378,61 @@ def _print_findings(findings: list[Finding], form: str) -> None:
     print(", ".join(counts) + ".")
 
 
+def _lock_is_ready(
+    built: BuiltProject, file: Path, command: str, again: str, stream: TextIO
+) -> bool:
+    """Say whether the lock beside *file* fits the pages and lists of *built*, so that they may be written.
+
+    `ferrule lock` writes the lock here. `ferrule build` only reads it again,
+    because the lock may have changed after the build read it. *again* is the
+    command that locks the drawing.
+    """
+    lock = lock_path(file)
+    name = shown(str(lock))
+    try:
+        # A build with an error could lock numbers on points that the error left wrong.
+        if command == "build" or built.errors:
+            reread(built, lock)
+            changed = False
+        else:
+            changed = write_lock(built, lock)
+    except LockChanged:
+        print(
+            f"{name} changed while ferrule read the drawing, so ferrule wrote no file. "
+            "Run the command again.",
+            file=stream,
+        )
+        return False
+    except PermissionError:
+        print(
+            f"Could not open {name}, so ferrule wrote no file. "
+            "If a program has it open, close it and run the command again.",
+            file=stream,
+        )
+        return False
+    if command == "build":
+        return True
+    if built.errors:
+        print(
+            f"Did not write {name}. Fix the errors, and run `{again}` again.",
+            file=stream,
+        )
+    elif changed:
+        counts = {
+            "new number": new_numbers(built),
+            "removed number": removed_numbers(built),
+            "new terminal": new_terminals(built),
+            "new chain": new_chains(built),
+            "deleted chain": not_locked(built)["old chain"],
+        }
+        # With none of these, only the ends of a wire or highest_used changed.
+        added = ", ".join(count(len(each), noun) for noun, each in counts.items() if each)
+        print(f"Wrote {name}{added and f': {added}'}.", file=stream)
+    else:
+        print(f"{name} already fits the drawing.", file=stream)
+    return True
+
+
 def _write_outputs(
     built: BuiltProject,
     pages: Package,
@@ -349,52 +441,15 @@ def _write_outputs(
     style: Style,
     file: Path,
     out: Path | None,
-    *,
-    quiet: bool,
+    stream: TextIO,
 ) -> bool:
-    """Write the lock, the pages, their PDF and the lists, and remove old pages.
+    """Write the pages, their PDF and the lists, and remove old pages.
 
     *scenes* are the drawings of the pages, in order, and *fronts* the
     pages of the cover, which come first. Return False if a
-    file could not be written or removed. When the lock
-    changed after the build read it, write nothing and return False.
+    file could not be written or removed.
     """
-    stream = sys.stderr if quiet else sys.stdout
     written = True
-    lock = lock_path(file)
-    changed = False
-    try:
-        # A build with an error could lock numbers on points that the error left wrong.
-        if built.errors:
-            reread(built, lock)
-        else:
-            changed = write_lock(built, lock)
-    except LockChanged:
-        print(
-            f"{shown(str(lock))} changed while the build ran, so the build wrote no file. "
-            "Build again.",
-            file=stream,
-        )
-        return False
-    except PermissionError:
-        _not_written(lock, stream)
-        written = False
-    if built.errors:
-        print(
-            f"Did not write {shown(str(lock))}. "
-            "Fix the errors, and the next build adds the new numbers.",
-            file=stream,
-        )
-    if changed:
-        counts = {
-            "new number": new_numbers(built),
-            "removed number": removed_numbers(built),
-            "new terminal": new_terminals(built),
-            "new chain": new_chains(built),
-        }
-        # With none of these, only the ends of a wire or highest_used changed.
-        added = ", ".join(count(len(each), noun) for noun, each in counts.items() if each)
-        print(f"Wrote {shown(str(lock))}{added and f': {added}'}.", file=stream)
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
     drawn = [(front.label, front.title, front.scene) for front in fronts]

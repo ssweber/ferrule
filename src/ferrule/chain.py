@@ -146,7 +146,8 @@ instead of the rules above, if these hold:
 Otherwise the build makes the chain by the rules above, as if the lock
 had no entry. It adds the reason to `Model.stale_chains`, and the
 `lock-chain` check reports it. An entry whose screw is no hub gets a
-reason too.
+reason too. `ferrule lock` writes the chain that the build made in place of
+such an entry, or deletes the entry when the screw has no chain.
 """
 
 from __future__ import annotations
@@ -156,6 +157,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, TypeAlias
 
 from ferrule.groups import groups
+from ferrule.ids import lock_key
 from ferrule.movers import moved_in_panel
 from ferrule.parts import Contact, Through
 from ferrule.project import name_order
@@ -164,6 +166,9 @@ if TYPE_CHECKING:
     from ferrule.collected import Node
     from ferrule.ids import PinId
     from ferrule.model import Model, ModelWire
+
+NO_MATCH = "nothing in the drawing matches this entry"
+"""Why the build can't follow an entry whose screw has no wire in the drawing."""
 
 MOVABLE = frozenset({"row", "or", "pin", "ret"})
 """The kinds of connection whose wire the chain may move."""
@@ -291,60 +296,16 @@ def chain(model: Model) -> None:
                 on.setdefault(end, []).append(wire)
     full = {n for n in on if len(on[n]) > screws[n]}
     locked = model.lock.chains
-    stale: dict[PinId, Stale] = {}
     ordered = sorted(on, key=lambda n: nodes[n].key)
     known = _known(model)
     options = {hub: o for hub in ordered if (o := _options(hub, nodes, on, screws, known))}
     hubs = [n for n in ordered if n in full or n in options]
-    plans: dict[int, _Plan] = {}
-    # The chain that each entry lists, for the entries that fit on their own.
-    entries: dict[int, _Plan] = {}
-    for hub in hubs:
-        key = model.pin_id(hub)
-        entry = locked.get(key)
-        plan = None if hub not in options else _plan(options[hub], on, screws)
-        if entry is not None and hub not in options:
-            stale[key] = Stale("no wire from this screw to a device can move", hub=hub)
-        elif entry is not None:
-            found = _follow(options[hub], entry, nodes, on, screws)
-            other = _sharer(hub, {n: o.seen for n, o in options.items()})
-            if isinstance(found, str):
-                stale[key] = Stale(found, hub=hub)
-            elif plan is None and other is not None:
-                # The rules make no chain here, so the screws of this one would count
-                # against the other hub's chain. That chain must stay as it is without
-                # the entry.
-                stale[key] = Stale("the chain shares a screw with another chain", other, hub)
-            else:
-                entries[hub] = found
-                plan = plan or found
-        if plan is not None:
-            plans[hub] = plan
-    # A full screw needs its chain, so a hub that is not full gives way to it. A followed chain
-    # passes the same screws as the chain that the rules make, so the entry changes nothing here.
-    needed = Counter(n for hub, plan in plans.items() if hub in full for n in plan.seen)
-    clear = {
-        hub: plan
-        for hub, plan in plans.items()
-        if all(needed[n] == (hub in full) for n in plan.seen)
-    }
-    made: dict[int, _Plan] = {}
-    for hubs_together in _sharing(clear):
-        rules = [plans[hub] for hub in hubs_together]
-        if not _fits(rules, on, screws):
-            continue
-        # The orders of the lock may not fit together, although each one fits on its own.
-        orders = [entries.get(hub, plans[hub]) for hub in hubs_together]
-        if not _fits(orders, on, screws):
-            for hub in entries.keys() & set(hubs_together):
-                stale[model.pin_id(hub)] = Stale("the chain no longer fits the screws", hub=hub)
-            orders = rules
-        made |= zip(hubs_together, orders, strict=True)
-    for hub in entries.keys() - made.keys():
-        rivals = {n: p.seen for n, p in plans.items() if n in full or hub not in full}
-        stale[model.pin_id(hub)] = Stale(
-            "the chain shares a screw with another chain", _sharer(hub, rivals), hub
-        )
+    names = {n: lock_key(model.pin_id(n)) for n in on}
+    # A stale entry changes no chain: `_made()` then takes the chain of the rules. So the build
+    # after `ferrule lock`, which has no stale entries, makes the same chains.
+    followed = {hub: locked[names[hub]] for hub in hubs if names[hub] in locked}
+    made, entries, dropped = _made(hubs, followed, options, full, names, on, screws)
+    stale = {names[hub]: why for hub, why in dropped.items()}
     moved: dict[int, ModelWire] = {}
     for hub in hubs:
         if hub not in made:
@@ -369,13 +330,79 @@ def chain(model: Model) -> None:
         )
     if moved:
         model.wires = [moved.get(id(wire), wire) for wire in model.wires]
-    wired = {model.pin_id(n) for n in on}
-    for key in sorted(locked.keys() - {model.pin_id(n) for n in hubs}):
+    wired = {*names.values()}
+    for key in sorted(locked.keys() - {names[hub] for hub in hubs}):
         if key in wired:
             stale[key] = Stale("the screw has room for its wires, so no wire moves")
         else:
-            stale[key] = Stale("nothing in the drawing matches this entry")
+            stale[key] = Stale(NO_MATCH)
     model.stale_chains = stale
+
+
+def _made(
+    hubs: list[int],
+    locked: dict[int, tuple[PinId, ...]],
+    options: dict[int, _Options],
+    full: set[int],
+    names: dict[int, PinId],
+    on: dict[int, list[ModelWire]],
+    screws: dict[int, float],
+) -> tuple[dict[int, _Plan], dict[int, _Plan], dict[int, Stale]]:
+    """Return the chain of each hub that gets one, and what became of the entries *locked*.
+
+    *locked* has the entry of the lock for a hub, if there is one. *names* has the
+    name of each screw in the lock. The second result has the chain that each entry
+    lists, for the entries that fit on their own. The third has the reason for each
+    entry that the build can't follow.
+    """
+    stale: dict[int, Stale] = {}
+    plans: dict[int, _Plan] = {}
+    entries: dict[int, _Plan] = {}
+    for hub in hubs:
+        entry = locked.get(hub)
+        plan = None if hub not in options else _plan(options[hub], on, screws)
+        if entry is not None and hub not in options:
+            stale[hub] = Stale("no wire from this screw to a device can move", hub=hub)
+        elif entry is not None:
+            found = _follow(options[hub], entry, names, on, screws)
+            other = _sharer(hub, {n: o.seen for n, o in options.items()})
+            if isinstance(found, str):
+                stale[hub] = Stale(found, hub=hub)
+            elif plan is None and other is not None:
+                # The rules make no chain here, so the screws of this one would count
+                # against the other hub's chain. That chain must stay as it is without
+                # the entry.
+                stale[hub] = Stale("the chain shares a screw with another chain", other, hub)
+            else:
+                entries[hub] = found
+                plan = plan or found
+        if plan is not None:
+            plans[hub] = plan
+    # A full screw needs its chain, so a hub that is not full gives way to it. A followed chain
+    # passes the same screws as the chain that the rules make, so the entry changes nothing here.
+    needed = Counter(n for hub, plan in plans.items() if hub in full for n in plan.seen)
+    clear = {
+        hub: plan
+        for hub, plan in plans.items()
+        if all(needed[n] == (hub in full) for n in plan.seen)
+    }
+    made: dict[int, _Plan] = {}
+    for hubs_together in _sharing(clear):
+        rules = [plans[hub] for hub in hubs_together]
+        if not _fits(rules, on, screws):
+            continue
+        # The orders of the lock may not fit together, although each one fits on its own.
+        orders = [entries.get(hub, plans[hub]) for hub in hubs_together]
+        if not _fits(orders, on, screws):
+            for hub in entries.keys() & set(hubs_together):
+                stale[hub] = Stale("the chain no longer fits the screws", hub=hub)
+            orders = rules
+        made |= zip(hubs_together, orders, strict=True)
+    for hub in entries.keys() - made.keys():
+        rivals = {n: p.seen for n, p in plans.items() if n in full or hub not in full}
+        why = "the chain shares a screw with another chain"
+        stale[hub] = Stale(why, _sharer(hub, rivals), hub)
+    return made, entries, stale
 
 
 def _sharer(hub: int, seen: dict[int, set[int]]) -> int | None:
@@ -608,19 +635,22 @@ def _plan(
 def _follow(
     options: _Options,
     entry: tuple[PinId, ...],
-    nodes: list[Node],
+    names: dict[int, PinId],
     on: dict[int, list[ModelWire]],
     screws: dict[int, float],
 ) -> _Plan | str:
-    """Return the chain that the lock's *entry* lists, or the reason the build can't follow it."""
+    """Return the chain that the lock's *entry* lists, or the reason the build can't follow it.
+
+    *names* has the name of each screw in the lock.
+    """
     why = "the entry does not list the devices of the chain"
     for route, start in [(each, at) for each in options.routes for at in each.starts]:
         rest = list(entry)
         if start != options.hub:
-            if rest[:1] != [nodes[start].id]:
+            if rest[:1] != [names[start]]:
                 continue
             rest = rest[1:]
-        links = _match(rest, route.groups, nodes)
+        links = _match(rest, route.groups, names)
         if links is None:
             continue
         plan = _Plan(options.hub, route, start, links, options.seen)
@@ -631,7 +661,7 @@ def _follow(
 
 
 def _match(
-    screws: list[PinId], groups: list[_Group], nodes: list[Node]
+    screws: list[PinId], groups: list[_Group], names: dict[int, PinId]
 ) -> list[tuple[ModelWire, list[int]]] | None:
     """Return the links that pass every group in the order that *screws* lists them.
 
@@ -647,7 +677,7 @@ def _match(
                 (group, wire, walk)
                 for group in left
                 for (wire, _), walk in zip(group.ends, group.walks, strict=True)
-                if [nodes[n].id for n in walk] == screws[at : at + len(walk)]
+                if [names[n] for n in walk] == screws[at : at + len(walk)]
             ),
             None,
         )

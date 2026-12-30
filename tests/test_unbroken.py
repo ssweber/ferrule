@@ -10,7 +10,8 @@ differs most from the cut of a level one. The last list holds only Tumbler and t
 there for the hops, because the iec preset draws a crossing without one.
 The file holds the first 16 hex digits of the SHA-256 of each page's SVG.
 Each page is a page of the package that `ferrule.grid.page` draws, without
-the note that a page of a drawing with errors prints in its margin.
+the note that a page of a drawing with errors prints in its margin. It is
+also without the word DRAFT, because these drawings have no lock.
 
 A change that moves anything on these pages on purpose fails this test.
 Write the file again from the code of that change, and say why in the
@@ -62,6 +63,7 @@ def hashes(text: str, folder: Path, way: str) -> tuple[list[str], bool]:
     path = folder / "panel.py"
     path.write_text(text, encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
+    built.draft_note = ""
     found = package(built, WAYS[way])
     scenes = [draw(built, replace(page, note="")) for page in found.pages]
     pages = [hashlib.sha256(svg(scene).encode()).hexdigest()[:16] for scene in scenes]

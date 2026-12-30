@@ -154,7 +154,7 @@ def _walk(ends: Ends, near: NodeId, wire: BuiltWire) -> Iterator[_Run]:
 def field_list_csv(built: BuiltProject) -> str:
     """Return the field connection list of *built* as CSV text with a header row.
 
-    When the build found errors, a row of one cell comes before the header.
-    It says that the list is not clean and counts the errors.
+    When the build found errors or is a draft, a row of one cell comes before the
+    header and says so (`tables.csv_text`).
     """
     return csv_text(built, COLUMNS, field_list(built))

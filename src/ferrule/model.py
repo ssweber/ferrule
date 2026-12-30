@@ -187,8 +187,8 @@ class ModelPoint:
     `hits` are the numbers that the lock has for an end on it, and that no
     other point has, for a point with a wire. The first one comes first by
     the rules of `ferrule.numbering`. `locked` lists the ends in the entry
-    that the lock holds for the point after the build. It is empty when the
-    lock holds no number for it.
+    that the lock has for the point after `ferrule lock`. It is empty when that
+    lock has no number for it.
     """
 
     index: int
@@ -350,9 +350,9 @@ class Model:
     `net` holds the poles and the loads that currents.py reads, in the same way.
     `resistors` holds what `view.resistors()` decides, in the same way.
     `ways` holds the ways through loads that `checks.series` finds, in the same way.
-    `highest_used` is the highest wire number so far, which the lock records.
-    `numbers` and `removed` are what those tables of the lock hold after the
-    build. `claims` lists the ends that each entry of the lock has on each
+    `highest_used` is the highest wire number so far, which `ferrule lock` records.
+    `numbers` and `removed` are what those tables of the lock have after
+    `ferrule lock`. `claims` lists the ends that each entry of the lock has on each
     point, also when the point has another number. `unmatched` lists the
     numbers of the entries with one end that gave no point its number.
     `ferrule.numbering` fills all five.

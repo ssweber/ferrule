@@ -12,6 +12,7 @@ with.
 
 from __future__ import annotations
 
+import csv
 from pathlib import Path
 
 import page_drawings as pages
@@ -172,7 +173,8 @@ def test_the_terminal_list_shows_a_bar_wherever_the_bom_orders_one(tumbler: Buil
 
 
 def test_the_pump_has_no_strip_so_its_terminal_list_is_the_header(pump: BuiltProject) -> None:
-    assert terminal_list(pump) == []
+    # The pump is a draft, and this list has nothing that can change.
+    assert pump.draft and terminal_list(pump) == []
     assert terminal_list_csv(pump) == ",".join(TERMINAL_COLUMNS) + "\n"
 
 
@@ -622,7 +624,9 @@ def test_pump_field_list(pump: BuiltProject) -> None:
         ("Panel", "PLC1:X2", "11", "", "LS2:14", "Field", "LS2", "Tank has water"),
     ]
     assert len(field_list(pump)) == 2 * len(rows)
-    assert field_list_csv(pump).splitlines()[0] == ",".join(FIELD_COLUMNS)
+    # The fixture reads no lock, so the list starts with the line about a draft.
+    note, header, *_ = csv.reader(field_list_csv(pump).splitlines())
+    assert note == [pump.draft_note] and header == [*FIELD_COLUMNS]
 
 
 # ── The I/O list ──────────────────────────────────────────────────────
@@ -671,7 +675,8 @@ def test_pump_io_list(pump: BuiltProject) -> None:
         *(f"x[{n}]" for n in range(4, 9)),
         *(f"y[{n}]" for n in range(2, 7)),
     ]
-    assert io_list_csv(pump).splitlines()[0] == ",".join(IO_COLUMNS)
+    note, header, *_ = csv.reader(io_list_csv(pump).splitlines())
+    assert note == [pump.draft_note] and header == [*IO_COLUMNS]
 
 
 def test_a_channel_reaches_its_device_through_terminals_and_a_core(edge: BuiltProject) -> None:
@@ -897,5 +902,5 @@ def test_a_build_with_an_error_marks_each_list_not_clean(tmp_path: Path) -> None
     text = EDGE.replace(".pin(Return, CBL3.BU)", "")
     built = build_any(tmp_path, text)[1]
     assert [f.code for f in built.errors] == ["unconnected-pin"]
-    for csv in (terminal_list_csv, field_list_csv, io_list_csv):
-        assert csv(built).splitlines()[0] == built.not_clean_note
+    for text_of in (terminal_list_csv, field_list_csv, io_list_csv):
+        assert text_of(built).splitlines()[0] == built.not_clean_note

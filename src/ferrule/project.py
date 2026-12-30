@@ -1911,9 +1911,8 @@ class RecordedProject:
                 json.dumps(name, ensure_ascii=False),
                 json.dumps(fixed, ensure_ascii=False),
                 label=f"the lock and the wire list print this pin as {tag}:{name}{each}",
-                hint=f'name the pin without a colon, such as "{fixed}". The lock reads {tag}:{name} '
-                f"as the pin {last} of {tag}:{first}. So the lock can't hold a chain "
-                "through this pin, and each build chooses that chain again",
+                hint=f'name the pin without a colon, such as "{fixed}". {tag}:{name} reads like '
+                f"the pin {last} of {tag}:{first}",
             )
         self._colon_pins = []
 

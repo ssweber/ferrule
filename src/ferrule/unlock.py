@@ -1,4 +1,4 @@
-"""Free an entry of `ferrule.lock`, so that the next build derives it again.
+"""Free an entry of `ferrule.lock`, so that each build derives it again until `ferrule lock`.
 
 `ferrule unlock FILE POINT` deletes the entry of a number, a terminal or a
 chain.
@@ -39,13 +39,10 @@ from difflib import get_close_matches
 from ferrule.connect import collect
 from ferrule.findings import Where, count, location, shown
 from ferrule.ids import PinId
-from ferrule.lock import Lock, counted, unlock_command, without_entry
+from ferrule.lock import PICKED, Lock, counted, unlock_command, without_entry
 from ferrule.model import Model, ModelPoint
 from ferrule.project import RecordedProject
 from ferrule.resolve import resolve
-
-UNLOCKED = ("numbers", "terminals", "chains")
-"""The tables of the lock whose entries a build derives, and `ferrule unlock` deletes."""
 
 _NEAREST = 3
 
@@ -107,7 +104,7 @@ def unlock(
             what = "wire number" if model is None else "number, terminal or chain"
             what += " in the lock"
         return Answer(
-            _no_entry(point, what, UNLOCKED if table is None else (table,), entries, meant, why)
+            _no_entry(point, what, PICKED if table is None else (table,), entries, meant, why)
         )
     if len(found) > 1:
         choices = "\n".join(

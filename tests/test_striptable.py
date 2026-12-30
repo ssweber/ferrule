@@ -24,7 +24,7 @@ from ways import STYLES
 from ferrule.built import BuiltProject
 from ferrule.cli import main
 from ferrule.fonts import box
-from ferrule.frame import Frame
+from ferrule.frame import Frame, page_note
 from ferrule.grid.page import Package, Page, draw, package
 from ferrule.scene import Box, Circle, Group, Line, Rect, Scene, Text, struck
 from ferrule.style import PAPERS, Style
@@ -556,8 +556,10 @@ def test_a_sheet_with_rows_gets_a_page_of_its_own_for_the_tables(
     assert codes(found) == []
     # The page draws no row of its sheet, because page 2 has them all.
     shown = found.page("2.1")
-    drawn = [i.classes for i in draw(built, shown).items if isinstance(i, Group)]
-    assert len(drawn) == len(draw(built, shown).items)
+    # The word DRAFT above the border is the one text outside the groups.
+    items = [i for i in draw(built, shown).items if i not in page_note("DRAFT")]
+    drawn = [i.classes for i in items if isinstance(i, Group)]
+    assert len(drawn) == len(items) == len(draw(built, shown).items) - 1
     assert set(drawn) == {("border",), ("strip",), ("reference",)}
     assert faults(built, shown) == []
 

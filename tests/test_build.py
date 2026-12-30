@@ -550,10 +550,10 @@ def numbers(built: BuiltProject) -> dict[str, str | None]:
     return {str(w.start): w.number for w in built.wires if str(w.start).startswith("LS")}
 
 
-def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path) -> None:
+def test_lock_writes_the_lock_and_a_build_after_it_changes_nothing(tmp_path: Path) -> None:
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler(), encoding="utf-8")
-    assert main(["build", str(path)]) == 0
+    assert main(["lock", str(path)]) == 0
     lock = tmp_path / "ferrule.lock"
     files = [lock, *(tmp_path / f"tumbler.{name}.csv" for name in LISTS)]
     first = [file.read_bytes() for file in files]
@@ -642,19 +642,18 @@ def test_build_writes_the_other_files_when_a_program_holds_one_open(
     page = f"panel.page-{package(ferrule.build(ferrule.record(path))).pages[0].label}.svg"
     held = ["panel.wires.csv", page, "panel.package.pdf"]
     _locks(monkeypatch, "write_bytes", *held)
-    _locks(monkeypatch, "write_text", "ferrule.lock")
     assert main(["build", str(path)]) == 1
     out = capsys.readouterr().out
-    for name in [*held, "ferrule.lock"]:
+    for name in held:
         assert not (tmp_path / name).exists()
         assert (
             f"Could not write {tmp_path / name}. "
             "If a program such as Excel or Acrobat has it open, close it and build again.\n"
         ) in out
-    assert out.count("Could not write") == 4
+    assert out.count("Could not write") == 3
     for name in ["panel.terminals.csv", "panel.field.csv", "panel.io.csv", "panel.bom.csv"]:
         assert (tmp_path / name).exists()
-    assert "Wrote" in out and "ferrule.lock:" not in out
+    assert "Wrote" in out
 
 
 def test_build_goes_on_when_a_program_holds_a_file_open_for_reading(
@@ -714,7 +713,7 @@ def test_build_with_an_error_writes_the_lists_marked_not_clean(
     assert "[unconnected-pin] error\n" in out
     assert "LS4:BU (Return) is unconnected\n" in out
     assert "tumbler.package.pdf, marked not clean.\n" in out
-    assert "ferrule.lock. Fix the errors, and the next build adds the new numbers.\n" in out
+    assert "ferrule.lock" not in out
     for name in LISTS:
         assert f"tumbler.{name}.csv, marked not clean.\n" in out
         lines = (tmp_path / f"tumbler.{name}.csv").read_text(encoding="utf-8").splitlines()
@@ -740,13 +739,13 @@ def test_build_with_an_error_and_out_writes_the_marked_list_there(tmp_path: Path
     )
 
 
-def test_build_with_errors_leaves_the_lock_alone_and_counts_the_errors(
+def test_lock_with_errors_leaves_the_lock_alone_and_counts_the_errors(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "panel.py"
     lock = tmp_path / "ferrule.lock"
     path.write_text(rows(1, 2, 3), encoding="utf-8")
-    assert main(["build", str(path)]) == 0
+    assert main(["lock", str(path)]) == 0
     before = lock.read_bytes()
     # R1 and R4 have no return, and the row of LS4 needs a new number.
     text = rows(1, 2, 3).replace(".pin(Return, DC_0V)", "", 1)
@@ -760,9 +759,11 @@ def test_build_with_errors_leaves_the_lock_alone_and_counts_the_errors(
     assert ferrule.new_numbers(built) == {"4": ("LS4:14", "R4:A1")}
     assert [f.code for f in built.errors] == ["unconnected-pin", "unconnected-pin"]
     capsys.readouterr()
-    assert main(["build", "--json", str(path)]) == 1
+    assert main(["lock", "--json", str(path)]) == 1
     assert lock.read_bytes() == before
-    assert "ferrule.lock. Fix the errors" in capsys.readouterr().err
+    # `uv run pytest` sets a variable that puts "uv run" before the command.
+    said = capsys.readouterr().err.replace("`uv run ", "`")
+    assert "ferrule.lock. Fix the errors, and run `ferrule lock " in said
     lines = (tmp_path / "panel.wires.csv").read_text(encoding="utf-8").splitlines()
     assert lines[0] == "NOT CLEAN: the build found 2 errors. This output may be wrong."
     assert ("4", "LS4:14", "R4:A1") in {tuple(line.split(",")[:3]) for line in lines}
@@ -773,23 +774,23 @@ def test_build_with_errors_leaves_the_lock_alone_and_counts_the_errors(
         ),
         encoding="utf-8",
     )
-    assert main(["build", str(path)]) == 0
+    assert main(["lock", str(path)]) == 0
     assert b'"4" = ["LS4:14", "R4:A1"]' in lock.read_bytes()
     clean = (tmp_path / "panel.wires.csv").read_text(encoding="utf-8")
     assert clean.startswith("Wire,From,To,Color,Gauge,Kind,Sheet,Source\n")
 
 
-def test_build_with_only_warnings_writes_as_a_clean_build(
+def test_lock_with_only_warnings_writes_as_a_clean_build(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "panel.py"
     path.write_text(rows(1, 2, 3) + "    with power(DC_24V): ...\n", encoding="utf-8")
     styled(tmp_path)
-    assert main(["build", "--concise", str(path)]) == 0
+    assert main(["lock", "--concise", str(path)]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0].endswith(":18:10: warning[empty-power]: feeds nothing")
     assert out[1] == "0 errors, 1 warning."
-    assert main(["build", "--strict", str(path)]) == 1
+    assert main(["lock", "--strict", str(path)]) == 1
     assert (tmp_path / "ferrule.lock").exists()
     text = (tmp_path / "panel.wires.csv").read_text(encoding="utf-8")
     assert text.startswith("Wire,From,To,Color,Gauge,Kind,Sheet,Source\n")
@@ -1044,8 +1045,8 @@ def test_two_numbers_that_a_person_set_for_one_wire(tmp_path: Path) -> None:
         "The lock has two numbers for the wire at R1:A1, 5 and 1. The wire is 1."
     )
     assert two.hint == (
-        "if the markers there say 5, change them to 1. Or, to have 5 on the wire, write "
-        '"5" = ["R1:A1"] under [numbers], in place of any other entry of 5 there'
+        "if the markers there say 5, change them to 1 once `ferrule lock` has run. Or, to have 5 on "
+        'the wire, write "5" = ["R1:A1"] under [numbers], in place of any other entry of 5 there'
     )
     again = build_and_write(path, rows(1, 2))
     assert numbers(again) == numbers(built)

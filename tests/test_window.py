@@ -87,6 +87,9 @@ def test_a_window_changes_no_point_no_wire_and_no_list(tmp_path: Path, name: str
     # Without the row, only the window that stays empty is reported.
     assert set(reported(plain)) == {"unconnected-window"}
     assert data(passed) == data(plain)
+    # A list starts with one note. The one of *plain* counts its errors, and the one of *passed*
+    # says that it is a draft.
+    passed.draft_note = ""
     for text in (wire_list_csv, field_list_csv, terminal_list_csv, bom_csv, io_list_csv):
         assert text(passed) == text(plain).split(" may be wrong.\n")[-1]
 

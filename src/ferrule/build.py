@@ -95,7 +95,7 @@ from ferrule.data import nfpa_colors, with_tolerances
 from ferrule.feeders import interlocks
 from ferrule.findings import Where
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
-from ferrule.lock import lock_path, read_lock, text_after
+from ferrule.lock import draft_note, lock_path, read_lock, text_after
 from ferrule.model import Model, ModelWire
 from ferrule.motors import motors
 from ferrule.nicknames import Joined, join_nicknames, read_nicknames
@@ -157,6 +157,7 @@ def build(
     checked += detail_unused(model, shop) + outside_unknown(model, shop)
     built = built_project(model, colored)
     built.panels = panels(model, shop)
+    built.draft_note = draft_note(built)
     texts = dict(project._sources)
     if read.path is not None and read.text:
         texts[str(read.path)] = read.text

@@ -18,6 +18,11 @@ returns the cells of the title band, with the title-block fields that
 `Project(...)` states. `title_overflow()` returns each
 cell whose text is wider than the cell. `page_note()` returns the note above
 the border.
+
+A draft (`BuiltProject.draft`) says DRAFT twice. `page_note()` puts the word above
+the border, where a person who looks at the page on a screen sees it first. A printer can
+cut off that margin, so the title band says it too, under the number of the sheet. That cell has the same width on every page, on every paper
+and on the cover, so the word stands at one place and takes no room from a text.
 """
 
 from __future__ import annotations
@@ -34,6 +39,9 @@ from ferrule.style import STYLE, Style
 # A line number prints at each line that a reference names, and at every fifth line that has no
 # such line beside it.
 EVERY = 5
+
+# The height of the box that says DRAFT, in sizes of its text.
+DRAFT_HEIGHT = 1.7
 
 # The caption of each title-block field of `Project(...)`, by its keyword, in the order that
 # the title band prints the fields from left to right.
@@ -105,6 +113,7 @@ def border(
     span: tuple[int, int] | None,
     style: Style = STYLE,
     fields: Mapping[str, str] | None = None,
+    draft: bool = False,
 ) -> list[Shape]:
     """Return the frame of a page, the zones and line numbers that `Style.border` asks for, and its title band.
 
@@ -114,7 +123,7 @@ def border(
     names, and *span* the first and the last line that the page numbers.
     With None, the page has no line numbers.
     *fields* holds the title-block fields that the title band prints
-    (`title_cells`).
+    (`title_cells`). *draft* says that the title band prints DRAFT.
     """
     st = style
     m, w, h = st.margin, st.page_width, st.page_height
@@ -154,6 +163,8 @@ def border(
         shapes.append(Line(edge, inner, edge, h - inner - st.title_height, "grid"))
         shapes += _lines(inner, edge, label, cited, span, st)
     shapes += _title(title_cells(project, title, label, continued, fields or {}, st), st)
+    if draft:
+        shapes += _draft(st)
     return shapes
 
 
@@ -296,6 +307,19 @@ def _title(cells: Sequence[TitleCell], style: Style) -> list[Shape]:
             Text(cell.x + inset, base, cell.text, "title"),
         ]
     return shapes
+
+
+def _draft(style: Style) -> list[Shape]:
+    """Return the word DRAFT in a box of its own, along the foot of the cell with the sheet number."""
+    st = style
+    band, size = Frame(st).title, st.types["title"].size
+    bottom = band.y + band.h
+    top = bottom - DRAFT_HEIGHT * size
+    left, right = band.x + band.w - st.title_sheet_width, band.x + band.w
+    return [
+        Line(left, top, right, top, "outline"),
+        Text((left + right) / 2, (top + bottom) / 2 + size / 3, "DRAFT", "title", "middle"),
+    ]
 
 
 def _grid(x: float, style: Style) -> float:

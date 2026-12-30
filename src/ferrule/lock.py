@@ -1,7 +1,11 @@
 """Read and write `ferrule.lock`, the TOML file next to the drawing file.
 
 The lock holds the wire numbers and the terminals that a build picked or that
-a person set by hand. The entry of a wire number lists every end of the wire
+a person set by hand. Only `ferrule lock` writes what a build picked. Until
+then, each build picks again, so the numbers follow the drawing. A page says
+DRAFT while the lock does not have all that the build picked (`draft_note()`).
+
+The entry of a wire number lists every end of the wire
 that the build knows: the pins, terminals, banks and cores on its point. So
 the wire keeps its number while any of its ends are left
 (`ferrule.numbering`):
@@ -22,10 +26,15 @@ that the chain runs through after it, in order:
     [chains]
     "SS1:2" = ["R1:A1", "R2:A1", "R3:A1"]
 
-`[numbers]` follows the drawing. Each build rewrites the entries whose wires
-have other ends than before. To set a number, a person writes it with one end
-of the wire, as in `"50" = ["R5:A1"]`, and the next build adds the other
-ends. An entry whose wire is gone moves to a table of its own, with the ends
+When an edit adds a device to a chain or takes one out, the build can't follow the
+entry any more. It chains the wires by the rows, and the next `ferrule lock` writes that
+chain in place of the entry. When the screw has no chain any more, `ferrule lock` deletes
+the entry.
+
+`[numbers]` follows the drawing. Each `ferrule lock` rewrites the entries whose
+wires have other ends than before. To set a number, a person writes it with one end
+of the wire, as in `"50" = ["R5:A1"]`, and the next `ferrule lock` adds the
+other ends. An entry whose wire is gone moves to a table of its own, with the ends
 that the wire had last:
 
     [removed]
@@ -39,13 +48,16 @@ old number there.
 `ferrule unlock` deletes the entry of a number, a terminal or a chain
 (`ferrule.unlock`). A wire number is never used again on another wire, because
 a marker with it may still be in the panel. So the lock also records, above
-the tables, the highest number that a build has used or that a row has
-written:
+the tables, the highest number that has been in the lock, or that a row had at a
+`ferrule lock`:
 
     highest_used = "27"
 
 The next new number is higher. So a number stays unused after its row drops
 it, after a person edits it in the lock, and after a person deletes its entry.
+A number that a build picked and nobody locked is not counted, so it is free.
+A number that a row writes counts from the next `ferrule lock` on. So a drawing whose
+rows write every number is a draft too, until `ferrule lock` has run once.
 After a mistake such as 5000 for 50, a person corrects the row, deletes the
 entries above 5000, and changes the line to the highest number that was
 right. `write_lock()` writes nothing for a build with an error, so such a
@@ -70,16 +82,17 @@ not the one that the build read, it raises `LockChanged`.
 
 from __future__ import annotations
 
+import os
 import re
 import tomllib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ferrule.built import BuiltProject
-from ferrule.findings import Finding, Level, Where, finding, shown, site
-from ferrule.ids import PinId, keyable, pin_key
+from ferrule.findings import Finding, Level, Where, count, finding, shown, site
+from ferrule.ids import BankId, PinId, lock_key, pin_key
 
 if TYPE_CHECKING:
     from ferrule.model import Model
@@ -88,10 +101,10 @@ LOCK_NAME = "ferrule.lock"
 
 _HEADER = """\
 # [numbers] has each wire number, with the pins, terminals and cores of its
-# wire. The build keeps them up to date. To set a number, write it with one pin
-# of the wire, such as "50" = ["R5:A1"]. [removed] has the numbers of the wires
-# that are not in the drawing any more. [terminals] and [chains] have what the
-# build chose. To change a choice, edit its entry. To let the build choose
+# wire. `ferrule lock` keeps them up to date. To set a number, write it with one
+# pin of the wire, such as "50" = ["R5:A1"]. [removed] has the numbers of the
+# wires that are not in the drawing any more. [terminals] and [chains] have what
+# the build chose. To change a choice, edit its entry. To let the build choose
 # again, run `ferrule unlock`. The next new number is above highest_used, so
 # that no wire gets a number that is on an old marker.
 """
@@ -104,11 +117,15 @@ _TOKEN = re.compile(r"""\"(?:[^"\\]|\\.)*"|'[^']*'|#[^\r\n]*|[][]""")
 _TABLE = re.compile(r"\s*\[")
 _TABLE_NAME = re.compile(r"""\s*\[\[?\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))""")
 TABLES = ("numbers", "removed", "terminals", "chains")
+PICKED = ("numbers", "terminals", "chains")
+"""The tables of the lock whose entries a build picks. `[removed]` only keeps old numbers."""
 _TABLE_LINE = {
     name: re.compile(rf"""\s*\[\s*(?:"{name}"|'{name}'|{name})\s*\]\s*(?:#.*)?$""")
     for name in TABLES
 }
 _TABLE_KEY = {name: re.compile(rf"""\s*(?:"{name}"|'{name}'|{name})\s*[.=]""") for name in TABLES}
+_PLAIN = re.compile(r"[A-Za-z0-9_./][A-Za-z0-9_./-]*")
+"""A path that no shell changes, also without quotes."""
 _AT_LINE = re.compile(r"\s*\(at line (\d+)(?:, column (\d+))?\)")
 
 Entry = str | tuple[PinId, ...]
@@ -125,15 +142,15 @@ class Lock:
     drawing can tell (`numbering.lock_nodes`).
 
     `numbers` maps each wire number to the ends of its wire. `removed` does
-    the same for the wires that an earlier build no longer found. `terminals`
+    the same for the wires that an earlier `ferrule lock` no longer found. `terminals`
     maps the text of a `[terminals]` key to the terminal, as the strip marks it.
     Its key stays text, because only the drawing can tell where the strip's
     tag ends and what kind of end each name is. `terminals.pick` reads the
     key against the drawing.
     `chains` maps the screw of a chain to the screws that the chain passes, in order.
-    `highest_used` is the highest number that a build has used or that a row has
-    written, or 0.
+    `highest_used` is the highest number that the file records as used, or 0.
     `lines` holds the line of each entry, by its table and the text of its key.
+    The keys above the tables are under "".
     `tables` holds the line of each table.
     `ok` is False when the file exists and the build could not read all of
     it. Then the build changes nothing in it.
@@ -190,12 +207,49 @@ def unlock_command(drawing: str, table: str, key: str) -> str | None:
     Return None when a shell would read the path or the key as other text.
     The command could then free another entry.
     """
-    path = shown(drawing)
-    if any(c in path + key for c in '"$`'):
+    path, entry = _quoted(shown(drawing)), _quoted(key)
+    if path is None or entry is None:
         return None
     # Behind `--`, a tag such as -K1 is not read as an option.
     end = "-- " if key.startswith("-") else ""
-    return f'ferrule unlock "{path}" --table {table} {end}"{key}"'
+    return f"ferrule unlock {path} --table {table} {end}{entry}"
+
+
+def lock_command(
+    drawing: str, out: Path | None = None, nicknames: Path | None = None, run: str = ""
+) -> str:
+    """Return the command that locks *drawing* and writes the files that the user's `ferrule build` wrote.
+
+    *out* and *nicknames* are the options of that `ferrule build`, because they
+    decide where the files go and what they say. *run* stands before the
+    command, such as "uv run ". A path that every shell reads as it is has no quotes,
+    because the command stands in the first line of each list, and a CSV file doubles
+    each quote. The command is `ferrule lock` alone when a shell would change one of
+    the paths even in quotes, or when *drawing* is "". A path that starts with a dash
+    gets "./" before it, or ferrule would read it as an option.
+    """
+    options = [("--out ", out), ("--nicknames ", nicknames)]
+    stated = [("", drawing), *((name, str(path)) for name, path in options if path is not None)]
+    paths = [(name, shown(path)) for name, path in stated if path]
+    paths = [(name, f"./{path}" if path.startswith("-") else path) for name, path in paths]
+    words = [(name, path if _PLAIN.fullmatch(path) else _quoted(path)) for name, path in paths]
+    if not drawing or any(path is None for _, path in words):
+        return f"{run}ferrule lock"
+    return " ".join([f"{run}ferrule lock", *(f"{name}{path}" for name, path in words)])
+
+
+def uv_run() -> str:
+    """Return "uv run " when the user started ferrule with it, and else "".
+
+    In a uv project the command `ferrule` is not on the path. `uv run` sets this
+    variable. uv doesn't document it, so a test starts a real `uv run`.
+    """
+    return "uv run " if "UV_RUN_RECURSION_DEPTH" in os.environ else ""
+
+
+def _quoted(text: str) -> str | None:
+    """Return *text* in quotes for a shell, or None when a shell would still change it."""
+    return None if any(c in text for c in '"$`') else f'"{text}"'
 
 
 def lock_path(drawing: str | Path) -> Path:
@@ -225,7 +279,7 @@ def read_lock(path: str | Path | None) -> Lock:
             finding(
                 "lock-syntax",
                 site(Where(_file(lock), line), "not UTF-8 text"),
-                hint="save the file as UTF-8; the build writes no lock until it can read this one",
+                hint="save the file as UTF-8; ferrule doesn't write this file until it can read it",
             )
         )
         return lock
@@ -240,7 +294,7 @@ def read_lock(path: str | Path | None) -> Lock:
         message = _AT_LINE.sub("", str(err))
         key = _KEY.match(text.splitlines()[line - 1]) if line else None
         if message == "Cannot overwrite a value" and key is not None:
-            hint = "keep one of the entries; the build writes no lock until it can read this one"
+            hint = "keep one of the entries; ferrule doesn't write this file until it can read it"
             _report(
                 lock,
                 "lock-syntax",
@@ -257,14 +311,14 @@ def read_lock(path: str | Path | None) -> Lock:
                     Where(_file(lock), line, col),
                     f"not valid TOML: {message[:1].lower()}{message[1:]}",
                 ),
-                hint="correct the line; the build writes no lock until it can read this one",
+                hint="correct the line; ferrule doesn't write this file until it can read it",
             )
         )
         return lock
     layout = _layout(text.splitlines())
     lock.lines = {t: {k: at + 1 for k, (at, _) in e.items()} for t, e in layout.entries.items()}
     lock.tables = {name: at + 1 for name, at in layout.tables.items()}
-    top = {key: at + 1 for key, at in layout.top.items()}
+    top = lock.lines[""] = {key: at + 1 for key, at in layout.top.items()}
     _read_tables(lock, data)
     if _HIGHEST in data:
         value = data.pop(_HIGHEST)
@@ -395,24 +449,181 @@ def new_chains(built: BuiltProject) -> dict[str, tuple[str, ...]]:
     """Return the chains that *built* made and its lock did not have, as the lock writes them.
 
     The key is the text of each chain's screw, and the value lists the text of
-    each screw of the chain. A chain that names a pin whose name has a colon
-    is left out, because the lock can't list that pin (`ids.keyable`).
+    each screw of the chain. A chain that the build made in place of an entry that it
+    could not follow is one of them.
     """
+    return {str(c.screw): tuple(map(str, c.path)) for c in built.chains if c.origin != "lock"}
+
+
+def not_locked(built: BuiltProject) -> dict[str, list[str]]:
+    """Return what `write_lock()` would change in the lock, as the keys of its entries by their kind.
+
+    - "wire": each number that the lock lacks, or has with other ends.
+    - "terminal": each one that the lock lacks.
+    - "chain": each one that the lock lacks, or has with other screws.
+    - "old number" and "old chain": each one in the lock that the drawing does
+      not have any more.
+    - "used number": the highest number so far, when `highest_used` in the lock is lower.
+
+    When the build can't change the lock, every list is empty.
+    """
+    before, after = _tables(built)
+    changed = {t: _changed(before.get(t, {}), after.get(t, {})) for t in PICKED}
+    numbers, chains = after.get("numbers", {}), after.get("chains", {})
+    highest = str(after.get(_HIGHEST, ""))
     return {
-        str(c.screw): tuple(map(str, c.path))
-        for c in built.chains
-        if c.origin == "derived" and all(map(keyable, (c.screw, *c.path)))
+        "wire": [number for number in changed["numbers"] if number in numbers],
+        "terminal": changed["terminals"],
+        "chain": [screw for screw in changed["chains"] if screw in chains],
+        "old number": [number for number in changed["numbers"] if number not in numbers],
+        "old chain": [screw for screw in changed["chains"] if screw not in chains],
+        "used number": [highest] if highest != str(before.get(_HIGHEST, "")) else [],
     }
+
+
+def never_locked(built: BuiltProject) -> dict[str, list[str]]:
+    """Return what the build picked and `write_lock()` can't write, by its kind.
+
+    - "terminal": the key of each terminal whose key several wires share.
+    - "place": each wire that has no terminal, because its bank is full. The order
+      of the rows decides which wire that is.
+    - "number" and "chain": each number, and the screw of each chain, that the lock
+      can't name. That happens only when two pins print alike, such as the pin A:1
+      of R1 and the pin 1 of R1:A.
+    """
+    _, after = _tables(built)
+    numbers, chains = after.get("numbers", {}), after.get("chains", {})
+    return {
+        "terminal": [t.key for t in built.terminals if t.origin == "unkeyed"],
+        "place": [
+            str(w.id)
+            for w in built.wires
+            if w.kind != "bar" and any(isinstance(end, BankId) for end in (w.start, w.end))
+        ],
+        "number": [
+            p.name
+            for p in built.points
+            if p.origin == "derived" and p.name and p.name not in numbers
+        ],
+        "chain": [
+            screw for screw, path in new_chains(built).items() if chains.get(screw) != [*path]
+        ],
+    }
+
+
+def _tables(built: BuiltProject) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return the data of the lock that *built* read and of the lock that fits it.
+
+    Both are empty when the build can't change the lock.
+    """
+    if built.lock_after is None:
+        return {}, {}
+    return tomllib.loads(built.lock_text), tomllib.loads(built.lock_after)
+
+
+def draft_note(built: BuiltProject, command: str | None = None) -> str:
+    """Return why *built* is a draft and what to do about it, or "" when it is none.
+
+    It is a draft while `ferrule lock` would still change the lock, and while the
+    lock can't hold something that the build picked. An edit can then still change a
+    number, a terminal or a chain. *command* is the command that locks the
+    drawing (`lock_command`). Without it, the command names only the drawing file.
+
+    `ferrule build` prints this line with the whole command. The first line of each list
+    has the short one, so that a list doesn't show the user's folders and stays the same
+    when the user builds from another folder.
+    """
+    if command is None:
+        command = lock_command(Path(built.file or "").name)
+    if built.lock_after is None:
+        return "DRAFT: ferrule can't tell what is locked. Fix the errors of the build first."
+    keys = not_locked(built)
+    missing = [count(len(keys[kind]), kind) for kind in ("wire", "terminal", "chain") if keys[kind]]
+    why = []
+    if missing:
+        one = sum(len(keys[kind]) for kind in ("wire", "terminal", "chain")) == 1
+        why.append(f"{_and(missing)} {'is' if one else 'are'} not locked")
+    if old := len(keys["old number"]):
+        why.append(f"{count(old, 'number')} in the lock {_has(old)} no wire any more")
+    if old := len(keys["old chain"]):
+        why.append(
+            f"{count(old, 'chain')} in the lock {_has(old)} no place in the drawing any more"
+        )
+    before, after = _tables(built)
+    if not why and keys["used number"]:
+        # The row of a number can write it, and then the number is in no table.
+        why.append(f"the lock does not say yet that number {keys['used number'][0]} is used")
+    elif not why and _entries(before) != _entries(after):
+        why.append("the lock does not fit the drawing")
+    said = [f"{_and(why)}. Run `{command}` before you print markers."] if why else []
+    keys = never_locked(built)
+    if n := len(keys["terminal"]):
+        said.append(
+            f"the lock can't hold {count(n, 'terminal')}. The warning lock-terminal says what to "
+            "change."
+        )
+    if n := len(keys["place"]):
+        # An entry of a wire that is gone still takes its place on the bank.
+        used = {t.key for t in built.terminals}
+        stale = any(key not in used for key in after.get("terminals", {}))
+        says = (
+            "warnings lock-stale and strip-too-small say"
+            if stale
+            else "warning strip-too-small says"
+        )
+        said.append(f"{count(n, 'wire')} {_has(n)} no terminal. The {says} what to change.")
+    alike = [f"the number {number}" for number in keys["number"]]
+    alike += [f"the chain from {screw}" for screw in keys["chain"]]
+    if alike:
+        said.append(
+            f"the lock can't hold {_and(alike)}, because two pins print alike. Give one of them "
+            "another name."
+        )
+    if not said:
+        return ""
+    first, *rest = said
+    return " ".join([f"DRAFT: {first}", *(each[0].upper() + each[1:] for each in rest)])
+
+
+def _entries(data: dict[str, Any]) -> dict[str, Any]:
+    """Return *data* without its empty tables, which a new lock has."""
+    return {key: value for key, value in data.items() if value != {}}
+
+
+def _has(n: int) -> str:
+    return "has" if n == 1 else "have"
+
+
+def _and(items: Sequence[str]) -> str:
+    """Return *items* as a list in a sentence: "A", "A and B", "A, B and C"."""
+    *most, last = items
+    return f"{', '.join(most)} and {last}" if most else last
+
+
+def as_locked(built: BuiltProject) -> BuiltProject:
+    """Return *built* as it is when the lock is the one that `write_lock()` writes for it.
+
+    What the lock can't hold keeps *built* a draft.
+    """
+    if built.lock_after is None:
+        return built
+    locked = replace(built, lock_text=built.lock_after)
+    locked.draft_note = draft_note(locked)
+    return locked
 
 
 def contents(model: Model) -> dict[str, dict[str, Entry]]:
-    """Return the entries of each table that the lock holds after the build of *model*."""
+    """Return the entries of each table of the lock that fits *model*."""
     lock = model.lock
-    chains = {
-        model.pin_id(c.hub): tuple(model.pin_id(n) for n in c.path)
-        for c in model.chains
-        if not c.locked and all(keyable(model.pin_id(n)) for n in (c.hub, *c.path))
-    }
+    chains: dict[str, Entry] = {}
+    for chain in model.chains:
+        screw = lock_key(model.pin_id(chain.hub))
+        path = tuple(lock_key(model.pin_id(n)) for n in chain.path)
+        if len({*path}) < len(path):
+            # Two pins print alike, and `read_lock()` refuses an entry that lists a screw twice.
+            continue
+        # A person can list the same chain in another order, when it passes several sensors.
+        chains[str(screw)] = lock.chains[screw] if chain.locked else path
     return {
         "numbers": {**model.numbers},
         "removed": {**model.removed},
@@ -420,16 +631,16 @@ def contents(model: Model) -> dict[str, dict[str, Entry]]:
             **lock.terminals,
             **{t.key: str(t.number) for t in model.picks.all if t.origin == "derived"},
         },
-        # An entry that the build can't follow stays, and a finding reports it.
-        "chains": {str(hub): path for hub, path in {**chains, **lock.chains}.items()},
+        "chains": chains,
     }
 
 
 def text_after(model: Model) -> str | None:
-    """Return the text of the lock after the build of *model*, or None if the build can't change it.
+    """Return the text of the lock that fits *model*, or None if the build can't change the lock.
 
     That is so when the build could not read the lock, when an entry is for a
-    key that several wires share, and when `updated()` finds no safe change.
+    key that several wires share, and when `updated()` finds no safe change. Each
+    of these has an error.
     """
     lock = model.lock
     if not lock.ok or any(
@@ -447,7 +658,7 @@ class LockChanged(Exception):
 
 
 def reread(built: BuiltProject, path: Path) -> Lock:
-    """Read the lock at *path* again before the build writes a file.
+    """Read the lock at *path* again before ferrule writes a file.
 
     Raise `LockChanged` when it is not the lock that *built* read. An
     earlier `write_lock()` with the same *built* may have changed it.
@@ -466,7 +677,9 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     """Make the lock file fit *built*, and return True if the file changed.
 
     It adds the new numbers, terminals and chains, brings the ends of each
-    wire up to date, and moves the numbers of removed wires to `[removed]`.
+    wire up to date, and moves the numbers of removed wires to `[removed]`. It puts
+    the chain that the build made in place of an entry that the build could not
+    follow, and deletes the entry of a screw that has no chain.
     It also raises `highest_used` in the file to that of *built*.
 
     *path* defaults to `ferrule.lock` next to the drawing file. Pass the lock

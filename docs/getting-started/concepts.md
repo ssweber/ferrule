@@ -497,7 +497,7 @@ M1  Contactor
 
 ## Findings
 
-`ferrule check` prints what it finds and writes nothing. An error is a mistake. The build still draws the pages so that you can look at them, but prints NOT CLEAN on each and leaves the lock alone. A warning is something to look at. An info is something that you haven't stated yet.
+`ferrule check` prints what it finds and writes nothing. An error is a mistake. The build still draws the pages so that you can look at them, but prints NOT CLEAN on each page and on the first line of each list. If there is an error, `ferrule lock` leaves the lock as it was. A warning is something to look at. An info is something that you haven't stated yet.
 
 ## What the build writes
 
@@ -511,7 +511,18 @@ M1  Contactor
 | `conveyor.terminals.csv` | what lands on each terminal |
 | `conveyor.io.csv` | each PLC point, with its device and wire |
 | `conveyor.bom.csv` | the parts |
-| `ferrule.lock` | the wire numbers and terminals that the build picked |
+
+`ferrule.toml` sets how the pages look, and your [wire colors](#wire-colors). `style` is `"us"` or `"iec"`. `draw_spares = false` leaves the spare wires of cables off the pages of the rows. The drawing of a cable that `show=` lists keeps them. [The look of the pages](look.md) shows each setting.
+
+## Lock the wire numbers
+
+Each build picks the wire numbers and the terminals again, so they follow the drawing while you work on it. Until you lock them, each page says DRAFT, and so does the first line of each list except `conveyor.bom.csv`. Lock them before you print markers:
+
+```bash
+ferrule lock conveyor.py
+```
+
+This writes the same files as `ferrule build`, without DRAFT, and it writes the numbers and terminals to `ferrule.lock`. From then on, a wire that stays in the drawing keeps its number. The number of a new wire can change until the next `ferrule lock`, so the pages say DRAFT again. They also say it after you delete a wire or change its ends. `ferrule build` prints what is not locked yet.
 
 Keep the lock with the drawing file, and give each drawing a folder of its own. The lock lists the pins, terminals and cores of each wire that ferrule numbered:
 
@@ -521,9 +532,9 @@ Keep the lock with the drawing file, and give each drawing a folder of its own. 
 "121" = ["CB2:2", "X1:1", "W1:BN", "MTR1:T1"]
 ```
 
-A wire keeps its number while any of these are left, so you can replace a device or delete a row. When you rename a device, rename it in the lock too. When an edit splits a wire or joins two, a warning says which markers to change. A wire that had the name of a rail gets no warning. The warning comes once, because `ferrule build` then writes the numbers of the edited drawing to the lock. So commit the lock when the markers in the panel match it, and compare with that commit later.
+A wire keeps its number while any of these are left, so you can replace a device or delete a row. When you rename a device, rename it in the lock too. When an edit splits a wire or joins two, a warning says which markers to change. A wire that had the name of a rail gets no warning. The warning stays until you run `ferrule lock`, which prints it one last time.
 
-To set a number yourself, write it with one pin of the wire, such as `"200" = ["SV1:1"]`. The next build adds the others. Write only one pin, because ferrule reports a wrong pin that stands alone. It drops a wrong pin from a longer list without a word.
+To set a number yourself, write it with one pin of the wire, such as `"200" = ["SV1:1"]`. The next `ferrule lock` adds the others. Write only one pin, because ferrule reports a wrong pin that stands alone. It drops a wrong pin from a longer list without a word.
 
 To let the build choose again, free the entry:
 
@@ -533,9 +544,7 @@ ferrule unlock conveyor.py CR1:A1
 
 Name it as the drawing prints it: a wire number, a pin such as `CR1:A1`, or a terminal such as `TB1:2`. The next build then chooses a number or a terminal for it.
 
-ferrule never gives the number of a wire to another wire, because the marker may still be in the panel. That holds for a number that you freed or edited, and for a number that a row no longer writes. A wire that you delete leaves its number under `[removed]`, and it has the number again if you put it back. The line `highest_used` in the lock holds the highest number so far, and the next new number is higher. If you typed 5000 for 50 by mistake, correct the row and delete each entry above 5000. Then change that line to the highest number that was right.
-
-`ferrule.toml` sets how the pages look, and your [wire colors](#wire-colors). `style` is `"us"` or `"iec"`. `draw_spares = false` leaves the spare wires of cables off the pages of the rows. The drawing of a cable that `show=` lists keeps them. [The look of the pages](look.md) shows each setting.
+ferrule never gives a locked number to another wire, because the marker may still be in the panel. That holds for a number that you freed or edited, and for a number that a row had when you ran `ferrule lock`. A wire that you delete leaves its number under `[removed]`, and it has the number again if you put it back. The line `highest_used` in the lock holds the highest number so far, and the next new number is higher. If you locked 5000 for 50 by mistake, correct the row and delete each entry above 5000. Then change that line to the highest number that was right.
 
 ## The cover
 

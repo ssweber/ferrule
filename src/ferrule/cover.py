@@ -17,7 +17,7 @@ of the texts above the table: a description of about 2,500 characters fits.
 
 The border prints no line numbers, because no reference names a line of the cover.
 Its title band has only the project, the title and the sheet, because the
-cover prints the other fields itself.
+cover prints the other fields itself. It says DRAFT when the other pages do.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import TypeAlias
 
 from ferrule import fonts
-from ferrule.built import BuiltProject, not_clean
+from ferrule.built import BuiltProject, margin_note
 from ferrule.frame import TITLE_CAPTIONS, Frame, border, page_note, page_title
 from ferrule.grid.page import Package
 from ferrule.rows import CLEAR, LEADING, ROW, cell, height
@@ -72,10 +72,10 @@ def covers(built: BuiltProject, found: Package, style: Style = STYLE) -> tuple[C
         if len(tables) == count:
             break
         count = len(tables)
-    note = page_note(not_clean([*built.findings, *found.findings]), style)
+    note = page_note(margin_note(built, [*built.findings, *found.findings]), style)
     pages: list[Cover] = []
     for (label, title), table in zip(own, tables, strict=True):
-        edge = border(built.project, title, label, False, (), None, style)
+        edge = border(built.project, title, label, False, (), None, style, draft=built.draft)
         body = (*(() if pages else head), *table)
         items = (Group(("border",), tuple(edge)), Group(("cover",), body), *note)
         scene = Scene(style.page_width, style.page_height, items, page=label)

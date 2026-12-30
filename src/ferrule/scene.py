@@ -35,7 +35,7 @@ Stroke: TypeAlias = Literal["line", "symbol", "detail", "link", "location", "out
 - "link": the dashed link between the poles of one device, or of two with a mechanical interlock, and
   the dashed capsule of a shielded cable.
 - "location": the dash-dot box around the devices of a location outside the panel.
-- "outline": the outer frame of the sheet and the top of the title band.
+- "outline": the outer frame of the sheet, the top of the title band and the line over the word DRAFT.
 - "grid": the zone grid, the inner frame and the dividers of the title band.
 """
 

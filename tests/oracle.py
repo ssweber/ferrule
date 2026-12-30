@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import assert_never
 
 from ferrule.fonts import text_box
+from ferrule.frame import page_note
 from ferrule.scene import (
     Arc,
     Circle,
@@ -68,15 +69,19 @@ def cites(text: str, style: Style = STYLE) -> list[tuple[str, str, int]]:
 def outside_frame(scene: Scene, style: Style = STYLE) -> list[str]:
     """Return each shape of *scene* that reaches above the frame or below the top of the title band.
 
-    The border and the title band are left out. A row too long for the
+    The border and the title band are left out, and so is the word DRAFT in its place
+    above the border. A row too long for the
     sheet may still reach past the right side of the frame, so
     the check reads only the ys.
     """
     inner = style.margin + style.zone_band
     top, bottom = inner, style.page_height - inner - style.title_height
+    draft = page_note("DRAFT", style)
     found: list[str] = []
 
     def visit(item: Item) -> None:
+        if item in draft:
+            return
         if isinstance(item, Group):
             if item.classes != ("border",):
                 for child in item.items:

@@ -300,11 +300,12 @@ The [API reference](https://pyrung.com/ferrule/reference/) has the rest.
 | `ferrule init` | asks a few questions, and writes `ferrule.toml` and a first drawing |
 | `ferrule check panel.py` | prints each mistake with its line and the fix. Writes nothing |
 | `ferrule build panel.py` | also writes the files below |
+| `ferrule lock panel.py` | does what `build` does, and also keeps the wire numbers and terminals in `ferrule.lock`. Until then, they can change with each edit, and the pages and lists say DRAFT |
 | `ferrule unlock panel.py CR1:A1` | frees the number of a wire, or a terminal such as `TB1:2`, so that the next build picks again |
 
-`check` and `build` accept `--strict` (warnings count as errors) and `--concise` (one line for each finding). `build` also accepts `--out` with a folder. `--help` lists the rest.
+`check`, `build` and `lock` accept `--strict` (warnings count as errors) and `--concise` (one line for each finding). `build` and `lock` also accept `--out` with a folder. `--help` lists the rest.
 
-`build` writes `panel.package.pdf`, a file `panel.page-2.svg` for each page, and the lists `panel.wires.csv`, `panel.field.csv`, `panel.terminals.csv`, `panel.io.csv` and `panel.bom.csv`. `ferrule.lock` holds the wire numbers, so keep it with the drawing.
+`build` writes `panel.package.pdf`, a file `panel.page-2.svg` for each page, and the lists `panel.wires.csv`, `panel.field.csv`, `panel.terminals.csv`, `panel.io.csv` and `panel.bom.csv`. Keep `ferrule.lock` with the drawing.
 
 ## ferrule.toml
 

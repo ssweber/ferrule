@@ -27,6 +27,7 @@ leaves unnumbered.
 
 from __future__ import annotations
 
+import csv
 from collections import Counter
 from pathlib import Path
 
@@ -345,5 +346,7 @@ def test_wire_list_rows_and_csv(built: BuiltProject) -> None:
     # A wire that a declaration asks for has no sheet.
     assert ("PE", "PE", "PWS1:PE", "GRN", "", "", "", "tumbler.py:98") in rows
     text = wire_list_csv(built)
-    assert text.splitlines()[0] == ",".join(COLUMNS)
-    assert len(text.splitlines()) == len(rows) + 1
+    # The fixture reads no lock, so the first line says what is not locked.
+    note, header, *lines = csv.reader(text.splitlines())
+    assert note == [built.draft_note] and header == [*COLUMNS]
+    assert len(lines) == len(rows)

@@ -150,6 +150,8 @@ def test_the_cover_of_an_example_lists_each_page(name: str, preset: str) -> None
     assert texts(drawn[0])[0].text == name.capitalize()
     assert listed(drawn) == [("1", "Cover"), *((page.label, page.title) for page in found.pages)]
     band = [t.text for t in group(drawn[0].scene, "border").items if isinstance(t, Text)]
+    # No lock has the numbers of the example, so the title band ends in DRAFT.
+    assert band.pop() == "DRAFT"
     cells = dict(zip(band[-2::-2], band[::-2], strict=False))
     assert (cells["PROJECT"], cells["TITLE"]) == (name.capitalize(), "Cover")
     assert cells["SHEET"] == "Sheet 1"

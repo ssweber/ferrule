@@ -14,7 +14,7 @@ a part that is mounted on another one, and terminals on one bar. The entries
 give their numbers to the points in this order (`Claim.rank`):
 
 1. An entry with one end. A person wrote it to set the number of the wire,
-   because the build lists every end.
+   because `ferrule lock` lists every end.
 2. An entry of `[numbers]` with two ends or more on the point: a wire that
    stayed. When a wire is split and both parts have two ends or more, the part
    with the first listed end keeps the number. When two numbered wires are
@@ -29,8 +29,8 @@ A point takes no number from the lock when a rail or a row names it. This
 module reports nothing. `checks.names.lock_renumbered()` compares each claim
 with the number that its point has in the end.
 
-After the build, `[numbers]` lists the numbered wires of the drawing, each with
-the ends that its point has now. An end that stays keeps its place in the
+After `ferrule lock`, `[numbers]` lists the numbered wires of the drawing, each
+with the ends that its point has now. An end that stays keeps its place in the
 entry, and the new ones follow it. An entry that lost its wire goes to
 `[removed]` as it was, unless it lists a pin for which a person wrote another
 number. The person gave the old number up, so its entry leaves the lock, and
@@ -88,7 +88,7 @@ def lock_nodes(col: Collected) -> dict[PinId, int]:
 
 
 def name_points(model: Model) -> None:
-    """Name each point of *model*, and store what the lock holds after the build.
+    """Name each point of *model*, and store what the lock that fits it holds.
 
     It fills `numbers`, `removed`, `claims`, `unmatched` and `highest_used` of
     *model*, and the name of each point.
@@ -109,7 +109,7 @@ def name_points(model: Model) -> None:
     lock = model.lock
     # A number is never used again, and a gap is never filled. Otherwise one number could
     # stand on the markers of two wires in the history of one panel. The lock has the highest
-    # number of the earlier builds, because a row or the lock may not have it any more.
+    # number that was in use, because a row or the lock may not have it any more.
     highest = max(map(counted, [*written, *lock.numbers, *lock.removed]), default=0)
     model.highest_used = highest = max(lock.highest_used, highest)
     ends = _ends(model)
@@ -121,7 +121,7 @@ def name_points(model: Model) -> None:
             point.name, point.origin, point.where = str(highest), "derived", None
             if ends[point.index]:
                 # The lock can't hold a number with no end, so each build derives it again.
-                # If the lock counted it, the number would rise at each build.
+                # If the lock counted it, the number would rise at each `ferrule lock`.
                 model.highest_used = highest
                 given[point.name] = point
     known = {**lock.removed, **lock.numbers}
@@ -136,7 +136,7 @@ def name_points(model: Model) -> None:
         if len(listed) == 1 and number not in given and not beaten:
             model.unmatched.append(number)
             model.numbers[number] = listed
-    # The build never lists one end alone, or in two entries of [numbers]. So a person wrote
+    # `ferrule lock` never lists one end alone, or in two entries of [numbers]. So a person wrote
     # a number for each of these ends.
     times = Counter(end for listed in lock.numbers.values() for end in listed)
     by_hand = {

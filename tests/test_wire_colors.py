@@ -712,7 +712,11 @@ def test_the_order_of_the_rows_changes_no_color(tmp_path: Path) -> None:
 # ── The shop table and the wire list ────────────────────────────────────
 
 
-def test_the_shop_table_changes_the_kinds_that_it_states(tmp_path: Path) -> None:
+def test_the_shop_table_changes_the_kinds_that_it_states(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `uv run pytest` sets this variable, and the draft line of `main()` then says "uv run".
+    monkeypatch.delenv("UV_RUN_RECURSION_DEPTH", raising=False)
     (tmp_path / "ferrule.toml").write_text(
         'style = "us"\n[wire_colors]\ndc_control = "gray"\nneutral = "none"\n', encoding="utf-8"
     )

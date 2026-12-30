@@ -169,7 +169,7 @@ PIECES = {
 }
 # What the sections "Commands" and "ferrule.toml" name in their sentences, beside the commands,
 # the options, the files, the keys and the values that a test below compares with the code.
-NAMED_THERE = {"ferrule.toml", "ferrule.lock", "check", "build", "uv run", "TB1:2"}
+NAMED_THERE = {"ferrule.toml", "ferrule.lock", "check", "build", "lock", "uv run", "TB1:2"}
 NAMED_THERE |= {COLORS, 'border = "zones"'}
 # What the build says about a drawing that connects only a few of its pins.
 UNFINISHED = {"unconnected-pin", "device-unused", "contacts-unused", "not-started", "not-fed"}
@@ -305,7 +305,7 @@ def options(command: str) -> set[str]:
 def test_the_commands_and_their_options_exist() -> None:
     text = section("Commands")
     commands = [row[0].strip("`").split() for row in table(text)]
-    assert [name for _, name, *_ in commands] == ["init", "check", "build", "unlock"]
+    assert [name for _, name, *_ in commands] == ["init", "check", "build", "lock", "unlock"]
     for _, *arguments in commands:
         _parser().parse_args(arguments)
     # `--table` of `unlock` is for a lock whose drawing doesn't run, and its message says so.
@@ -313,6 +313,7 @@ def test_the_commands_and_their_options_exist() -> None:
     # The sheet leaves out two options, and `--help` lists them.
     assert named - {"--help"} == options("build") - {"--json", "--nicknames"}
     assert options("build") - options("check") == {"--out"}
+    assert options("lock") == options("build")
 
 
 def test_the_table_of_ferrule_toml_has_each_key_for_users() -> None:

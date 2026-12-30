@@ -53,6 +53,6 @@ The nav of `mkdocs.yml` lists the pages of the docs site, and no other file of t
 
 `tests/test_docs.py` runs every Python block and checks every picture and every link to a file. The Python blocks of a page are one drawing file, in order. In the quickstart, the second block replaces a line of the first.
 
-A picture is a page that the build wrote, cropped to the corner that has the rows. Never edit one by hand. After a change to the drawing, write them again with `PYTHONPATH=devtools uv run python tests/test_docs.py`.
+A picture is a page that `ferrule lock` wrote, cropped to the corner that has the rows. So no picture says DRAFT. Never edit one by hand. After a change to the drawing, write them again with `PYTHONPATH=devtools uv run python tests/test_docs.py`.
 
 `tests/test_cheatsheet.py` checks the cheat sheet. It builds each example, and it checks each piece of code in a table or a sentence. When you add a piece, add its check there. The links of the cheat sheet are full addresses, because the installed file has no pages beside it.

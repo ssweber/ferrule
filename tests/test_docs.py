@@ -5,8 +5,9 @@ those of `circuits.md`. The quickstart has a drawing with one mistake in its fir
 corrected line in its second. `look.md` has one drawing, and each of its pictures is that
 drawing with the settings of the `ferrule.toml` block just above the picture.
 
-Each picture in `docs/images` is one page that the build writes, cropped to its drawn corner
-and without its links, because the docs have no file for the other pages.
+Each picture in `docs/images` is one page that `ferrule lock` writes, cropped to its drawn corner
+and without its links, because the docs have no file for the other pages. The lock command writes
+all of them, so no picture says DRAFT.
 After a change that moves something on these pages on purpose, write the pictures again:
 
     uv run python tests/test_docs.py
@@ -33,7 +34,7 @@ CONCEPTS = DOCS / "getting-started" / "concepts.md"
 LOOK = DOCS / "getting-started" / "look.md"
 CIRCUITS = DOCS / "getting-started" / "circuits.md"
 
-# Each picture: the page of the docs that shows it, the file that the build writes, and the
+# Each picture: the page of the docs that shows it, the file that `ferrule lock` writes, and the
 # part of the page that the picture shows: its left, its top, its width and its height, in points.
 PICTURES = {
     "index-horn.svg": (INDEX, "horn.page-2.svg", "0 0 654 125"),
@@ -133,7 +134,7 @@ def save(folder: Path, name: str, text: str, style: str | None = None) -> None:
 
 
 def picture(folder: Path, name: str) -> str:
-    """Return the picture *name*, cropped from the page that the build wrote in *folder*, without links."""
+    """Return the picture *name*, cropped from the page that `ferrule lock` wrote in *folder*, without links."""
     _, page, crop = PICTURES[name]
     width, height = (int(n) for n in crop.split()[2:])
     text, count = re.subn(
@@ -153,7 +154,7 @@ def test_the_steps_of_the_quickstart_work_in_order(
     monkeypatch.setenv("UV_RUN_RECURSION_DEPTH", "1")
     run = "uv run ferrule "
     steps = [s.removeprefix(run).split() for s in blocks(QUICKSTART, "bash") if s.startswith(run)]
-    first, second, check, build = steps
+    first, second, check, build, lock = steps
     assert "Type `Pump` as the name of the package, and press Enter at each other question." in page
     monkeypatch.setattr("sys.stdin", io.StringIO("Pump\n" + 5 * "\n"))
     assert main(first) == 0
@@ -170,8 +171,6 @@ def test_the_steps_of_the_quickstart_work_in_order(
     assert capsys.readouterr().out.startswith("0 errors, 0 warnings.\n")
     assert {path.name for path in tmp_path.glob("*.svg")} == {"pump.page-1.svg", "pump.page-2.svg"}
 
-    assert "Delete `ferrule.lock`" in page
-    (tmp_path / "ferrule.lock").unlink()
     before, after = blocks(QUICKSTART, "text")
     (tmp_path / "pump.py").write_text(blocks(QUICKSTART, "python")[0], encoding="utf-8")
     assert main(check) == 1
@@ -181,6 +180,16 @@ def test_the_steps_of_the_quickstart_work_in_order(
     assert capsys.readouterr().out.splitlines()[-1] == after.strip()
 
     assert main(build) == 0
+    pages = sorted(tmp_path.glob("pump.page-*.svg"))
+    assert pages
+    assert "Each page and `pump.wires.csv` say DRAFT" in page
+    assert "DRAFT: " in (tmp_path / "pump.wires.csv").read_text("utf-8").splitlines()[0]
+    assert all(">DRAFT<" in path.read_text("utf-8") for path in pages)
+    assert not (tmp_path / "ferrule.lock").exists()
+    assert main(lock) == 0
+    files = [*pages, *tmp_path.glob("pump.*.csv")]
+    assert not any("DRAFT" in path.read_text("utf-8") for path in files)
+    assert (tmp_path / "ferrule.lock").exists()
     drawn = "quickstart-control.svg"
     assert picture(tmp_path, drawn) == (DOCS / "images" / drawn).read_text(encoding="utf-8")
 
@@ -229,14 +238,14 @@ def test_the_drawing_of_each_page_builds(
     monkeypatch.chdir(tmp_path)
     name, text = drawing_of(page)
     save(tmp_path, name, text)
-    assert main(["build", "--strict", name]) == 0, capsys.readouterr().out
+    assert main(["lock", "--strict", name]) == 0, capsys.readouterr().out
     written = {path.name for path in tmp_path.iterdir()}
-    # Each file that the page says the build writes.
+    # Each file that the page says ferrule writes.
     named = re.findall(
         rf"`({name.removesuffix('.py')}\.[\w-]+\.\w+|ferrule\.lock)`", page.read_text("utf-8")
     )
     assert set(named) <= written
-    # The page shows entries of the lock that the build writes.
+    # The page shows entries of the lock.
     lock = (tmp_path / "ferrule.lock").read_text(encoding="utf-8").splitlines()
     shown = [text for text in blocks(page, "toml") if text.startswith("[numbers]")]
     assert {line for text in shown for line in text.splitlines()} <= {*lock}
@@ -266,7 +275,7 @@ def test_each_picture_of_the_look_page_has_the_settings_above_it(
     monkeypatch.chdir(tmp_path)
     name, text = drawing_of(LOOK)
     save(tmp_path, name, text, settings_of(drawn))
-    assert main(["build", "--strict", name]) == 0, capsys.readouterr().out
+    assert main(["lock", "--strict", name]) == 0, capsys.readouterr().out
     kept = (DOCS / "images" / drawn).read_text(encoding="utf-8")
     assert kept == picture(tmp_path, drawn), "run `uv run python tests/test_docs.py`"
 
@@ -320,7 +329,7 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as folder:
             file, text = drawing_of(shown_on)
             save(Path(folder), file, text, settings_of(drawn))
-            main(["build", str(Path(folder) / file), "--concise"])
+            main(["lock", str(Path(folder) / file), "--concise"])
             (DOCS / "images" / drawn).write_text(
                 picture(Path(folder), drawn), encoding="utf-8", newline="\n"
             )

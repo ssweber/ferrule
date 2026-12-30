@@ -7,7 +7,6 @@ builds the drawings in GOOD with their rows and declarations in other orders.
 
 from __future__ import annotations
 
-import shlex
 from pathlib import Path
 
 import pytest
@@ -473,14 +472,10 @@ SHARED = panel(
     "    with wire(SS2.no):\n        load(R3)\n        load(R4)\n        load(R5)",
 )
 SHARES_HINT = (
-    "the chain of SS2:14 may pass a screw of this one; put a terminal or a distribution block "
-    "before these devices, or "
+    "the chain of SS2:14 may pass a screw of this one. To chain these wires, put a terminal or a "
+    "distribution block before the devices. Otherwise each wire runs as the rows draw it, and "
+    "`ferrule lock` deletes this entry"
 )
-
-
-def freed(built: BuiltProject, key: str) -> str:
-    """Return the end of the hint that says how to delete the chain *key* from the lock."""
-    return f'delete the entry with ferrule unlock "{built.file}" --table chains "{key}"'
 
 
 # Each lock entry that the build can't follow, with the label of its lock-chain warning and the
@@ -554,26 +549,40 @@ def test_a_lock_entry_the_build_cannot_follow_is_a_warning(tmp_path: Path, name:
     chains = {str(c.screw): c for c in built.chains}
     if key in chains:
         assert chains[key].origin == "stale"
-        expected = lock_entry(key, tuple(map(str, chains[key].path)))
         assert hint == (
-            "the build chained the wires by the rows instead; to keep that chain, write the "
-            f"entry as {expected}, or change the rows so that the entry fits"
+            f"the wires go from {key} to {', '.join(map(str, chains[key].path))} instead. "
+            "`ferrule lock` writes that chain in place of this entry. Then change the wires in the "
+            "panel to match. If you want another order, write these screws in your order in this "
+            "entry"
         )
     elif text == SHARED:
-        assert hint == SHARES_HINT + freed(built, key)
+        assert hint == SHARES_HINT
+    elif key == "SS9:2":
+        assert hint == (
+            "if the chain starts at another screw, write that screw in place of SS9:2 before you "
+            "run `ferrule lock`. Otherwise "
+            "`ferrule lock` deletes this entry"
+        )
     else:
-        assert hint == f"the build made no chain from this screw; {freed(built, key)}"
+        assert hint == (
+            "each wire of this screw runs as the rows draw it, and `ferrule lock` deletes this "
+            "entry"
+        )
     # The build chains the wires as if the lock had no entry.
     lock.unlink()
     _, plain = build_any(tmp_path, text)
     assert [(c.screw, c.path) for c in built.chains] == [(c.screw, c.path) for c in plain.chains]
     assert built.wires == plain.wires
     assert next((printed(c.path) for c in built.chains if str(c.screw) == "SS1:14"), None) == made
-    # The build never changes the entry.
+    # The build changes no entry. `ferrule lock` writes the chains of the drawing.
     lock.write_text(f"[chains]\n{entry}\n", encoding="utf-8")
-    assert not ferrule.write_lock(built) or f"[chains]\n{entry}\n" in lock.read_text(
-        encoding="utf-8"
-    )
+    assert built.draft and ferrule.write_lock(built)
+    assert printed(read_lock(lock).chains) == {
+        str(c.screw): tuple(map(str, c.path)) for c in built.chains
+    }
+    again = ferrule.build(ferrule.record(built.file or ""))
+    assert again.wires == built.wires
+    assert stale(again) == [] and not again.draft
 
 
 @pytest.mark.parametrize(
@@ -631,18 +640,27 @@ def test_an_entry_never_takes_the_chain_of_another_screw(
             "the chain shares a screw with another chain",
             2,
             "warning",
-            SHARES_HINT + freed(built, "SS1:14"),
+            SHARES_HINT,
         )
     ]
 
 
-def test_the_command_in_the_hint_deletes_the_chain(tmp_path: Path) -> None:
+def test_a_person_can_choose_another_order_as_the_hint_says(tmp_path: Path) -> None:
+    text, entry, _, made = STALE["a device joined the chain"]
+    lock, built = locked(tmp_path, text, entry)
+    assert made is not None and ferrule.write_lock(built)
+    order = lock_entry("SS1:14", made[::-1])
+    written = lock.read_text(encoding="utf-8")
+    lock.write_text(written.replace(lock_entry("SS1:14", made), order), encoding="utf-8")
+    again = ferrule.build(ferrule.record(built.file or ""))
+    assert printed([(c.path, c.origin) for c in again.chains]) == [(made[::-1], "lock")]
+    assert stale(again) == [] and not again.draft
+
+
+def test_the_unlock_command_deletes_a_chain(tmp_path: Path) -> None:
     text, entry, *_ = STALE["the screw has room"]
     lock, built = locked(tmp_path, text, entry)
-    ((*_, hint),) = stale(built)
-    # A shell reads the command as `shlex` does with these paths.
-    command = shlex.split(hint.partition("ferrule ")[2].replace("\\", "/"))
-    assert main(command) == 0
+    assert main(["unlock", str(built.file), "--table", "chains", "SS1:14"]) == 0
     assert "SS1:14" not in lock.read_text(encoding="utf-8")
     assert stale(ferrule.build(ferrule.record(built.file or ""))) == []
 
@@ -673,10 +691,14 @@ def test_an_inline_table_of_chains(tmp_path: Path, chain: str, label: str | None
         assert [c.origin for c in built.chains] == ["stale"]
 
 
-def test_the_build_command_counts_the_new_chains(
+def test_the_lock_command_counts_the_new_chains(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "panel.py"
     path.write_text(THREE, encoding="utf-8")
-    assert main(["build", str(path)]) == 0
+    assert main(["lock", str(path)]) == 0
     assert ", 1 new chain." in capsys.readouterr().out
+    # A screw that accepts three wires needs no chain.
+    path.write_text(STALE["the screw has room"][0], encoding="utf-8")
+    assert main(["lock", str(path)]) == 0
+    assert "1 deleted chain." in capsys.readouterr().out

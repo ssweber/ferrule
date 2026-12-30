@@ -101,7 +101,7 @@ from ferrule.built import (
     BuiltRow,
     BuiltStrip,
     bonded_outputs,
-    not_clean,
+    margin_note,
     part_refs,
     source_pins,
 )
@@ -303,7 +303,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     pages, wide = _tables(built, pages, style)
     findings += wide
     findings += _titles(built, pages, style)
-    note = not_clean([*built.findings, *findings])
+    note = margin_note(built, [*built.findings, *findings])
     return Package(tuple(replace(page, note=note) for page in pages), tuple(findings))
 
 
@@ -440,6 +440,7 @@ def draw(built: BuiltProject, page: Page) -> Scene:
         span,
         style,
         built.title_block,
+        built.draft,
     )
     items: list[Item] = [Group(("border",), tuple(edge))]
     items += draw_rows(page.placed, built).items

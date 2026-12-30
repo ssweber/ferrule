@@ -150,6 +150,7 @@ def bom_csv(built: BuiltProject) -> str:
     """Return the BOM of *built* as CSV text with a header row.
 
     When the build found errors, a row of one cell comes before the header.
-    It says that the list is not clean and counts the errors.
+    It says that the list is not clean and counts the errors. The list of a draft has
+    no such row, because no part depends on what `ferrule lock` locks.
     """
-    return csv_text(built, COLUMNS, bom(built))
+    return csv_text(built, COLUMNS, bom(built), picks=False)

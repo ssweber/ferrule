@@ -100,8 +100,8 @@ def lock_renumbered(model: Model) -> list[Finding]:
     A number that a person wrote for one end is reported too when the point
     has another one. If a rail names the point, `lock_contradicts()` does that.
 
-    After `write_lock()`, `[numbers]` fits the drawing, so the next build no
-    longer reports the wires that this build renumbered. An entry with one end
+    Each build reports these wires until `ferrule lock`. Then `[numbers]` fits
+    the drawing. An entry with one end
     stays there when a row names the wire, and so does its finding.
     """
     found = []
@@ -119,7 +119,10 @@ def _renumbered(model: Model, x: Claim) -> Finding:
     point, number, name = x.point, x.number, x.point.name
     assert name is not None and point.first_wire is not None, point.id
     listed = _and([str(end) for end in x.ends])
-    markers = f"change the markers at {listed} from {number} to {name}"
+    # The build can still change a number that it picked, until `ferrule lock`. The user reads
+    # this in the output of `ferrule lock` too, so it is no order to run the command.
+    then = "once `ferrule lock` has run"
+    markers = f"change the markers at {listed} from {number} to {name} {then}"
     # An entry with one end stands before every other one, so it sets the number of its wire.
     keep = (
         f'write "{number}" = ["{x.ends[0]}"] under [numbers], in place of any other entry of '
@@ -155,8 +158,8 @@ def _renumbered(model: Model, x: Claim) -> Finding:
             f"{name}."
         )
         hint = (
-            f"if the markers there say {number}, change them to {name}. Or, to have {number} on the "
-            f"wire, {keep}"
+            f"if the markers there say {number}, change them to {name} {then}. Or, to have "
+            f"{number} on the wire, {keep}"
         )
     else:
         problem = (
@@ -247,7 +250,7 @@ def number_no_wire(model: Model) -> list[Finding]:
 def lock_stale(model: Model) -> list[Finding]:
     """Report each number that a person set in the lock for an end with no wire.
 
-    An entry with more ends is one that a build completed. When none of them
+    An entry with more ends is one that `ferrule lock` completed. When none of them
     is left, a person deleted the wire, and its entry moves to `[removed]`.
     """
     found = []

@@ -42,7 +42,7 @@ Open `pump.package.pdf`. It has a cover and one page, with a relay, two buttons 
 
 ## Draw the panel
 
-Delete `ferrule.lock`, because it holds the wire numbers of the first drawing. Then replace the text of `pump.py` with this panel:
+Replace the text of `pump.py` with this panel:
 
 ```python
 from ferrule import *
@@ -128,7 +128,15 @@ You wrote one row. ferrule added the pin numbers, the wire numbers and the refer
 
 The build also writes lists for a spreadsheet. `pump.wires.csv` has every wire, from pin to pin, with its color, and `pump.bom.csv` has the parts.
 
-`ferrule.lock` holds the wire numbers. Keep it with `pump.py`, and wires keep their numbers when you add or delete a row.
+## Lock the wire numbers
+
+Each page and `pump.wires.csv` say DRAFT, because the wire numbers still change when you add or delete a row. When the drawing is right, and before you print markers, lock them:
+
+```bash
+uv run ferrule lock pump.py
+```
+
+This writes the numbers to `ferrule.lock`, and the pages and lists again, without DRAFT. Keep the lock with `pump.py`, and wires keep their numbers from now on. [Core concepts](concepts.md#lock-the-wire-numbers) says what happens when you change a locked drawing.
 
 ## Next steps
 

@@ -33,7 +33,8 @@ what each block said. `ferrule.build(project)` resolves that record into the
 built project: circuit points, devices, wire numbers, the wire list and the
 findings. `ferrule.new_numbers(built)` lists the numbers that the build
 derived, each with the ends of its wire, and `ferrule.write_lock(built)`
-writes them to `ferrule.lock`.
+writes them to `ferrule.lock`, as the command `ferrule lock` does. It does not
+change `built`, so build again before you draw pages without DRAFT.
 """
 
 from importlib.metadata import version

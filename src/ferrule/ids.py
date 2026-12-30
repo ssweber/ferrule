@@ -245,12 +245,13 @@ def pin_key(text: str) -> PinId | None:
     return PinId(tag, pin) if colon else None
 
 
-def keyable(pin: PinId) -> bool:
-    """Say whether the lock can hold a chain through *pin*.
+def lock_key(pin: PinId) -> PinId:
+    """Return the name that the lock has for *pin*.
 
-    The lock writes the pin as its text, and `pin_key` reads the text back.
-    A pin name with a colon, such as A:1 on R1, is written as R1:A:1. That
-    text reads back as the pin 1 of R1:A, so no chain can name it. An entry of
-    a wire number can (`numbering.lock_nodes`).
+    The lock writes the text of an id, and `pin_key()` reads the text back. So the
+    pin A:1 of R1 is the pin 1 of R1:A there. Compare an entry of the lock with
+    these names, and never with the ids of the drawing.
     """
-    return pin_key(str(pin)) == pin
+    found = pin_key(str(pin))
+    assert found is not None, pin
+    return found

@@ -313,7 +313,8 @@ class BuiltChain:
       the chain by the rules of `ferrule.chain`.
     - `"stale"`: the lock has an entry for the screw that the build could
       not follow, so the build made the chain by the same rules. A
-      `lock-chain` warning says why.
+      `lock-chain` warning says why, and `ferrule lock` writes this chain in place
+      of the entry.
     """
 
     screw: PinId
@@ -1534,14 +1535,19 @@ class BuiltProject:
     around the devices of every other location. When `panels` is empty, the drawing
     doesn't say which location is the panel, and no page has such a box.
 
-    `highest_used` is the highest wire number that this build or an earlier
-    one used, or that a row or the lock states. `write_lock()` records it.
+    `highest_used` is the highest wire number of this build, or a higher one that
+    the lock has. `write_lock()` records it.
+
+    `draft_note` says what `ferrule lock` has yet to lock, and which command to run
+    (`ferrule.lock.draft_note`). It is "" when the lock has all that the build
+    picked. `draft` says whether there is such a note. Each page then says DRAFT.
 
     `lock_text` is the text of the lock that the build read, or "" when
     there was no lock. `write_lock()` compares the file with it. `lock_after`
     is the text of the lock that fits the build, or None when the build can't
     change the lock. `write_lock()` writes it when the build has no error.
-    Neither is a result of the build, so `as_dict()` leaves them out.
+    Neither is a result of the build, so `as_dict()` leaves them out. It has
+    `draft` in place of `draft_note`.
     """
 
     project: str
@@ -1575,6 +1581,7 @@ class BuiltProject:
     channel_names: dict[str, dict[str, str]] = field(default_factory=dict)
     panels: tuple[str, ...] = ()
     highest_used: int = 0
+    draft_note: str = ""
     lock_text: str = field(default="", repr=False, compare=False)
     lock_after: str | None = field(default=None, repr=False, compare=False)
 
@@ -1597,6 +1604,11 @@ class BuiltProject:
         """
         return not_clean(self.findings)
 
+    @property
+    def draft(self) -> bool:
+        """Whether an edit can still change a number, a terminal or a chain that the build picked."""
+        return bool(self.draft_note)
+
     def point(self, name: str) -> BuiltPoint:
         """Return the point called *name*."""
         for point in self.points:
@@ -1606,8 +1618,9 @@ class BuiltProject:
 
     def as_dict(self) -> dict[str, Any]:
         """Return the built project as JSON-ready data, with each id as its text."""
-        own = {"findings", "lock_text", "lock_after"}
+        own = {"findings", "draft_note", "lock_text", "lock_after"}
         data = {f.name: _plain(getattr(self, f.name)) for f in fields(self) if f.name not in own}
+        data["draft"] = self.draft
         data["findings"] = [finding_dict(f) for f in self.findings]
         return data
 
@@ -1917,3 +1930,11 @@ def not_clean(findings: Iterable[Finding]) -> str:
     if not (errors := sum(f.level == "error" for f in findings)):
         return ""
     return f"NOT CLEAN: the build found {count(errors, 'error')}. This output may be wrong."
+
+
+def margin_note(built: BuiltProject, findings: Iterable[Finding]) -> str:
+    """Return what each page of *built* says above its border: that it is not clean, or DRAFT, or "".
+
+    *findings* are those of the build and of its pages.
+    """
+    return not_clean(findings) or ("DRAFT" if built.draft else "")
