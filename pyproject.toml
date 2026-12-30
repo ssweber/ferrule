@@ -2,6 +2,7 @@
 
 [project.urls]
 Homepage = "https://pyrung.com"
+Documentation = "https://pyrung.com/ferrule/"
 Repository = "https://github.com/ssweber/ferrule"
 
 [project]

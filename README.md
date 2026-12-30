@@ -18,13 +18,13 @@ with Sheet("Control"):
             load(pump_starter)
 ```
 
-Each row reads left to right, like the schematic. In the last one, 24 V goes through the stop button, then the start button or the seal-in contact, then the overload's trip contact, to the starter's coil. `.nc` picks a normally closed contact, and `ret=` names where the other side of the coil goes. The [Quickstart](https://github.com/ssweber/ferrule/blob/main/docs/getting-started/quickstart.md) has the whole file, where each device is declared once with its tag.
+Each row reads left to right, like the schematic. In the last one, 24 V goes through the stop button, then the start button or the seal-in contact, then the overload's trip contact, to the starter's coil. `.nc` picks a normally closed contact, and `ret=` names where the other side of the coil goes. The [Quickstart](https://pyrung.com/ferrule/getting-started/quickstart/) has the whole file, where each device is declared once with its tag.
 
 `ferrule build pump.py` draws the Control sheet like this:
 
 ![The Control sheet, with the seal-in contact under the start button](https://raw.githubusercontent.com/ssweber/ferrule/main/docs/images/quickstart-control.svg)
 
-**Start with the [Quickstart](https://github.com/ssweber/ferrule/blob/main/docs/getting-started/quickstart.md).** You draw this panel, fix one mistake and open the drawing. [Core concepts](https://github.com/ssweber/ferrule/blob/main/docs/getting-started/concepts.md) covers PLC inputs and outputs, terminals, and devices of your own.
+**Start with the [Quickstart](https://pyrung.com/ferrule/getting-started/quickstart/).** You draw this panel, fix one mistake and open the drawing. [Core concepts](https://pyrung.com/ferrule/getting-started/concepts/) covers PLC inputs and outputs, terminals, and devices of your own. The [device pages](https://pyrung.com/ferrule/devices/) show each device type with its US and IEC symbols. The [cheat sheet](https://pyrung.com/ferrule/cheatsheet/) has the words, the contacts, the terminals, the cables and the settings on one page.
 
 ## What it does
 
@@ -47,12 +47,12 @@ uv add ferrule
 uv run ferrule init
 ```
 
-`ferrule init` writes a first drawing and prints the command that draws its pages. The [quickstart](https://github.com/ssweber/ferrule/blob/main/docs/getting-started/quickstart.md) goes on from there. To use pip, you need Python 3.11 or later. Run `pip install ferrule`, then run `ferrule init` in an empty folder.
+`ferrule init` writes a first drawing and prints the command that draws its pages. The [quickstart](https://pyrung.com/ferrule/getting-started/quickstart/) goes on from there. To use pip, you need Python 3.11 or later. Run `pip install ferrule`, then run `ferrule init` in an empty folder.
 
 ## Layout
 
 ```
-docs/index.md           the user docs start here
+docs/index.md           the first page of the docs site
 docs/decisions.md       the rulings that the code can't explain
 docs/data-to-enter.md   standards tables read and cited, not yet used by a check
 examples/pump/          a pump panel run by a CLICK PLC

@@ -42,7 +42,7 @@ _QUESTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 _COMMENT = """\
-# How the pages look, and what you can change: https://github.com/ssweber/ferrule/blob/main/docs/getting-started/look.md
+# How the pages look, and what you can change: https://pyrung.com/ferrule/getting-started/look/
 """
 
 _DRAWING = """\

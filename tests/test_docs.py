@@ -20,6 +20,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from prepare_docs import Page
 
 import ferrule
 from ferrule.cli import main
@@ -159,8 +160,10 @@ def test_the_steps_of_the_quickstart_work_in_order(
     assert capsys.readouterr().out.endswith(f"\n    {run}{' '.join(second)}\n")
     comment, *lines = (tmp_path / "ferrule.toml").read_text("utf-8").splitlines(keepends=True)
     assert ["".join(lines)] == blocks(QUICKSTART, "toml")
-    # The comment links to a page of these docs.
-    assert comment.startswith("# ") and comment.endswith("/main/docs/getting-started/look.md\n")
+    # The comment links to a page of the docs site.
+    assert comment.startswith("# ") and comment.endswith(
+        " https://pyrung.com/ferrule/getting-started/look/\n"
+    )
 
     # The first drawing has a cover and one page.
     assert main(second) == 0
@@ -293,7 +296,7 @@ def test_each_link_to_a_file_works(page: Path) -> None:
         assert link.startswith("https://") or (page.parent / link).exists(), link
 
 
-def test_the_readme_links_to_files_by_their_address_on_github() -> None:
+def test_the_readme_links_to_pages_and_files_that_exist() -> None:
     """PyPI shows the README of the release, and a relative link goes nowhere there."""
     root = DOCS.parent
     links = re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", (root / "README.md").read_text("utf-8"))
@@ -304,6 +307,12 @@ def test_the_readme_links_to_files_by_their_address_on_github() -> None:
     files = [found[1] for link in links if (found := ours.fullmatch(link))]
     assert files
     assert [file for file in files if not (root / file).is_file()] == []
+    # The nav of mkdocs.yml decides which pages are on the site.
+    nav = re.findall(r": (\S+\.md)$", (root / "mkdocs.yml").read_text("utf-8"), re.MULTILINE)
+    site = {f"https://pyrung.com/ferrule/{Page(None, '', path).address}" for path in nav}
+    pages = [link for link in links if "pyrung.com/" in link]
+    assert pages
+    assert [page for page in pages if page not in site] == []
 
 
 if __name__ == "__main__":
