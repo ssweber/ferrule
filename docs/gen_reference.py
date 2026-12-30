@@ -22,7 +22,6 @@ from pathlib import Path
 
 import ferrule
 from ferrule.device import Device
-from ferrule.symbols import ANSI
 
 ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = "reference"
@@ -32,14 +31,6 @@ INTERNAL = {"ferrule.contacts"}
 # The public attributes of `Device` that its page does not list. The text of `Device` itself
 # describes the first three. A row writes the last two on a contact, and a device refuses them.
 UNLISTED = {"part", "maker", "catalog", "nc", "no"}
-
-
-def symbols_text() -> str:
-    """Return the names that `symbol=` accepts, and which of them are drawn as a box."""
-    boxes = sorted(name for name, entry in ANSI.items() if entry is ANSI["box"])
-    others = sorted(ANSI.keys() - set(boxes))
-    drawn, plain = (", ".join(f"`{name}`" for name in names) for names in (others, boxes))
-    return f"The names are {drawn}.\n\nThese names draw a plain box: {plain}."
 
 
 @dataclass(frozen=True)
@@ -144,7 +135,7 @@ functions, such as `Return`.""",
             *("Attach", "Connector", "Host", "Bus", "Jumper", "Joins", "Group", "Faces"),
             *("Main", "Decl"),
         ),
-        shared=f"""\
+        shared="""\
 ## Arguments that several parts accept
 
 **`default=True`** marks the part that a row means when it names only the device. A contactor marks
@@ -163,7 +154,8 @@ the guarded part still has power after the contact trips.
 
 **`symbol=`** names the drawing of the part, such as `symbol="valve"`. Without it, a `Load` is drawn
 as a coil, a `Contact` as a plain contact, a `Window` as a current transformer, and any other part
-as a box. You can't add a symbol of your own. {symbols_text()}""",
+as a box. You can't add a symbol of your own.
+[Symbols](../../devices/symbols.md) shows each name that `symbol=` accepts.""",
     ),
     Page(
         "ratings",

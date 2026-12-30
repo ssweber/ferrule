@@ -25,7 +25,7 @@ class MySwitch(LimitSwitch):
     labels = {"13": "1", "14": "2", "21": "3", "22": "4"}
 ```
 
-For the contacts that you list in `contacts=` or `aux=`, write the labels there, as in `aux={"25..26": "NO"}`. When ferrule has no type for your part, [write your own](../getting-started/concepts.md#your-own-devices).
+For the contacts that you list in `contacts=` or `aux=`, write the labels there, as in `aux={"25..26": "NO"}`. When ferrule has no type for your part, [write your own](../getting-started/concepts.md#your-own-devices). The [symbols page](symbols.md) shows what it can draw.
 '''
 
 # ── Protection and power ─────────────────────────────────────────────────

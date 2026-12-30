@@ -47,6 +47,8 @@ The nav of `mkdocs.yml` lists the pages of the docs site, and no other file of t
 
 `docs/gen_devices.py` writes a page for each group of device types, from the entries in `docs/devices.toml` and from ferrule itself. A new device type needs an entry there, and so do a new part and a new option of a type: `tests/test_gen_devices.py` fails without it. Write only what a thing is. The script adds the pins, the names of the parts and the symbols. Its docstring explains the keys of an entry.
 
+`docs/gen_symbols.py` writes the page with every symbol. It takes the symbols, and the device types that draw each one, from the drawings of the device pages. A symbol that none of them has needs a drawing and a few words in `docs/symbols.toml`, and the script stops without them.
+
 ## Examples and pictures
 
 `tests/test_docs.py` runs every Python block and checks every picture and every link to a file. The Python blocks of a page are one drawing file, in order. In the quickstart, the second block replaces a line of the first.

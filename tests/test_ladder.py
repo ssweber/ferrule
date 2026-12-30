@@ -633,6 +633,8 @@ def test_a_symbol_that_the_set_does_not_have_is_one_warning_at_the_type(tmp_path
     assert found.level == "warning"
     assert found.where.line == 6
     assert 'the type Odd has symbol="lmit_switch"' in found.message
+    # docs/gen_symbols.py writes this page.
+    assert "https://pyrung.com/ferrule/devices/symbols/" in (found.hint or "")
 
 
 TWO_RETURNS = """\

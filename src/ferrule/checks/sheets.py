@@ -25,7 +25,8 @@ def symbol_unknown(model: Model) -> list[Finding]:
             site(
                 where, f'the type {kind} has symbol="{symbol}", which the symbol set does not have'
             ),
-            hint='use a symbol= from ferrule.symbols.NAMES, such as "contact" or "coil". '
+            hint='use a symbol= that ferrule has, such as "contact" or "coil". '
+            "https://pyrung.com/ferrule/devices/symbols/ shows them all. "
             "Until then, the sheet draws the part as a box",
             level="warning",
         )

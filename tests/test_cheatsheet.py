@@ -40,7 +40,7 @@ SHEET = Path(ferrule.__file__).with_name("cheatsheet.md")
 TEXT = SHEET.read_text(encoding="utf-8")
 SITE = "https://pyrung.com/ferrule/"
 # The parts of the site that a script writes, so they have no page in docs/.
-GENERATED = ("devices/", "reference/")
+GENERATED = ("devices/", "devices/symbols/", "reference/")
 
 # The keys of ferrule.toml for users, as docs/decisions.md lists them under "Drawings".
 KEYS = {"style", "sheet_size", "sheet_layout", "circuits", "border", "comments", "draw_spares"}

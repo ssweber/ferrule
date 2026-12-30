@@ -188,17 +188,19 @@ class PageData:
 class Picture:
     """A symbol taken out of a page: a scene that is as large as its ink.
 
-    `style` is "us" or "iec". `device` is the tag of the device that the symbol belongs to.
+    `style` is "us" or "iec". `device` is the tag of the device that the symbol belongs to. `scale`
+    is the pixels on the site for one point of the drawing.
     """
 
     scene: Scene
     style: str
     device: str
+    scale: float = SCALE
 
     @property
     def width(self) -> int:
         """The width on the site, in pixels."""
-        return round(self.scene.width * SCALE)
+        return round(self.scene.width * self.scale)
 
     @property
     def text(self) -> str:
@@ -281,7 +283,7 @@ def draw(entry: Entry) -> Drawn:
     for found in [*built.findings, *(f for each in pages.values() for f in each.findings)]:
         if found.level != "info":
             raise Mistake(f"{entry.name}: its drawing has a finding.\n{found}\n{source}")
-    types = _types(entry)
+    types = types_of(entry)
     recs = [rec for rec in project.devices if rec.type in types]
     own = _own(entry, recs, built)
     shown, covered = [], _named_in(entry)
@@ -325,7 +327,7 @@ def _names(code: str) -> set[str]:
     return {name.id for name in names} - bound
 
 
-def _types(entry: Entry) -> set[str]:
+def types_of(entry: Entry) -> set[str]:
     """Return the type of *entry*, or the types of its declaration that are made from a base class."""
     tree = ast.parse(entry.declare)
     classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
@@ -611,7 +613,7 @@ def cut_out(placed: Placed, indexes: Sequence[int], style: Style) -> Scene:
         ):
             shapes += [*put.shapes, *put.texts]
     tag = placed.grid.glyphs[indexes[0]].device or ""
-    return _scene(Group(("part",), tuple(shapes), (("device", tag),)), style)
+    return cropped(Group(("part",), tuple(shapes), (("device", tag),)), style)
 
 
 def _whole(entry: Entry, pages: Mapping[str, Package], own: Own) -> Picture | None:
@@ -619,7 +621,7 @@ def _whole(entry: Entry, pages: Mapping[str, Package], own: Own) -> Picture | No
     first = STYLES[0]
     if entry.show:
         tables = [table for page in pages[first].pages for table in page.tables]
-        return Picture(_scene(tables[0], PRESETS[first]), first, dict(tables[0].data)["strip"])
+        return Picture(cropped(tables[0], PRESETS[first]), first, dict(tables[0].data)["strip"])
     boxes = [
         Picture(_box(figure, PRESETS[name]), name, figure.device)
         for name in STYLES
@@ -636,10 +638,10 @@ def _whole(entry: Entry, pages: Mapping[str, Package], own: Own) -> Picture | No
 def _box(figure: figures.FigurePlace, style: Style) -> Scene:
     """Return the whole box of a device, without the references to the rows of its terminals."""
     terminals = tuple(replace(each, zone=None) for each in figure.terminals)
-    return _scene(figures.draw(replace(figure, terminals=terminals), style), style)
+    return cropped(figures.draw(replace(figure, terminals=terminals), style), style)
 
 
-def _scene(group: Group, style: Style) -> Scene:
+def cropped(group: Group, style: Style) -> Scene:
     """Return a scene that holds *group* and is as large as its ink, with the margin."""
     ink = symbols.ink(list(shapes_of(group)), style)
     moved = _moved(group, MARGIN - ink.x, MARGIN - ink.y)

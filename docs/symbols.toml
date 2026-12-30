@@ -1,0 +1,159 @@
+# The words of the page with every symbol, and drawings of the symbols that no drawing of
+# docs/devices.toml has. docs/gen_symbols.py writes the page. Its docstring explains the keys.
+
+index = '''
+# Symbols
+
+These are the names that `symbol=` accepts, as the `us` and the `iec` [look](../getting-started/look.md) draw them. You need one when you write [a device type of your own](../getting-started/concepts.md#your-own-devices). The links under a name lead to the device types that draw it.
+
+A contact has two pictures in each look, first its normally open side and then its normally closed side. A contact, a fuse or a resistor in series repeats on each line, and the picture shows one line. A load is one body over all its lines. A motor or a transformer has the ground mark only when you wire its earth pin.
+'''
+
+[boxes]
+title = "Boxes"
+text = '''
+A box prints the names of its pins inside. It grows with the number of lines of its part, and the pictures have one line. The box of a PLC card has a ring at each terminal. A name that is not on this page draws a plain box too, with a warning.
+'''
+
+[defaults]
+title = "Parts with no `symbol=`"
+text = '''
+A `Load` with no `symbol=` is a `coil`, a `Contact` is a `contact` and a `Window` is a `current_transformer`. Each other kind of [part](../reference/api/parts.md) is a plain box. In a PLC card that has one of the `plc_` symbols, an input or an output is the box of the card.
+'''
+
+[notes]
+coil = "[timers](#timers) have their own"
+contact = "[timers](#timers) and [selectors](#selector-switches) have their own"
+current_transformer = "around one line or several"
+limit_switch_held = "drawn as the machine holds it, so NO is closed. `iec` draws a plain limit switch."
+
+[[drawing]]
+page = "motor-control"
+device = "Motor"
+names = { motor = "for a DC motor, in a type of your own. `Motor` itself draws `motor_1ph` or `motor_3ph`." }
+declare = '''
+from ferrule.parts import Load
+class DcMotor(Motor):
+    windings = Load("A1", Return("A2"), symbol="motor")
+fan = DcMotor("MTR1", "Fan").pin(Earth, PE)
+'''
+rows = '''
+with power(DC_24V, ret=DC_0V): load(fan)
+'''
+
+[[drawing]]
+page = "loads"
+names = { lamp = "with no `color=`, or a color that has no [letter](#lamps-with-a-color)" }
+
+[[drawing]]
+title = "Lamps with a color"
+text = '''
+A `PilotLight` picks one of these from its `color=`, and so does a button with `lamp=True`. A type that you base on one of them does the same. In a type that you base on `Device`, write the name yourself, as in `symbol="lamp_R"`. Only the `us` symbol shows the color.
+'''
+device = "PilotLight"
+declare = '''
+colors  = [None, "red", "green", "amber", "yellow", "white", "blue"]
+lights  = [PilotLight(f"LT{n}", color=color) for n, color in enumerate(colors)]
+buttons = [
+    Pushbutton(f"PB{n}", contacts="NO", color=color, lamp=True)
+    for n, color in enumerate(colors)
+]
+stops   = [EStop(f"ES{n}", color=color, lamp=True) for n, color in enumerate(colors)]
+for each in [*buttons, *stops]:
+    each.spare("contact")
+'''
+rows = '''
+with power(L, ret=N):
+    for each in lights: load(each)
+with power(L, ret=N):
+    for each in buttons: load(each.lamp)
+with power(L, ret=N):
+    for each in stops: load(each.lamp)
+'''
+[drawing.names]
+lamp_R = '`color="red"`'
+lamp_G = '`color="green"`'
+lamp_A = '`color="amber"`'
+lamp_Y = '`color="yellow"`'
+lamp_W = '`color="white"`'
+lamp_B = '`color="blue"`'
+
+[[drawing]]
+title = "Timers"
+text = '''
+A [timer](../getting-started/concepts.md#timers) picks these from `on_delay=` or `off_delay=`, and so does a type that you base on one. In a type that you base on `Device`, write the name yourself, as in `symbol="on_delay_coil"`. Only `iec` marks the delay on the coil. In `us`, the coil is a plain circle, and the page prints the delay of a `TimerRelay` by it.
+'''
+device = "TimerBlock"
+declare = '''
+contactor = Contactor("C1").mount(TimerBlock(off_delay="5 s"))
+'''
+setup = '''
+lamp = PilotLight("LT1")
+'''
+rest = '''
+contactor.spare("poles")
+'''
+rows = '''
+with power(L, ret=N):
+    load(contactor)
+    with wire(contactor.timed): load(lamp)
+'''
+[drawing.names]
+on_delay_coil = "`on_delay=`"
+off_delay_coil = "`off_delay=`"
+on_delay_contact = "`on_delay=`"
+off_delay_contact = "`off_delay=`"
+
+[[drawing]]
+title = "Selector switches"
+text = '''
+A `Selector` picks these from its [`positions=` and `contacts=`](../getting-started/concepts.md#selector-switches), and so does a type that you base on it. In a type that you base on `Device`, write the name yourself, as in `symbol="selector_left"`.
+
+The lever points at the position that the page draws. That is the middle one of three. Of two positions, it is the first one that the switch does not spring back from. The contact is drawn open or closed as it is in that position.
+'''
+device = "Selector"
+declare = '''
+left  = Selector("SS1", positions="OFF ON", contacts="ON")
+right = Selector("SS2", positions="OFF ON", contacts="ON", spring="OFF")
+'''
+setup = '''
+lamps = [PilotLight(f"LT{n}") for n in range(1, 5)]
+'''
+rows = '''
+with power(L, ret=N):
+    with wire(left.on): load(lamps[0])
+    with wire(left.off): load(lamps[1])
+    with wire(right.on): load(lamps[2])
+    with wire(right.off): load(lamps[3])
+'''
+[drawing.names]
+selector = "at the middle of three, open"
+selector_closed = "at the middle of three, closed"
+selector_left = "at the left of two, open"
+selector_left_closed = "at the left of two, closed"
+selector_right = "at the right of two, open"
+selector_right_closed = "at the right of two, closed"
+
+[[drawing]]
+title = "Strips and cables"
+text = '''
+ferrule draws these where a row passes a terminal or a core. No part of a device type needs them.
+'''
+device = "Cable"
+declare = '''
+W1 = Cable("W1", cores=3, ends=(panel, machine), shield=panel)
+'''
+outside = true
+setup = '''
+machine = Location("Machine")
+with machine:
+    motor = Motor("MTR1", "Pump").pin(Earth, PE)
+'''
+rows = '''
+with power(L1, L2, L3), wire(W1["1..3"]): load(motor)
+'''
+[drawing.names]
+terminal = "a terminal"
+core = "one core alone"
+cable = "several cores"
+shielded_cable = "with `shield=`"

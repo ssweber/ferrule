@@ -33,6 +33,7 @@ nav:
       - Terminals and cables: devices/cables.md
       - PLC cards and HMIs: devices/plc.md
       - AutomationDirect parts: devices/automationdirect.md
+      - Symbols: devices/symbols.md
   - Looks: getting-started/look.md
   - API reference:
       - Overview: reference/index.md

@@ -287,7 +287,7 @@ The parts that a type can have:
 | `Pin("C1")` | any other pin | |
 
 - `default=True` marks the part that the bare device name means.
-- `symbol=` picks the drawing, such as `"box"`, `"coil"`, `"lamp"`, `"valve"` or `"motor_3ph"`.
+- `symbol=` picks the drawing, such as `"box"`, `"coil"`, `"lamp"`, `"valve"` or `"motor_3ph"`. The [symbols page](https://pyrung.com/ferrule/devices/symbols/) shows them all.
 - `takes` lets a declaration state `volts=`, `watts=`, `va=`, `amps=` or `hp=`. Each entry has the keyword, the kind of value, such as `"volts"`, `"draw"` or `"rating"`, and the part.
 - When only the printed labels differ from a type of ferrule, write a subclass: `class MySwitch(LimitSwitch): labels = {"13": "1", "14": "2"}`.
 

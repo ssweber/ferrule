@@ -36,3 +36,102 @@
 .md-typeset .device table:not([class]) td {
   vertical-align: middle;
 }
+
+/* The page of all symbols: a compact chart with as many columns as fit. Each cell has the names,
+   the us pictures under each other and the iec pictures side by side. The first cell of each group
+   says which is which. */
+.md-typeset .symbols {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr));
+  gap: 0 1rem;
+}
+
+.md-typeset .symbols > div {
+  display: grid;
+  grid-template-columns: 1fr minmax(3.2rem, auto) minmax(4rem, auto);
+  gap: 0 0.3rem;
+  align-items: center;
+  border-top: 0.05rem solid var(--md-default-fg-color--lightest);
+  padding: 0.2rem 0;
+}
+
+.md-typeset .symbols .us,
+.md-typeset .symbols .iec {
+  align-self: stretch;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.md-typeset .symbols .us {
+  flex-direction: column;
+}
+
+.md-typeset .symbols > div:first-child {
+  padding-top: 0.8rem;
+}
+
+.md-typeset .symbols > div:first-child .us::before,
+.md-typeset .symbols > div:first-child .iec::before {
+  position: absolute;
+  bottom: 100%;
+  color: var(--md-default-fg-color--light);
+  font-size: 0.55rem;
+  line-height: 1;
+}
+
+.md-typeset .symbols > div:first-child .us::before {
+  content: "us";
+}
+
+.md-typeset .symbols > div:first-child .iec::before {
+  content: "iec";
+}
+
+.md-typeset .symbols .names {
+  font-size: 0.6rem;
+  line-height: 1.4;
+}
+
+.md-typeset .symbols .names p,
+.md-typeset .symbols .names details {
+  margin: 0;
+}
+
+.md-typeset .symbols .names code {
+  background: none;
+  padding: 0;
+}
+
+.md-typeset .symbols .names p > code:first-child {
+  color: var(--md-default-fg-color);
+  font-weight: 700;
+}
+
+/* A long list of device types opens in place, with none of the frame of a note. */
+.md-typeset .symbols details,
+.md-typeset .symbols summary {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-size: inherit;
+  font-weight: inherit;
+  padding: 0;
+}
+
+.md-typeset .symbols summary {
+  display: list-item;
+  list-style: disclosure-closed inside;
+  margin: 0;
+  min-height: 0;
+}
+
+.md-typeset .symbols details[open] > summary {
+  list-style-type: disclosure-open;
+}
+
+.md-typeset .symbols summary::before,
+.md-typeset .symbols summary::after {
+  display: none;
+}
