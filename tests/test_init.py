@@ -276,12 +276,12 @@ def test_a_file_that_appears_during_the_questions_is_kept(
 def test_an_answer_that_is_not_in_the_list_gets_the_question_again(
     folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert init(monkeypatch, "", "", "", "", "4", "iec", "2", "0", "A4", "4") == 0
+    assert init(monkeypatch, "", "", "", "", "4", "iec", "2", "0", "A4", "5") == 0
     printed = capsys.readouterr().out
-    for wrong, last in (("4", 3), ("iec", 3), ("0", 4), ("A4", 4)):
+    for wrong, last in (("4", 3), ("iec", 3), ("0", 5), ("A4", 5)):
         assert f'"{wrong}" is not in the list. Type a number from 1 to {last}.' in printed
     assert printed.count("  3  Ladder with IEC symbols") == 3
-    assert printed.count("  3  A3") == 3
+    assert printed.count("  4  A3") == 3
     found = preset(folder / "bottling_line_2.py")
     assert (found.name, found.style.sheet_size) == ("iec", PAPERS["A4"])
 

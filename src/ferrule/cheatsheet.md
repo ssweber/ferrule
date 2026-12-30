@@ -316,7 +316,7 @@ The file stands beside the drawing. [The look of the pages](https://pyrung.com/f
 | `circuits` | which way the circuits run | `"horizontal"`, `"vertical"` |
 | `border` | zones, line numbers or both. In `"hundreds"`, line 9 of sheet 2 is 209 | `"both"`, `"zones"`, `"lines"`, `"hundreds"` |
 | `comments` | the end of the row where a comment prints | `"end"`, `"start"` |
-| `sheet_size` | the paper | `"11x17"`, `"letter"`, `"A3"`, `"A4"` |
+| `sheet_size` | the paper | `"11x17"`, `"letter"`, `"legal"`, `"A3"`, `"A4"` |
 | `sheet_layout` | which way the paper lies | `"landscape"`, `"portrait"` |
 | `draw_spares` | whether the rows draw the spare cores of a cable | `true`, `false` |
 

@@ -38,6 +38,7 @@ MM = 72 / 25.4
 SIZES = {
     "11x17": (1224, 792),
     "letter": (792, 612),
+    "legal": (1008, 612),
     "A3": (420 * MM, 297 * MM),
     "A4": (297 * MM, 210 * MM),
 }
@@ -62,11 +63,12 @@ def no_room(name: str, way: str, size: str, layout: Layout) -> list[str]:
     """Return the pages of the drawing *name* with a row that has no room between the left edge and the figures.
 
     Each of them gets an error. The whole box of PLC1 stands beside the rows of
-    sheet 4. Letter paper is 17 points wider than A4, and an upright row fits there.
+    sheet 4. Letter and legal paper are 17 points wider than A4 in portrait, and an upright
+    row fits there.
     """
     if name != "tumbler" or layout != "portrait" or (way in UPRIGHT and size != "A4"):
         return []
-    return ["4"] if size in ("A4", "letter") else []
+    return ["4"] if size in ("A4", "letter", "legal") else []
 
 
 def long_title(name: str, size: str, layout: Layout) -> list[str]:

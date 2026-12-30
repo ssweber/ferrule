@@ -412,6 +412,7 @@ def _millimeters(length: float) -> float:
 PAPERS: dict[str, Paper] = {
     "11x17": Paper(17 * 72, 11 * 72),
     "letter": Paper(11 * 72, 8.5 * 72),
+    "legal": Paper(14 * 72, 8.5 * 72),
     "A3": Paper(_millimeters(420), _millimeters(297)),
     "A4": Paper(_millimeters(297), _millimeters(210)),
 }

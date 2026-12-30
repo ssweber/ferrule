@@ -163,7 +163,7 @@ comments = "start"
 
 ## The paper
 
-`sheet_size` is the paper: `"11x17"`, `"letter"`, `"A3"` or `"A4"`. `sheet_layout` says which way it lies: `"landscape"` or `"portrait"`. Without these settings, the pages are 11x17 in landscape.
+`sheet_size` is the paper: `"11x17"`, `"letter"`, `"legal"`, `"A3"` or `"A4"`. `sheet_layout` says which way it lies: `"landscape"` or `"portrait"`. Without these settings, the pages are 11x17 in landscape.
 
 ```toml
 style = "us"

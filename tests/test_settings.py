@@ -303,7 +303,7 @@ WRONG = {
     "no such paper": (
         'sheet_size = "A5"',
         "sheet_size",
-        '\'A5\' is not "11x17", "letter", "A3" or "A4"',
+        '\'A5\' is not "11x17", "letter", "legal", "A3" or "A4"',
     ),
     "a number for the paper": ("sheet_size = 17", "sheet_size", '17 is not "11x17", "letter"'),
     "a table for the paper": (
