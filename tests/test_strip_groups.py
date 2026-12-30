@@ -322,6 +322,12 @@ MISTAKES = {
         "level=0 is not a level",
         f"write a whole number; {BOTTOM}",
     ),
+    "a level that is a set": (
+        "P=Bank(6, level={MAIN, 'Field'})",
+        "level={MAIN, 'Field'}",
+        "level={'Field', Location('Main')} is not a level",
+        f"write a whole number; {BOTTOM}",
+    ),
     "a level on the strip": (
         "level=2, P=Bank(6)",
         "level",
