@@ -1,15 +1,17 @@
 """What a part prints with its symbol besides the tag of its device, its pins and its description.
 
-`Under` reads five things from the built project: the rating of a part,
+`Under` reads six things from the built project: the rating of a part,
 the delay that the coil of a timer prints, the positions of the contacts of
-a selector switch, the name of a relay in a module, and the PLC address of a
-channel. The entry of a symbol says whether the symbol prints a rating
-(`symbols.Entry.rated`). The layers of `ferrule.grid` read all five here.
+a selector switch, the name of a relay in a module, the PLC address of a
+channel, and the color of a lamp. The entry of a symbol says whether the
+symbol prints a rating (`symbols.Entry.rated`) or a color
+(`symbols.Entry.colored`). The layers of `ferrule.grid` read all six here.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 
 from ferrule import symbols
 from ferrule.built import BuiltDevice, BuiltProject
@@ -17,9 +19,23 @@ from ferrule.positions import Turn
 from ferrule.quantities import AmpRange, Amps, Ratio
 from ferrule.style import Style
 
+# Application note A00174 of IEC 60617 lists a code for red, yellow, green, blue and white. It
+# lists none for amber, so amber prints as a word.
+LAMP_TEXTS: Mapping[str, str] = MappingProxyType(
+    {
+        "lamp_R": "RD",
+        "lamp_Y": "YE",
+        "lamp_G": "GN",
+        "lamp_B": "BU",
+        "lamp_W": "WH",
+        "lamp_A": "AMBER",
+    }
+)
+"""What a page prints for the color of each lamp whose `symbol=` names a color."""
+
 
 class Under:
-    """The rating, the delay, the positions, the relay's name or the address that each part of a built project prints."""
+    """The rating, the delay, the positions, the relay's name, the address or the color that each part of a built project prints."""
 
     def __init__(self, built: BuiltProject, style: Style) -> None:
         self.style = style
@@ -35,6 +51,9 @@ class Under:
             for d in built.devices
             for p in d.parts
             if p.address is not None
+        }
+        self.colors = {
+            (d.tag, p.name): p.color for d in built.devices for p in d.parts if p.color is not None
         }
         self.ratings = {(p.device, p.part): p.rating for p in built.protections}
         self.delays = {
@@ -60,6 +79,19 @@ class Under:
     def turn_of(self, tag: str, part: str | None) -> Turn | None:
         """Return the positions that work part *part* of device *tag*, or None when no selector does."""
         return None if part is None else self.turns.get((tag, part))
+
+    def color_of(self, tag: str, part: str | None, symbol: str) -> str | None:
+        """Return the color that part *part* of device *tag* prints at *symbol*, such as "GN", or None.
+
+        Only a symbol whose entry is `colored` prints a color. A color with
+        no code prints as the drawing states it, in capitals.
+        """
+        if not symbols.entry(symbol, self.style.symbol_set).colored:
+            return None
+        if (code := LAMP_TEXTS.get(symbol)) is not None:
+            return code
+        color = None if part is None else self.colors.get((tag, part))
+        return None if color is None else color.upper()
 
     def rating_of(self, tag: str, part: str | None, symbol: str) -> str | None:
         """Return the rating that part *part* of device *tag* prints at *symbol*, such as "5 A", or None.

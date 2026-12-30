@@ -334,6 +334,10 @@ class BuiltPart:
     that every symbol set lists (`ferrule.symbols.NAMES`). The build turns
     any other name into `BOX`, and reports it (`symbol-unknown`).
 
+    `color` is the color that `color=` states for a lamp, as the drawing
+    writes it, such as "green". It is None for a lamp with no `color=` and
+    for any other part.
+
     `address` is the PLC address that the device type states for the part
     with `address=`, as the type writes it, or None. A CLICK CPU states
     "X001" for its `x[1]`.
@@ -376,6 +380,7 @@ class BuiltPart:
     poles: tuple[tuple[PinId, PinId], ...] = ()
     nc: tuple[tuple[PinId, PinId], ...] = ()
     shown_as: tuple[str, str] | None = None
+    color: str | None = None
 
 
 @dataclass(frozen=True)

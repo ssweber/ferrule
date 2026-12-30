@@ -2011,6 +2011,7 @@ class Device(NoTruth):
         description = project.text(self.description, at, example=f'{cls.__name__}("{tag}", "Door")')
         families = {k: e for k, e in cls._families.items() if e.symbol is not None}
         picked = self._part_symbols()
+        part_colors = self._part_colors()
         values, ratings = _values(self, tag, parts, at, buses, groups)
         stater = _part_class(cls)
         # The part class's module is loaded while the drawing runs, so its file can be read.
@@ -2049,6 +2050,7 @@ class Device(NoTruth):
             contacts=tuple(listing.family for listing in _lists(cls)),
             part_symbols={k: e.symbol for k, e in families.items() if e.symbol is not None}
             | picked,
+            part_colors=part_colors,
             symbols_by={k: (e.owner or cls).__name__ for k, e in families.items()}
             | dict.fromkeys(picked, cls.__name__),
             contactor=cls.contactor,
@@ -2233,6 +2235,14 @@ class Device(NoTruth):
         A lamp is one, because the color of the device picks its letter. The
         part draws this symbol whatever `symbol=` it states. The default
         returns none.
+        """
+        return {}
+
+    def _part_colors(self) -> dict[str, str]:
+        """Return the color of each part that an option gives a color, by the name of the part.
+
+        The color is text, as the drawing states it. `_part_symbols()` picks
+        the symbol of the same part. The default returns none.
         """
         return {}
 

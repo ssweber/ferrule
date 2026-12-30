@@ -22,7 +22,7 @@ The anchors:
 
 The layers:
 
-- "labels": the tag, the rating and the description of a part, the
+- "labels": the tag, the rating, the description and the color of a part, the
   positions of a selector switch, and the words of a name.
 - "pins": the name of each pin, the PLC address of each channel of a
   card, and the strip and the screw of a terminal. Terminals of one strip
@@ -439,7 +439,8 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     name in the middle of a line whose two pins have one name. A PLC card
     prints its tag, the name of each terminal and the PLC address of each
     channel. Any other symbol prints its tag, the name of each pin and the
-    description, after the rating when its entry is `rated`, and then the
+    description, after the rating when its entry is `rated`. The color of a
+    lamp follows when its entry is `colored`, and then the
     notes on its spare leads (`Glyph.notes`). A contact of a selector switch
     prints the positions that close it before all of these, and the word of
     each position by the lever. A pin on a connector prints as
@@ -508,6 +509,9 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
             found.append(Entry("labels", AtSlot(index, "description"), rating))
         if description:
             found.append(Entry("labels", AtSlot(index, "description"), description, wrap=True))
+        color = under.color_of(glyph.device, glyph.part, glyph.symbol)
+        if color:
+            found.append(Entry("labels", AtSlot(index, "description"), color, wrap=True))
     found += [Entry("labels", AtSlot(index, "description"), note) for note in glyph.notes]
     return _held(sym, found)
 

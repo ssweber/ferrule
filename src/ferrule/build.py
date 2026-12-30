@@ -315,6 +315,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
                 relay=None if (relay := rec.relay_of(name)) is None else relay.name,
                 poles=_pole_ids(rec, part, nc=False),
                 nc=_pole_ids(rec, part, nc=True),
+                color=rec.color_of(name),
             )
             for name, part in rec.parts.items()
         ) + tuple(_block_parts(rec))
@@ -720,6 +721,7 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
                 poles=_pole_ids(owner, part, nc=False),
                 nc=_pole_ids(owner, part, nc=True),
                 shown_as=shown_as,
+                color=owner.color_of(key),
             )
         )
     return out

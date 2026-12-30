@@ -1174,7 +1174,7 @@ A push-to-test light is a [`Pushbutton`](motor-control.md#pushbutton) with `lamp
 [page.device.PilotLight.parts]
 "load(pump_runs)" = "The lamp"
 [page.device.PilotLight.options]
-color = "The color. The `us` symbol prints the first letter of red, green, amber, yellow, white or blue"
+color = "The color. The `us` symbol prints the first letter of red, green, amber, yellow, white or blue. In `iec`, the page prints the color under the description: RD, GN, YE, WH or BU, and any other color as a word, such as AMBER"
 volts = "The voltage of the lamp"
 "va watts ma" = "What the lamp draws"
 

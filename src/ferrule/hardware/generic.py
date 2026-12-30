@@ -1836,6 +1836,10 @@ class _Colored(Device):
                 return {"lamp": f"lamp_{letter}"}
         return {"lamp": "lamp"}
 
+    def _part_colors(self) -> dict[str, str]:
+        color = (self.color or "").strip()
+        return {"lamp": color} if color else {}
+
 
 @dataclass(kw_only=True)
 class PilotLight(_Colored):
@@ -1844,7 +1848,10 @@ class PilotLight(_Colored):
     `color` is the color of the light, as text. The US symbol shows the
     first letter of red, green, amber, yellow, white or blue. You can also
     write the letter alone. For any other color the ring is empty. The IEC
-    symbol is the same for every color.
+    symbol is the same for every color, and the page prints the color under
+    the description: GN for green, and RD, YE, BU or WH. Amber prints as
+    AMBER. Any other color prints as you write it, in capitals, such as
+    ORANGE.
 
     A push-to-test light is a `Pushbutton` with `lamp=True`, because it has
     contacts too.

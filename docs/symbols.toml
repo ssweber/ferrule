@@ -48,7 +48,7 @@ names = { lamp = "with no `color=`, or a color that has no [letter](#lamps-with-
 [[drawing]]
 title = "Lamps with a color"
 text = '''
-A `PilotLight` picks one of these from its `color=`, and so does a button with `lamp=True`. A type that you base on one of them does the same. In a type that you base on `Device`, write the name yourself, as in `symbol="lamp_R"`. Only the `us` symbol shows the color.
+A `PilotLight` picks one of these from its `color=`, and so does a button with `lamp=True`. A type that you base on one of them does the same. In a type that you base on `Device`, write the name yourself, as in `symbol="lamp_R"`. The `us` symbol shows the color as a letter. The `iec` symbol is the same for every color, and the page prints RD, GN, YE, WH or BU under the description of the lamp. IEC 60617 has no code for any other color, so the page prints the word, such as AMBER.
 '''
 device = "PilotLight"
 declare = '''

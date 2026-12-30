@@ -1,5 +1,6 @@
 """Standalone and operator-mounted indicators use the same lamp."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -7,10 +8,15 @@ from test_build import build_all, caret_text
 from test_pushbuttons import HEAD, drawing, parts, problems
 from test_strips import wires
 
+from ferrule.built import BuiltProject
+from ferrule.flow import LEVEL, UPRIGHT, Flow
+from ferrule.grid.layers import AtSlot
+from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import package
 from ferrule.scene import Circle, Line, Text
-from ferrule.style import PRESETS
-from ferrule.symbols import symbol
+from ferrule.style import PRESETS, Style
+from ferrule.symbols import NAMES, symbol
+from ferrule.under import LAMP_TEXTS
 
 
 @pytest.mark.parametrize(
@@ -53,6 +59,118 @@ def test_a_pilot_lights_on_x1_x2_and_only_the_us_ring_shows_color(
         assert abs(ray.x2 - ray.x1) == pytest.approx(abs(ray.y2 - ray.y1))
         assert (ray.x1 - ring.cx) ** 2 + (ray.y1 - ring.cy) ** 2 > ring.r**2
     assert symbol(name, style=iec) == symbol("lamp", style=iec)
+
+
+CODES = [
+    ("red", "RD"),
+    ("r", "RD"),
+    (" Green ", "GN"),
+    ("yellow", "YE"),
+    ("blue", "BU"),
+    ("white", "WH"),
+    ("amber", "AMBER"),
+    ("a", "AMBER"),
+    # The US symbol has no letter for these.
+    ("orange", "ORANGE"),
+    (" clear ", "CLEAR"),
+    ("GN", "GN"),
+    # These state no color.
+    (None, None),
+    ("", None),
+    ("  ", None),
+]
+"""What a drawing states as the color of a lamp, and what an IEC page prints for it."""
+
+FLOWS = [LEVEL, UPRIGHT]
+
+
+def under_lamp(built: BuiltProject, style: Style, tag: str = "PL1") -> list[str]:
+    """Return the lines that the lamp of device *tag* prints in the slot of its description."""
+    pages = package(built, style)
+    assert not pages.findings
+    (found,) = [
+        [
+            " ".join(text.text for text in put.texts)
+            for put in page.placed.puts
+            if isinstance(at := page.placed.entries[put.entry].at, AtSlot)
+            and (at.glyph, at.name) == (index, "description")
+        ]
+        for page in pages.pages
+        for index, glyph in enumerate(page.placed.grid.glyphs)
+        if glyph.device == tag and (glyph.symbol or "").startswith("lamp")
+    ]
+    return found
+
+
+@pytest.mark.parametrize("flow", FLOWS, ids=["level", "upright"])
+@pytest.mark.parametrize(("color", "code"), CODES)
+def test_an_iec_page_prints_the_color_of_a_lamp_under_its_description(
+    tmp_path: Path, color: str | None, code: str | None, flow: Flow
+) -> None:
+    option = "" if color is None else f", color={color!r}"
+    text = drawing(
+        '    R1 = ControlRelay("R1")\n'
+        f'    PL1 = PilotLight("PL1", "Pump runs"{option})\n'
+        f'    PB1 = Pushbutton("PB1", "Start", contacts="NO", lamp=True{option})\n',
+        "        with wire(PB1): load(R1)\n"
+        "        with wire(R1): load(PB1.lamp)\n"
+        "        load(PL1)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == []
+    codes = [] if code is None else [code]
+    iec, us = (replace(PRESETS[name], circuits=flow, border="zones") for name in ("iec", "us"))
+    assert under_lamp(built, iec) == ["Pump runs", *codes]
+    assert under_lamp(built, iec, "PB1") == ["Start", *codes]
+    assert under_lamp(built, us) == ["Pump runs"]
+    assert under_lamp(built, us, "PB1") == ["Start"]
+
+
+def test_a_lamp_with_no_description_prints_its_color_alone(tmp_path: Path) -> None:
+    text = drawing('    PL1 = PilotLight("PL1", color="green")\n', "        load(PL1)\n")
+    _, built = build_all(tmp_path, text)
+    assert under_lamp(built, PRESETS["iec"]) == ["GN"]
+
+
+def test_a_lamp_whose_class_writes_the_symbol_prints_the_color_of_the_symbol(
+    tmp_path: Path,
+) -> None:
+    text = (
+        HEAD + "from ferrule.device import Device\n"
+        "from ferrule.parts import Load\n"
+        "class Beacon(Device):\n"
+        '    lamp = Load("1", Return("2"), symbol="lamp_R")\n'
+        "with MAIN:\n"
+        '    PL1 = Beacon("PL1", "Jam")\n'
+        'with Sheet("S"):\n'
+        "    with power(L1, ret=N): load(PL1)\n"
+    )
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == []
+    assert under_lamp(built, PRESETS["iec"]) == ["Jam", "RD"]
+    assert under_lamp(built, PRESETS["us"]) == ["Jam"]
+
+
+@pytest.mark.parametrize("flow", FLOWS, ids=["level", "upright"])
+def test_the_color_of_each_lamp_has_room_on_a_crowded_page(tmp_path: Path, flow: Flow) -> None:
+    tags = [f"PL{n}" for n in range(1, 31)]
+    colors = ["green", "amber", "a very long name of a color"]
+    lamps = "".join(
+        f'    {tag} = PilotLight("{tag}", "Filter {tag} almost full", color="{colors[n % 3]}")\n'
+        for n, tag in enumerate(tags)
+    )
+    _, built = build_all(
+        tmp_path, drawing(lamps, "".join(f"        load({tag})\n" for tag in tags))
+    )
+    assert problems(built) == []
+    pages = package(built, replace(PRESETS["iec"], circuits=flow))
+    # One block with 30 rows is longer than a page.
+    assert {f.code for f in pages.findings} == {"block-split-between-rows"}
+    found = [page.placed for page in pages.pages]
+    printed = [text.text for placed in found for put in placed.puts for text in put.texts]
+    assert (printed.count("GN"), printed.count("AMBER")) == (10, 10)
+    for placed in found:
+        assert not overlaps(placed)
 
 
 def test_push_to_test_keeps_both_contacts_and_lamp_under_one_tag(tmp_path: Path) -> None:
@@ -151,3 +269,8 @@ def test_each_gcx_mushroom_shows_a_red_lamp(tmp_path: Path, kind: str) -> None:
     _, built = build_all(tmp_path, declared(types, f'{kind}("PL1")'))
     assert problems(built) == []
     assert parts(built, "PL1")["lamp"] == (("X1", "X2"), "lamp_R")
+
+
+def test_each_lamp_that_names_a_color_has_a_text_for_an_iec_page() -> None:
+    """A new `lamp_` name without one would print no color, and nothing would say so."""
+    assert {name for name in NAMES if name.startswith("lamp_")} == set(LAMP_TEXTS)

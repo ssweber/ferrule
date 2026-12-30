@@ -60,7 +60,7 @@ Font: TypeAlias = Literal[
 - "tag": a device's tag alone, such as "OL1".
 - "port": a device's tag and one of its pins as one text, such as "R3:2".
 - "cable": a cable's tag over its capsule, such as "W3".
-- "description": a device's description, a rating under its symbol, or the name of a location in its box.
+- "description": a device's description, a rating or the color of a lamp under its symbol, or the name of a location in its box.
 - "pin": a pin's name beside a symbol, or a terminal's marking.
 - "number": a wire number, or a rail's name on a wire.
 - "rail": the name at the top of a rail, or at the end of a line that leaves the sheet.

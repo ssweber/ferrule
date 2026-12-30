@@ -325,6 +325,10 @@ class Entry:
     `rated` is True for a symbol that prints the rating of its part above
     its description, such as "5 A" at a fuse.
 
+    `colored` is True for a symbol that prints the color of its part under
+    its description, such as "GN" at a lamp. The drawing of the symbol doesn't
+    show the color.
+
     `spread` draws the symbol as one box over the rows of a span, whose
     lines stand as far apart as their rows. It is None
     for a symbol that joins no span. `spread()` calls it.
@@ -351,6 +355,7 @@ class Entry:
     per_line: bool
     nc: bool = False
     rated: bool = False
+    colored: bool = False
     spread: Spread | None = None
     through: Draw | None = None
     partial: bool = False
@@ -2611,7 +2616,7 @@ _CABLE = _cable(dashed=False)
 _SHIELDED_CABLE = _cable(dashed=True)
 
 _PILOTS = {"lamp": _pilot(""), **{"lamp_" + name: _pilot(name) for name in "RGAYWB"}}
-_IEC_LAMP = Entry(_round(lambda k: k.coil_radius, _lamp_cross), per_line=False)
+_IEC_LAMP = Entry(_round(lambda k: k.coil_radius, _lamp_cross), per_line=False, colored=True)
 
 ANSI: Mapping[str, Entry] = MappingProxyType(
     {

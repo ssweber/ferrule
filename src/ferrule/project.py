@@ -635,7 +635,8 @@ class DeviceRec:
     `Each(symbol=)` to that symbol. A block's part that joins the family
     draws it. It also maps each part whose symbol an option picks, such as
     the lamp of a colored pilot light. `symbols_by` maps the same names to
-    the class that states the symbol.
+    the class that states the symbol. `part_colors` maps each part that an
+    option gives a color to that color, as the drawing states it.
 
     `values` lists each draw, rating and voltage that the declaration
     or the device type states, with the line that states it. `ratings`
@@ -730,6 +731,7 @@ class DeviceRec:
     missing: tuple[str, ...] = ()
     printed: dict[str, str] = field(default_factory=dict)
     part_symbols: dict[str, str] = field(default_factory=dict)
+    part_colors: dict[str, str] = field(default_factory=dict)
     symbols_by: dict[str, str] = field(default_factory=dict)
     contactor: bool = False
     soft_starter: bool = False
@@ -879,6 +881,14 @@ class DeviceRec:
         part = self.parts[name]
         rec, family = self._symbol_family(name)
         return part.symbol if family is None else rec.part_symbols[family]
+
+    def color_of(self, name: str) -> str | None:
+        """Return the color that an option states for this device's own part *name*, or None.
+
+        The device whose option picks the symbol of the part states its color too.
+        """
+        rec, family = self._symbol_family(name)
+        return None if family is None else rec.part_colors.get(family)
 
     def symbol_place(self, name: str) -> str:
         """Return where a type states the symbol of `symbol_of()`: "windings in the class Fan"."""
