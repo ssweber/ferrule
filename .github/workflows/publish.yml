@@ -64,3 +64,22 @@ jobs:
 
       - name: Publish to PyPI (using uv)
         uses: pypa/gh-action-pypi-publish@release/v1
+
+  docs:
+    name: Start the deploy of the docs
+    # A pre-release leaves the site on the latest full release.
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    needs: build-and-publish
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start docs.yml with the tag of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        # The package is on PyPI by now, so a problem here is a warning and the release stays green.
+        run: |
+          gh workflow run docs.yml --ref main -f ref="$TAG" ||
+            echo "::warning::The docs of $TAG did not start. Start the workflow Docs on main by hand."

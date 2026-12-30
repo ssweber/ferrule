@@ -39,6 +39,10 @@ Use American spelling: color, gray, center, labeled.
 - Name a terminal `TB1[5]`, a bank `TB1.P`, a bank from terminal 2 on `TB1["2.."]`, or a run `TB1["5..7"]`.
 - Only eight keys of `ferrule.toml` are for users: `style`, `sheet_size`, `sheet_layout`, `circuits`, `border`, `comments`, `draw_spares` and the table `wire_colors`.
 
+## The site
+
+The nav of `mkdocs.yml` lists the pages of the docs site, and no other file of this folder goes on it. A page works on GitHub too, so write its links as links to files. On the site, a link to a file that is not a page leads to that file on GitHub. Scripts write the API reference from the docstrings. Run `make docs-check` after a change to a page.
+
 ## Examples and pictures
 
 `tests/test_docs.py` runs every Python block and checks every picture and every link to a file. The Python blocks of a page are one drawing file, in order. In the quickstart, the second block replaces a line of the first.

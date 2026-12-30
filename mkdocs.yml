@@ -1,0 +1,101 @@
+site_name: ferrule
+site_description: Write a control panel in Python, the way the schematic reads. ferrule draws it, numbers the wires and checks it.
+repo_url: https://github.com/ssweber/ferrule
+repo_name: ssweber/ferrule
+site_url: https://pyrung.com/ferrule/
+docs_dir: docs_build
+
+theme:
+  name: material
+  features:
+    - content.code.copy
+    - navigation.indexes
+    - navigation.tabs
+    - navigation.top
+
+# This list decides what is on the site. `devtools/prepare_docs.py` copies each page that stands in
+# docs/, with its pictures, and writes `llms.txt`. A script of `make docs-generate` writes each
+# other page. `devtools/check_docs_site.py` stops the build when a page and this list differ.
+nav:
+  - Guide:
+      - What ferrule does: index.md
+      - Quickstart: getting-started/quickstart.md
+      - Core concepts: getting-started/concepts.md
+      - Common circuits: getting-started/circuits.md
+  - Looks: getting-started/look.md
+  - API reference:
+      - Overview: reference/index.md
+      - The drawing file: reference/api/drawing.md
+      - Device types: reference/api/device.md
+      - Parts and pins: reference/api/parts.md
+      - Ratings: reference/api/ratings.md
+      - Checks: reference/api/checks.md
+
+extra_css:
+  - stylesheets/extra.css
+
+# These are the default extensions of zensical, which it drops if this list exists, and
+# `pymdownx.snippets`, with which a page can include a file of the package.
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - toc:
+      permalink: true
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.betterem
+  - pymdownx.caret
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_generator: !!python/name:zensical.extensions.emoji.to_svg
+      emoji_index: !!python/name:zensical.extensions.emoji.twemoji
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.magiclink
+  - pymdownx.mark
+  - pymdownx.smartsymbols
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+  - pymdownx.tabbed:
+      alternate_style: true
+      combine_header_slug: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.tilde
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths:
+            - src
+          options:
+            docstring_section_style: list
+            filters:
+              - "!^_"
+            heading_level: 2
+            inherited_members: false
+            members_order: source
+            # Show the options of a call, with their defaults, in the signature of the class.
+            merge_init_into_class: true
+            separate_signature: true
+            show_bases: false
+            show_labels: false
+            show_root_full_path: false
+            show_root_heading: true
+            show_signature_annotations: true
+            show_source: false

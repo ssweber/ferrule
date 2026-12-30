@@ -19,6 +19,7 @@ PYTEST_WORKERS ?= 6
 PYTEST_PARALLEL = -n $(PYTEST_WORKERS) --dist=worksteal --max-worker-restart=0
 
 .PHONY: default install lint test test-hypothesis specimen pages upgrade build
+.PHONY: docs-generate docs-build docs-check docs-serve
 
 default: install lint test
 
@@ -53,3 +54,25 @@ upgrade:
 
 build:
 	uv build
+
+# The docs site. The nav of mkdocs.yml lists its pages, and each line of docs-generate after the
+# first writes some of them to docs_build/. The workflow docs.yml runs `make docs-check` too, so a
+# script that you add here is part of the published site.
+# DOCS_REF is the tag or branch that the site's links to files on GitHub lead to.
+DOCS_REF ?= main
+DOCS_RUN = uv run --group docs
+
+docs-generate:
+	$(DOCS_RUN) python devtools/prepare_docs.py --output-dir docs_build --ref "$(DOCS_REF)"
+	$(DOCS_RUN) python docs/gen_reference.py --output-dir docs_build
+
+docs-build: docs-generate
+	$(DOCS_RUN) zensical build --clean --strict
+
+# Build the site and check it: the pages are those of the nav, and every link in them works.
+docs-check: docs-build
+	$(DOCS_RUN) python devtools/check_docs_site.py
+
+# Show the site in a browser. Run `make docs-generate` again after a change to a page.
+docs-serve: docs-generate
+	$(DOCS_RUN) zensical serve

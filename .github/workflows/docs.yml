@@ -1,0 +1,97 @@
+name: Docs
+
+# A pull request builds the docs site and checks it. Only a run that somebody starts on main
+# deploys the site, to https://pyrung.com/ferrule/. publish.yml starts one with the tag of the
+# release once the package is on PyPI. The site describes a release and not main, so a run that
+# you start by hand builds the latest release unless you state another ref.
+on:
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag or commit to build (default: the latest release)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Choose the release to build
+        id: source
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ inputs.ref }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Start this workflow on main. It deploys the site from there only."
+            exit 1
+          fi
+          if [ -z "$REF" ]; then
+            REF=$(gh release view --json tagName --jq .tagName)
+          fi
+          echo "Building the docs of $REF"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout (official GitHub action)
+        uses: actions/checkout@v6
+        with:
+          # Empty on a pull request, which builds its own merge commit.
+          ref: ${{ steps.source.outputs.ref }}
+          # Important for versioning plugins:
+          fetch-depth: 0
+
+      - name: Check that the release has a docs site
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REF: ${{ steps.source.outputs.ref }}
+        run: |
+          if [ ! -f mkdocs.yml ]; then
+            echo "::error::$REF has no docs site, because it is older than mkdocs.yml. Deploy a later release."
+            exit 1
+          fi
+
+      - name: Install uv (official Astral action)
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: "0.13.8"
+          enable-cache: auto
+          python-version: "3.13"
+
+      - name: Build and check the site
+        # The Makefile lists the steps. Change them there, not here.
+        run: make docs-check
+        env:
+          UV_LOCKED: "1"
+          DOCS_REF: ${{ steps.source.outputs.ref || 'main' }}
+
+      - name: Upload the site
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    # Only deploys share the group, so a pull request never replaces a deploy that waits.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

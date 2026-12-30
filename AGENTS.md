@@ -59,6 +59,7 @@ A page goes through these steps in order: compose, cut, layers, place, draw (`do
 - **Test**: `make test` (`uv run pytest` on 6 workers; `PYTEST_WORKERS=0` runs one process). CI runs `make test` too.
 - **Lint**: `make lint` (`ruff check --fix`, `ruff format`, `ty check`). It edits files; CI runs `uv run python devtools/lint.py --check`.
 - **Build**: `make build`
+- **Docs site**: `make docs-check` builds it in `site/` and checks its pages and links. `make docs-serve` shows it in a browser. The nav of `mkdocs.yml` lists the pages.
 
 ## PDFs stay out of git
 

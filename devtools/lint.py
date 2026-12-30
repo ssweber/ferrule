@@ -10,6 +10,7 @@ SRC_PATHS = [
     str(PROJECT_ROOT / "src"),
     str(PROJECT_ROOT / "tests"),
     str(PROJECT_ROOT / "devtools"),
+    str(PROJECT_ROOT / "docs"),
 ]
 
 
