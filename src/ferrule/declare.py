@@ -200,27 +200,27 @@ class Rail(NoTruth):
     supplies are bonded to it. The plain call `Rail(...)` is a `rail-kind`
     error whose hint shows both forms. The build leaves out the rail that
     the call returns, and every row that names it. A keyword that the form
-    does not take is a finding too, and the build goes on without it
-    (`_wrong_keyword()`).
+    does not take is a finding too, and the build goes on without it.
 
     A rail declared inside a `Location` block is mounted there, where its
-    bar is, and `location` holds that block. A supply comes from there too. When
+    bar is. A supply comes from there too. When
     no switch says `main=True`, the build reads the location to find the
     supplies from another panel (another_panel.py). A rail declared outside every
-    block has no location, and `location` is None. The recorder reports neither.
-
-    A line keeps the voltage between two lines of its supply as `voltage`,
-    and the voltage from a line to the neutral as `to_neutral`. Only a long
-    form, such as "480y/277vac" or "120/240vac", sets `to_neutral`. On a
-    supply with one line, the build reads a short form as the voltage to the
-    neutral too (`volts.to_neutral()`). `supply_names` names the rails of
-    the supply, lines first and then the neutral. It is empty on an earth
-    rail. `details` holds the color, the size and the kind that the supply
-    states for the rail's wires, each with the keyword that states it.
+    block has no location, and that is no mistake.
 
     A name that is not a non-empty str is a `rail-name` finding, and a name
-    with a colon is a `name-colon` finding (`_declare()`).
+    with a colon is a `name-colon` finding.
     """
+
+    # `location` is the Location block that the rail is declared in, or None.
+    #
+    # A line keeps the voltage between two lines of its supply as `voltage`, and the voltage from
+    # a line to the neutral as `to_neutral`. Only a long form, such as "480y/277vac" or
+    # "120/240vac", sets `to_neutral`. On a supply with one line, the build reads a short form as
+    # the voltage to the neutral too (`volts.to_neutral()`). `supply_names` names the rails of the
+    # supply, lines first and then the neutral. It is empty on an earth rail. `details` holds the
+    # color, the size and the kind that the supply states for the rail's wires, each with the
+    # keyword that states it.
 
     def __init__(self, *given: object, **keywords: object) -> None:
         # The plain call takes any arguments, so that a mistake in it is a finding and

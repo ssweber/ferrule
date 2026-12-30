@@ -1472,20 +1472,26 @@ class Device(NoTruth):
     `tag` is the name on the drawing. A device declared with no tag, such
     as `RB105_DE()`, takes the tag of the one device that it is mounted
     with, and rows name its parts on that device.
-    `description` is the text printed under it. `leads` maps pins to
-    factory lead colors. `.mount()` mounts accessories and other devices
-    on this one. A part class may call `self.mount(...)` in its own
-    `__post_init__`, after `super().__post_init__()`, to mount the
-    accessories that come with the part. The BOM lists them as included
-    with it.
-    A lead key is a pin name, `"in"` or `"out"` for the one pole of the
-    device's only Through part, or `"part.in"` and `"part.out"`. A class
-    states the leads of its part in its body: `leads = {"1": "WHT/BRN"}`. A
-    declaration that names one of these leads gives it another color.
+    `description` is the text printed under it.
 
-    A part class is a subclass that names one part that you can buy. It sets
-    `part` to the part number, `maker` to the name of the company that makes
-    it, and `catalog` to the part's short description, worded from the
+    `leads` maps pins to factory lead colors. A key is a pin name, `"in"` or
+    `"out"` for the one pole of the device's only Through part, or
+    `"part.in"` and `"part.out"`. A class states the leads of its part in
+    its body: `leads = {"1": "WHT/BRN"}`. A declaration that names one of
+    these leads gives it another color.
+
+    `watts`, `va`, `inrush_va`, `ma`, `hp`, `fla`, `amps` and `volts` state a
+    draw, a rating, a size or a voltage in the declaration. A type accepts
+    only the ones that its `takes` maps. Any other one is a
+    `rating-keyword` finding.
+
+    `tolerance=` describes the parts that `volts=` describes. It replaces
+    the tolerance that the type gives those parts. On a type that takes no
+    `volts=`, it is a `rating-keyword` finding.
+
+    **A part class** is a subclass that names one part that you can buy. It
+    sets `part` to the part number, `maker` to the name of the company that
+    makes it, and `catalog` to the part's short description, worded from the
     maker's sheet: `class C0_04THM(PlcModule): part = "C0-04THM"`. A
     declaration of the class is a device of that part:
     `C0_04THM("AI2", cpu=PLC1)`. A subclass writes the three as plain class
@@ -1494,149 +1500,17 @@ class Device(NoTruth):
     `part: str = "X"`. An annotation under `@dataclass` would make it a
     keyword of the declaration again.
 
-    While a file records, a class statement that is refused is one
-    `part-class` finding at the line of the mistake. The build then leaves out
-    each device of the class. A mistake that only a declaration shows, such as
-    a `takes` that names no part, is reported in the same way. Each recording
-    that uses the class, or a subclass of it, has the finding. Outside a
-    recording, each of them raises PartError, which is a TypeError.
-
     A subclass of a part class that sets its own `part` names another part.
     It inherits `maker`, and it states its own `catalog` or has none. The
     same holds for each fact that describes one part number.
 
-    A subclass sets `labels` when its part prints other labels than its type,
-    such as `labels = {"13": "1", "14": "2"}` on a limit switch whose type
-    marks 13-14. The dict maps each pin that the part prints another label
-    for, by its name in the type, to that label. Pins that it leaves out keep
-    their names. The type's parts, roles, symbols and moves stay as they
-    are. A pin that gets a new label is confirmed, because the class states
-    it. A key that no device of the class has is `labels-pin`. A label that
-    two keys give, or that is the name or the printed label of a pin that
-    keeps its name, is `labels-twice`.
+    A part class may call `self.mount(...)` in its own `__post_init__`,
+    after `super().__post_init__()`, to mount the accessories that come with
+    the part. The BOM lists them as included with it.
 
-    A subclass sets `terminals` when the drawing order of its pins differs
-    from the order its parts list them, `links` for the pin rows that its
-    supplied jumpers can join, and `drawn_as = "block"` for a device drawn as
-    one block with every terminal. A type sets `parts_on_host = True` when a
-    device of the type, once mounted, adds its parts and pins to its host, as
-    an auxiliary contact block does. Rows then name those parts on the host.
-    A block type sets `positioned = True` when its pins carry only the
-    function digit of EN 50005, such as 3-4 on a NO contact block. The host
-    then prints the block's position in the family that its contact joins
-    as the first digit: the second contact of a pushbutton prints 23-24.
-    A type sets `contact_list` when an option lists its contacts, such as
-    `contacts="NO NC"` on a pushbutton (`ferrule.contacts`). Its `define()`
-    gets the parts from `contact_parts()`. A subclass whose maker prints
-    other numbers writes them on its class line, such as `class
-    OddContactor(Contactor, aux={"25..26": "NO"})`. `labels` renames none of
-    these numbers. A key that is one is `labels-contact`. A type with two
-    lists sets a tuple, such as a timer relay with timed contacts and
-    instant ones. A type whose list is `delayed` has the options `on_delay`
-    and `off_delay`, both `str | None`. The declaration or the class line
-    states one of them, and every contact in the family of the list gets it.
-    A type sets `word_lists` when options list words, such as the positions
-    of a selector switch. It maps each such option to an example for its
-    findings. The declaration and the class line parse the option into
-    `ferrule.positions.Words`. Annotate the option `WordsText`, or
-    `WordsText | None` when a declaration can leave it out.
-    A type sets `contactor = True` when it is a contactor. Its main poles
-    are its Through parts that are not Contacts.
-    A type sets `soft_starter = True` when its main poles start and stop a
-    motor themselves, as a soft starter's do. A contactor on the same lines
-    may then bypass them (`ferrule.feeders`). A subclass of `SoftStarter`
-    inherits it.
-    A type sets `resistive = True` when each of its loads is resistive, such
-    as a heater. The build then reads its `watts=` as volt-amps on AC. Leave
-    it out of a type that also has a motor, such as a heater with a fan.
-    A type sets `mech_interlock = True` when it is a mechanical interlock,
-    which keeps the two devices that it is mounted on from closing together.
-    A subclass of `MechInterlock` inherits it.
-    A type sets `groundable = True` when a panel may connect one of its
-    outputs, its Source parts, to earth, as with the secondary of a
-    transformer. On any other type, such as a drive, that wire is a short.
-    A type sets `estop = True` when it is an emergency stop. The build then
-    warns when the device breaks only one channel of a safety relay, even if
-    another one breaks the other channel (`ferrule.checks.channels`).
-    A type of switch that can be the main one of a panel has the option
-    `main: bool = Main()`. The build opens each device whose declaration says
-    `main=True`, to find the circuits that stay live (`ferrule.outside`).
-    A type sets `premade = True` when it is a pre-made cable, whose
-    connector fixes which core carries which pin. Its pieces may be in two
-    Locations. A type sets `boxed = True` too when the cable is molded onto a
-    box, which can have screws beside the cores of the cable.
-    A type sets `pigtail = True` when its pins are the leads of a cable
-    that comes out of it, such as a sensor's. A spare lead can then take
-    a `note=`. A device with a connector has no pigtail.
-    A type sets `moves` to say which part moves which others, such as
-    `moves = {"coil": ("poles", "aux")}` on a contactor. Each key is the
-    part that moves, such as a coil, and its value lists the parts that it
-    moves. A part that the value lists and that a device of the type does
-    not have, such as `aux` on a contactor with none, is left out. The
-    default coil also moves each timed contact that `moves` leaves out. A part
-    listed under two parts, or a part that the type cannot build, is a
-    mistake. A type that builds parts in its own `define()` can leave any
-    of them out. There a missing name gets a warning, and only when it is
-    nearly the name of a part that nothing moves. The
-    sheet lists the moved parts under the part that moves them and names
-    that part at each of them. A type that cannot state which coil moves
-    which contact sets nothing, and its parts print no references until
-    the state table says.
-    A type sets `channels` when it is a safety relay with two channels. The
-    tuple has a dict for each channel, which maps each input that the channel
-    needs to the test output that feeds it:
-    `channels = ({"s12": "s11"}, {"s52": "s11", "s22": "s21"})`. Each name is
-    a part of the type, an Input and a Source. A relay that detects no short
-    between its channels can feed both from one output:
-    `channels = ({"s12": "s11"}, {"s22": "s11"})`. `channels` holds the
-    channels of one safety circuit. A relay with two circuits can't state
-    them. The build warns when a device breaks one channel and has no contact
-    in the other (`one-channel`), and when an output feeds an input that has
-    another output of its own (`wrong-test-output`). An input is left out
-    when an option leaves out its part or the part of its output. Any other
-    value of `channels` is a mistake.
-    A rule that no flag on a part covers is a `check(view)` static method.
-
-    `watts`, `va`, `ma`, `hp`, `fla`, `amps` and `volts` state a draw, a
-    rating, a size or a voltage in the declaration. `takes` maps each
-    keyword that fits the type to the kind of value it gives and the parts
-    it describes: `takes = {"fla": ("draw", "windings")}` on a motor. The
-    kind is "draw", "rating" or "size" for a number, and "volts" for
-    `volts=`. A "draw" or a "size" describes one part. A motor's `hp=` is
-    a "size", and no total counts it. The build treats each part that
-    `hp=` describes as a motor. `amps=` may also be a "setting" of one
-    part: the currents that an overload relay can be set to, as one
-    number or a tuple of two, such as `amps=(2.5, 4)`. On a sensor with a
-    `Window`, it may be the "range" that the sensor measures there, such as
-    `amps=(0, 50)`. `inrush_va=` is the
-    "inrush" of a supply's two outputs: the volt-amps that they can give for
-    a moment, while a coil closes. Any other keyword is a
-    `rating-keyword` finding. `takes` may also map an option that the type
-    annotates as `str`, such as `"volts_out": ("volts", "pos", "neg")`. The
-    recorder reads that option as a voltage. Two parts, such as "pos" and
-    "neg", are a supply's output pair. One Source part with three pins, such
-    as a drive's `"volts_out": ("volts", "output")`, is a three-phase output,
-    and the voltage is between any two of its lines. A winding with a center
-    tap is three Source parts, with a voltage for each pair:
-    `"volts": ("volts", "x1", "x2")`, `"left": ("volts", "x1", "x0")` and
-    `"right": ("volts", "x0", "x2")`. A text option may also give the
-    analog signal of its parts, such as `"signal": ("signal", "out")` on a
-    transmitter. The recorder reads it as a `Signal`, from text such as
-    "4..20ma" or "0..10vdc". A text option of a current transformer may give
-    the "ratio" of its `Window`, such as "100:5".
-
-    `tolerance=` describes the parts that `volts=` describes. It replaces
-    the tolerance that the type gives those parts. On a type that takes no
-    `volts=`, it is a `rating-keyword` finding.
-
-    An option that the type declares with `Host()`, such as `cpu` on a
-    CLICK, names the device that this one plugs into. A `Bus` in the type
-    reads it. The record keeps the host in `bus`, and leaves the
-    option out of `options`.
-
-    A subclass fixes or narrows an option of its type with a keyword on its
-    class line, such as `class E3Z(Sensor, switching="NPN", contacts=("NO",
-    "NC"))`:
+    **An option on the class line.** A subclass fixes or narrows an option
+    of its type with a keyword on its class line, such as `class E3Z(Sensor,
+    switching="NPN", contacts=("NO", "NC"))`:
 
     - `switching="NPN"` fixes the option. A declaration of the class
       writes nothing, and a declaration that writes another value gets
@@ -1657,6 +1531,26 @@ class Device(NoTruth):
     signal=("4..20ma", "0..10vdc"))` narrows it, and the declaration's text
     must be one of those texts as written. Each value must read as a
     signal. Otherwise the class statement is refused.
+
+    **A device that plugs into another** has an option declared with
+    `Host()`, such as `cpu` on a PLC module. The option names the device that
+    this one plugs into. A `Bus` in the type reads it. The record keeps the
+    host in `bus`, and leaves the option out of `options`.
+
+    **A switch that can be the main one of a panel** has the option
+    `main: bool = Main()`. The build opens each device whose declaration says
+    `main=True`, to find the circuits that stay live (`ferrule.outside`).
+
+    **A mistake in a class.** While a file records, a class statement that
+    is refused is one `part-class` finding at the line of the mistake. The
+    build then leaves out each device of the class. A mistake that only a
+    declaration shows, such as a `takes` that names no part, is reported in
+    the same way. Each recording that uses the class, or a subclass of it,
+    has the finding. Outside a recording, each of them raises PartError,
+    which is a TypeError.
+
+    The attributes from `takes` on are facts that a type states in its body.
+    A rule that none of them covers is a `check(view)` static method.
     """
 
     tag: str | None = None
@@ -1677,31 +1571,190 @@ class Device(NoTruth):
     maker: ClassVar[str | None] = None
     catalog: ClassVar[str | None] = None
     takes: ClassVar[Mapping[str, tuple[Kind, *tuple[str, ...]]]] = {}
+    """The keywords that a declaration may write for a draw, a rating or a voltage.
+
+    It maps each keyword that fits the type to the kind of value it gives and
+    the parts it describes: `takes = {"fla": ("draw", "windings")}` on a
+    motor. The kinds are:
+
+    - "draw", "rating" or "size", for a number. A "draw" or a "size"
+      describes one part. A motor's `hp=` is a "size", and no total counts
+      it. The build treats each part that `hp=` describes as a motor.
+    - "volts", for `volts=`.
+    - "setting", for `amps=` on one part: the currents that an overload relay
+      can be set to, as one number or a tuple of two, such as `amps=(2.5, 4)`.
+    - "range", for `amps=` on a sensor with a `Window`: the currents that the
+      sensor measures there, such as `amps=(0, 50)`.
+    - "inrush", for `inrush_va=` on a supply's two outputs: the volt-amps
+      that they can give for a moment, while a coil closes.
+
+    `takes` may also map an option that the type annotates as `str`:
+
+    - `"volts_out": ("volts", "pos", "neg")`. The recorder reads the option
+      as a voltage. Two parts, such as "pos" and "neg", are a supply's output
+      pair.
+    - `"volts_out": ("volts", "output")`. One Source part with three pins,
+      such as a drive's, is a three-phase output, and the voltage is between
+      any two of its lines.
+    - `"volts": ("volts", "x1", "x2")`, `"left": ("volts", "x1", "x0")` and
+      `"right": ("volts", "x0", "x2")`. A winding with a center tap is three
+      Source parts, with a voltage for each pair.
+    - `"signal": ("signal", "out")` on a transmitter gives the analog signal
+      of its parts. The recorder reads it as a `Signal`, from text such as
+      "4..20ma" or "0..10vdc".
+    - `"ratio": ("ratio", "line")` on a current transformer gives the ratio of
+      its `Window`, from text such as "100:5".
+    """
     terminals: ClassVar[tuple[PinLike, ...]] = ()
+    """The drawing order of the pins, when it differs from the order that the parts list them in."""
     labels: ClassVar[Mapping[str, str] | None] = None
+    """The labels that the part prints, when they are not those of its type.
+
+    An example is `labels = {"13": "1", "14": "2"}` on a limit switch whose type
+    marks 13-14. The dict maps each pin that the part prints another label
+    for, by its name in the type, to that label. Pins that it leaves out keep
+    their names. The type's parts, roles, symbols and moves stay as they
+    are. A pin that gets a new label is confirmed, because the class states
+    it. A key that no device of the class has is `labels-pin`. A label that
+    two keys give, or that is the name or the printed label of a pin that
+    keeps its name, is `labels-twice`.
+    """
     links: ClassVar[tuple[tuple[str, ...], ...]] = ()
+    """The rows of pins that the jumpers supplied with the device can join."""
     drawn_as: ClassVar[Literal["block"] | None] = None
+    """`"block"` for a device that is drawn as one block with every terminal."""
     north: ClassVar[str] = ""
+    """The terminals on the north face of a device drawn as a block.
+
+    Each of `north`, `south`, `east` and `west` names the terminals of its
+    face in the order printed on the device, with a space between the names:
+    `west = "1 2 3 4"`.
+    """
     south: ClassVar[str] = ""
+    """The terminals on the south face, as in `north`."""
     east: ClassVar[str] = ""
+    """The terminals on the east face, as in `north`."""
     west: ClassVar[str] = ""
+    """The terminals on the west face, as in `north`."""
     parts_on_host: ClassVar[bool] = False
+    """True when a device of the type, once mounted, adds its parts and pins to its host.
+
+    An auxiliary contact block does. Rows then name those parts on the host.
+    """
     positioned: ClassVar[bool] = False
+    """True for a block whose pins carry only the function digit of EN 50005, such as 3-4 for NO.
+
+    The host then prints the block's position in the family that its contact
+    joins as the first digit: the second contact of a pushbutton prints 23-24.
+    """
     contact_list: ClassVar[ContactList | tuple[ContactList, ...] | None] = None
+    """The option that lists the contacts of the type, such as `contacts="NO NC"` on a pushbutton.
+
+    `define()` gets the parts from `contact_parts()`. A subclass whose maker
+    prints other numbers writes them on its class line, such as `class
+    OddContactor(Contactor, aux={"25..26": "NO"})`. `labels` renames none of
+    these numbers. A key that is one is `labels-contact`.
+
+    A type with two lists sets a tuple, such as a timer relay with timed
+    contacts and instant ones. A type whose list is `delayed` has the options
+    `on_delay` and `off_delay`, both `str | None`. The declaration or the
+    class line states one of them, and every contact in the family of the
+    list gets it.
+    """
     word_lists: ClassVar[Mapping[str, str]] = {}
+    """The options that list words, such as the positions of a selector switch.
+
+    It maps each such option to an example for its findings. The declaration
+    and the class line parse the option into `ferrule.positions.Words`.
+    Annotate the option `WordsText`, or `WordsText | None` when a declaration
+    can leave it out.
+    """
     contactor: ClassVar[bool] = False
+    """True for a contactor. Its main poles are its Through parts that are not Contacts."""
     soft_starter: ClassVar[bool] = False
+    """True when the main poles start and stop a motor themselves, as a soft starter's do.
+
+    A contactor on the same lines may then bypass them (`ferrule.feeders`). A
+    subclass of `SoftStarter` inherits it.
+    """
     resistive: ClassVar[bool] = False
+    """True when each load of the type is resistive, such as a heater.
+
+    The build then reads its `watts=` as volt-amps on AC. Leave it out of a
+    type that also has a motor, such as a heater with a fan.
+    """
     mech_interlock: ClassVar[bool] = False
+    """True for a mechanical interlock.
+
+    It keeps the two devices that it is mounted on from closing together. A
+    subclass of `MechInterlock` inherits it.
+    """
     groundable: ClassVar[bool] = False
+    """True when a panel may connect one of the type's outputs, its Source parts, to earth.
+
+    The secondary of a transformer is one. On any other type, such as a
+    drive, that wire is a short.
+    """
     estop: ClassVar[bool] = False
+    """True for an emergency stop.
+
+    The build then warns when the device breaks only one channel of a safety
+    relay, even if another one breaks the other channel
+    (`ferrule.checks.channels`).
+    """
     premade: ClassVar[bool] = False
+    """True for a pre-made cable, whose connector fixes which core carries which pin.
+
+    Its pieces may be in two Locations.
+    """
     boxed: ClassVar[bool] = False
+    """True beside `premade` when the cable is molded onto a box.
+
+    The box can have screws beside the cores of the cable.
+    """
     pigtail: ClassVar[bool] = False
+    """True when the pins are the leads of a cable that comes out of the device, such as a sensor's.
+
+    A spare lead can then take a `note=`. A device with a connector has no
+    pigtail.
+    """
     # The size that `gauge` of a pre-made cable states, read at the class statement.
     _gauge: ClassVar[Gauge | None] = None
     moves: ClassVar[Mapping[str, tuple[str, ...]]] = {}
+    """Which part moves which others, such as `moves = {"coil": ("poles", "aux")}` on a contactor.
+
+    Each key is the part that moves, such as a coil, and its value lists the
+    parts that it moves. A part that the value lists and that a device of the
+    type does not have, such as `aux` on a contactor with none, is left out.
+    The default coil also moves each timed contact that `moves` leaves out.
+
+    A part listed under two parts, or a part that the type cannot build, is a
+    mistake. A type that builds parts in its own `define()` can leave any of
+    them out. There a missing name gets a warning, and only when it is nearly
+    the name of a part that nothing moves.
+
+    The sheet lists the moved parts under the part that moves them and names
+    that part at each of them. A type that cannot state which coil moves
+    which contact sets nothing, and its parts print no references.
+    """
     channels: ClassVar[tuple[Mapping[str, str], ...]] = ()
+    """The two channels of a safety relay.
+
+    The tuple has a dict for each channel, which maps each input that the
+    channel needs to the test output that feeds it:
+    `channels = ({"s12": "s11"}, {"s52": "s11", "s22": "s21"})`. Each name is
+    a part of the type, an Input and a Source. A relay that detects no short
+    between its channels can feed both from one output:
+    `channels = ({"s12": "s11"}, {"s22": "s11"})`. `channels` holds the
+    channels of one safety circuit. A relay with two circuits can't state
+    them.
+
+    The build warns when a device breaks one channel and has no contact in
+    the other (`one-channel`), and when an output feeds an input that has
+    another output of its own (`wrong-test-output`). An input is left out
+    when an option leaves out its part or the part of its output. Any other
+    value of `channels` is a mistake.
+    """
     _class_defs: ClassVar[dict[str, Decl]] = {}
     # Each family that the class declares with `Each`. The map is an attribute of the class. A
     # cache keyed by class would keep the classes of every drawing file in memory.

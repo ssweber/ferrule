@@ -1,7 +1,8 @@
 """The type of each fact that the body of a user's class can state, such as `takes` or `cores`.
 
 A user writes classes of a `Device`, of a `Cable` and of `Terminals`. The
-docstrings of those three say what each fact means. `wrong_fact()` checks the
+docstrings of the last two say what each fact of theirs means. In `Device`,
+each fact has a docstring of its own. `wrong_fact()` checks the
 types once, when the class statement runs. The code after it reads each fact
 and checks no type again. Only the facts that a device reads from itself are
 checked again on each device. A property can give them, and `define()` can set

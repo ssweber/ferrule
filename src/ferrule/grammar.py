@@ -151,17 +151,19 @@ class _Group(NoParts):
 class And(_Group):
     """Contacts in series within one wire header, as in pyrung.
 
-    A point after the last contact is kept as `end`, with how the call
-    writes it as `end_arg`. `.pin()` reads such an And as an odd return,
-    as in `.pin("X2", And(K1.nc, DC_0V))`. A `wire()`
-    header reports the point, or keeps a terminal there as its last place.
-
-    `strays` are the rails and named points between the contacts. The And
-    does not report them itself. The `wire()` header or the `.pin()` that
-    reads the And reports them, each with its own fix. `dropped` is True
-    when an item was not a contact, after a finding that says so. `unread`
-    holds each item that a finding reports.
+    A branch of an `Or` that has several contacts is an `And`:
+    `Or(Sel.hand, And(FEED, Relay, Sel.auto))`. In a `.pin()`, it ends at the
+    point that the pin returns to: `.pin("X2", And(K1.nc, DC_0V))`.
     """
+
+    # A point after the last contact is kept as `end`, with how the call writes it as
+    # `end_arg`. `.pin()` reads such an And as an odd return. A `wire()` header reports the
+    # point, or keeps a terminal there as its last place.
+    #
+    # `strays` are the rails and named points between the contacts. The And does not report them
+    # itself. The `wire()` header or the `.pin()` that reads the And reports them, each with its
+    # own fix. `dropped` is True when an item was not a contact, after a finding that says so.
+    # `unread` holds each item that a finding reports.
 
     def __init__(self, *items: Any) -> None:
         self.where = where()
@@ -202,8 +204,9 @@ class Or(_Group):
     """Parallel branches within one wire header, as in pyrung.
 
     A branch may start at a rail or a named point: `Or(Sel.hand, And(FEED, Relay, Sel.auto))`.
-    `unread` holds each branch that a finding reports.
     """
+
+    # `unread` holds each branch that a finding reports.
 
     def __init__(self, *branches: Any) -> None:
         self.where = where()
