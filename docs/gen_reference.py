@@ -113,8 +113,16 @@ several parts. The other names on this page are for a type with options that cha
                 *("takes", "labels", "terminals", "links", "drawn_as"),
                 *("north", "south", "east", "west"),
                 *("moves", "contact_list", "word_lists", "channels"),
-                *("parts_on_host", "positioned", "contactor", "soft_starter", "resistive"),
-                *("mech_interlock", "groundable", "estop", "premade", "boxed", "pigtail"),
+                *("parts_on_host", "positioned", "contactor", "soft_starter", "drive"),
+                *(
+                    "resistive",
+                    "mech_interlock",
+                    "groundable",
+                    "estop",
+                    "premade",
+                    "boxed",
+                    "pigtail",
+                ),
                 *("define", "contact_parts", "option", "option_tap", "sides", "check"),
                 *("pin", "spare", "mount"),
             )

@@ -30,7 +30,7 @@ from ferrule.build import build
 from ferrule.circuit import At
 from ferrule.connect import collect
 from ferrule.device import ContactRef, Device, Ref, RefList, ScrewRef, default_part, family_members
-from ferrule.engine import OFF, ON, Engine, Unsettled, has_handle, is_drive, mover_of
+from ferrule.engine import OFF, ON, Engine, Unsettled, has_handle, mover_of
 from ferrule.findings import count, shown
 from ferrule.lock import lock_path, read_lock
 from ferrule.movers import trips
@@ -40,6 +40,7 @@ from ferrule.project import DeviceRec, family_of
 from ferrule.record import record_again
 from ferrule.relays import RelayRef
 from ferrule.resolve import resolve
+from ferrule.volts import has_lines
 
 # pytest leaves the code of this module out of a traceback, so an error points at the test.
 __tracebackhide__ = True
@@ -179,13 +180,18 @@ class Panel:
             raise ValueError(f"{self._code(rec)} {why}. {how}")
         movable = self._movable(rec)
         # A program or a parameter turns on each of these outputs by itself.
-        apart = rec.module or is_drive(rec) or any(x.output for x in rec.groups.values())
+        apart = rec.module or rec.drive or any(x.output for x in rec.groups.values())
         family = [x for x in movable if family_of(x) in map(family_of, parts)]
         sides = {bool(getattr(rec.part_at(x), "nc", ())) for x in family}
         # An antivalent sensor has one output NO and one NC, and what it senses moves both.
         near = family if len(sides) > 1 and not apart else parts
         named = [x for x in movable if not parts or has_handle(rec) or x in near]
         if not named:
+            if any(has_lines(rec.part_at(x)) for x in parts):
+                raise ValueError(
+                    f"{code} is on while {self._code(rec)} has power, so it can't move. "
+                    f"If {self._code(rec)} is a drive, write `drive = True` in the class {rec.type}"
+                )
             moves = not apart and not self._driven.issuperset(movable.values())
             how = f"Write panel.{verb}({self._code(rec)})" if moves else "Move what feeds it"
             raise ValueError(f"{code} is no contact and no output, so it can't move. {how}")

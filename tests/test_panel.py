@@ -24,7 +24,7 @@ from ferrule import *
 from ferrule.device import Device
 from ferrule.hardware.automationdirect import *
 from ferrule.hardware.generic import *
-from ferrule.parts import Contact, Input
+from ferrule.parts import Contact, Input, Source, Transform
 
 X, N = Rail.supply("X", neutral="N", volts="120vac")
 P, M = Rail.supply("P", "M", volts="24vdc")
@@ -638,6 +638,43 @@ def test_a_drive_runs_only_when_the_test_flips_its_output(drawing: Load) -> None
             "drive has several outputs, and each one moves by itself. "
             "Name one, such as panel.flip(drive.output)"
         )
+
+
+THREE_LINES = (
+    "class Box(Device):\n"
+    '    drawn_as = "block"\n'
+    '    west, east = "H1 H2 H3", "X1 X2 X3"\n'
+    '    input = Transform("H1", "H2", "H3", default=True)\n'
+    '    output = Source("X1", "X2", "X3")\n'
+    + rows(
+        """
+        breaker = Breaker("CB1", poles=3)
+        box, motor = Box("T1"), Motor("MTR1").pin(Earth, PE)
+        """,
+        "with power(L1, L2, L3), wire(breaker): load(box)",
+        "with power(box.output): load(motor)",
+    )
+)
+
+
+def test_a_transformer_with_three_phases_gives_power_at_rest(drawing: Load) -> None:
+    line = drawing(THREE_LINES)
+    with Panel(line) as panel:
+        assert panel.on(line.motor)
+        assert said(lambda: panel.flip(line.box.output)) == (
+            "box.output is on while box has power, so it can't move. "
+            "If box is a drive, write `drive = True` in the class Box"
+        )
+        panel.flip(line.breaker)
+        assert not panel.on(line.motor)
+
+
+def test_a_class_says_that_it_is_a_drive(drawing: Load) -> None:
+    line = drawing(THREE_LINES.replace("(Device):\n", "(Device):\n    drive = True\n"))
+    with Panel(line) as panel:
+        assert not panel.on(line.motor)
+        panel.flip(line.box.output)
+        assert panel.on(line.motor)
 
 
 def test_a_relay_of_a_module_has_its_own_name(drawing: Load) -> None:

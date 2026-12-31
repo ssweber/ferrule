@@ -1681,6 +1681,12 @@ class Device(NoTruth):
     A contactor on the same lines may then bypass them. A subclass of
     `SoftStarter` inherits it.
     """
+    drive: ClassVar[bool] = False
+    """True when the type is a drive, whose output with three lines is off until it runs.
+
+    A test turns it on with `panel.flip(drive.output)`. On any other type, that output is
+    on while the device has power. A subclass of `Drive` inherits it.
+    """
     resistive: ClassVar[bool] = False
     """True when each load of the type is resistive, such as a heater.
 
@@ -2055,6 +2061,7 @@ class Device(NoTruth):
             | dict.fromkeys(picked, cls.__name__),
             contactor=cls.contactor,
             soft_starter=cls.soft_starter,
+            drive=cls.drive,
             resistive=cls.resistive,
             mech_interlock=cls.mech_interlock,
             groundable=cls.groundable,

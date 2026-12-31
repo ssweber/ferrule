@@ -140,7 +140,7 @@ class Engine:
                     continue
                 elif host.soft_starter or host.channels:
                     moved[mover] = side, [(host, load) for load in names(host, Load)]
-                elif host.module or side.of_plc or side.kind == "solid-state" or is_drive(host):
+                elif host.module or side.of_plc or side.kind == "solid-state" or host.drive:
                     # A dead transistor is open, also when it is drawn closed.
                     off = dropped(side.part) if side.kind == "contact" else frozenset()
                     self.dead[mover] = live_of(host), off
@@ -386,16 +386,11 @@ def live_of(rec: DeviceRec) -> Hashable:
     return id(rec.named_on or rec), "live"
 
 
-def is_drive(rec: DeviceRec) -> bool:
-    """Say whether *rec* is a drive: it takes power, and has one output with three lines."""
-    return bool(names(rec, Transform)) and any(map(has_lines, rec.parts.values()))
-
-
 def _switched(rec: DeviceRec, name: str) -> bool:
     """Say whether part *name* is a source that a program or a drive turns on, so it is off at rest."""
     part = rec.parts[name]
     channel = rec.module and (part.address is not None or "signal" in part.stated)
-    return isinstance(part, Output) and (channel or has_lines(part) and is_drive(rec))
+    return isinstance(part, Output) and (channel or has_lines(part) and rec.drive)
 
 
 def _passes(side: Side) -> bool:

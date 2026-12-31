@@ -1041,6 +1041,7 @@ class Drive(Device):
     that draw more, by their `fla=`, are a `supply-current` finding.
     """
 
+    drive = True
     drawn_as = "block"
     west = "R/L1 S/L2 T/L3 PE"
     east = "U/T1 V/T2 W/T3"

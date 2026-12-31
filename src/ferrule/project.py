@@ -576,7 +576,7 @@ class DeviceRec:
     `groups` maps the name of each `Group` in the type to the group, with
     the part names and common pins that its entries name.
     `check` is the type's `check(view)` rule. `contactor` is True when the
-    type is a contactor, `soft_starter` when it is a soft starter,
+    type is a contactor, `soft_starter` when it is a soft starter, `drive` when it is a drive,
     `resistive` when its loads are resistive, such as a heater's,
     `mech_interlock` when it is a mechanical interlock, and
     `estop` when it is an emergency stop. `groundable` is True when a panel
@@ -737,6 +737,7 @@ class DeviceRec:
     symbols_by: dict[str, str] = field(default_factory=dict)
     contactor: bool = False
     soft_starter: bool = False
+    drive: bool = False
     resistive: bool = False
     mech_interlock: bool = False
     groundable: bool = False
