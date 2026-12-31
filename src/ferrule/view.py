@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from ferrule.circuit import Circuit, poles_of
 from ferrule.data import with_tolerances
 from ferrule.findings import Where
+from ferrule.movers import opens_with_coil
 from ferrule.parts import Part, Through
 from ferrule.project import py_name
 from ferrule.quantities import Value
@@ -182,6 +183,14 @@ class DeviceView:
         poles = [key for x, name in opened for key in poles_of(x._rec, [name], nc=True)]
         nc = {key for key in poles if key.nc}
         return self._circuit.powered({end for end in ends if end is not None}, nc)
+
+    def opens_with_coil(self, part: str) -> bool:
+        """Say whether the NC contact *part* opens when the device turns on.
+
+        A trip contact doesn't. On a soft starter, the start input and the control supply
+        count as the coil. Return False when the device has no part named *part*.
+        """
+        return part in self.parts and opens_with_coil(self._rec, part)
 
 
 def device_views(model: Model) -> list[DeviceView]:

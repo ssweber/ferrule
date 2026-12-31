@@ -212,7 +212,7 @@ hold. You read them and don't import them.""",
             "ferrule.rules.check_interlock",
         ),
         members={
-            "DeviceView": ("name", "hosts", "host", "mounted", "powered"),
+            "DeviceView": ("name", "hosts", "host", "mounted", "powered", "opens_with_coil"),
             "Finding": ("where", "message"),
         },
         # The build makes each view, and the call shows private fields.

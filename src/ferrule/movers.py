@@ -34,7 +34,7 @@ from collections.abc import Hashable, Mapping, Set
 from dataclasses import dataclass, field
 from itertools import combinations
 
-from ferrule.parts import Contact, Load, Through
+from ferrule.parts import Contact, Input, Load, Through
 from ferrule.project import DeviceRec
 from ferrule.quantities import Delay
 
@@ -137,6 +137,25 @@ def coil_of(
         return None
     ways = {x.delay.way for x in host.contacts_in(None) if x.delay is not None}
     return owner, coil, frozenset({1, 2} if ways == {"on"} else {1})
+
+
+def opens_with_coil(rec: DeviceRec, name: str) -> bool:
+    """Say whether NC contact *name* of *rec* opens when its device turns on.
+
+    The default coil of the device has to move the contact. On a soft starter, a start
+    input or the control supply counts as the coil. A type or a mounted block can leave out what
+    moves a contact. Then the contact counts, unless its symbol is that of a trip contact.
+    """
+    host, _ = rec.named_part(name)
+
+    def coil(mover: str) -> bool:
+        owner, key = host.names.get(mover, (host, mover))
+        part = owner.parts.get(key)
+        start = host.soft_starter and isinstance(part, Input)
+        return start or (isinstance(part, Load) and part.default)
+
+    movers = _movers(rec, name)
+    return any(map(coil, movers)) if movers else rec.symbol_of(name) != "overload_contact"
 
 
 def trips(rec: DeviceRec, name: str) -> bool:

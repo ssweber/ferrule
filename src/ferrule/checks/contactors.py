@@ -15,7 +15,7 @@ from ferrule.hints import Hint
 from ferrule.model import Model
 from ferrule.parts import Contact, Part, Source, Transform
 from ferrule.project import DeviceRec
-from ferrule.rules import coils
+from ferrule.rules import coils, trip_note
 from ferrule.view import DeviceView, device_views
 
 PinPair = tuple[int, int]
@@ -36,9 +36,10 @@ def contactors_both_on(model: Model) -> list[Finding]:
 
     An overload, a breaker or a fuse may stand between a contactor and that point.
     The warning goes away when the coil circuit of each contactor has an NC
-    contact of the other in series. A contactor with no coil, or with a coil
-    that has no power, counts as lacking the contact. A pair that a mechanical
-    interlock's rule already reports gets no second warning.
+    contact of the other in series, one that the coil of the other moves. A
+    contactor with no coil, or with a coil that has no power, counts as lacking
+    the contact. A pair that a mechanical interlock's rule already reports gets
+    no second warning.
 
     A soft starter counts as a contactor. A contactor that feeds the motor
     from the same lines only bypasses the soft starter. So it gets no warning
@@ -55,16 +56,15 @@ def contactors_both_on(model: Model) -> list[Finding]:
     found: list[Finding] = []
     for pair in _pairs(model):
         (one, pins), (two, others) = sorted(pair, key=lambda c: (c[0].tag, _spot(c[0].where)))
-        missing: list[str] = []
+        missing: dict[str, DeviceView] = {}
         warned = False
         for host, other in ((one, two), (two, one)):
             powered, unbroken = coils(view_of[id(host)], view_of[id(other)])
             warned = warned or bool(unbroken)
             if unbroken or not powered:
                 supply = "control supply" if host.soft_starter else "coil"
-                missing.append(
-                    f"an NC contact of {other.tag} in series with the {supply} of {host.tag}"
-                )
+                text = f"an NC contact of {other.tag} in series with the {supply} of {host.tag}"
+                missing[text] = view_of[id(other)]
         interlocked = any({id(one), id(two)} <= hosts for hosts in held)
         if not missing or (warned and interlocked):
             continue
@@ -75,7 +75,7 @@ def contactors_both_on(model: Model) -> list[Finding]:
                 *sorted(uses, key=_spot),
                 problem=f"{one.tag} and {two.tag} feed the same point. "
                 "Make sure that they cannot be on at the same time.",
-                hint=f"put {joined(missing)}",
+                hint=f"put {joined([*missing])}{trip_note(*missing.values())}",
                 level="warning",
             )
         )

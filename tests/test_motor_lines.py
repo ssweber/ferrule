@@ -16,7 +16,7 @@ HEAD = """\
 from ferrule import *
 from ferrule.device import Device
 from ferrule.hardware.generic import *
-from ferrule.parts import Contact, Load, Resistance, Return, Through, Transform, Source
+from ferrule.parts import Attach, Contact, Load, Resistance, Return, Through, Transform, Source
 
 POLES = (("1", "2"), ("3", "4"), ("5", "6"))
 
@@ -51,6 +51,26 @@ class OwnHeaters(Device):
     poles = Through(("1", "11"), ("3", "13"), ("5", "15"), symbol="power_contact", default=True)
     heaters = Through(("12", "2"), ("14", "4"), ("16", "6"), symbol="overload")
     trip = Contact(nc=("95", "96"), symbol="overload_contact")
+
+class Combined(OwnHeaters):
+    moves = {"coil": ("poles", "aux"), "heaters": ("trip",)}
+    aux = Contact(nc=("21", "22"))
+    side = Attach(kind="mech-interlock")
+
+class SideBlock(Device):
+    parts_on_host = True
+    other = Contact(nc=("91", "92"))
+    plug = Attach(kind="aux-front", plug=True)
+
+class Untold(Combined):
+    moves = {}
+
+class SoftWithThree(SoftStarter):
+    east = "2T1 4T2 6T3 Run A2 11 12 21 22 31 32"
+    moves = {"control": ("ready",), "start": ("started",), "poles": ("fault",)}
+    ready = Contact(nc=("11", "12"))
+    started = Contact(nc=("21", "22"))
+    fault = Contact(nc=("31", "32"))
 
 class SoftWithNC(SoftStarter):
     east = "2T1 4T2 6T3 Run A2 11 12"
@@ -507,6 +527,86 @@ def test_a_pair_that_can_be_on_together_has_only_the_other_warning(
     warned = {f.code for f in built.findings if f.level != "info"}
     assert "contactors-both-on" in warned
     assert not warned & {"same-rotation", "same-supply"}
+
+
+def crossed_by(kind: str, contact: str, lines: str, clip: bool = False) -> str:
+    """Return a drawing with KF and KR of type *kind*, and *contact* of each in the other's coil row."""
+    pair, heaters = ("KF", "KR"), kind in ("Combined", "Untold")
+    mount = ".mount(MI)" if clip else ""
+    devices = ['MI = MechInterlock("MI")'] if clip else []
+    for x in pair:
+        devices += [f'{x} = {kind}("{x}"){mount}.pin(Return, N1)', f'S{x} = LimitSwitch("S{x}")']
+    rows = [
+        f"with power({on}), wire({x}.poles{f', {x}.heaters' * heaters}): load(M1)"
+        for x, on in zip(pair, ("L1, L2, L3", lines), strict=True)
+    ]
+    rows += [
+        f"with power(P), wire(S{x}.no, {y}.{contact}): load({x})" for x, y in (pair, pair[::-1])
+    ]
+    return drawing("\n".join([*devices, M1]), "\n".join(rows))
+
+
+def about_both(tmp_path: Path, text: str) -> list[tuple[str, str, str | None]]:
+    """Return the findings of *text* about two contactors that can be on together."""
+    wanted = ("contactors-both-on", "interlock-not-in-series", "same-rotation")
+    findings = build_text(tmp_path, text, "panel.py")[1].findings
+    return [(f.code, f.message, f.hint and str(f.hint)) for f in findings if f.code in wanted]
+
+
+BOTH_ON = "KF and KR feed the same point. Make sure that they cannot be on at the same time."
+LACKS = "an NC contact of {} in series with the {} of {}"
+
+
+@pytest.mark.parametrize(
+    ("kind", "contact", "keeps_apart"),
+    [
+        ("Combined", "aux.nc", True),
+        ("Combined", "trip.nc", False),
+        # This type doesn't say what its coil moves. The symbol says which contact is the trip.
+        ("Untold", "aux.nc", True),
+        ("Untold", "trip.nc", False),
+        ("SoftWithThree", "ready.nc", True),
+        ("SoftWithThree", "started.nc", True),
+        ("SoftWithThree", "fault.nc", False),
+    ],
+)
+def test_only_a_contact_that_the_coil_moves_is_an_interlock(
+    tmp_path: Path, kind: str, contact: str, keeps_apart: bool
+) -> None:
+    text = crossed_by(kind, contact, "L3, L2, L1")
+    coil = "control supply" if kind == "SoftWithThree" else "coil"
+    hint = f"put {LACKS.format('KR', coil, 'KF')} and {LACKS.format('KF', coil, 'KR')}"
+    hint += ". A trip contact doesn't count"
+    warned = [] if keeps_apart else [("contactors-both-on", BOTH_ON, hint)]
+    assert about_both(tmp_path, text) == warned
+
+
+def test_a_contact_on_a_block_that_does_not_say_what_moves_it_is_an_interlock(
+    tmp_path: Path,
+) -> None:
+    text = crossed_by("Contactor", "other.nc", "L3, L2, L1")
+    for x in ("KF", "KR"):
+        text = text.replace(f'Contactor("{x}")', f'Contactor("{x}").mount(SideBlock())')
+    assert about_both(tmp_path, text) == []
+
+
+def test_a_mechanical_interlock_needs_more_than_the_trip_contacts(tmp_path: Path) -> None:
+    assert about_both(tmp_path, crossed_by("Combined", "aux.nc", "L3, L2, L1", clip=True)) == []
+    assert about_both(tmp_path, crossed_by("Combined", "trip.nc", "L3, L2, L1", clip=True)) == [
+        (
+            "interlock-not-in-series",
+            f"no NC contact of {y} is in series with {x}.coil",
+            f"put {LACKS.format(y, 'coil', x)}. A trip contact doesn't count",
+        )
+        for x, y in (("KF", "KR"), ("KR", "KF"))
+    ]
+
+
+@pytest.mark.parametrize("contact", ["aux.nc", "trip.nc"])
+def test_trip_contacts_make_no_pair_that_reverses_a_motor(tmp_path: Path, contact: str) -> None:
+    found = about_both(tmp_path, crossed_by("Combined", contact, "L2, L3, L1"))
+    code = "same-rotation" if contact == "aux.nc" else "contactors-both-on"
+    assert [x for x, _, _ in found] == [code]
 
 
 NOT_REVERSING = {
