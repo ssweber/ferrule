@@ -167,3 +167,32 @@ def test_leads_that_are_not_a_dict_are_a_finding(tmp_path: Path, leads: str) -> 
     found = findings(tmp_path, '    M1 = Motor("M1", leads=?)', leads)
     (wrong,) = [f for f in found if f.code == "option-value"]
     assert wrong.hint == ('write the color of each lead in a dict, such as leads={"1": "WHT/BRN"}')
+
+
+# All objects of this class have one hash, so a set holds them in the order in which they come.
+ONE_HASH = """\
+class Mark:
+    def __init__(self, text): self.text = text
+    def __hash__(self): return 1
+    def __repr__(self): return self.text
+"""
+
+
+@pytest.mark.parametrize("value", ["MARKS", "frozenset(MARKS)", "[MARKS]"])
+@pytest.mark.parametrize(
+    "place",
+    [
+        '    TB2 = Strip("TB2", A=Bank(4), J=Comb(level=?), B=Bank(4))',
+        '    PX1 = Sensor("PX1", switching=?)',
+    ],
+)
+def test_a_message_prints_a_set_in_one_order(tmp_path: Path, place: str, value: str) -> None:
+    def messages(marks: str) -> list[tuple[str, str]]:
+        line = place.replace("?", value)
+        path = tmp_path / "panel.py"
+        path.write_text(f"{ONE_HASH}MARKS = {marks}\n{DRAWING}{line}\n", encoding="utf-8")
+        return [(f.message, f.hint) for f in ferrule.build(ferrule.record(path)).findings]
+
+    found = messages('{Mark("a"), Mark("b")}')
+    assert found == messages('{Mark("b"), Mark("a")}')
+    assert any("{a, b}" in message for message, _ in found)

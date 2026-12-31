@@ -24,10 +24,10 @@ import os
 import re
 import reprlib
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields
 from decimal import Decimal
-from typing import Literal, TypeVar
+from typing import Any, Literal, TypeVar
 
 from ferrule.findings import Where, site
 
@@ -81,6 +81,17 @@ def accepted(read: T | Wrong, at: Where | None = None) -> T | None:
 
 
 class _Short(reprlib.Repr):
+    def repr_set(self, x: set[object], level: int) -> str:
+        return super().repr_set(self._ordered(x, level), level)
+
+    def repr_frozenset(self, x: frozenset[object], level: int) -> str:
+        return super().repr_frozenset(self._ordered(x, level), level)
+
+    def _ordered(self, x: Iterable[object], level: int) -> Any:
+        # The base class sorts only values that Python can compare, such as numbers. The order
+        # of other values in a set, such as Locations, changes from run to run.
+        return sorted(x, key=lambda each: self.repr1(each, level - 1))
+
     def repr_int(self, x: int, level: int) -> str:
         # Python refuses to turn a whole number of more than 4300 digits into text.
         # On it, 3.11 raises, and 3.13 shows an address that changes from run to run.
