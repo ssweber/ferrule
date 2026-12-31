@@ -7,7 +7,8 @@ import pytest
 import ferrule
 
 EXAMPLES = pathlib.Path(__file__).parent.parent / "examples"
-FILES = sorted(EXAMPLES.glob("*/*.py")) if EXAMPLES.exists() else []
+# A file of tests stands beside the drawing that it tests.
+FILES = sorted(x for x in EXAMPLES.glob("*/*.py") if not x.name.startswith("test_"))
 
 
 @pytest.mark.skipif(not FILES, reason="examples/ is not in the sdist")

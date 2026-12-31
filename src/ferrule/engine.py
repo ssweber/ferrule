@@ -126,7 +126,7 @@ class Engine:
                     continue
                 elif host.soft_starter or host.channels:
                     moved[mover] = side, [(host, load) for load in names(host, Load)]
-                elif host.module or side.of_plc or side.kind == "solid-state" or _is_drive(host):
+                elif host.module or side.of_plc or side.kind == "solid-state" or is_drive(host):
                     # A dead transistor is open, also when it is drawn closed.
                     self.dead[mover] = _live(host), OFF if side.kind == "contact" else frozenset()
         for mover, (side, loads) in moved.items():
@@ -322,7 +322,7 @@ def _live(rec: DeviceRec) -> Hashable:
     return id(rec.named_on or rec), "live"
 
 
-def _is_drive(rec: DeviceRec) -> bool:
+def is_drive(rec: DeviceRec) -> bool:
     """Say whether *rec* is a drive: it takes power, and has one output with three lines."""
     return bool(names(rec, Transform)) and any(map(has_lines, rec.parts.values()))
 
@@ -331,7 +331,7 @@ def _switched(rec: DeviceRec, name: str) -> bool:
     """Say whether part *name* is a source that a program or a drive turns on, so it is off at rest."""
     part = rec.parts[name]
     channel = rec.module and (part.address is not None or "signal" in part.stated)
-    return isinstance(part, Output) and (channel or has_lines(part) and _is_drive(rec))
+    return isinstance(part, Output) and (channel or has_lines(part) and is_drive(rec))
 
 
 def _passes(side: Side) -> bool:
@@ -344,7 +344,17 @@ def _passes(side: Side) -> bool:
 def _drawn(side: Side) -> frozenset[int]:
     """Return the position in which the page draws *side*, with no power and nobody at the panel."""
     if isinstance(side.part, Contact):
-        # Only the symbol says that the machine holds a switch at rest.
-        held = side.rec.symbol_of(side.name) == "limit_switch_held"
-        return frozenset({side.part.turn.drawn if side.part.turn else int(held)})
+        if side.part.turn:
+            return frozenset({side.part.turn.drawn})
+        # Only the symbol says that the machine holds a switch at rest, or that an overload trips it.
+        symbol, coil = side.rec.symbol_of(side.name), coil_of(side.rec, side.name)
+        on = has_handle(side.rec) and not coil and symbol != "overload_contact"
+        return ON if on or symbol == "limit_switch_held" else OFF
     return ON if _passes(side) else OFF
+
+
+def has_handle(rec: DeviceRec) -> bool:
+    """Say whether *rec* is a breaker or a disconnect. Its handle is on at rest, with its aux contacts."""
+    host = rec.named_on or rec
+    breaks = any(isinstance(x, Through) and x.protects == "breaker" for x in host.parts.values())
+    return breaks or host.main is not None

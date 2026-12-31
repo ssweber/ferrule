@@ -266,7 +266,7 @@ def stands_in(lookup: _Lookup) -> _Lookup:
                 return StandIn(owner)
             project.refuse(err)
             leave_out(project, [owner])
-            return StandIn(owner)
+            return StandIn(owner, err.finding)
 
     return wrapper  # ty: ignore[invalid-explicit-return]
 

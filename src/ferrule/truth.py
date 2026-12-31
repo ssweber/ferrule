@@ -4,11 +4,14 @@ Python calls `bool()` on `start` in `start and estop.nc`, `start or aux`,
 `not start` and `if start:`. The first two give the row one item and lose
 the other, and `not start` gives it False. The object reports it itself, so
 the finding stands wherever the file writes the expression.
+
+A test has no findings, so `assert pump` there raises a TypeError.
 """
 
 from __future__ import annotations
 
 import ast
+import linecache
 import sys
 from types import FrameType
 from typing import TYPE_CHECKING
@@ -17,6 +20,10 @@ from ferrule.hints import spread
 
 if TYPE_CHECKING:
     from ferrule.names import Asked
+
+
+# pytest leaves the code of this module out of a traceback, so an error points at the test.
+__tracebackhide__ = True
 
 
 class NoTruth:
@@ -31,7 +38,7 @@ class NoTruth:
 
 
 def _report(item: NoTruth, frame: FrameType) -> None:
-    from ferrule.context import current, user_frame, where
+    from ferrule.context import current, recording, user_frame, where
     from ferrule.device import leave_out, spoiled
     from ferrule.findings import site
     from ferrule.grammar import _text, closed_hint
@@ -42,6 +49,16 @@ def _report(item: NoTruth, frame: FrameType) -> None:
         return
     project = current()
     asked = truth_test(project, frame) or Asked(where())
+    if recording() is None and frame.f_code.co_name != "<module>":
+        # A test asks, and nobody would see a finding. A plain import of a drawing asks at the top.
+        at = asked.at
+        text = linecache.getline(at.file, at.line)[at.col - 1 :][: at.length] if at.col else ""
+        name = "..." if asked.ops - {ast.Not} else text.removeprefix("not ") or "..."
+        raise TypeError(
+            f"{_text(item)} is neither true nor false. "
+            f"To ask whether it has power, write panel.on({name}). "
+            "In a drawing, write `is not None` to ask whether there is one"
+        )
     if asked.ops and not asked.test:
         # The row loses these, so no other finding says that nothing uses them.
         leave_out(project, [item, *asked.named])

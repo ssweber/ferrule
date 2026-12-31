@@ -274,10 +274,13 @@ class StandIn:
 
     `_owner` is the device, the strip or the cable that the drawing wrote the
     name on, or None. A row that holds the stand-in names that owner.
+    `_finding` is the finding that reports the name, or None. `ferrule.panel`
+    reads it, because nobody sees the findings of a file of tests.
     """
 
-    def __init__(self, owner: object = None) -> None:
+    def __init__(self, owner: object = None, found: Finding | None = None) -> None:
         self._owner = owner
+        self._finding = found
 
     def __getattr__(self, name: str) -> StandIn:
         if name.startswith("_"):

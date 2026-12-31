@@ -1,0 +1,295 @@
+"""Move the devices of a drawing in a test, and look at what has power.
+
+    with Panel(line) as panel:
+        panel.press(line.start)
+        assert panel.on(line.pump)
+
+A `Panel` records the file of the module again, so it shares nothing with another `Panel`. It
+finds a device that the test imported in its own recording by the tag, the type and the line.
+
+`ferrule.engine` works out what has power, and its docstring lists what it can't tell. This module
+says what moves together when a test names a device:
+
+- All contacts of the device move, and those of the blocks on it. When the test names one contact,
+  the others on its actuator move too, as on a pushbutton. So do both outputs of an antivalent
+  sensor. The handle of a breaker moves everything.
+- An overload trips. Its heaters stay closed.
+- Each output of a PLC and each output and relay of a drive moves by itself, because a program or
+  a parameter turns it on. So a drive doesn't follow its RUN input.
+- A test can't move what power moves, and can't press what stays where it is put.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable, Hashable, Sequence, Set
+from types import ModuleType
+from typing import Any
+
+from ferrule.build import build
+from ferrule.circuit import At
+from ferrule.connect import collect
+from ferrule.device import ContactRef, Device, Ref, RefList, ScrewRef, default_part, family_members
+from ferrule.engine import Engine, has_handle, is_drive, mover_of
+from ferrule.findings import count, shown
+from ferrule.lock import lock_path, read_lock
+from ferrule.movers import trips
+from ferrule.parts import Contact, Input, Load, Transform
+from ferrule.positions import Turn, closes_of, row_name
+from ferrule.project import DeviceRec, family_of
+from ferrule.record import record_again
+from ferrule.relays import RelayRef
+from ferrule.resolve import resolve
+from ferrule.running import OFF, ON, Unsettled
+
+# pytest leaves the code of this module out of a traceback, so an error points at the test.
+__tracebackhide__ = True
+
+
+class Panel:
+    """A panel at rest, as the drawing shows it, with the supplies on.
+
+    *drawing* is the module that `import line` imports. When the drawing has an
+    error, `Panel` raises a ValueError with the findings.
+    """
+
+    def __init__(self, drawing: ModuleType) -> None:
+        file = getattr(drawing, "__file__", None)
+        if not isinstance(drawing, ModuleType) or file is None:
+            raise TypeError(
+                f"Panel() takes the module of a drawing, and not {drawing!r}. "
+                "For line.py, write `import line`, and then Panel(line). If the drawing has a "
+                "device with the name of its file, write `import line as drawing`"
+            )
+        project = record_again(file)
+        errors = [x for x in build(project).findings if x.level == "error"]
+        if errors:
+            each = "\n\n".join(x.render(shown) for x in errors)
+            raise ValueError(f"{shown(file)} has {count(len(errors), 'error')}:\n\n{each}")
+        self._name = drawing.__name__
+        self._devices, self._names = project.devices, project.names(file)
+        self._engine = Engine(resolve(project, collect(project), read_lock(lock_path(file))))
+        self._driven = {x.mover for x in self._engine.driven}
+        self._moves: list[str] = []
+        self._at = self._engine.start
+        self._run(self._engine.settle, self._at)
+
+    def __enter__(self) -> Panel:
+        return self
+
+    def __exit__(self, kind: object, error: BaseException | None, trace: object) -> None:
+        """Add to a failed `assert` what the test moved, and what has power."""
+        if isinstance(error, AssertionError):
+            each = [(rec, x) for rec in self._devices if rec.named_on is None for x in _loads(rec)]
+            on = [self._code(rec, x) for rec, x in each if self._has(rec, x)]
+            error.add_note(f"moves: {', '.join(self._moves) or 'none'}")
+            error.add_note(f"on: {', '.join(on) or 'nothing'}")
+
+    def __repr__(self) -> str:
+        return f"Panel({self._name})"
+
+    def flip(self, device: Device | Ref, *others: Device | Ref) -> None:
+        """Move *device* and each of *others* to the other position, all at the same moment.
+
+        Use it for a device with two positions, such as a button, a limit switch, a breaker or an
+        overload, and for an output of a PLC or a drive. A second flip moves it back.
+        """
+        self._flip("flip", (device, *others))
+
+    def press(self, device: Device | Ref, *others: Device | Ref) -> None:
+        """Push *device* and each of *others*, let the coils settle, and let go."""
+        self._run(self._engine.settle, self._flipped(self._flip("press", (device, *others))))
+
+    def set(self, position: Ref) -> None:
+        """Turn a selector switch to *position*, such as `mode.hand`.
+
+        `mode.off` works too when the switch has no contact that closes only in OFF.
+        """
+        # A name that the switch has no contact for can be a position all the same.
+        word = found.frames[0].token if (found := getattr(position, "_finding", None)) else ""
+        rec, parts, code = self._find(position._owner if word else position)
+        word = word or (family_of(parts[0]) if parts else "")
+        name, turn = _lever(rec)
+        if turn is None:
+            flip = f". Write panel.flip({code})" if self._movable(rec) else ""
+            raise ValueError(f"{code} is no selector switch, so it has no position to set{flip}")
+        code = self._code(rec) + (word and f".{word}")
+        closes = closes_of(word, turn.positions) or ()
+        if len(closes) != 1:
+            names = f"{len(closes)} positions" if closes else "no position"
+            raise ValueError(f"{code} names {names}. {self._positions(rec, turn, closes)}")
+        self._moves.append(f"set({code})")
+        self._run(self._engine.settle, {**self._at, mover_of(rec, name): frozenset(closes)})
+
+    def wait(self) -> None:
+        """Let every timer finish, also one that another timer starts."""
+        self._moves.append("wait()")
+        self._run(self._engine.wait, self._at)
+
+    def on(self, device: Device | Ref) -> bool:
+        """Say whether *device* has power: a coil, a motor, a lamp, a supply or an input."""
+        rec, parts, code = self._find(device)
+        found = [x for x in _loads(rec) if not parts or x in parts]
+        if not parts:
+            # The name of a PLC means what it runs on, and none of its inputs.
+            runs = [x for x in found if not isinstance(rec.part_at(x), Input)]
+            found = [x for x in runs if x == default_part(rec, "load")] or runs or found
+        if not found:
+            raise ValueError(
+                f"{code} is no load and no input, so on() can't say whether it has power. "
+                "Ask for a load or an input that it feeds"
+            )
+        if len(found) > 1:
+            such = self._code(rec, found[0])
+            raise ValueError(f"{code} has several loads or inputs. Name one, such as {such}")
+        return self._has(rec, found[0])
+
+    def _has(self, rec: DeviceRec, name: str) -> bool:
+        return self._engine.on(_spots(rec)[name], self._at)
+
+    def _flip(self, verb: str, devices: Sequence[Any]) -> Set[Hashable]:
+        items = [self._find(x) for x in devices]
+        movers = {mover for item in items for mover in self._movers(verb, *item)}
+        self._moves.append(f"{verb}({', '.join(code for _, _, code in items)})")
+        self._run(self._engine.settle, self._flipped(movers))
+        return movers
+
+    def _flipped(self, movers: Set[Hashable]) -> At:
+        return {**self._at, **{x: ON if self._at[x] == OFF else OFF for x in movers}}
+
+    def _run(self, settle: Callable[[At], At], at: At) -> None:
+        try:
+            self._at = settle(at)
+        except Unsettled as err:
+            after = f"after {self._moves[-1]}" if self._moves else "before any move"
+            raise ValueError(
+                f"{after}, {err}. The drawing can't tell which one wins, or they never stop. "
+                "Move one device at a time, or change the rows that feed them"
+            ) from None
+
+    def _movers(self, verb: str, rec: DeviceRec, parts: Sequence[str], code: str) -> Set[Hashable]:
+        """Return what moves when a test flips or presses *parts* of *rec*, or all of it with none."""
+        _, turn = _lever(rec)
+        why = ""
+        if turn is not None and len(turn.positions) > 2:
+            why = f"has {len(turn.positions)} positions, and {verb}() needs two"
+        elif verb == "press" and _stays(rec, turn):
+            why = "stays where you put it, so press() can't let it go"
+        if why:
+            how = self._positions(rec, turn) if turn else f"Write panel.flip({self._code(rec)})"
+            raise ValueError(f"{self._code(rec)} {why}. {how}")
+        movable = self._movable(rec)
+        # A program or a parameter turns on each of these outputs by itself.
+        apart = rec.module or is_drive(rec) or any(x.output for x in rec.groups.values())
+        family = [x for x in movable if family_of(x) in map(family_of, parts)]
+        sides = {bool(getattr(rec.part_at(x), "nc", ())) for x in family}
+        # An antivalent sensor has one output NO and one NC, and what it senses moves both.
+        near = family if len(sides) > 1 and not apart else parts
+        named = [x for x in movable if not parts or has_handle(rec) or x in near]
+        if not named:
+            moves = not apart and not self._driven.issuperset(movable.values())
+            how = f"Write panel.{verb}({self._code(rec)})" if moves else "Move what feeds it"
+            raise ValueError(f"{code} is no contact and no output, so it can't move. {how}")
+        if apart and len(named) > 1:
+            raise ValueError(
+                f"{code} has several outputs, and each one moves by itself. "
+                f"Name one, such as panel.{verb}({self._code(rec, named[0])})"
+            )
+        movers = {movable[x] for x in named} - self._driven
+        if not movers:
+            why = f"power moves {code}, because the drawing feeds it"
+            raise ValueError(f"{why}. Move what feeds it")
+        return movers
+
+    def _movable(self, rec: DeviceRec) -> dict[str, Hashable]:
+        """Return the mover of each part of *rec* that moves, by the name that a row uses."""
+        return {
+            name: mover
+            for name, at in _spots(rec).items()
+            if (mover := mover_of(*at)) in self._engine.start
+            and (has_handle(rec) or not trips(*at))
+        }
+
+    def _positions(self, rec: DeviceRec, turn: Turn, closes: Sequence[int] = ()) -> str:
+        """Return the sentence that lists how to set *rec*, to one of *closes* or to any position."""
+        words = [turn.positions[i] for i in closes or range(len(turn.positions))]
+        each = [f"panel.set({self._code(rec)}.{row_name(word)})" for word in words]
+        return f"Write {', '.join(each[:-1])} or {each[-1]}"
+
+    def _find(self, item: Any) -> tuple[DeviceRec, tuple[str, ...], str]:
+        """Return the device that *item* means, the parts that it names, and its code for a message."""
+        if found := getattr(item, "_finding", None):
+            raise ValueError(f"{found.message} (hint: {found.hint})")
+        owner = item.device if isinstance(item, Ref | RefList) else item
+        if not isinstance(owner, Device) or isinstance(item, ScrewRef):
+            raise TypeError(
+                f"{item!r} is no device and no part of one. "
+                f"Write what a row of {self._name}.py names, without quotes"
+            )
+        # A finding that leaves a device out is an error, so each device has a record.
+        same = [x for x in self._devices if _key(x) == _key(owner._rec)]
+        if not same:
+            raise ValueError(
+                f"{owner!r} of {shown(owner._rec.where.file)} is not in {self._name}.py. "
+                f"Import the device from {self._name}"
+            )
+        rec, *more = same
+        if more:
+            raise ValueError(f"{len(same)} blocks are {owner!r}. Name the device that holds it")
+        named: Sequence[str | None] = ()
+        match item:
+            case RelayRef():
+                relay = rec.relays[item.relay.place]
+                return rec, relay.parts, relay.code.text(self._names)
+            case RefList():
+                named = family_members(owner, item.name)
+            case ContactRef() if item.part is None:
+                named = [side.name for side in item.sides]
+            case Ref():
+                named = [item.part]
+        parts = tuple(rec.named_part(x)[1] for x in dict.fromkeys(named) if x is not None)
+        rec = rec.named_on or rec
+        code = self._code(rec, parts[0] if parts else None)
+        return rec, parts, code if len(parts) < 2 else code.partition("[")[0]
+
+    def _code(self, rec: DeviceRec, name: str | None = None) -> str:
+        """Return the code of part *name* of *rec*, or of *rec* alone when its name means that part."""
+        bare = name is None or name == default_part(rec, "load")
+        return (rec.code if bare else rec.part_code(name)).text(self._names)
+
+
+def _spots(rec: DeviceRec) -> dict[str, tuple[DeviceRec, str]]:
+    """Return the owner of each part that rows name on *rec*, and the name of the part there."""
+    return rec.names or {name: (rec, name) for name in rec.parts}
+
+
+def _loads(rec: DeviceRec) -> list[str]:
+    """Return the name of each load and each input that rows name on *rec*."""
+    return [x for x in _spots(rec) if isinstance(rec.part_at(x), Load | Transform | Input)]
+
+
+def _key(rec: DeviceRec) -> tuple[object, ...]:
+    """Return what tells *rec* from the other devices, the same in each recording of the file."""
+    return rec.tag, rec.type, rec.where.line, os.path.realpath(rec.where.file)
+
+
+def _lever(rec: DeviceRec) -> tuple[str, Turn | None]:
+    """Return a contact that the lever of *rec* turns, with its positions, or None with no lever."""
+    turns = ((x, part.turn) for x, part in rec.parts.items() if isinstance(part, Contact))
+    return next(((x, turn) for x, turn in turns if turn is not None), ("", None))
+
+
+def _stays(rec: DeviceRec, turn: Turn | None) -> bool:
+    """Say whether *rec* stays as a test puts it, like an emergency stop, a breaker or an overload."""
+    if turn is not None:
+        return not turn.springs
+    return (
+        rec.estop
+        or has_handle(rec)
+        or any(
+            trips(owner, name)
+            or owner.symbol_of(name) == "maintained_pushbutton"
+            or getattr(owner.parts[name], "protects", None)
+            for owner, name in _spots(rec).values()
+        )
+    )

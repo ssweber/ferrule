@@ -26,7 +26,7 @@ the module that defines them. Each of these modules lists them in its
   `check(view)` method reads, returns and calls.
 
 Tooling (`record`, `build`, `RecordedProject`, `BuiltProject`) is imported by
-name.
+name. So is `Panel`, with which a test moves devices and looks at what has power.
 
 `ferrule.record(path)` runs a drawing file and returns what it declared and
 what each block said. `ferrule.build(project)` resolves that record into the
@@ -48,6 +48,7 @@ from ferrule.lock import new_chains as new_chains
 from ferrule.lock import new_numbers as new_numbers
 from ferrule.lock import new_terminals as new_terminals
 from ferrule.lock import write_lock as write_lock
+from ferrule.panel import Panel as Panel
 from ferrule.parts import Earth, Return, Shield, Supply
 from ferrule.project import RecordedProject as RecordedProject
 from ferrule.quantities import tolerance_of

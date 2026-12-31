@@ -145,7 +145,7 @@ exclude = ["examples", ".claude"]
 import-not-found = "ignore"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "examples"]
 # The scripts in devtools/ import each other, and so do those in docs/. Tests import them.
 pythonpath = ["devtools", "docs"]
 # The usual run leaves out the long Hypothesis run and the cases that a sample of a cross

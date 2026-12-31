@@ -293,6 +293,19 @@ The parts that a type can have:
 
 The [API reference](https://pyrung.com/ferrule/reference/) has the rest.
 
+## Tests
+
+A test moves a device and then looks at what has power. Write it for pytest in a file beside the drawing. Start the file with `from ferrule import Panel` and `import panel as drawing`, and import the devices from `panel` by name. [Test what a panel does](https://pyrung.com/ferrule/getting-started/testing/) has an example.
+
+| Write | What happens |
+|---|---|
+| `with Panel(drawing) as panel:` | the panel is at rest, with the supplies on |
+| `panel.press(start)` | someone pushes the button and lets go |
+| `panel.flip(lid)`, `panel.flip(plc.y[1])` | the device moves to its other position, with all its contacts, and stays there. A breaker opens, an overload trips, and an output of a PLC turns on |
+| `panel.set(mode.auto)` | the selector switch turns to AUTO |
+| `panel.wait()` | every timer finishes |
+| `assert panel.on(mixer)` | the test fails when the mixer has no power |
+
 ## Commands
 
 | Command | What it does |

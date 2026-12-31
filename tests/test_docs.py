@@ -3,7 +3,8 @@
 The Python blocks of `docs/index.md` are one drawing file. So are those of `concepts.md`, and
 those of `circuits.md`. The quickstart has a drawing with one mistake in its first block and the
 corrected line in its second. `look.md` has one drawing, and each of its pictures is that
-drawing with the settings of the `ferrule.toml` block just above the picture.
+drawing with the settings of the `ferrule.toml` block just above the picture. The first block
+of `testing.md` is a drawing, and the others are one file of tests.
 
 Each picture in `docs/images` is one page that `ferrule lock` writes, cropped to its drawn corner
 and without its links, because the docs have no file for the other pages. The lock command writes
@@ -18,6 +19,8 @@ from __future__ import annotations
 import io
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -34,6 +37,7 @@ QUICKSTART = DOCS / "getting-started" / "quickstart.md"
 CONCEPTS = DOCS / "getting-started" / "concepts.md"
 LOOK = DOCS / "getting-started" / "look.md"
 CIRCUITS = DOCS / "getting-started" / "circuits.md"
+TESTING = DOCS / "getting-started" / "testing.md"
 
 # Each picture: the page of the docs that shows it, the file that `ferrule lock` writes, and the
 # part of the page that the picture shows: its left, its top, its width and its height, in points.
@@ -58,6 +62,7 @@ PICTURES = {
     "circuits-estop.svg": (CIRCUITS, "circuits.page-5.svg", "0 0 766 445"),
     "circuits-valve.svg": (CIRCUITS, "circuits.page-6.svg", "0 0 766 165"),
     "circuits-controller.svg": (CIRCUITS, "circuits.page-7.svg", "0 0 766 255"),
+    "testing-control.svg": (TESTING, "transfer.page-3.svg", "0 0 766 400"),
     "look-us.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     "look-iec.svg": (LOOK, "lamp.page-2.svg", "0 0 420 710"),
     "look-horizontal.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
@@ -96,6 +101,8 @@ def drawing_of(page: Path) -> tuple[str, str]:
     """Return the file name and the text of the drawing that *page* ends up with."""
     if page == QUICKSTART:
         return "pump.py", corrected()
+    if page == TESTING:
+        return "transfer.py", blocks(TESTING, "python")[0]
     names = {
         INDEX: "horn.py",
         CONCEPTS: "conveyor.py",
@@ -234,7 +241,7 @@ with Sheet("Power"):
 
 
 @pytest.mark.parametrize(
-    "page", [INDEX, QUICKSTART, CONCEPTS, CIRCUITS], ids=lambda page: page.stem
+    "page", [INDEX, QUICKSTART, CONCEPTS, CIRCUITS, TESTING], ids=lambda page: page.stem
 )
 def test_the_drawing_of_each_page_builds(
     page: Path,
@@ -260,6 +267,35 @@ def test_the_drawing_of_each_page_builds(
         if shown_on == page:
             kept = (DOCS / "images" / drawn).read_text(encoding="utf-8")
             assert kept == picture(tmp_path, drawn), "run `uv run python tests/test_docs.py`"
+
+
+def test_the_tests_of_the_testing_page_pass_and_one_fails_as_it_shows(tmp_path: Path) -> None:
+    drawing, *tests = blocks(TESTING, "python")
+    (tmp_path / "transfer.py").write_text(drawing, encoding="utf-8")
+    (tmp_path / "test_transfer.py").write_text("\n\n".join(tests), encoding="utf-8")
+    # The page describes this test in a sentence, and shows what pytest prints for it.
+    fails = """
+from ferrule import Panel
+import transfer
+from transfer import mode, pump, start
+def test_fails():
+    with Panel(transfer) as panel:
+        panel.set(mode.hand)
+        panel.press(start)
+        assert not panel.on(pump)
+"""
+    (tmp_path / "test_fails.py").write_text(fails, encoding="utf-8")
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert "= 1 failed, 4 passed in " in run.stdout, run.stdout
+    # The page leaves out the E in front of each line, and the margin.
+    printed = [line[1:].strip() for line in run.stdout.splitlines() if line.startswith("E ")]
+    (shown,) = blocks(TESTING, "text")
+    assert printed == [line.strip() for line in shown.splitlines()]
 
 
 def test_each_ferrule_toml_of_the_look_page_has_a_picture() -> None:
@@ -303,7 +339,7 @@ def test_the_concepts_page_says_which_wires_are_orange(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "page", [INDEX, QUICKSTART, CONCEPTS, LOOK, CIRCUITS], ids=lambda page: page.stem
+    "page", [INDEX, QUICKSTART, CONCEPTS, LOOK, CIRCUITS, TESTING], ids=lambda page: page.stem
 )
 def test_each_link_to_a_file_works(page: Path) -> None:
     links = re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", page.read_text("utf-8"))

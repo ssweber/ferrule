@@ -22,6 +22,7 @@ nav:
       - Quickstart: getting-started/quickstart.md
       - Core concepts: getting-started/concepts.md
       - Common circuits: getting-started/circuits.md
+      - Test what a panel does: getting-started/testing.md
   - Cheat sheet: cheatsheet.md
   - Devices:
       - Overview: devices/index.md

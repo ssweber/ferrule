@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import functools
 import importlib
 import linecache
 import os
@@ -11,10 +12,11 @@ import sys
 import sysconfig
 import types
 from collections.abc import Mapping
+from itertools import chain
 from pathlib import Path
 
 from ferrule.carets import keys_twice, place, reader
-from ferrule.context import _active
+from ferrule.context import _active, current
 from ferrule.declare import Cable, Location, Rail
 from ferrule.device import Device, Ref
 from ferrule.grammar import finish
@@ -58,15 +60,15 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
     project = RecordedProject(file.stem, str(file))
     project._sources[str(file)] = text
     folder = str(file.parent)
+    inside = _norm(folder) + os.sep
     module = types.ModuleType(file.stem)
     module.__file__ = str(file)
     previous = sys.modules.get(file.stem)
     token = _active.set(project)
-    added = folder not in sys.path
-    if added:
-        sys.path.insert(0, folder)
+    # The folder comes first, also when a test run has the folders of other drawings on the path.
+    sys.path.insert(0, folder)
     # A sheet file imported earlier, outside record(), would not run again.
-    for name in _drawing_modules(folder):
+    for name in _drawing_modules(inside):
         del sys.modules[name]
     before = set(sys.modules)
     sys.modules[file.stem] = module
@@ -78,7 +80,7 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
             sheet = sys.modules[name]
             at = getattr(sheet, "__file__", None) or ""
             # A finding can point at a file that the drawing shares with others, outside its folder.
-            if at.endswith(".py") and not _installed(at):
+            if at.endswith(".py") and _own(sheet):
                 linecache.checkcache(at)
                 _read(project, sheet, at, "".join(linecache.getlines(at)))
     except NameError as err:
@@ -88,16 +90,51 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
         raise
     finally:
         _active.reset(token)
-        if added:
-            sys.path.remove(folder)
+        sys.path.remove(folder)
         # Forget the sheet files this record imported, so that the next record runs them.
-        for name in set(sys.modules) - before:
-            if name == file.stem or _in_folder(sys.modules[name], folder):
-                del sys.modules[name]
+        new = [(name, sys.modules[name]) for name in set(sys.modules) - before]
+        for name in [x for x, sheet in new if x == file.stem or _own(sheet).startswith(inside)]:
+            del sys.modules[name]
         if previous is not None:
             sys.modules[file.stem] = previous
     project.findings = place(project.findings, reader(project._sources), project.names)
     return project
+
+
+def record_again(file: str) -> RecordedProject:
+    """Record the drawing *file* again, and leave `sys.modules` as the test had it.
+
+    Python runs only the files that it has forgotten, so this forgets each module that can be a
+    file of the drawing. Those that the drawing imports then run.
+    """
+    loaded = dict(sys.modules)
+    _forget()
+    try:
+        return record(file)
+    finally:
+        _forget()
+        sys.modules.update(loaded)
+
+
+def _forget() -> None:
+    """Take out of `sys.modules` what is not installed, and each installed package that declares something.
+
+    An installed package that only imports others that declare something stays.
+    """
+    plain = current()
+    made = (plain.devices, plain.rails, plain.strips, plain.cables, plain.sheets)
+    said = (plain.pin_decls, plain.spare_decls, plain.findings)
+    declares = {x.where.file for x in chain(*made, *said)}
+    # A package keeps its modules as attributes, so all of it goes. A debugger has to stay,
+    # because it imports more of itself when it stops at a line of the drawing.
+    tops = {
+        name.partition(".")[0]
+        for name, module in list(sys.modules.items())
+        if (_own(module) or getattr(module, "__file__", None) in declares)
+        and not name.startswith(("debugpy", "pydev", "_pydev"))
+    }
+    for name in [x for x in list(sys.modules) if x.partition(".")[0] in tops]:
+        del sys.modules[name]
 
 
 def _read(project: RecordedProject, module: types.ModuleType, file: str, text: str) -> None:
@@ -194,11 +231,11 @@ def _import_line(name: str | None) -> str | None:
     return None
 
 
-def _drawing_modules(folder: str) -> list[str]:
-    """Return the modules in *folder* that hold declarations: sheet files imported before."""
+def _drawing_modules(inside: str) -> list[str]:
+    """Return the modules in the folder *inside* that hold declarations: sheet files imported before."""
     found = []
     for name, module in list(sys.modules.items()):
-        if _in_folder(module, folder) and any(
+        if _own(module).startswith(inside) and any(
             isinstance(value, Device | Location | Rail | Strip | Cable)
             for value in vars(module).values()
         ):
@@ -206,20 +243,18 @@ def _drawing_modules(folder: str) -> list[str]:
     return found
 
 
-def _in_folder(module: types.ModuleType, folder: str) -> bool:
-    """Say whether *module* was loaded from *folder*, outside any installed packages."""
-    file = getattr(module, "__file__", None)
-    if not file:
-        return False
-    return _norm(file).startswith(_norm(folder) + os.sep) and not _installed(file)
+def _own(module: types.ModuleType) -> str:
+    """Return the path of *module*, or "" when it belongs to Python, ferrule or an installed package."""
+    # A package with no `__init__.py` has no file, only folders. Some modules import on `getattr()`.
+    known = getattr(module, "__dict__", {})
+    file = known.get("__file__") or next(iter(known.get("__path__") or ()), None)
+    path = _norm(file) if file else ""
+    # `uv run --with` adds the packages of a second environment, which is under none of the roots.
+    installed = any(path.startswith(root + os.sep) for root in _installed_roots())
+    return "" if installed or "site-packages" in path else path
 
 
-def _installed(file: str) -> bool:
-    """Say whether *file* belongs to Python, to ferrule or to another installed package."""
-    path = _norm(file)
-    return any(path.startswith(root + os.sep) for root in _installed_roots())
-
-
+@functools.cache
 def _installed_roots() -> set[str]:
     # A virtual environment inside the drawing's folder holds ferrule itself.
     roots = {sys.prefix, sys.base_prefix, sys.exec_prefix, _PACKAGE_DIR}

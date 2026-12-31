@@ -55,6 +55,8 @@ def parsed(text: str) -> ast.Module | None:
 def drawings() -> Iterator[ast.Module]:
     """Yield the tree of each drawing file, or of each piece of one, that the repo holds."""
     for path in sorted((ROOT / "examples").rglob("*.py")):
+        if path.name.startswith("test_"):
+            continue
         tree = parsed(path.read_text(encoding="utf-8"))
         assert tree is not None, path
         yield tree

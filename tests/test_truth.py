@@ -222,10 +222,14 @@ def test_two_mistakes_on_a_line_are_two_findings(tmp_path: Path) -> None:
     assert [caret_text(f) for f in found] == ["aux and aux", "start.contact[1] or aux"]
 
 
-def test_bool_outside_a_recording_does_not_stop_the_run() -> None:
+def test_bool_outside_a_recording_stops_a_test_and_no_import() -> None:
+    """A test asks in a function, and it has no findings. The rows of a file run at its top."""
     with ferrule.Location("Main"):
         button = Pushbutton("PB1", contacts="NC")
-    assert bool(button) and bool(button.nc)
+    exec(compile("assert bool(button) and bool(button.nc)", "line.py", "exec"), {"button": button})
+    for asked in (button, button.nc):
+        with pytest.raises(TypeError, match="is neither true nor false"):
+            bool(asked)
 
 
 @pytest.mark.parametrize("name", ["pump", "tumbler"])

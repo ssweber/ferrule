@@ -14,6 +14,7 @@ import argparse
 import importlib
 import inspect
 import re
+import sys
 import tomllib
 from functools import cache
 from pathlib import Path
@@ -394,6 +395,26 @@ def test_the_command_that_lists_the_types_prints_each(capsys: pytest.CaptureFixt
     assert capsys.readouterr().out.split() == generic.__all__
 
 
+def test_the_words_of_a_test_work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lines of the table, in order, are one test of the drawing of the sheet."""
+    head = codes(section("Tests").split("|")[0])[:2]
+    first, *moves = [code for row in table(section("Tests")) for code in codes(row[0])]
+    mode = (
+        "from ferrule.hardware.generic import Selector\nwith panel:\n    mode = Selector("
+        '"SS9", positions="HAND OFF AUTO", contacts="AUTO")\n    auto = PilotLight("PL9")\n'
+        'with Sheet("Mode"), power(DC_24V, ret=DC_0V), wire(mode.auto): load(auto)\n'
+    )
+    (tmp_path / "panel.py").write_text("\n".join([*blocks("python"), mode]), encoding="utf-8")
+    monkeypatch.syspath_prepend(tmp_path)
+    # At the end, this puts back the `panel` of before, or none. Other tests have a panel.py too.
+    monkeypatch.setitem(sys.modules, "panel", None)
+    del sys.modules["panel"]
+    names: dict[str, object] = {}
+    exec("\n".join([*head, "from panel import auto, fault, lid, mixer, mode, plc, start"]), names)
+    looks = "assert panel.on(fault) and panel.on(auto)"
+    exec("\n    ".join([first, *moves, looks]), names)
+
+
 def test_each_piece_of_code_is_checked() -> None:
     of_tables = {part for line in contacts() for part in line[:2]}
     # The tests of the commands and of ferrule.toml compare each of these with the code.
@@ -402,7 +423,8 @@ def test_each_piece_of_code_is_checked() -> None:
     compared |= {code for row in table(commands) for code in codes(row[0])}
     compared |= {code for row in table(settings) for cell in row for code in codes(cell)}
     assert set(codes(commands + settings)) - compared <= NAMED_THERE | PLAIN
-    done = of_tables | compared | NAMED_THERE | PLAIN
+    of_tests = {*codes(section("Tests"))} - {"panel"}
+    done = of_tables | compared | of_tests | NAMED_THERE | PLAIN
     pieces = [code for code in codes(TEXT) if code not in done and not code.startswith(LIST)]
     assert [code for code in pieces if code not in PIECES and not is_known(code)] == []
     assert [code for code in PIECES if code not in pieces] == []

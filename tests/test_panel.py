@@ -1,0 +1,883 @@
+"""The words of a test of a drawing: `ferrule.panel.Panel`."""
+
+from __future__ import annotations
+
+import functools
+import importlib
+import re
+import subprocess
+import sys
+import textwrap
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from ferrule import Panel
+from ferrule.cli import main
+from ferrule.record import record_again
+
+HEAD = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Input
+
+X, N = Rail.supply("X", neutral="N", volts="120vac")
+P, M = Rail.supply("P", "M", volts="24vdc")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+PE = Rail.earth("PE")
+"""
+
+LINE = """\
+with Location("Panel"):
+    breaker = Breaker("CB1", "Pump", poles=3)
+    overload = Overload("OL1", "Pump")
+    starter = Contactor("M1", "Pump", aux="NO").mount(overload)
+    estop = EStop("ES1")
+    mode = Selector("SS1", "Pump", positions="HAND OFF AUTO", contacts="HAND AUTO")
+    start = Pushbutton("PB1", "Start", contacts="NO")
+with Location("Field"):
+    pump = Motor("MTR1", "Pump").pin(Earth, PE)
+    tank_high = LimitSwitch("LS1", "Tank high")
+with Sheet("Power"):
+    with power(L1, L2, L3), wire(breaker, starter, overload): load(pump)
+with Sheet("Control"):
+    with power(X, ret=N):
+        with wire(estop.nc, Or(And(mode.hand, Or(start, starter.aux)), And(mode.auto, tank_high.no)), overload.trip.nc):
+            load(starter)
+"""
+
+Load = Callable[..., ModuleType]
+
+
+@pytest.fixture
+def drawing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Load]:
+    """Return a function that writes a drawing and imports it, as a file of tests does."""
+    before = set(sys.modules)
+    monkeypatch.syspath_prepend(tmp_path)
+
+    def made(text: str, name: str = "line", **others: str) -> ModuleType:
+        for file, each in {name: text, **others}.items():
+            text = HEAD + each if "from ferrule" not in each else each
+            path = tmp_path / f"{file.replace('.', '/')}.py"
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_text(text, encoding="utf-8")
+        importlib.invalidate_caches()
+        return importlib.import_module(name.removesuffix(".__init__"))
+
+    yield made
+    for name in set(sys.modules) - before:
+        known = vars(sys.modules[name])
+        if any(str(tmp_path) in str(known.get(x)) for x in ("__file__", "__path__")):
+            del sys.modules[name]
+
+
+def rows(devices: str, *rows: str) -> str:
+    """Return a drawing with *devices*, one on each line, and *rows* on one sheet."""
+    devices = textwrap.indent(textwrap.dedent(devices).strip("\n"), "    ")
+    return f'with Location("Panel"):\n{devices}\nwith Sheet("One"):\n' + "".join(
+        f"    {row}\n" for row in rows
+    )
+
+
+def said(act: Callable[[], object], error: type[Exception] = ValueError) -> str:
+    """Return the whole message of the error that *act* raises."""
+    with pytest.raises(error) as found:
+        act()
+    return str(found.value)
+
+
+# ── the three tests of the issue ────────────────────────────────────────
+
+
+def test_the_estop_stops_the_pump(drawing: Load) -> None:
+    line = drawing(LINE)
+    with Panel(line) as panel:
+        panel.set(line.mode.hand)
+        panel.press(line.start)
+        assert panel.on(line.pump)
+        panel.flip(line.estop)
+        assert not panel.on(line.pump)
+        panel.flip(line.estop)
+        assert not panel.on(line.pump)
+
+
+def test_auto_follows_the_float(drawing: Load) -> None:
+    line = drawing(LINE)
+    with Panel(line) as panel:
+        panel.set(line.mode.auto)
+        assert not panel.on(line.pump)
+        panel.flip(line.tank_high)
+        assert panel.on(line.pump)
+        # No contact closes only in OFF, and the knob can stand there all the same.
+        panel.set(line.mode.off)
+        assert not panel.on(line.pump)
+
+
+def test_an_overload_trips_and_its_poles_stay_closed(drawing: Load) -> None:
+    line = drawing(LINE)
+    with Panel(line) as panel:
+        panel.set(line.mode.auto)
+        panel.flip(line.tank_high, line.overload)
+        assert not panel.on(line.pump)
+        panel.flip(line.overload)
+        assert panel.on(line.pump)
+        assert panel.on(line.starter)
+
+
+STAR_DELTA = rows(
+    """
+    stop, start = Pushbutton("PB1", contacts="NC"), Pushbutton("PB2", contacts="NO")
+    delay = TimerRelay("TR1", on_delay="5 s", timed="NO NC")
+    main = Contactor("K1", aux="NO").spare("poles")
+    star = Contactor("K2", aux="NC").spare("poles")
+    delta = Contactor("K3", aux="NC").spare("poles")
+    """,
+    "with power(X, ret=N):",
+    "    with wire(stop.nc, Or(start, main.aux)):",
+    "        load(main)",
+    "        load(delay)",
+    "        with wire(delay.timed.nc, delta.aux.nc): load(star)",
+    "        with wire(delay.timed, star.aux.nc): load(delta)",
+)
+
+
+def test_a_star_delta_starter_changes_over_when_the_test_waits(drawing: Load) -> None:
+    line = drawing(STAR_DELTA)
+    with Panel(line) as panel:
+        panel.press(line.start)
+        assert (panel.on(line.star), panel.on(line.delta)) == (True, False)
+        panel.wait()
+        assert (panel.on(line.star), panel.on(line.delta)) == (False, True)
+        panel.press(line.stop)
+        assert not panel.on(line.main)
+
+
+# ── each panel stands alone ─────────────────────────────────────────────
+
+
+def test_each_panel_starts_at_rest(drawing: Load) -> None:
+    line = drawing(LINE)
+    first = Panel(line)
+    first.set(line.mode.hand)
+    first.press(line.start)
+    second = Panel(line)
+    assert first.on(line.pump)
+    assert not second.on(line.pump)
+
+
+def test_two_drawings_in_one_run_share_nothing(drawing: Load) -> None:
+    lamp = 'lamp, button = PilotLight("PL1"), Pushbutton("PB1", contacts="{}")'
+    row = "with power(X, ret=N), wire(button{}): load(lamp)"
+    one = drawing(rows(lamp.format("NO"), row.format("")), "one")
+    two = drawing(rows(lamp.format("NC"), row.format(".nc")), "two")
+    assert (Panel(one).on(one.lamp), Panel(two).on(two.lamp)) == (False, True)
+    assert re.fullmatch(
+        r'PilotLight\("PL1"\) of .*two\.py is not in one\.py\. Import the device from one',
+        said(lambda: Panel(one).on(two.lamp)),
+    )
+
+
+def test_a_drawing_with_its_sheets_in_other_files(drawing: Load) -> None:
+    line = drawing(
+        "from ferrule import *\nfrom devices import *\nfrom control import *\n",
+        devices=rows('lamp, button = PilotLight("PL1"), Pushbutton("PB1", contacts="NO")').split(
+            "with Sheet"
+        )[0],
+        control="from ferrule import *\nfrom devices import *\n"
+        'with Sheet("One"), power(X, ret=N), wire(button): load(lamp)\n',
+    )
+    loaded = {name: sys.modules[name] for name in ("line", "devices", "control")}
+    for _ in range(2):
+        with Panel(line) as panel:
+            panel.flip(loaded["devices"].button)
+            assert panel.on(line.lamp)
+    # A later test imports the same modules, so its devices are the same objects.
+    assert {name: sys.modules[name] for name in loaded} == loaded
+
+
+def test_devices_in_a_file_outside_the_folder_of_the_drawing(drawing: Load) -> None:
+    line = drawing(
+        "from ferrule import *\nfrom shared import *\n"
+        'with Sheet("One"), power(X, ret=N), wire(button): load(lamp)\n',
+        "panels.line",
+        shared='with Location("Panel"):\n    lamp, button = PilotLight("PL1"), Pushbutton("PB1", contacts="NO")\n',
+    )
+    with Panel(line) as panel:
+        panel.flip(line.button)
+        assert panel.on(line.lamp)
+
+
+LAMP = """\
+with Location("Panel"):
+    lamp, button = PilotLight("PL1"), Pushbutton("PB1", contacts="NO")
+"""
+ROW = 'with Sheet("One"), power({0}X, ret={0}N), wire({1}button): load({1}lamp)\n'
+STAR = "from ferrule import *\n"
+PLAIN = STAR + "from ferrule.hardware.generic import *\n"
+IN_A_CLASS = (
+    PLAIN
+    + """\
+with Location("Panel"):
+    class tank:
+        lamp, button = PilotLight("PL1"), Pushbutton("PB1", contacts="NO")
+"""
+)
+IN_A_DICT = (
+    PLAIN
+    + """\
+def made():
+    with Location("Panel"):
+        return {"lamp": PilotLight("PL1"), "button": Pushbutton("PB1", contacts="NO")}
+found = made()
+"""
+)
+# Each drawing has the files of one entry. The first is the one that `ferrule check` takes. The
+# last word says where the test finds the lamp and the button.
+IN_FILES: dict[str, tuple[dict[str, str], Callable[[Any], Any]]] = {
+    "the rows import the devices as a module": (
+        {
+            "line": STAR + "import devices\nimport control\n",
+            "devices": LAMP,
+            "control": STAR + "import devices as d\n" + ROW.format("d.", "d."),
+        },
+        lambda line: line.devices,
+    ),
+    "the devices are in a class": (
+        {
+            "line": HEAD + "from devices import tank\n" + ROW.format("", "tank."),
+            "devices": IN_A_CLASS,
+        },
+        lambda line: line.tank,
+    ),
+    "the devices are in a dict": (
+        {
+            "line": HEAD
+            + "from devices import found\nlamp, button = found.values()\n"
+            + ROW.format("", ""),
+            "devices": IN_A_DICT,
+        },
+        lambda line: line,
+    ),
+    "the drawing is in a package": (
+        {
+            "pkg.line": STAR + "from pkg import devices as d\nX = d.X\n" + ROW.format("d.", "d."),
+            "pkg.__init__": STAR,
+            "pkg.devices": LAMP,
+        },
+        lambda line: line.d,
+    ),
+    "the sheets are in a package": (
+        {
+            "line": STAR + "from pkg import devices\nfrom pkg import control\n",
+            "pkg.__init__": STAR,
+            "pkg.devices": LAMP,
+            "pkg.control": STAR + "from pkg import devices as d\n" + ROW.format("d.", "d."),
+        },
+        lambda line: line.devices,
+    ),
+    "the sheets of a package import with a star": (
+        {
+            "line": STAR + "from pkg.devices import *\nfrom pkg import control\n",
+            "pkg.__init__": STAR,
+            "pkg.devices": LAMP,
+            "pkg.control": STAR + "from pkg.devices import *\n" + ROW.format("", ""),
+        },
+        lambda line: line,
+    ),
+    "the package has no __init__.py": (
+        {
+            "line": STAR + "from pkg import devices\nfrom pkg import control\n",
+            "pkg.devices": LAMP,
+            "pkg.control": STAR + "from pkg import devices as d\n" + ROW.format("d.", "d."),
+        },
+        lambda line: line.devices,
+    ),
+    "a package in a package has no __init__.py": (
+        {
+            "line": STAR + "from all.pkg import devices\nfrom all.pkg import control\n",
+            "all.pkg.devices": LAMP,
+            "all.pkg.control": STAR + "from all.pkg import devices as d\n" + ROW.format("d.", "d."),
+        },
+        lambda line: line.devices,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", IN_FILES)
+def test_a_panel_reads_each_file_of_the_drawing(drawing: Load, name: str) -> None:
+    files, where = IN_FILES[name]
+    first, *others = files
+    line = drawing(files[first], first, **{x: files[x] for x in others})
+    loaded, inside = (
+        dict(sys.modules),
+        {x: {**vars(sys.modules[x])} for x in ("pkg",) if x in files},
+    )
+    for _ in range(2):
+        with Panel(line) as panel:
+            assert not panel.on(where(line).lamp)
+            panel.flip(where(line).button)
+            assert panel.on(where(line).lamp)
+        assert {x: sys.modules.get(x) for x in loaded} == loaded
+        assert [vars(sys.modules[x]) for x in inside] == [*inside.values()]
+
+
+def test_a_file_that_only_pins_is_not_left_out(drawing: Load) -> None:
+    """No finding would say that its wires are missing."""
+    line: Any = drawing(
+        STAR + "import control\nimport bypass\nimport devices\n",
+        devices='with Location("Panel"):\n    high, lamp = LimitSwitch("LS1"), PilotLight("PL1")\n',
+        control=STAR + "from devices import *\n"
+        'with Sheet("One"), power(X, ret=N), wire(high.no): load(lamp)\n',
+        bypass=STAR + 'import devices as d\nd.high.pin("21", d.X).pin("22", d.high["14"])\n',
+    )
+    assert Panel(line).on(line.devices.lamp)
+
+
+def test_the_devices_of_an_installed_package_run_again(
+    tmp_path: Path, drawing: Load, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A shop can install the devices that all its panels have."""
+    installed = tmp_path / "site-packages"
+    (installed / "shop").mkdir(parents=True)
+    (installed / "shop/__init__.py").write_text("", encoding="utf-8")
+    (installed / "shop/devices.py").write_text(HEAD + LAMP, encoding="utf-8")
+    monkeypatch.syspath_prepend(installed)
+    line = drawing(STAR + "from shop import devices as d\n" + ROW.format("d.", "d."))
+    with Panel(line) as panel:
+        panel.flip(line.d.button)
+        assert panel.on(line.d.lamp)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'W1 = Cable("W1", cores=["BN", "BU"], ends=(Location("Panel"), Location("Field")))\n',
+        "import devices as d\nd.extra.spare()\n",
+        'TB1 = Strip("TB1", terminals=4)\n',
+    ],
+    ids=["a cable", "only spares", "a mistake"],
+)
+def test_an_installed_file_is_not_left_out(
+    tmp_path: Path, drawing: Load, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    installed = tmp_path / "site-packages"
+    installed.mkdir()
+    (installed / "shop.py").write_text(PLAIN + text, encoding="utf-8")
+    monkeypatch.syspath_prepend(installed)
+    line = drawing(
+        STAR + "from devices import *\nimport shop\n" + ROW.format("", ""),
+        devices=LAMP + '    extra = ControlRelay("K9")\n' * ("extra" in text),
+    )
+    ran = record_again(str(line.__file__))
+    assert ran.cables or ran.spare_decls or ran.findings
+
+
+def test_a_debugger_stays_loaded(
+    tmp_path: Path, drawing: Load, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It imports more of itself when it stops at a line of the drawing."""
+    debugger = ModuleType("_pydevd_bundle")
+    debugger.__file__ = str(tmp_path / "extensions/_pydevd_bundle/__init__.py")
+    monkeypatch.setitem(sys.modules, "_pydevd_bundle", debugger)
+    line = drawing(
+        HEAD + 'import sys\nassert "_pydevd_bundle" in sys.modules\n' + LAMP + ROW.format("", "")
+    )
+    assert not Panel(line).on(line.lamp)
+
+
+def test_only_the_files_of_the_drawing_run_again(drawing: Load) -> None:
+    line: Any = drawing(
+        LINE,
+        helper=STAR + "import line\nruns = []\n",
+    )
+    helper = importlib.import_module("helper")
+    helper.runs.append(1)
+    with Panel(line) as panel:
+        panel.flip(line.breaker)
+    assert sys.modules["helper"] is helper
+    assert helper.runs == [1]
+
+
+def test_the_files_beside_the_drawing_come_before_those_of_another_one(
+    tmp_path: Path, drawing: Load, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    line = drawing(STAR + "from devices import *\n" + ROW.format("", ""), devices=LAMP)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "devices.py").write_text("raise SystemExit\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(other)
+    with Panel(line) as panel:
+        panel.flip(line.button)
+        assert panel.on(line.lamp)
+    assert sys.path[0] == str(other)
+
+
+def test_a_block_and_its_contactor_have_one_tag(drawing: Load) -> None:
+    line = drawing(
+        rows(
+            """
+            block = TimerBlock(on_delay="5 s")
+            relay = Contactor("K1", aux="NO").mount(block).spare("poles")
+            lamp, late = PilotLight("PL1"), PilotLight("PL2")
+            button = Pushbutton("PB1").mount([ECX1040(), ECX1030()])
+            second = PilotLight("PL3")
+            """,
+            "with power(X, ret=N):",
+            "    with wire(button): load(relay)",
+            "    with wire(button.nc): load(second)",
+            "    with wire(relay.aux): load(lamp)",
+            "    with wire(relay.timed): load(late)",
+        )
+    )
+    with Panel(line) as panel:
+        assert panel.on(line.second)
+        panel.flip(line.button)
+        assert [panel.on(x) for x in (line.relay, line.block, line.lamp, line.late)] == [
+            *(True, True, True),
+            False,
+        ]
+        assert not panel.on(line.second)
+        panel.wait()
+        assert panel.on(line.late)
+
+
+def test_two_equal_blocks_on_one_line_are_told_apart_or_refused(drawing: Load) -> None:
+    line = drawing(
+        rows(
+            """
+            a, b, c, d = [ECX1040() for _ in range(4)]
+            one, two = Pushbutton("PB1").mount(a), Pushbutton("PB2").mount([b])
+            both = Pushbutton("PB3").mount([c, d])
+            first, second = PilotLight("PL1"), PilotLight("PL2")
+            third, fourth = PilotLight("PL3"), PilotLight("PL4")
+            """,
+            "with power(X, ret=N):",
+            "    with wire(one): load(first)",
+            "    with wire(two): load(second)",
+            "    with wire(both.contact[1]): load(third)",
+            "    with wire(both.contact[2]): load(fourth)",
+        )
+    )
+    lamps = (line.first, line.second, line.third, line.fourth)
+    with Panel(line) as panel:
+        panel.flip(line.b)
+        assert [panel.on(x) for x in lamps] == [False, True, False, False]
+        # One button moves both of its blocks.
+        panel.flip(line.both.contact[2])
+        assert [panel.on(x) for x in lamps] == [False, True, True, True]
+        message = "2 blocks are ECX1040(). Name the device that holds it"
+        assert said(lambda: panel.flip(line.d)) == message
+
+
+def test_a_drawing_with_an_error_prints_it(
+    drawing: Load,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    line = drawing(LINE.replace(".pin(Earth, PE)", ""))
+    monkeypatch.chdir(tmp_path)
+    head, finding = said(lambda: Panel(line)).split("\n\n")
+    assert head == "line.py has 1 error:"
+    assert "[unconnected-pin] error" in finding
+    assert "= hint: connect it with pump.pin(Earth, PE)" in finding
+    assert main(["check", "line.py"]) == 1
+    assert finding in capsys.readouterr().out
+
+
+# ── what moves together ─────────────────────────────────────────────────
+
+
+def test_both_outputs_of_an_antivalent_sensor_move(drawing: Load) -> None:
+    line = drawing(
+        rows(
+            """
+            sensor = Sensor("PX1", contacts="NO NC")
+            seen, clear = PilotLight("PL1"), PilotLight("PL2")
+            """,
+            "with power(P, ret=M):",
+            "    with wire(sensor.contact[1]): load(seen)",
+            "    with wire(sensor.contact[2].nc): load(clear)",
+        )
+    )
+    for named in (line.sensor, line.sensor.contact[1], line.sensor.contact[2].nc):
+        panel = Panel(line)
+        assert (panel.on(line.seen), panel.on(line.clear)) == (False, True)
+        panel.flip(named)
+        assert (panel.on(line.seen), panel.on(line.clear)) == (True, False)
+
+
+def test_a_part_moves_alone_when_nothing_joins_it_to_the_others(drawing: Load) -> None:
+    line = drawing(
+        "class TwoLevels(Device):\n"
+        '    high, low = Contact(no=("1", "2")), Contact(no=("3", "4"))\n'
+        + rows(
+            """
+            level = TwoLevels("LS1")
+            full, some = PilotLight("PL1"), PilotLight("PL2")
+            """,
+            "with power(P, ret=M):",
+            "    with wire(level.high): load(full)",
+            "    with wire(level.low): load(some)",
+        )
+    )
+    with Panel(line) as panel:
+        panel.flip(line.level.low)
+        assert (panel.on(line.full), panel.on(line.some)) == (False, True)
+        panel.flip(line.level.high)
+        assert (panel.on(line.full), panel.on(line.some)) == (True, True)
+        panel.flip(line.level)
+        assert (panel.on(line.full), panel.on(line.some)) == (False, False)
+
+
+@pytest.mark.parametrize("moves", ["", '    moves = {"poles": ("aux",)}\n'])
+@pytest.mark.parametrize("base", ["Breaker", "Disconnect"])
+def test_the_aux_contact_of_a_breaker_moves_with_its_handle(
+    drawing: Load, base: str, moves: str
+) -> None:
+    poles = ", poles=3" if base == "Breaker" else ""
+    line = drawing(
+        f"class Switch({base}):\n{moves}"
+        '    aux = Contact(no=("11", "14"), nc=("11", "12"))\n'
+        + rows(
+            f"""
+            switch = Switch("CB1"{poles})
+            motor = Motor("MTR1").pin(Earth, PE)
+            closed, opened = PilotLight("PL1"), PilotLight("PL2")
+            """,
+            "with power(L1, L2, L3), wire(switch.poles): load(motor)",
+            "with power(X, ret=N):",
+            "    with wire(switch.aux.no): load(closed)",
+            "    with wire(switch.aux.nc): load(opened)",
+        )
+    )
+    loads = (line.motor, line.closed, line.opened)
+    for named in (line.switch, line.switch.aux, line.switch.poles):
+        panel = Panel(line)
+        assert [panel.on(x) for x in loads] == [True, True, False]
+        panel.flip(named)
+        assert [panel.on(x) for x in loads] == [False, False, True]
+
+
+CONTROLLER = rows(
+    """
+    supply_fuse = Fuse("FU1")
+    plc = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): M, ("V1", "V2"): P, Earth: PE})
+    plc.spare("X2..X8", "Y3..Y6", "ETH")
+    switch = LimitSwitch("LS1")
+    one, two = PilotLight("PL1"), PilotLight("PL2")
+    """,
+    "with power(P), wire(supply_fuse): load(plc.logic)",
+    "with power(P), wire(switch.no): sense(plc.x[1])",
+    "with power(P, ret=M):",
+    "    with wire(plc.y[1]): load(one)",
+    "    with wire(plc.y[2]): load(two)",
+)
+
+
+def test_each_output_of_a_plc_moves_by_itself(drawing: Load) -> None:
+    line = drawing(CONTROLLER)
+    with Panel(line) as panel:
+        panel.flip(line.switch)
+        assert panel.on(line.plc.x[1])
+        panel.flip(line.plc.y[1])
+        assert (panel.on(line.one), panel.on(line.two)) == (True, False)
+        panel.flip(line.plc.y[1], line.plc.y[2])
+        assert (panel.on(line.one), panel.on(line.two)) == (False, True)
+        panel.flip(line.supply_fuse)
+        assert not panel.on(line.plc)
+        assert not panel.on(line.two)
+        for whole in (line.plc, line.plc.y):
+            code = "plc" if whole is line.plc else "plc.y"
+            assert said(lambda named=whole: panel.flip(named)) == (
+                f"{code} has several outputs, and each one moves by itself. "
+                "Name one, such as panel.flip(plc.y[1])"
+            )
+        assert said(lambda: panel.on(line.plc.x)) == (
+            "plc.x has several loads or inputs. Name one, such as plc.x[1]"
+        )
+        assert said(lambda: panel.flip(line.plc.x[1])) == (
+            "plc.x[1] is no contact and no output, so it can't move. Move what feeds it"
+        )
+
+
+def test_a_drive_runs_only_when_the_test_flips_its_output(drawing: Load) -> None:
+    line = drawing(
+        "class Vfd(Drive):\n"
+        '    west, east = "R/L1 S/L2 T/L3 PE", "U/T1 V/T2 W/T3 RUN R1A R1C"\n'
+        '    run, running = Input("RUN"), Contact(no=("R1A", "R1C"))\n'
+        + rows(
+            """
+            drive, plain = Vfd("VFD1").pin(Earth, PE), Drive("VFD2").pin(Earth, PE)
+            motor, other = Motor("MTR1").pin(Earth, PE), Motor("MTR2").pin(Earth, PE)
+            start, lamp = Pushbutton("PB1", contacts="NO"), PilotLight("PL1")
+            """,
+            "with power(L1, L2, L3):",
+            "    load(drive)",
+            "    load(plain)",
+            "with power(drive.output): load(motor)",
+            "with power(plain.output): load(other)",
+            "with power(P), wire(start): sense(drive.run)",
+            "with power(P, ret=M), wire(drive.running): load(lamp)",
+        )
+    )
+    with Panel(line) as panel:
+        panel.flip(line.start)
+        assert panel.on(line.drive.run)
+        assert not panel.on(line.motor)
+        panel.flip(line.drive.output)
+        assert (panel.on(line.motor), panel.on(line.lamp)) == (True, False)
+        panel.flip(line.drive.running, line.plain)
+        assert (panel.on(line.other), panel.on(line.lamp)) == (True, True)
+        assert said(lambda: panel.flip(line.drive)) == (
+            "drive has several outputs, and each one moves by itself. "
+            "Name one, such as panel.flip(drive.output)"
+        )
+
+
+def test_a_relay_of_a_module_has_its_own_name(drawing: Load) -> None:
+    line = drawing(
+        rows(
+            """
+            module = RS4N_DE("R5-8", relays="R5..R8")
+            module.spare("coil[2..4]", "ch[2..4]")
+            r5, r6, r7, r8 = module.relays
+            button, lamp = Pushbutton("PB1", contacts="NO"), PilotLight("PL1")
+            """,
+            "with power(P, ret=M):",
+            "    with wire(button): load(r5)",
+            "    with wire(r5): load(lamp)",
+        )
+    )
+    with Panel(line) as panel:
+        panel.flip(line.button)
+        assert panel.on(line.r5)
+        assert panel.on(line.lamp)
+        # Nothing feeds the coil of R6, so its contact stands where the test puts it.
+        panel.flip(line.r6)
+        assert said(lambda: panel.flip(line.r5)) == (
+            "power moves r5, because the drawing feeds it. Move what feeds it"
+        )
+
+
+def test_what_stays_where_a_person_puts_it_can_not_be_pressed(drawing: Load) -> None:
+    line = drawing(
+        "class Palm(MaintainedPushbutton):\n    pass\n"
+        + rows(
+            """
+            estop, run = EStop("ES1"), MaintainedPushbutton("PB1", contacts="NO")
+            stacked, palm = MaintainedPushbutton("PB2").mount(ECX1040()), Palm("PB3", contacts="NO")
+            breaker, fuse, overload = Breaker("CB1", poles=1), Fuse("FU1"), Overload("OL1").spare("2T1", "4T2", "6T3")
+            starter = Contactor("M1").mount(overload).spare("1L1", "3L2", "5L3")
+            knob = Selector("SS1", positions="OFF ON", contacts="ON")
+            jog = Selector("SS2", positions="OFF JOG", contacts="JOG", spring="JOG")
+            relay, motion = Contactor("K1", aux="NO").spare("poles"), PilotLight("PL2")
+            """,
+            "with power(X, ret=N):",
+            "    with wire(estop.nc, breaker, fuse, overload.trip.nc, run, stacked, palm, knob.on): load(motion)",
+            "    with wire(Or(jog.jog, relay.aux)): load(relay)",
+            "    load(starter)",
+        )
+    )
+    stays = "stays where you put it, so press() can't let it go"
+    with Panel(line) as panel:
+        for name in ("estop", "run", "stacked", "palm", "breaker", "fuse", "overload"):
+            message = f"{name} {stays}. Write panel.flip({name})"
+            assert said(functools.partial(panel.press, getattr(line, name))) == message
+        assert said(lambda: panel.press(line.starter)).startswith("power moves starter")
+        assert said(lambda: panel.press(line.knob)) == (
+            f"knob {stays}. Write panel.set(knob.off) or panel.set(knob.on)"
+        )
+        # The lever springs back from JOG, and the relay holds.
+        panel.press(line.jog)
+        assert panel.on(line.relay)
+
+
+# ── a wrong use says what to write ──────────────────────────────────────
+
+FEEDS = "Ask for a load or an input that it feeds"
+KNOBS = "Write panel.set(mode.hand), panel.set(mode.off) or panel.set(mode.auto)"
+WRONG: list[tuple[Callable[[Panel, Any], object], str]] = [
+    (
+        lambda panel, line: panel.flip(line.mode),
+        f"mode has 3 positions, and flip() needs two. {KNOBS}",
+    ),
+    (
+        lambda panel, line: panel.press(line.mode.hand),
+        f"mode has 3 positions, and press() needs two. {KNOBS}",
+    ),
+    (
+        lambda panel, line: panel.set(line.tank_high),
+        "tank_high is no selector switch, so it has no position to set. "
+        "Write panel.flip(tank_high)",
+    ),
+    (
+        lambda panel, line: panel.set(line.pump),
+        "pump is no selector switch, so it has no position to set",
+    ),
+    (
+        lambda panel, line: panel.set(line.mode.off_auto),
+        "mode.off_auto names 2 positions. Write panel.set(mode.off) or panel.set(mode.auto)",
+    ),
+    (lambda panel, line: panel.set(line.mode), f"mode names no position. {KNOBS}"),
+    (lambda panel, line: panel.set(line.mode.left), f"mode.left names no position. {KNOBS}"),
+    (
+        lambda panel, line: panel.flip(line.starter),
+        "power moves starter, because the drawing feeds it. Move what feeds it",
+    ),
+    (
+        lambda panel, line: panel.press(line.starter.aux),
+        "power moves starter.aux, because the drawing feeds it. Move what feeds it",
+    ),
+    (
+        lambda panel, line: panel.flip(line.pump),
+        "pump is no contact and no output, so it can't move. Move what feeds it",
+    ),
+    (
+        lambda panel, line: panel.flip(line.overload.poles),
+        "overload.poles is no contact and no output, so it can't move. Write panel.flip(overload)",
+    ),
+    (
+        lambda panel, line: panel.on(line.mode.hand),
+        "mode.hand is no load and no input, so on() can't say whether it has power. " + FEEDS,
+    ),
+    (
+        lambda panel, line: panel.on(line.breaker),
+        "breaker is no load and no input, so on() can't say whether it has power. " + FEEDS,
+    ),
+    (
+        lambda panel, line: panel.on(line.starter.coyl),
+        "Contactor has no part 'coyl' (hint: use one of its parts: coil, poles, aux)",
+    ),
+]
+
+
+@pytest.mark.parametrize("n", range(len(WRONG)))
+def test_a_wrong_use_says_what_to_write(drawing: Load, n: int) -> None:
+    line = drawing(LINE)
+    act, message = WRONG[n]
+    assert said(lambda: act(Panel(line), line)) == message
+
+
+@pytest.mark.parametrize(
+    ("named", "text"),
+    [
+        (lambda line: "start", "'start'"),
+        (lambda line: line.X, "<Rail 'X'>"),
+        (lambda line: line.starter["A1"], '<M1["A1"]>'),
+        (lambda line: None, "None"),
+    ],
+)
+def test_what_is_no_device_is_an_error(
+    drawing: Load, named: Callable[[Any], Any], text: str
+) -> None:
+    line = drawing(LINE)
+    assert said(lambda: Panel(line).flip(named(line)), TypeError) == (
+        f"{text} is no device and no part of one. Write what a row of line.py names, without quotes"
+    )
+
+
+def test_a_panel_takes_the_module_of_the_drawing(drawing: Load) -> None:
+    line: Any = drawing(LINE)
+    assert said(lambda: Panel(line.pump), TypeError) == (
+        'Panel() takes the module of a drawing, and not Motor("MTR1"). For line.py, write '
+        "`import line`, and then Panel(line). If the drawing has a device with the name of its "
+        "file, write `import line as drawing`"
+    )
+
+
+def test_relays_that_never_rest_are_an_error_with_their_names(drawing: Load) -> None:
+    line = drawing(
+        rows(
+            """
+            forward = Contactor("K1", aux="NC").spare("poles")
+            reverse = Contactor("K2", aux="NC").spare("poles")
+            button = Pushbutton("PB1", contacts="NO")
+            """,
+            "with power(X, ret=N), wire(button):",
+            "    with wire(reverse.aux.nc): load(forward)",
+            "    with wire(forward.aux.nc): load(reverse)",
+        )
+    )
+    with Panel(line) as panel:
+        assert said(lambda: panel.flip(line.button)) == (
+            "after flip(button), these devices never rest: K1, K2. The drawing can't tell which one wins, or they never stop. "
+            "Move one device at a time, or change the rows that feed them"
+        )
+
+
+def test_a_device_is_neither_true_nor_false_in_a_test(drawing: Load) -> None:
+    line: Any = drawing(LINE)
+    other = ". In a drawing, write `is not None` to ask whether there is one"
+    write = "is neither true nor false. To ask whether it has power, write"
+
+    def plain() -> None:
+        assert line.pump
+
+    def negated() -> None:
+        assert not line.starter.aux
+
+    def joined() -> None:
+        assert line.pump and line.starter
+
+    assert said(plain, TypeError) == f"MTR1 {write} panel.on(line.pump){other}"
+    assert said(negated, TypeError) == f"M1.aux {write} panel.on(line.starter.aux){other}"
+    assert said(joined, TypeError) == f"MTR1 {write} panel.on(...){other}"
+
+
+# ── what pytest prints ──────────────────────────────────────────────────
+
+
+def test_a_failed_assert_says_what_moved_and_what_is_on(drawing: Load, tmp_path: Path) -> None:
+    drawing(LINE)
+    (tmp_path / "test_line.py").write_text(
+        textwrap.dedent(
+            """\
+            from ferrule import Panel
+
+            import line
+            from line import estop, mode, pump, start
+
+
+            def test_fails():
+                with Panel(line) as panel:
+                    panel.set(mode.hand)
+                    panel.press(start)
+                    assert not panel.on(pump)
+
+
+            def test_wrong():
+                with Panel(line) as panel:
+                    panel.flip(mode)
+
+
+            def test_truth():
+                assert pump
+            """
+        ),
+        encoding="utf-8",
+    )
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_line.py"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    fails, wrong = run.stdout.split("test_wrong ____")
+    lines = [line.removeprefix("E").strip() for line in fails.splitlines() if line[:1] == "E"]
+    assert lines == [
+        "assert not True",
+        "+  where True = on(pump)",
+        "+    where on = Panel(line).on",
+        "moves: set(mode.hand), press(start)",
+        "on: starter, pump",
+    ]
+    # An error points at the line of the test, and shows no code of ferrule.
+    assert re.search(r"^> +panel\.flip\(mode\)$", wrong, re.M)
+    assert re.search(r"^> +assert pump$", wrong, re.M)
+    assert not re.search(r"(panel|truth)\.py", wrong)
