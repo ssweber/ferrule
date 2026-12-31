@@ -14,9 +14,9 @@ fields:
 - `pdf_resources`: the PDF dictionary that `pdf` needs, in ASCII.
 - `findings`: what the other tool reports about the drawing. Each finding has
   a `level`, a `text`, and a `where` such as "C:/panels/panel.py:12".
-- `text`: the size of the largest text in mm, at the full size of the drawing.
-  A tool that can draw larger text has this field, and `picture(text=6)` asks
-  it for text of up to 6 mm. It draws what fits. An older dinrail lacks the field.
+- `text`: the size of a tag in mm, at the full size of the drawing. A tool that
+  can draw larger text has this field, and `picture(text=6)` asks it for tags of
+  up to 6 mm. It draws what fits. An older dinrail lacks the field.
 
 `svg` and `pdf` count in mm from the top left corner, with y down.
 
@@ -61,7 +61,7 @@ class Layout:
 
     `name` is what the `show=` writes for it, such as "panel", or the name of
     its class when the `show=` writes no name for it. `width` and `height` are
-    its full size in mm. `text` is the size of its largest text at full size, in
+    its full size in mm. `text` is the size of its tags at full size, in
     mm, or None when the tool draws its text in one size only.
     """
 
