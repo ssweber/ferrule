@@ -33,6 +33,10 @@ A `.pin()` can tie the minus outputs of two supplies. No line joins the two,
 but the figure of each supply prints the number of their point. So the wire
 gets no finding (`_numbered`).
 
+A row and a `.pin()` can feed one pin from two places. The page can draw only
+the wire of the row, and a `pin-fed-twice` warning names both. So the page
+check leaves out a fault that goes away without the wire of the `.pin()`.
+
 The build lists no sheet for a wire when only a `.pin()` asks for it and no
 row names a device pin at its ends. `off_sheets()` names these wires in one
 info for the package.
@@ -84,13 +88,18 @@ def undrawn_ends(
     gives the device, such as "T1 / 24vac". The name of a rail lists the wire
     too, and it does not show that the page draws the pin. *figured* holds
     the tag of each device that has a figure on a page. The figure draws the
-    wires at all its pins. *printed* holds the wires of the devices that no row
-    draws (`ferrule.grid.boxed`). The figures draw one that is True there, and
-    any other needs an arrow that names the pin. A jumper bar is left out,
-    because the terminal list shows it.
+    wires at all its pins, except a wire between two pins that rows draw, such
+    as that of `PLC1.pin("V2", PLC1["V1"])`. *printed* holds the wires of the
+    devices that no row draws (`ferrule.grid.boxed`). The figures draw one
+    that is True there, and any other needs an arrow that names the pin. A
+    jumper bar is left out, because the terminal list shows it.
     """
     ports = [p for page in pages for cell in page.cells.values() for p in cell.ports]
+    in_rows = {p.pin for p in ports if isinstance(p.pin, PinId)}
     ports += [p for page in pages for stub in page.stubs for p in (*stub.pins, stub.to)]
+    lines = {p.wire for p in ports} | _numbered(built)
+    # A line can also run from a pin to the name of the other end, such as "T1 / X2".
+    lines |= {wire for p in ports for wire in p.wires if {wire.start, wire.end} & {*p.names}}
     drawn = {(end, wire) for p in ports for end in (p.pin, *p.names) for wire in (*p.wires, p.wire)}
     # A name that lists both ends of a wire draws it by itself.
     alone = {glyph.wire for page in pages for glyph in page.glyphs}
@@ -99,7 +108,13 @@ def undrawn_ends(
         by_figure = (printed or {}).get(wire.id)
         if wire.kind == "bar" or wire.id in alone or by_figure:
             continue
-        for end in wire.drawn or (wire.start, wire.end):
+        ends = wire.drawn or (wire.start, wire.end)
+        own = wire.kind == "wire" and wire.sheet is None and wire.id not in lines
+        if own and in_rows.issuperset(ends):
+            # The symbols of both pins can list a jumper of a .pin() that no line draws.
+            found[wire.id] = set(ends)
+            continue
+        for end in ends:
             if not isinstance(end, PinId) or (end, wire.id) in drawn:
                 continue
             if end.tag not in figured or by_figure is False:
@@ -129,7 +144,7 @@ def mismatches(
         return []
     faults = [fault for fault in check_pages(pages, built, sheet, draw_spares) if _told(fault)]
     left = _left_out(built, sheet, faults, undrawn or {})
-    if faults and (gone := left | _numbered(built)):
+    if faults and (gone := left | _numbered(built) | {*built.fed_twice}):
         without = replace(built, wires=tuple(w for w in built.wires if w.id not in gone))
         still = {_key(fault) for fault in check_pages(pages, without, sheet, draw_spares)}
         faults = [fault for fault in faults if _key(fault) in still]

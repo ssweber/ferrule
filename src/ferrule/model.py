@@ -328,7 +328,9 @@ class Model:
     maps the screw of each chain entry of the lock that the build could
     not follow to the reason (`chain.Stale`). `wire_of` lists
     each connection that draws a wire, with the wire's index in `wires`. A
-    connection that repeats the ends of a wire draws that wire. `lead_of`
+    connection that repeats the ends of a wire draws that wire. `fed_twice`
+    lists each row that feeds a pin from another place than a `.pin()` does,
+    with the connection of that `.pin()` (`resolve._Resolver._fed_rows`). `lead_of`
     maps each mounted plug pin whose wire lands on the flying lead of a
     pre-made cable to that lead (`resolve._Resolver._leads`), such as a sensor's BN
     in a field box to the BN lead of the box's home run. In a box whose
@@ -389,6 +391,7 @@ class Model:
     chains: list[Chain] = field(default_factory=list)
     stale_chains: dict[PinId, Stale] = field(default_factory=dict)
     wire_of: list[tuple[Connection, int]] = field(default_factory=list)
+    fed_twice: list[tuple[Connection, Connection]] = field(default_factory=list)
     lead_of: dict[int, int] = field(default_factory=dict)
     crowded: list[tuple[int, tuple[int, ...]]] = field(default_factory=list)
     places: list[Ends] = field(default_factory=list)

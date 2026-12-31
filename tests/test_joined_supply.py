@@ -205,8 +205,13 @@ def test_each_wire_stays_on_its_screw(tmp_path: Path, name: str) -> None:
 @pytest.mark.parametrize("name", GOOD)
 def test_the_joined_screws_are_one_point(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, GOOD[name], "panel.py")
-    expected = [("shared-minus", 20)] if name == "the minus screws of two supplies" else []
-    assert codes(built) == expected
+    # In the last two, the row and the .pin() of R1:A1 start at two screws.
+    expected = {
+        "the minus screws of two supplies": [("shared-minus", 20)],
+        "a .pin() to one + screw and a row from the other": [("pin-fed-twice", 21)],
+        "a .pin() to the supply's name and a row from the other screw": [("pin-fed-twice", 22)],
+    }
+    assert codes(built) == expected.get(name, [])
     assert {"PS1:+V1", "PS1:+V2"} <= point_with(built, "PS1:+V1")
     assert {"PS1:-V1", "PS1:-V2"} <= point_with(built, "PS1:-V1")
     assert "PS1:-V1" not in point_with(built, "PS1:+V1")

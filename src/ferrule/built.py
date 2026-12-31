@@ -1539,6 +1539,9 @@ class BuiltProject:
     around the devices of every other location. When `panels` is empty, the drawing
     doesn't say which location is the panel, and no page has such a box.
 
+    `fed_twice` lists the wire of each `.pin()` to a pin that a row feeds from
+    another place. The page can draw only the wire of the row there.
+
     `highest_used` is the highest wire number of this build, or a higher one that
     the lock has. `write_lock()` records it.
 
@@ -1584,6 +1587,7 @@ class BuiltProject:
     findings: list[Finding] = field(default_factory=list)
     channel_names: dict[str, dict[str, str]] = field(default_factory=dict)
     panels: tuple[str, ...] = ()
+    fed_twice: list[WireId] = field(default_factory=list)
     highest_used: int = 0
     draft_note: str = ""
     lock_text: str = field(default="", repr=False, compare=False)

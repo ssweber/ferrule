@@ -250,6 +250,9 @@ with Sheet("S"):
 with Sheet("T"):
     with power(X1, ret=N): load(R2)
 """
+# A row into the earth pin of the motor. It starts at another terminal than the `.pin()`, so the pin
+# has two wires, and the page has a line for the wire of the row only.
+SECOND = "    with power(PE): feed(X1[1])\n    with power(X1[1]): feed(M1.earth)\n"
 # Each case is a drawing with a wire that no page draws, the line of the file that asks for the
 # wire, and the message.
 ON_NO_PAGE = {
@@ -259,7 +262,7 @@ ON_NO_PAGE = {
         "no sheet draws the wire from X1:PE to M1:PE",
     ),
     "another row draws the earth pin": (
-        GROUNDS + MOTOR + "    with power(PE): feed(M1.earth)\n",
+        GROUNDS + MOTOR + SECOND,
         8,
         'sheet 2 "S" does not draw the wire from X1:PE to M1:PE',
     ),
@@ -267,7 +270,7 @@ ON_NO_PAGE = {
         GROUNDS
         + '    B1 = Strip("B1", G=Bank(2))\n'
         + MOTOR.replace("X1.PE", "B1[1]")
-        + "    with power(PE): feed(M1.earth)\n",
+        + "    with power(B1[2]): feed(M1.earth)\n",
         9,
         'sheet 2 "S" does not draw the wire from B1:1 to M1:PE',
     ),
@@ -499,11 +502,12 @@ def test_a_fault_that_follows_from_an_undrawn_wire_gives_no_warning(
     for title, ends in (("S", first), ("T", second)):
         text += f'with Sheet("{title}"):\n'
         for end in ends:
-            motor = "L1, L2, L3): load(M1)"
-            text += f"    with power({motor if end == 'M1' else f'PE): feed({end})'}\n"
+            rows = {"M1": "    with power(L1, L2, L3): load(M1)\n", "M1.earth": SECOND}
+            text += rows.get(end, f"    with power(PE): feed({end})\n")
     built = build_text(tmp_path, text, "panel.py")[1]
     assert built.errors == []
-    (found,) = _mismatches(built, style)
+    # The earth pin has two feeds. The check has to find these faults without knowing that.
+    (found,) = _mismatches(replace(built, fed_twice=[]), style)
     assert (found.code, found.message) == (
         "wire-not-drawn",
         f"sheet {sheet} does not draw the wire from X1:PE to M1:PE",
@@ -514,7 +518,7 @@ def test_a_fault_beside_an_undrawn_wire_still_gives_a_warning(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The line to the earth pin has nothing to do with the wire that no page draws."""
-    text = GROUNDS + MOTOR + "    with power(PE): feed(M1.earth)\n"
+    text = GROUNDS + MOTOR + SECOND
     built = build_text(tmp_path, text, "panel.py")[1]
     _wrong(monkeypatch, lambda found: without_line(found, "X1:PE", "W"))
     warning, info = _mismatches(built)

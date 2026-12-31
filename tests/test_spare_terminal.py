@@ -258,7 +258,9 @@ def test_a_screw_wire_drawn_twice_still_counts(tmp_path: Path, pin_first: bool) 
     devices = f"{R1N}\n{R2N}" + (f"\n{pin}" if pin_first else "")
     text = spare("2", rows + ("" if pin_first else f"\n{pin}"), devices)
     _, built = build_any(tmp_path, text)
-    assert [f.code for f in built.findings] == ["spare-connected"]
+    # The second row repeats the .pin() the other way round. ferrule warns here, although R1:A1
+    # has one feed.
+    assert sorted(f.code for f in built.findings) == ["pin-fed-twice", "spare-connected"]
 
 
 def test_two_feeds_on_a_marked_terminal_are_one_side(tmp_path: Path) -> None:

@@ -604,17 +604,26 @@ ALLOWED = {
             "a chain of four, with the feed last and two rows from one screw",
             "a chain back to its own start",
             ".pin() of two pins on one screw",
-            "three rows in a loop that a .pin() feeds",
             "three .pin()s in a loop that a ret= feeds",
             "two rings of ret=, and one starts from the other",
             "a jumpered run in a loop",
         ),
         ("screw-full",),
     ),
+    "three rows in a loop that a .pin() feeds": ("screw-full", "pin-fed-twice"),
     "reversing contactors": ("interlock-not-in-series",),
     "two phases swapped at the screws": ("interlock-not-in-series",),
     "a terminal among the screws": ("interlock-not-in-series",),
     "the load sides of a three-pole contactor": ("interlock-not-in-series",),
+    # In the first, a row repeats the .pin() the other way round, and ferrule warns although the pin
+    # has one feed. In the second, a row and a .pin() feed one pin from two places.
+    **dict.fromkeys(
+        (
+            "a row and a .pin() in one loop",
+            "two jumpered runs pinned to each other, and a row feeds one pin",
+        ),
+        ("pin-fed-twice",),
+    ),
     # N2 is the 0 V of another supply than P and N1.
     "0 V bonded to the earth screw of its supply": ("earth-bond", "supplies-apart"),
     # The contact of R1 is on P, which its coil shares, and on N1.
@@ -641,8 +650,9 @@ def test_the_points_are_those_of_the_drawing_without_screws(tmp_path: Path, name
     _, plain = build_any(tmp_path, text)
     assert points(built) == points(plain)
     # The wires start at other screws, so other screws can be full. Two rows that differ in the
-    # screw alone are one row in the plain drawing.
-    changed = {"screw-full", "row-twice"}
+    # screw alone are one row in the plain drawing. A row and a .pin() that start at two screws of
+    # one point feed a pin twice, and in the plain drawing they share a wire.
+    changed = {"screw-full", "row-twice", "pin-fed-twice"}
     assert "row-twice" not in dict(codes(built))
     kept = [[code for code, _ in codes(b) if code not in changed] for b in (built, plain)]
     assert kept[0] == kept[1]

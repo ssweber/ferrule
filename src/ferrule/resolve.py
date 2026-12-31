@@ -55,7 +55,8 @@ the wires back on their screws. The steps:
    source order. The wires of `ret=` come next, in the order of their rows.
    The wires of the declarations come last. Mounting, joins, combs and
    supplied links are not wires. Neither is a row or `.pin()` that mounting or a
-   supplied link already makes, or a repeat of a wire. A row can name two
+   supplied link already makes, or a repeat of a wire. Some rows into a pin
+   that a `.pin()` feeds add no wire either (`_fed_rows`). A row can name two
    terminals of one bank. The wire between them is a wire, although it
    joins no points. Two wires can join the same two ends, where one names a
    terminal of a bank and the other names only the bank. Then the second
@@ -107,7 +108,7 @@ from ferrule.model import (
 from ferrule.numbering import lock_nodes, name_points
 from ferrule.parts import is_contact_set
 from ferrule.places import wire_places
-from ferrule.project import DeviceRec, Element, PinDecl, Point, RecordedProject
+from ferrule.project import DeviceRec, Element, PinDecl, Point, RecordedProject, Switched
 from ferrule.screws import Screws, without_screws
 from ferrule.terminals import pick
 
@@ -166,6 +167,7 @@ class _Resolver:
         self.seat: dict[int, int] = {}
         # What `_meet` finds. The steps after it read no connection that it leaves out.
         self.met = Meetings(collected.connections)
+        self.fed_twice: list[tuple[Connection, Connection]] = []
         self.names: set[int] = set()
         self.lost: dict[int, set[str]] = {}
         self.unresolved = set(collected.unresolved)
@@ -255,6 +257,7 @@ class _Resolver:
         model.shared = self.met.shared
         model.unfed = self.screws.unfed
         model.wire_of = wire_of
+        model.fed_twice = self.fed_twice
         model.lead_of, model.crowded = self.landed, self.crowded
         name_points(model)
         model.spares = _spares(model, idle | self.idle_leads | open_sides)
@@ -1154,7 +1157,9 @@ class _Resolver:
         lead is the only conductor there. A second wire on that lead is then
         `screw-full`. `wire_of` lists each
         connection that draws a wire, with the wire's index. A connection
-        that repeats a wire's ends draws that wire.
+        that repeats a wire's ends draws that wire. A row that adds no wire
+        (`_fed_rows`) draws the wire of the `.pin()` when that wire starts at
+        a terminal or a core.
         """
         # The socket pin under each mounted plug pin.
         seat: dict[int, int] = {}
@@ -1163,6 +1168,8 @@ class _Resolver:
                 seat.setdefault(c.b, c.a)
         self._leads(standing)
         repeats = self._repeats(standing, run_pins, uf, seat)
+        served = self._fed_rows([c for c in standing if id(c) not in repeats], uf)
+        repeats |= {id(row) for row, _ in served}
         found: list[tuple[Connection, _Ends]] = []
         seen: set[tuple[bool, _Ends]] = set()
         names: dict[tuple[int, str], int] = {}
@@ -1217,7 +1224,85 @@ class _Resolver:
                 index = by_nodes.get((key[0], frozenset(map(bar, key[1]))))
             if index is not None:
                 wire_of.append((c, index))
+        drawn = {id(c): index for c, index in wire_of}
+        for row, by in served:
+            if self.nodes[by.a].kind == "terminal" and id(by) in drawn:
+                wire_of.append((replace(row, a=by.a), drawn[id(by)]))
         return first, wires, wire_of
+
+    def _fed_rows(
+        self, standing: list[Connection], uf: UnionFind
+    ) -> list[tuple[Connection, Connection]]:
+        """Return each row that adds no wire at a pin that a `.pin()` feeds, with that `.pin()`.
+
+        A row through a part, or one that ends on a `load()` or a `sense()`,
+        names the part, and the build finds the pin, such as V1 of a PLC output
+        or A1 of a coil. When a `.pin()` feeds that pin from TB1, the row adds
+        no wire in two cases:
+
+        - It starts at the name of a rail or of a supply output.
+        - Its `power()` starts at a whole bank, and that bank feeds the pin
+          through the `.pin()`s from pin to pin, as from TB1 to K1:13 to K2:13.
+
+        In both, the pin must still be joined to the start of the row when all
+        such rows are left out. So no connection is lost. A row through a
+        sensor and a `feed()` that ends on a contact keep their wires. So does
+        a row into a jumpered pin when another row starts at the other end of
+        that jumper, such as at `power(K1["13"])`.
+
+        `self.fed_twice` gets the other rows into such a pin, each with the
+        `.pin()`, unless the two start at one place and share a wire. The
+        contacts of an odd return, such as `And(PLC1.y[1], M)`, count as a row
+        there.
+        """
+        col, nodes, bar = self.col, self.nodes, self.col.bar
+        standing = [c for c in standing if not is_bond(col, c)]
+        pins: dict[int, list[Connection]] = {}
+        rows = []
+        for c in standing:
+            if c.decl is None or isinstance(c.decl.target, Switched):
+                if c.kind in ("row", "pin"):
+                    rows.append(c)
+            elif c.kind != "link":
+                pins.setdefault(self._land_on(c.b), []).append(c)
+        asks: list[tuple[Connection, Connection]] = []
+        shared: set[int] = set()
+        for c in rows:
+            at, pin, end = self._land_on(c.a), self._land_on(c.b), self._end(c.a, uf)
+            by = pins.get(pin, [])
+            if any(col.same_place(at, self._land_on(p.a)) or end == self._end(p.a, uf) for p in by):
+                shared.add(pin)
+            elif by and at != pin:
+                asks.append(
+                    (c, min(by, key=lambda p: (nodes[p.a].kind != "terminal", nodes[p.a].key)))
+                )
+        ending = {id(el) for el in col.feeds}
+        maybe = {
+            id(c)
+            for c, _ in asks
+            if c.kind == "row" and not c.windows and id(c.element) not in ending
+        }
+        rest = [c for c in standing if id(c) not in maybe]
+        whole = UnionFind(self.joined, rest)
+        tied = UnionFind({}, [c for c in rest if c.kind in _TIES or c.decl and self._between(c)])
+        fed = {(bar(c.a), tied.find(c.b)) for c in rest}
+        taps = {id(el) for el, _ in col.taps}
+        served = []
+        for c, by in asks:
+            named = nodes[c.a].kind in ("rail", "supply")
+            named |= id(c.a_by) in taps and (bar(c.a), tied.find(c.b)) in fed
+            # Another row already draws the wire of the jumper. Without a wire of its own, the line of
+            # this row would be a page fault.
+            named &= nodes[by.a].kind == "terminal" or self._land_on(c.b) not in shared
+            if id(c) in maybe and named and whole.find(c.a) == whole.find(c.b):
+                served.append((c, by))
+            else:
+                self.fed_twice.append((c, by))
+        return served
+
+    def _between(self, c: Connection) -> bool:
+        """Say whether *c* joins two device pins, and neither is a source."""
+        return all(self.nodes[n].kind == "pin" and not self.nodes[n].source for n in (c.a, c.b))
 
     def _repeats(
         self,

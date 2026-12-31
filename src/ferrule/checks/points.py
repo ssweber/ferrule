@@ -305,6 +305,36 @@ def conflicting_pins(model: Model) -> list[Finding]:
     return found
 
 
+def pin_fed_twice(model: Model) -> list[Finding]:
+    """Warn about each pin that a `.pin()` feeds from one place and a row from another (`Model.fed_twice`).
+
+    The wire list has every wire. A pin gets one warning, at the first such row in the file.
+    """
+    nodes = model.collected.nodes
+    rows: dict[int, list[Connection]] = {}
+    pinned: dict[int, Connection] = {}
+    for row, by in sorted(model.fed_twice, key=lambda each: each[0].order):
+        rows.setdefault(by.b, []).append(row)
+        pinned[by.b] = by
+    found = []
+    for pin, by in pinned.items():
+        assert by.decl is not None
+        starts = sorted({str(Hint(_point_code(model, nodes[row.a]))) for row in rows[pin]})
+        found.append(
+            finding(
+                "pin-fed-twice",
+                connection_at(rows[pin][0]),
+                target_at(by.decl),
+                problem=f"{model.text(pin)} is fed from more than one place. Its .pin() feeds it "
+                f"from {target_text(by.decl)}, and the drawing also feeds it from {joined(starts)}.",
+                hint=f"feed {model.text(pin)} in one place: take {_written(model, pin)} out of the "
+                ".pin(), or start the row at the strip or the rail that feeds the .pin()",
+                level="warning",
+            )
+        )
+    return found
+
+
 def _written(model: Model, index: int) -> str:
     """Return the name that a `.pin()` writes for the pin at node *index* (`DeviceRec.written`)."""
     node = model.collected.nodes[index]

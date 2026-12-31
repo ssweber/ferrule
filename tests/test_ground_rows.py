@@ -109,7 +109,8 @@ def test_the_order_of_the_file_changes_no_wire_of_a_ground_row(tmp_path: Path, n
     path = tmp_path / "panel.py"
     path.write_text(SPECIAL[name], encoding="utf-8")
     forward = ferrule.build(ferrule.record(path))
-    assert reported(forward) == []
+    two = name == "a ground row and a .pin() at one earth pin"
+    assert reported(forward) == ["pin-fed-twice"] * two
     assert resolved(ferrule.build(reverse(ferrule.record(path)))) == resolved(forward)
 
 
