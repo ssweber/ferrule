@@ -30,17 +30,17 @@ from ferrule.build import build
 from ferrule.circuit import At
 from ferrule.connect import collect
 from ferrule.device import ContactRef, Device, Ref, RefList, ScrewRef, default_part, family_members
-from ferrule.engine import OFF, ON, Engine, Unsettled, has_handle, mover_of
+from ferrule.engine import OFF, ON, Ask, Engine, Unsettled, has_handle, mover_of
 from ferrule.findings import count, shown
 from ferrule.lock import lock_path, read_lock
 from ferrule.movers import trips
-from ferrule.parts import Contact, Input, Load, Transform
+from ferrule.parts import Contact, Input, Load, Source, Transform
 from ferrule.positions import Turn, closes_of, row_name
 from ferrule.project import DeviceRec, family_of
 from ferrule.record import record_again
 from ferrule.relays import RelayRef
 from ferrule.resolve import resolve
-from ferrule.volts import has_lines
+from ferrule.volts import has_lines, points_of
 
 # pytest leaves the code of this module out of a traceback, so an error points at the test.
 __tracebackhide__ = True
@@ -135,14 +135,63 @@ class Panel:
             runs = [x for x in found if not isinstance(rec.part_at(x), Input)]
             found = [x for x in runs if x == default_part(rec, "load")] or runs or found
         if not found:
+            such = self._fed(rec, parts, getattr(device, "_side", None))
             raise ValueError(
                 f"{code} is no load and no input, so on() can't say whether it has power. "
-                "Ask for a load or an input that it feeds"
+                f"Ask for a load or an input that it feeds{such}"
             )
         if len(found) > 1:
             such = self._code(rec, found[0])
             raise ValueError(f"{code} has several loads or inputs. Name one, such as {such}")
         return self._has(rec, found[0])
+
+    def _fed(self, rec: DeviceRec, parts: Sequence[str], side: str | None) -> str:
+        """Return the end of a message that names a load beside *parts* that a flip of them switches.
+
+        The text is empty when there is none. *side* is "no" or "nc" when the test wrote one side.
+        """
+        after, engine = self._tried(rec, parts), self._engine
+        own = {y for x in parts or _spots(rec) for y in self._switched(_spots(rec)[x], side)}
+        loads = [(on, x) for on in self._devices if on.named_on is None for x in _loads(on)]
+        # A coil comes before the suppressor on it.
+        for on, x in sorted(loads, key=lambda load: not load[0].part_at(load[1]).default):
+            ask = _spots(on)[x]
+            if after and own & engine.points(ask) and engine.on(ask, after) != self._has(on, x):
+                return f", such as panel.on({self._code(on, x)})"
+        return ""
+
+    def _feeder(self, movers: Set[Hashable]) -> str:
+        """Return the end of a message that names what to flip to move *movers*.
+
+        That is a part beside a coil or an input that moves them. The text is empty when no flip
+        of one part does it.
+        """
+        asks = [x for y in self._engine.driven if y.mover in movers for x in (*y.needs, *y.resets)]
+        ends = {point for ask in asks for point in self._engine.points(ask)}
+        for rec in self._devices:
+            for name, mover in self._movable(rec).items() if rec.named_on is None else ():
+                if mover in self._driven or not ends & self._switched(_spots(rec)[name]):
+                    continue
+                parts = (name,) if _apart(rec) or rec.relays else ()
+                after = self._tried(rec, parts)
+                if after and any(after[x] != self._at[x] for x in movers):
+                    return f", such as panel.flip({self._code(rec, *parts)})"
+        return ""
+
+    def _tried(self, rec: DeviceRec, parts: Sequence[str]) -> At | None:
+        """Return where a flip of *parts* of *rec* would end, or None when it can't. Nothing moves."""
+        try:
+            return self._engine.settle(self._flipped(self._movers("flip", rec, parts, "")))
+        except (ValueError, Unsettled):
+            return None
+
+    def _switched(self, spot: Ask, side: str | None = None) -> Set[int]:
+        """Return the points of the part *spot* where it can switch power. A rail is none of them."""
+        rec, pins = spot[0], (part := spot[0].parts[spot[1]]).pin_names
+        if side and isinstance(part, Contact):
+            pins = tuple(x.name for pole in (part.nc if side == "nc" else part.poles) for x in pole)
+        rails = () if isinstance(part, Source) else self._engine.circuit.sources
+        return {*points_of(self._engine.model, rec, pins)}.difference(rails)
 
     def _has(self, rec: DeviceRec, name: str) -> bool:
         return self._engine.on(_spots(rec)[name], self._at)
@@ -179,8 +228,7 @@ class Panel:
             how = self._positions(rec, turn) if turn else f"Write panel.flip({self._code(rec)})"
             raise ValueError(f"{self._code(rec)} {why}. {how}")
         movable = self._movable(rec)
-        # A program or a parameter turns on each of these outputs by itself.
-        apart = rec.module or rec.drive or any(x.output for x in rec.groups.values())
+        apart = _apart(rec)
         family = [x for x in movable if family_of(x) in map(family_of, parts)]
         sides = {bool(getattr(rec.part_at(x), "nc", ())) for x in family}
         # An antivalent sensor has one output NO and one NC, and what it senses moves both.
@@ -203,7 +251,8 @@ class Panel:
         movers = {movable[x] for x in named} - self._driven
         if not movers:
             why = f"power moves {code}, because the drawing feeds it"
-            raise ValueError(f"{why}. Move what feeds it")
+            such = self._feeder({movable[x] for x in named})
+            raise ValueError(f"{why}. Move what feeds it{such}")
         return movers
 
     def _movable(self, rec: DeviceRec) -> dict[str, Hashable]:
@@ -261,6 +310,11 @@ class Panel:
         """Return the code of part *name* of *rec*, or of *rec* alone when its name means that part."""
         bare = name is None or name == default_part(rec, "load")
         return (rec.code if bare else rec.part_code(name)).text(self._names)
+
+
+def _apart(rec: DeviceRec) -> bool:
+    """Say whether a program or a parameter turns on each output of *rec* by itself."""
+    return rec.module or rec.drive or any(x.output for x in rec.groups.values())
 
 
 def _spots(rec: DeviceRec) -> dict[str, tuple[DeviceRec, str]]:

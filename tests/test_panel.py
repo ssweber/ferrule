@@ -698,7 +698,8 @@ def test_a_relay_of_a_module_has_its_own_name(drawing: Load) -> None:
         # Nothing feeds the coil of R6, so its contact stands where the test puts it.
         panel.flip(line.r6)
         assert said(lambda: panel.flip(line.r5)) == (
-            "power moves r5, because the drawing feeds it. Move what feeds it"
+            "power moves r5, because the drawing feeds it. "
+            "Move what feeds it, such as panel.flip(button)"
         )
 
 
@@ -865,6 +866,243 @@ def test_a_device_is_neither_true_nor_false_in_a_test(drawing: Load) -> None:
     assert said(plain, TypeError) == f"MTR1 {write} panel.on(line.pump){other}"
     assert said(negated, TypeError) == f"M1.aux {write} panel.on(line.starter.aux){other}"
     assert said(joined, TypeError) == f"MTR1 {write} panel.on(...){other}"
+
+
+DIRECT = rows(
+    """
+    plc = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): M, ("V1", "V2"): P, Earth: PE})
+    plc.spare("X2..X8", "Y3..Y6", "ETH")
+    relay, late, held = [ControlRelay(f"CR{n}", contacts="NO NO") for n in (1, 2, 3)]
+    by_knob, by_relay = [ControlRelay(f"CR{n}").spare("contact") for n in (4, 5)]
+    by_ground = ControlRelay("CR6").spare("contact")
+    knob = Selector("SS1", positions="HAND OFF AUTO", contacts="HAND")
+    start, stop = Pushbutton("PB1", contacts="NO"), Pushbutton("PB2", contacts="NC")
+    jog, level = Pushbutton("PB3", contacts="NO"), LimitSwitch("LS1")
+    guard, low, high = LimitSwitch("LS2"), PilotLight("PL1"), PilotLight("PL2")
+    drive, motor = Drive("VFD1").pin(Earth, PE), Motor("MTR1").pin(Earth, PE)
+    """,
+    "with power(L1, L2, L3): load(drive)",
+    "with power(drive.output): load(motor)",
+    "with power(P): load(plc.logic)",
+    "with power(P), wire(relay.contact[2]): sense(plc.x[1])",
+    "with power(P, ret=M):",
+    "    with wire(plc.y[1]): load(relay)",
+    "    with wire(plc.y[2], stop.nc): load(late)",
+    "    with wire(Or(start, held.contact[1])): load(held)",
+    "    with wire(knob.hand): load(by_knob)",
+    "    with wire(late.contact[1]): load(by_relay)",
+    "    with wire(level.nc): load(low)",
+    "    with wire(level.no): load(high)",
+    "with power(M), wire(guard.no) as switched: ...",
+    "with power(P, ret=switched), wire(jog): load(by_ground)",
+) + ('late.spare("contact[2]")\nheld.spare("contact[2]")\nrelay.spare("contact[1]")\n')
+
+
+TIMER = "class Started(TimerRelay):\n    start = Input('B1')\n" + rows(
+    """
+    fuse, estop, button = Fuse("FU1"), EStop("ES1"), Pushbutton("PB1", contacts="NO")
+    timer, second = Started("TR1", on_delay="5 s").spare("timed"), Started("TR2", on_delay="5 s").spare("timed")
+    begin = Pushbutton("PB2", contacts="NO")
+    """,
+    "with power(X, ret=N):",
+    "    with wire(fuse): load(timer)",
+    "    with wire(estop.nc): load(second)",
+    "with power(X), wire(button): sense(timer.start)",
+    "with power(X), wire(begin): sense(second.start)",
+)
+SOFT_STARTER = rows(
+    """
+    fuse, run = Fuse("FU1"), Pushbutton("PB1", contacts="NO")
+    soft, motor = SoftStarter("SS1").spare("Run"), Motor("MTR1").pin(Earth, PE)
+    """,
+    "with power(L1, L2, L3), wire(soft): load(motor)",
+    "with power(P, ret=M), wire(fuse): load(soft.control)",
+    "with power(P), wire(run): sense(soft.start)",
+)
+SAFETY = rows(
+    """
+    fuse, estop = Fuse("FU1"), EStop("ES1", contacts="NC NC")
+    reset = Pushbutton("PB1", contacts="NO")
+    safety = SafetyRelay("SR1").spare("out2", "out3", "aux")
+    relay = ControlRelay("CR1").spare("contact")
+    """,
+    "with power(safety.s11):",
+    "    sense(safety.s52)",
+    "    with wire(estop.contact[1].nc):",
+    "        sense(safety.s12)",
+    "        with wire(reset): sense(safety.reset)",
+    "with power(safety.s21), wire(estop.contact[2].nc): sense(safety.s22)",
+    "with power(P, ret=M):",
+    "    with wire(fuse): load(safety)",
+    "    with wire(safety.out1): load(relay)",
+)
+PARALLEL = rows(
+    """
+    a, b = Pushbutton("PB1", contacts="NO"), Pushbutton("PB2", contacts="NC")
+    estop, level = EStop("ES1"), LimitSwitch("LS1")
+    estop_2, stop = EStop("ES2"), Pushbutton("PB3", contacts="NC")
+    r1, r2, r3 = [ControlRelay(f"CR{n}").spare("contact") for n in (1, 2, 3)]
+    """,
+    "with power(X, ret=N):",
+    "    with wire(Or(a, b.nc)): load(r1)",
+    "    with wire(Or(estop.nc, level.no)): load(r2)",
+    "    with wire(Or(estop_2.nc, stop.nc)): load(r3)",
+)
+FUSED = rows(
+    """
+    fuse, jog, suppressor = Fuse("FU1"), Pushbutton("PB1", contacts="NO"), Suppressor("RV1")
+    starter, ready = Contactor("M1").mount(suppressor).spare("poles"), PilotLight("PL1")
+    """,
+    "with power(X), wire(fuse) as control: ...",
+    "with power(control, ret=N):",
+    "    load(ready)",
+    "    with wire(jog): load(starter)",
+)
+BUZZER = rows(
+    """
+    button, buzzer = Pushbutton("PB1", contacts="NO"), ControlRelay("CR1", contacts="NC")
+    """,
+    "with power(N), wire(buzzer.nc) as back: ...",
+    "with power(X, ret=back), wire(button): load(buzzer)",
+)
+NAMED: dict[str, tuple[str, dict[str, str]]] = {
+    "alone in a row": (
+        DIRECT,
+        {
+            "flip(relay)": "flip(plc.y[1])",
+            "flip(relay.contact[1])": "flip(plc.y[1])",
+            "flip(held)": "flip(start)",
+            "on(plc.y[1])": "on(relay)",
+            "on(start)": "on(held)",
+            "on(drive.output)": "on(motor)",
+            "on(level.no)": "on(high)",
+            "on(level.nc)": "on(low)",
+            # Another contact is open, so no flip of one part changes anything.
+            "flip(late)": "",
+            "flip(by_ground)": "",
+            "on(plc.y[2])": "",
+            "on(guard)": "",
+            # A test can flip neither a switch with three positions nor a relay that a row feeds.
+            "flip(by_knob)": "",
+            "flip(by_relay)": "",
+            "on(knob)": "",
+            "on(relay.contact[2])": "",
+        },
+    ),
+    "a timer with a start input": (
+        TIMER,
+        {"flip(timer)": "flip(button)", "flip(second)": "flip(begin)", "on(fuse)": "on(timer)"},
+    ),
+    "a soft starter": (SOFT_STARTER, {"flip(soft)": "flip(run)", "on(run)": "on(soft.start)"}),
+    "a safety relay": (
+        SAFETY,
+        {"flip(safety)": "flip(reset)", "flip(safety.out1)": "flip(reset)", "on(safety.s11)": ""},
+    ),
+    "contacts in parallel": (
+        PARALLEL,
+        {
+            "flip(r1)": "flip(b)",
+            "flip(r2)": "flip(estop)",
+            "flip(r3)": "",
+            "on(a)": "",
+            "on(b)": "on(r1)",
+        },
+    ),
+    # The suppressor comes before the contactor in the file, and the lamp is ahead of the button.
+    "behind a fuse, with a suppressor": (
+        FUSED,
+        {"flip(starter)": "flip(jog)", "on(jog)": "on(starter)", "on(fuse)": "on(ready)"},
+    ),
+    # The relay breaks its own coil, so it never rests while the button is in.
+    "a relay that buzzes": (BUZZER, {"flip(buzzer)": "", "on(button)": ""}),
+}
+
+
+def message(panel: Panel, drawing: ModuleType, code: str) -> str:
+    """Return what `panel.<code>` raises, or nothing when it is right."""
+    try:
+        eval(f"panel.{code}", {**vars(drawing), "panel": panel})
+    except ValueError as error:
+        return str(error)
+    return ""
+
+
+@pytest.mark.parametrize("name", NAMED)
+def test_a_message_names_a_part_only_when_its_flip_works(drawing: Load, name: str) -> None:
+    text, asked = NAMED[name]
+    line = drawing(text)
+    panel = Panel(line)
+    for code, such in asked.items():
+        verb, item = code[:-1].split("(")
+        item = item.removesuffix(".no").removesuffix(".nc")
+        flips = f"power moves {item}, because the drawing feeds it. Move what feeds it"
+        asks = f"{item} is no load and no input, so on() can't say whether it has power. {FEEDS}"
+        said = (flips if verb == "flip" else asks) + (such and f", such as panel.{such}")
+        assert message(panel, line, code) == said
+
+
+def test_a_message_follows_what_the_test_has_moved(drawing: Load) -> None:
+    line = drawing(DIRECT)
+    with Panel(line) as panel:
+        panel.flip(line.plc.y[2])
+        assert message(panel, line, "flip(late)").endswith("such as panel.flip(stop)")
+        panel.flip(line.guard)
+        assert message(panel, line, "flip(by_ground)").endswith("such as panel.flip(jog)")
+
+
+def count_named(line: ModuleType) -> int:
+    """Ask about each part of *line*, write what each message names, and return how many did."""
+    panel, named = Panel(line), 0
+    rest = panel._at
+
+    def says(code: str) -> str:
+        """Return the message of *code* at rest. A call that raises it moves nothing."""
+        panel._at, panel._moves = rest, []
+        text = message(panel, line, code)
+        assert not text or (panel._at is rest and not panel._moves)
+        return text
+
+    for rec in [rec for rec in panel._devices if rec.named_on is None]:
+        for part in rec.names or rec.parts:
+            whole, movers = rec.part_code(part).text(panel._names), panel._movable(rec)
+            # The code of a cable without a tag makes another cable, and `T1.primary` is an option.
+            if "(" in whole or whole == "T1.primary":
+                continue
+            for code in (whole, f"{whole}.nc", f"{whole}.no"):
+                _, found, act = says(f"flip({code})").partition(", such as panel.")
+                if found and act.startswith("flip("):
+                    assert not says(act) and panel._at[movers[part]] != rest[movers[part]], code
+                    named += 1
+                _, found, look = says(f"on({code})").partition(", such as panel.")
+                if found:
+                    load = functools.partial(eval, f"panel.{look}", {**vars(line), "panel": panel})
+                    before = load()
+                    assert not says(f"flip({code})") and load() != before, code
+                    named += 1
+    return named
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *(x for x in NAMED if x != "a relay that buzzes"),
+        "LINE",
+        "CONTROLLER",
+        "THREE_LINES",
+        "STAR_DELTA",
+        "pump",
+        "tumbler",
+    ],
+)
+def test_what_a_message_names_does_what_it_says(drawing: Load, name: str) -> None:
+    if name in NAMED:
+        line = drawing(NAMED[name][0])
+    elif name in ("pump", "tumbler"):
+        root = Path(__file__).resolve().parent.parent
+        line = drawing((root / f"examples/{name}/{name}.py").read_text(encoding="utf-8"), name)
+    else:
+        line = drawing(globals()[name])
+    assert count_named(line) or name in ("LINE", "STAR_DELTA")
 
 
 # ── what pytest prints ──────────────────────────────────────────────────
