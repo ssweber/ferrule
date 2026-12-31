@@ -2,7 +2,8 @@
 
 The row can add no wire there (`ONE`), or share the wire of the
 `.pin()` (`KEPT`). In every other case the pin has more than one wire and one
-`pin-fed-twice` warning (`TWICE`).
+`pin-fed-twice` warning (`TWICE`). The rows of `STARTS` lead into R5:15. The supplied
+jumpers of a `.pin()` feed it there, or an ordinary `.pin()` does (`start_drawing`).
 """
 
 from __future__ import annotations
@@ -544,6 +545,184 @@ with Sheet("Motors"):
 }
 """Drawings where a pin is fed from more than one place, and what each warning says."""
 
+
+def base(tag: str, *used: int) -> str:
+    """Return a relay base whose contacts *used* have rows. The coils and the other contacts are spare."""
+    spare = "".join(f', "{8 + n}"' for n in range(1, 5) if n not in used)
+    return f'with MAIN: {tag} = RS4N_DE("{tag}").spare("1..8"{spare})\n'
+
+
+def run(at: str, *used: int, tag: str = "R5") -> str:
+    """Return a relay base whose supplied jumpers link 13 to 16, with the feed from *at*."""
+    return base(tag, *used) + f'{tag}.pin("13..16", {at}, jumpered=True)\n'
+
+
+PARTS = {
+    "FU1": 'with MAIN: FU1 = Fuse("FU1", amps=2)\n',
+    "CS1": 'with MAIN: CS1 = CurrentSwitch("CS1").spare("contact")\n',
+    "W1": 'W1 = Cable("W1", cores=["C1", "C2"], ends=(MAIN, FIELD))\n',
+    "K1": K1.format('.pin("13", TB1.P).spare("14")') + ROWS.replace("Rows", "Coil") + COIL1,
+    "R6": run("P", tag="R6"),
+}
+"""The other parts of a drawing, by the tag that its rows or its `.pin()` name."""
+
+RUNS = ("P", "TB1.P", "TB1[2]", 'K1["13"]', 'R6["16"]')
+"""The places that feed the run of R5."""
+
+INTO = "with wire({}R5.ch[3]): load(R1)"
+STARTS = {
+    "the rail": ("P", INTO.format("")),
+    "the bank": ("TB1.P", INTO.format("")),
+    "terminal 1 of the bank": ("TB1[1]", INTO.format("")),
+    "terminal 2 of the bank": ("TB1[2]", INTO.format("")),
+    "a contact that the bank feeds": ('K1["13"]', INTO.format("")),
+    "another bank": ("TB2.P", INTO.format("")),
+    "the bank in the row": ("P", INTO.format("TB1.P, ")),
+    "terminal 1 in the row": ("P", INTO.format("TB1[1], ")),
+    "terminal 3 in the row": ("P", INTO.format("TB1[3], ")),
+    "a terminal in the row": ("P", INTO.format("TB2[7], ")),
+    "another bank in the row": ("P", INTO.format("TB2.P, ")),
+    "two terminals in the row": ("P", INTO.format("TB2[7], TB2[8], ")),
+    "a core in the row": ("P", INTO.format("W1.C1, ")),
+    "a feed() from the rail": ("P", "feed(R5.ch[3])"),
+    "a feed() from the bank": ("TB1.P", "feed(R5.ch[3])"),
+    "a feed() through a terminal": ("P", "with wire(TB2[7]): feed(R5.ch[3])"),
+}
+"""The `power()` and the row of each way into R5:15."""
+
+OWN_WIRE = {
+    "another bank",
+    "a terminal in the row",
+    "another bank in the row",
+    "two terminals in the row",
+    "a core in the row",
+    "a feed() through a terminal",
+}
+"""The cases of `STARTS` that bring a wire of their own into R5:15, whatever feeds the run."""
+
+CH1 = "        with wire(R5.ch[1]): load(R2)\n"
+CH2 = "        with wire(R5.ch[2]): load(R1)\n"
+CH3 = "        with wire(R5.ch[3]): load(R1)\n"
+R6_CH3 = "        with wire(R6.ch[3]): load(R3)\n"
+MORE = 'with Sheet("More"):\n    with power({}, ret=M):\n'
+FROM_R5 = run('R5["16"]', 3, tag="R6")
+LOOP = base("R6", 3) + run('R6["16"]', 3) + 'R6.pin("13..16", R5["16"], jumpered=True)\n'
+ON_RUN = {
+    "the feed pin of the run": (
+        run("P", 1, 3) + ROWS + CH1 + MORE.format('R5["13"]') + CH3,
+        ["P > R5:13"],
+    ),
+    "the next pin of the run": (
+        run("P", 1, 3) + ROWS + CH1 + MORE.format('R5["14"]') + CH3,
+        ["P > R5:13"],
+    ),
+    "another pin of the run, into its feed pin": (
+        run("P", 1, 3) + MORE.format('R5["14"]') + CH1 + CH3,
+        ["P > R5:13"],
+    ),
+    "the last pin of a run on a bank": (
+        run("TB1.P", 1, 3) + FEED + ROWS + CH1 + '    with power(R5["16"], ret=M):\n' + CH3,
+        ["TB1:1 > R5:13"],
+    ),
+    "a pin of the run that feeds the run": (
+        run("P", 1) + FROM_R5 + ROWS + CH1 + MORE.format('R5["15"]') + R6_CH3,
+        ["P > R5:13", "R5:16 > R6:13"],
+    ),
+    "a pin of a loop of runs": (
+        LOOP + ROWS + CH3 + MORE.format('R5["15"]') + R6_CH3,
+        ["P > R5:15", "R5:16 > R6:13", "R6:16 > R5:13"],
+    ),
+    "the terminal that feeds the run, around two rows": (
+        run("TB1.P", 1, 3) + ROWS + f"        with wire(TB1[1]):\n    {CH1}    {CH3}",
+        ["TB1:1 > R5:13"],
+    ),
+    "the terminal that feeds the run, at the power()": (
+        run("TB1.P", 1, 3) + FEED + MORE.format("TB1[1]") + CH1 + CH3,
+        ["TB1:1 > R5:13"],
+    ),
+}
+"""Drawings where each row starts at a pin or at the feed of a run, and each wire of the runs."""
+
+FEED_TB2_7 = "    with power(P): feed(TB2[7])\n    with power(P): feed(TB2[8])\n"
+MEETING = {
+    f"two runs, on {a} and {b}, and a row from {at}": (
+        base("R5", 2)
+        + f'R5.pin(("13", "14"), {a}, jumpered=True)\n'
+        + f'R5.pin(("15", "14"), {b}, jumpered=True).pin("16", P)\n'
+        + FEED
+        + FEED_TB2
+        + FEED_TB2_7
+        + MORE.format(at)
+        + CH2
+    )
+    for a, b in (("TB2[7]", "TB2[8]"), ("TB1[1]", "TB1[2]"))
+    for at in (a, b, "P")
+}
+"""Drawings where the supplied jumpers of two runs meet at R5:14, and a row leads there."""
+
+TWO_INTO_LOOP = (
+    LOOP
+    + FEED
+    + FEED_TB2_7
+    + MORE.format("TB2[7]")
+    + CH3
+    + "    with power(TB2[8], ret=M):\n"
+    + R6_CH3
+)
+
+HINTS = {
+    "a rail": ("P", "", "TB2[7], ", "", ""),
+    "a bank": (
+        "TB1.P",
+        "",
+        "TB1[3], TB2[7], ",
+        ". If nothing else feeds TB1.P, add a row that ends with feed(TB1.P)",
+        "TB1.P",
+    ),
+    "a terminal": (
+        "TB1[2]",
+        "",
+        "TB1[3], ",
+        ". If nothing else feeds TB1[2], add a row that ends with feed(TB1[2])",
+        "TB1[2]",
+    ),
+    "a contact": (
+        'K1["13"]',
+        FEED,
+        "TB2[7], ",
+        '. If nothing else feeds K1["13"], add a row that ends on that part with feed()',
+        "",
+    ),
+    "a fuse": (
+        'FU1["2"]',
+        "",
+        "FU1, TB2[7], ",
+        '. If nothing else feeds FU1["2"], add a row that ends on that part with feed()',
+        "FU1",
+    ),
+}
+"""The feed of a run, another sheet, what the row names, the end of the hint, and what the hint feeds."""
+
+TWO_ON_LINK = (
+    """class Card(PlcModule):
+    terminals = ("V1", "V2", "Y1", "Y2", "Y3")
+    links = (("V1", "V2"),)
+    y = Each()
+    def define(self):
+        return super().define() | {
+            "y[1]": Through("V1", "Y1", symbol="plc_output"),
+            "y[2]": Through("V2", "Y2", symbol="plc_output"),
+            "y[3]": Through("V2", "Y3", symbol="plc_output"),
+        }
+with MAIN: CD = Card("CD").pin(("V1", "V2"), K1["13"], jumpered=True).spare("Y1")
+"""
+    + ROWS.replace("Rows", "Loads").replace("power(P,", 'power(K1["13"],')
+    + "        with wire(CD.y[2]): load(R1)\n"
+    + "    with power(P, ret=M):\n"
+    + "        with wire(CD.y[3]): load(R2)\n"
+)
+"""Two rows into V2 of a card, which a supplied jumper links to V1. The first starts at the feed of V1."""
+
 WRONG_PAGE = {"a sensor", "a terminal in the row, and a bank that feeds more"}
 """The cases of `TWICE` that also have a `page-mismatch`.
 
@@ -644,9 +823,33 @@ def test_one_warning_for_each_pin_names_each_place(tmp_path: Path, case: str, wa
     assert json.loads(json.dumps(built.as_dict()["fed_twice"])) == [str(w) for w in built.fed_twice]
 
 
-@pytest.mark.parametrize("case", [*ONE, *TWICE])
+def start_drawing(at: str, start: str, *, jumpered: bool) -> str:
+    """Return a drawing with the row of *start* into R5:15, which a `.pin()` feeds from *at*.
+
+    A *jumpered* `.pin()` puts R5:13 to 16 on *at*, and an ordinary one puts only R5:15 there.
+    """
+    power, row = STARTS[start]
+    parts = "".join(text for tag, text in PARTS.items() if tag in f"{at} {power} {row}")
+    pins = f'R5.pin("15", {at}).spare("13", "14", "16")\n'
+    body = run(at, 3) if jumpered else base("R5", 3) + pins
+    body = parts + body + FEED + FEED_TB2 + MORE.format(power) + f"        {row}\n"
+    if "feed(" in row:
+        body += 'with Sheet("End"):\n    with power(R5.ch[3], ret=M): load(R1)\n'
+    return body
+
+
+ORDERS = {case: body for case, (body, *_) in (ONE | TWICE | ON_RUN).items()} | MEETING
+ORDERS |= {"two rows into a loop of runs": TWO_INTO_LOOP}
+ORDERS |= {
+    f"{start}, and a run on {at}": start_drawing(at, start, jumpered=True)
+    for at in RUNS
+    for start in STARTS
+}
+
+
+@pytest.mark.parametrize("case", ORDERS)
 def test_the_order_of_the_file_changes_no_wire_and_no_warning(tmp_path: Path, case: str) -> None:
-    body = (ONE | TWICE)[case][0]
+    body = ORDERS[case]
 
     def found(built: BuiltProject) -> tuple[list[list[str]], list[str]]:
         # The order of the rows decides the terminal of a bank and the direction of a jumper.
@@ -692,3 +895,166 @@ def test_a_fault_at_another_pin_of_the_bank_is_reported(tmp_path: Path) -> None:
     (found,) = mismatches(built, built.sheets[1], [replace(page, cells=cells)])
     assert found.code == "page-mismatch"
     assert "TB1:1 to K1:13" in found.problem
+
+
+@pytest.mark.parametrize("start", STARTS)
+@pytest.mark.parametrize("at", RUNS)
+def test_a_jumpered_pin_has_the_feeds_of_an_ordinary_pin(
+    tmp_path: Path, at: str, start: str
+) -> None:
+    """A supplied jumper changes only the pin that the wire of the `.pin()` ends on."""
+
+    def feeds(built: BuiltProject) -> list[str]:
+        # The strip that a wire starts at is enough, because the build picks the terminal.
+        pins = [f"R5:{n}" for n in range(13, 17)]
+        starts = [str(w.start) for w in built.wires if w.kind == "wire" and str(w.end) in pins]
+        return sorted({re.sub(r"^TB1:.$", "TB1", start) for start in starts})
+
+    built = drawing(tmp_path, start_drawing(at, start, jumpered=True))
+    other = drawing(tmp_path, start_drawing(at, start, jumpered=False))
+    assert built.errors == other.errors == []
+    assert feeds(built) == feeds(other)
+    assert warned(built) == warned(other)
+    assert len(wires_on(built, ["R5:15"])) == len(warned(built))
+    if start in OWN_WIRE:
+        assert len(warned(built)) == 1
+        for way in STYLES:
+            # No row leads into R5:13, so a page can leave out the wire of the .pin() there.
+            faults = [f.message for f in package(built, STYLES[way]).findings]
+            assert not [text for text in faults if "R5:15" in text]
+
+
+@pytest.mark.parametrize("jumpered", [True, False])
+def test_the_screw_of_a_supply_is_another_place_than_its_name(
+    tmp_path: Path, jumpered: bool
+) -> None:
+    at = 'PS1.pos("V24")'
+    pin = f'R5.pin("15", {at}).spare("13", "14", "16")\n'
+    body = (
+        'AC1, AC2 = Rail.supply("AC1", neutral="AC2", volts="120vac")\n'
+        + 'with MAIN: PS1 = PowerSupply("PS1").pin(Earth, PE)\n'
+        + (run(at, 3) if jumpered else base("R5", 3) + pin)
+        + 'with Sheet("Supply"):\n    with power(AC1, ret=AC2): load(PS1)\n'
+        + '    with power(PS1["+"], ret=PS1["-"]):\n'
+        + CH3
+    )
+    built = drawing(tmp_path, body)
+    assert built.errors == []
+    assert "PS1:+ > R5:15" in wires_on(built, ["R5:15"])
+    assert [text.split()[0] for text in warned(built)] == ["R5:15"]
+
+
+@pytest.mark.parametrize("case", ON_RUN)
+def test_a_row_that_starts_on_the_run_adds_no_wire(tmp_path: Path, case: str) -> None:
+    body, wires = ON_RUN[case]
+    built = drawing(tmp_path, body)
+    assert built.errors == []
+    pins = [f"{tag}:{n}" for tag in ("R5", "R6") for n in range(13, 17)]
+    assert wires_on(built, pins) == wires
+    assert warned(built) == []
+
+
+@pytest.mark.parametrize("case", MEETING)
+def test_a_pin_where_two_runs_meet_has_the_feeds_of_both(tmp_path: Path, case: str) -> None:
+    built = drawing(tmp_path, MEETING[case])
+    assert built.errors == []
+    assert wires_on(built, ["R5:14"]) == warned(built) == []
+
+
+def test_the_second_row_into_a_loop_of_runs_has_a_warning(tmp_path: Path) -> None:
+    built = drawing(tmp_path, TWO_INTO_LOOP)
+    assert wires_on(built, ["R5:15", "R6:15"]) == ["TB2:7 > R5:15", "TB2:8 > R6:15"]
+    assert [text.split()[0] for text in warned(built)] == ["R6:15"]
+
+
+def test_a_row_through_a_sensor_into_a_jumpered_pin_has_a_wire(tmp_path: Path) -> None:
+    row = ROWS + "        with wire(CS1.line, R5.ch[3]): load(R1)\n"
+    built = drawing(tmp_path, PARTS["CS1"] + run("P", 3) + row)
+    assert built.errors == []
+    assert wires_on(built, ["R5:13", "R5:15"]) == ["P > R5:13", "P > R5:15"]
+    (found,) = [f for f in built.warnings if f.code == "pin-fed-twice"]
+    assert found.hint == (
+        "take 15 out of the jumpered .pin(), because the jumper feeds it past CS1.line"
+    )
+    fixed = drawing(
+        tmp_path, PARTS["CS1"] + base("R5", 3) + 'R5.pin("13..14", P, jumpered=True)\n' + row
+    )
+    assert fixed.errors == []
+    assert wires_on(fixed, ["R5:15"]) == ["P > R5:15"]
+    assert warned(fixed) == []
+
+
+def test_two_rows_into_one_linked_pin_add_no_wire_when_one_starts_at_the_feed(
+    tmp_path: Path,
+) -> None:
+    """The wire of the `.pin()` ends on V1. So no line of a page needs a wire of its own on V2."""
+    built = drawing(tmp_path, PARTS["K1"] + FEED + TWO_ON_LINK)
+    assert built.errors == []
+    assert wires_on(built, ["CD:V1", "CD:V2"]) == ["K1:13 > CD:V1"]
+    assert warned(built) == []
+
+
+@pytest.mark.parametrize(
+    ("at", "wires"),
+    [
+        ("P", ["P > R5:15"]),
+        ("TB2[7]", ["TB2:7 > R5:15"]),
+        ("TB1.P", []),
+        ("TB1[3]", []),
+        ('R5["13"]', []),
+    ],
+)
+def test_a_pin_call_beside_a_run_has_its_wire(tmp_path: Path, at: str, wires: list[str]) -> None:
+    """Two ordinary `.pin()`s that feed one pin from two places have no finding either."""
+    pin = f'R5.pin("15", {at})\n'
+    built = drawing(tmp_path, run("TB1.P", 1, 3) + pin + FEED + FEED_TB2_7 + ROWS + CH1 + CH3)
+    assert built.errors == []
+    assert wires_on(built, ["R5:15"]) == wires
+    assert warned(built) == []
+
+
+@pytest.mark.parametrize("case", HINTS)
+def test_the_hint_of_a_jumpered_pin_works_as_written(tmp_path: Path, case: str) -> None:
+    at, sheet, before, more, feed = HINTS[case]
+    body = "".join(text for tag, text in PARTS.items() if tag in at) + run(at, 3) + sheet
+    built = drawing(tmp_path, body + ROWS + f"        with wire({before}R5.ch[3]): load(R1)\n")
+    assert built.errors == []
+    (found,) = [f for f in built.warnings if f.code == "pin-fed-twice"]
+    assert found.hint == (
+        f"let the jumper alone feed R5:15: start the row with power({at}), "
+        f"and name nothing between that point and the pin{more}"
+    )
+    body += MORE.format(at) + CH3 + (f"    with power(P): feed({feed})\n" if feed else "")
+    fixed = drawing(tmp_path, body)
+    assert fixed.errors == []
+    assert wires_on(fixed, ["R5:15"]) == warned(fixed) == []
+
+
+def test_the_hint_of_a_run_on_a_supply_output_asks_for_no_feed(tmp_path: Path) -> None:
+    supply = 'with MAIN: PS1 = PowerSupply("PS1").pin(Earth, PE).spare("L", "N")\n'
+    row = ROWS.replace("P, ret=M", 'PS1["+"], ret=PS1["-"]')
+    row += "        with wire(TB2[7], R5.ch[3]): load(R1)\n"
+    built = drawing(tmp_path, supply + run('PS1["+"]', 3) + row)
+    assert built.errors == []
+    (found,) = [f for f in built.warnings if f.code == "pin-fed-twice"]
+    assert found.hint == (
+        'let the jumper alone feed R5:15: start the row with power(PS1["+"]), '
+        "and name nothing between that point and the pin"
+    )
+
+
+@pytest.mark.parametrize("second", ["P", "TB2.P"])
+def test_a_page_that_leaves_out_the_feed_of_the_run_has_a_fault(
+    tmp_path: Path, second: str
+) -> None:
+    """The fault stays when another pin of the run is fed twice."""
+    body = run("TB1.P", 1, 3) + FEED + FEED_TB2 + ROWS + CH1 + MORE.format(second) + CH3
+    built = drawing(tmp_path, body)
+    assert [text.split()[0] for text in warned(built)] == ["R5:15"] * (second == "TB2.P")
+    page = grids(built)[1]
+    assert mismatches(built, built.sheets[1], [page]) == []
+    cells = dict(page.cells)
+    cells[1, 1] = cells[1, 2]
+    (found,) = mismatches(built, built.sheets[1], [replace(page, cells=cells)])
+    assert found.code == "page-mismatch"
+    assert "TB1:1 to R5:13" in found.problem

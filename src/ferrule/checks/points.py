@@ -309,17 +309,43 @@ def pin_fed_twice(model: Model) -> list[Finding]:
     """Warn about each pin that a `.pin()` feeds from one place and a row from another (`Model.fed_twice`).
 
     The wire list has every wire. A pin gets one warning, at the first such row in the file.
+    A supplied jumper also feeds the pins beside it. So the hint for such a pin changes the row and
+    not the `.pin()`, unless the row passes through a sensor, which the jumper would bypass.
     """
     nodes = model.collected.nodes
     rows: dict[int, list[Connection]] = {}
     pinned: dict[int, Connection] = {}
-    for row, by in sorted(model.fed_twice, key=lambda each: each[0].order):
-        rows.setdefault(by.b, []).append(row)
-        pinned[by.b] = by
+    for pin, row, by in sorted(model.fed_twice, key=lambda each: each[1].order):
+        rows.setdefault(pin, []).append(row)
+        pinned[pin] = by
     found = []
     for pin, by in pinned.items():
         assert by.decl is not None
         starts = sorted({str(Hint(_point_code(model, nodes[row.a]))) for row in rows[pin]})
+        hint: Words = (
+            f"feed {model.text(pin)} in one place: take {_written(model, pin)} out of the "
+            ".pin(), or start the row at the strip or the rail that feeds the .pin()"
+        )
+        window = next((el for row in rows[pin] for el in row.windows), None)
+        if by.b != pin and window is not None:
+            hint = (
+                f"take {_written(model, pin)} out of the jumpered .pin(), because the jumper feeds "
+                f"it past {window.device.part_text(window.part or '')}"
+            )
+        elif by.b != pin:
+            start = _point_code(model, nodes[by.a])
+            words: list[Words] = [
+                f"let the jumper alone feed {model.text(pin)}: start the row with power(",
+                start,
+                "), and name nothing between that point and the pin",
+            ]
+            if nodes[by.a].kind == "terminal":
+                words += [". If nothing else feeds ", start, ", add a row that ends with feed("]
+                words += [start, ")"]
+            elif nodes[by.a].kind == "pin" and not nodes[by.a].source:
+                words += [". If nothing else feeds ", start]
+                words += [", add a row that ends on that part with feed()"]
+            hint = Hint(*words)
         found.append(
             finding(
                 "pin-fed-twice",
@@ -327,8 +353,7 @@ def pin_fed_twice(model: Model) -> list[Finding]:
                 target_at(by.decl),
                 problem=f"{model.text(pin)} is fed from more than one place. Its .pin() feeds it "
                 f"from {target_text(by.decl)}, and the drawing also feeds it from {joined(starts)}.",
-                hint=f"feed {model.text(pin)} in one place: take {_written(model, pin)} out of the "
-                ".pin(), or start the row at the strip or the rail that feeds the .pin()",
+                hint=hint,
                 level="warning",
             )
         )

@@ -388,7 +388,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
         for p in sorted(model.picks.all, key=lambda p: (p.strip.tag, name_order(str(p.number))))
     ]
     stale = {s.hub for s in model.stale_chains.values()}
-    pinned = {id(by) for _, by in model.fed_twice}
+    pinned = {id(by) for pin, _, by in model.fed_twice if by.b == pin}
     built = BuiltProject(
         project=project.name,
         file=project.file,
