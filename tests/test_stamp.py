@@ -132,6 +132,35 @@ def test_the_search_goes_on_from_a_later_way_that_the_rest_needs(
     assert way == exact_way(ways)
 
 
+def _pin_and_name(line: bool) -> _Page:
+    """A sheet draws the pin S and a name that lists S, and another sheet draws E.
+
+    With *line*, a line runs from the pin to the name X.
+    """
+    page = _Page()
+    page.glyph(0, 0, "part", "LS1", Port(None, Q), Port(S, P))
+    if line:
+        page.along(0, 0, 2, P)
+        page.name(0, 2, "X")
+    page.name(2, 0, "LS1 2 / 1", S)
+    page.along(2, 0, 1, P)
+    page.glyph(2, 1, "part", "R2", Port(PinId("R2", "A2"), P), Port(None, Q))
+    return page
+
+
+def test_a_wire_to_another_sheet_runs_along_the_line_of_its_pin() -> None:
+    ways = _pin_and_name(line=True).ways()
+    found = ways.shortest()
+    assert found is not None
+    taken, ends = found
+    assert [ways.sheet.keys[first] for first in taken] == [((0, 0, "E"), (0, 1, "E"))]
+    assert ends == ((0, 0, "E"),)
+
+
+def test_a_wire_to_another_sheet_starts_at_a_name_when_its_pin_has_no_line() -> None:
+    assert _pin_and_name(line=False).ways().shortest() == (frozenset(), ((2, 0, "E"),))
+
+
 def _random_page(seed: int) -> _Page:
     """Return a sheet of a few random lines, names, arrows, screws and parts.
 

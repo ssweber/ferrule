@@ -32,6 +32,12 @@ a wire runs through the names only when no way along links joins its
 ends. Of the names, those with one text are nearer each other than
 those with two. A wire whose ends the sheet both draws runs along at
 least one link: a name that lists an end is not a way to it by itself.
+A wire can start at a pin that the sheet draws and end at one that only
+another sheet draws. The line from the pin to a name of the point draws
+that wire. The name of a `ret=`, such as "LS1 14 / 1", can list the pin
+too, and no part of the wire is drawn there. So a start at a name costs
+more than any line, and such a wire starts at a name only when no line
+leads from the pin to one.
 
 A way takes each link once. A wire takes the shortest way: the fewest
 links, and of ways of one length, the one whose links, sorted by their
@@ -440,8 +446,11 @@ class _Ways:
         """
         match place:
             case ("end", name):
+                # A wire to another sheet starts at its pin, unless only a name is left.
+                away = name == self.ends[0] and self.ends[-1] in self.away
                 for node in self.at.get(name, ()):
-                    yield (0, 0), None, ("net", node), "jump"
+                    more = 2 * self.step if away and node in self.names else 0
+                    yield (0, more), None, ("net", node), "jump"
                 if name in self.away:
                     yield (1, 0), None, ("across", ""), "jump"
             case ("text", text):
