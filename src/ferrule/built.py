@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 from ferrule.colors import color_of_marking
 from ferrule.findings import Finding, Frame, Where, count
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
+from ferrule.layouts import Layout
 from ferrule.pictures import Picture
 
 if TYPE_CHECKING:
@@ -727,7 +728,7 @@ class BuiltSheet:
     `title` is None when the title is not text. A finding reports that.
     `show` lists the tags of the strips, cables and devices that `show=` places on
     the sheet. `marks` holds the tag and the place of each device in it.
-    `pictures` holds the picture files of `show=`, in its order.
+    `pictures` holds the picture files and the layouts of `show=`, in its order.
     """
 
     number: int
@@ -738,7 +739,7 @@ class BuiltSheet:
     file: str
     line: int
     marks: tuple[tuple[str, Frame], ...] = ()
-    pictures: tuple[Picture, ...] = ()
+    pictures: tuple[Picture | Layout, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1632,13 +1633,14 @@ def _plain(value: Any) -> Any:
     """Return *value* as `dataclasses.asdict` would, but with each id as its text.
 
     An id (`ferrule.ids`) becomes its text. A picture becomes its name, its
-    kind and its size in pixels, without the bytes of its file. Any other dataclass becomes a
+    kind and its size in pixels, without the bytes of its file. A layout becomes
+    its name, its kind and its size in mm. Any other dataclass becomes a
     dict of its fields. A list, a tuple or a dict is copied with each value
     made plain, and keeps its type.
     """
     if isinstance(value, NodeId | WireId):
         return str(value)
-    if isinstance(value, Picture):
+    if isinstance(value, Picture | Layout):
         return value.as_dict()
     if is_dataclass(value) and not isinstance(value, type):
         return {f.name: _plain(getattr(value, f.name)) for f in fields(value)}

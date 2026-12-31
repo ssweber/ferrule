@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail
     from ferrule.device import Ref
     from ferrule.grammar import And, Or
+    from ferrule.layouts import Layout
     from ferrule.mount import Pair, Request
     from ferrule.names import Asked, RowName
     from ferrule.pictures import Picture
@@ -1581,7 +1582,7 @@ class SheetBlock:
     number from 2 up, because sheet 1 is the cover. A `sheet-number`
     finding reports that. The build numbers the other sheets in the order
     they ran. `marks` holds the place of each device in `show`, by its tag.
-    `pictures` holds the picture files of `show=`, in its order.
+    `pictures` holds the picture files and the layouts of `show=`, in its order.
     """
 
     title: str | None
@@ -1590,7 +1591,7 @@ class SheetBlock:
     where: Where
     seq: int
     marks: dict[str, Frame]
-    pictures: list[Picture] = field(default_factory=list)
+    pictures: list[Picture | Layout] = field(default_factory=list)
     body: list[PowerBlock] = field(default_factory=list)
 
 

@@ -63,6 +63,7 @@ from ferrule.findings import (
     site,
 )
 from ferrule.hints import Code, Hint, New, Words, code_list, spread
+from ferrule.layouts import HasPicture, Layout, has_picture, is_from, read_layout
 from ferrule.markings import TerminalRef
 from ferrule.mount import pair
 from ferrule.names import (
@@ -272,6 +273,11 @@ class Sheet(_Block):
     a page, in the order of the list. ferrule never stretches or crops one,
     and never prints one at fewer than 100 pixels per inch.
 
+    A panel or a door of dinrail is a picture too: `show=[panel, door]`.
+    Each build draws the current layout and reports dinrail's findings with its
+    own. The dinrail drawings of a sheet all have one scale, and
+    never print larger than full size.
+
     `number=` overrides the number the build gives the sheet.
     """
 
@@ -281,7 +287,7 @@ class Sheet(_Block):
         self,
         title: str,
         *,
-        show: Sequence[Strip | Cable | Device | str] = (),
+        show: Sequence[Strip | Cable | Device | str | HasPicture] = (),
         number: int | None = None,
     ) -> None:
         super().__init__()
@@ -322,8 +328,9 @@ class Sheet(_Block):
             items = (self._show_arg,) * len(self.show)
         named: list[DeviceRec] = []
         marks: dict[str, Frame] = {}
-        # Each picture file of the list, with what the sheet draws of it. That is None after a finding.
-        files: dict[Path, Picture | None] = {}
+        # What the sheet draws of each picture file and each layout of the list, or None after a
+        # finding. The key is the path of the file, or the id of the object that has the layout.
+        files: dict[Path | int, Picture | Layout | None] = {}
         for item, arg in zip(self.show, items, strict=True):
             if spoiled(item):
                 # A finding reports the item, and the sheet places nothing for it.
@@ -366,9 +373,19 @@ class Sheet(_Block):
                             f"list the {'device' if relay is None else 'module'}, ", rec.code
                         ),
                     )
+            elif has_picture(item):
+                # A list that has a name, as in show=LAYOUTS, writes no name for each item.
+                own = arg.text if self._bare or arg is not self._show_arg else None
+                name = own or type(item).__name__
+                _add_layout(
+                    project, files, item, name, site(arg.at or self.where, "", arg.text or "")
+                )
             else:
                 label = "not a strip, a cable, a device or a picture file"
                 hint = "list only strips, cables, devices and picture files in show="
+                if is_from(item, "dinrail"):
+                    label = "ferrule can't draw this object of dinrail"
+                    hint = "list a panel or a door, and update dinrail to 0.3.0 or later"
                 if isinstance(item, PurePath | bytes):
                     label = "this path is not text"
                     hint = 'write the path as text, such as "a.png"'
@@ -405,9 +422,37 @@ class Sheet(_Block):
             _dangling(project, self._block)
 
 
+def _add_layout(
+    project: RecordedProject,
+    files: dict[Path | int, Picture | Layout | None],
+    item: HasPicture,
+    name: str,
+    at: Frame,
+) -> None:
+    """Read the drawing that *item* of a `show=` returns, and add it to *files*.
+
+    *name* is what the messages call the item. A mistake is a finding *at* the
+    place of the item. The project gets the findings of the drawing too,
+    each of them once, also when several sheets show it.
+    """
+    if id(item) in files:
+        twice = replace(at, label=f"{name} is listed twice")
+        project.report("show-item", twice, hint=Hint("list ", Code(name), " once"))
+        return
+    files[id(item)] = None
+    found = read_layout(item, name)
+    if isinstance(found, Refused):
+        project.report("layout", replace(at, label=found.problem), hint=found.fix)
+        return
+    files[id(item)], reported = found
+    for each in reported:
+        if each not in project.findings:
+            project.findings.append(each)
+
+
 def _add_picture(
     project: RecordedProject,
-    files: dict[Path, Picture | None],
+    files: dict[Path | int, Picture | Layout | None],
     text: str,
     arg: Written,
     at: Where,

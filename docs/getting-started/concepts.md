@@ -492,6 +492,18 @@ The pictures of a sheet stand in one row, in the order of the list, as large as 
 
 No setting changes the size, the place, the crop or the rotation. Edit the picture file, and build again. The pages leave out what a phone saves with a photo, such as the place where you took it.
 
+### A panel layout
+
+[dinrail](https://pyrung.com/dinrail/) lays out the back panel and [the door](https://pyrung.com/dinrail/door/) in Python, with every part to scale. When `panel.py` stands beside your drawing file and lays out both, list them:
+
+```py
+from panel import door, panel
+
+with Sheet("Panel layout", show=[panel, door]): ...
+```
+
+Each build draws the current layout, so you don't have to export a file. The dinrail drawings of one sheet share one scale, as large as the page allows and never larger than full size. ferrule also prints the errors and warnings of dinrail. An error in the layout makes your build fail. You need dinrail 0.3.0 or later.
+
 ## The names of a device
 
 ```python

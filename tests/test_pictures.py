@@ -488,6 +488,7 @@ def test_the_pages_have_no_metadata_of_a_picture(tmp_path: Path) -> None:
     files = {"a.jpg": photo + SECRET, "b.png": png(extra={**texts, b"eXIf": exif(1)}) + SECRET}
     built = sheet_of(tmp_path, files)
     jpeg, flat = built.sheets[0].pictures
+    assert isinstance(jpeg, Picture) and isinstance(flat, Picture)
     # Only the picture is left. The photo keeps its JFIF marker, with no preview.
     assert (jpeg.file, jpeg.turn, flat.file) == (BASELINE, 6, png())
     (page,) = package(built).pages
@@ -558,7 +559,7 @@ LARGEST = {
 @pytest.mark.parametrize("case", LARGEST)
 def test_a_row_is_as_high_as_the_page_allows(case: str) -> None:
     largest = LARGEST[case]
-    boxes = in_row(largest, ROOM, GAP)
+    boxes = in_row([(w, h, h) for w, h in largest], ROOM, GAP)
     assert len(boxes) == len(largest)
     # The row is in the middle of the room, and each picture is in the middle of the row.
     left, right = boxes[0].x - ROOM.x, ROOM.x + ROOM.w - boxes[-1].x - boxes[-1].w
@@ -579,7 +580,7 @@ def test_a_row_is_as_high_as_the_page_allows(case: str) -> None:
 
 def test_a_small_picture_does_not_make_the_others_smaller() -> None:
     small = (72.0, 36.0)
-    large, other = in_row([(4000, 1000), small], ROOM, GAP)
+    large, other = in_row([(4000, 1000, 1000), (*small, small[1])], ROOM, GAP)
     assert (other.w, other.h) == small
     assert large.w == pytest.approx(1000 - GAP - 72)
 

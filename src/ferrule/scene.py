@@ -21,6 +21,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Literal, TypeAlias
 
 if TYPE_CHECKING:
+    from ferrule.layouts import Layout
     from ferrule.pictures import Picture
 
 Anchor: TypeAlias = Literal["start", "middle", "end"]
@@ -306,7 +307,7 @@ class Image:
     y: float
     w: float
     h: float
-    picture: Picture
+    picture: Picture | Layout
 
 
 @dataclass(frozen=True)

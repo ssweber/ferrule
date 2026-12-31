@@ -61,7 +61,7 @@ _TURNS: dict[int, Matrix] = {
 
 @dataclass(frozen=True)
 class Refused:
-    """Why ferrule can't draw a file, such as "box.png has transparency", and what to do."""
+    """Why ferrule can't draw a file or a layout, such as "box.png has transparency", and what to do."""
 
     problem: str
     fix: str

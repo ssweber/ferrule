@@ -232,7 +232,7 @@ The build numbers and colors each wire. Write only the exceptions.
 with Sheet("Terminals and cables", show=[TB1, W1, W2]): ...
 ```
 
-`show=` draws a strip as a table, a cable with a line for each core, and a PLC, a drive or another device as a box with all its terminals. A box that no `show=` lists goes on a sheet that ferrule adds at the end. `show=["photo.jpg"]` puts a picture on a page: a JPEG, or a PNG with no transparency. Its path starts at the folder of the drawing file.
+`show=` draws a strip as a table, a cable with a line for each core, and a PLC, a drive or another device as a box with all its terminals. A box that no `show=` lists goes on a sheet that ferrule adds at the end. `show=["photo.jpg"]` puts a picture on a page: a JPEG, or a PNG with no transparency. Its path starts at the folder of the drawing file. `show=` also takes [a panel or a door of dinrail](https://pyrung.com/ferrule/getting-started/concepts/#a-panel-layout).
 
 ## A device type of your own
 

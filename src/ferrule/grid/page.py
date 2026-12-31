@@ -52,9 +52,10 @@ they move nothing on the other pages. On a sheet with no rows, they start
 right of its last figure. A sheet with rows gets a page of its own
 for them, after the pages of its rows.
 
-The pictures of a `show=` stand in one row in the middle of a page
+The pictures and the layouts of a `show=` stand in one row in the middle of a page
 (`ferrule.picturerow`). That page comes after all other pages of the sheet. When
-the sheet has nothing else to draw, it is the only page.
+the sheet has nothing else to draw, it is the only page. The layouts of a sheet all
+have one scale.
 
 A reference names the middle of the symbol of a part, the end of the line
 at an arrow, and the terminal of a figure. A reference by line names the
@@ -139,6 +140,7 @@ from ferrule.grid.sheet import composed, edges, measure
 from ferrule.grid.symbol import stubs
 from ferrule.grid.uses import Crossed, Uses
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, TerminalId, tag_of
+from ferrule.layouts import Layout
 from ferrule.picturerow import in_row
 from ferrule.rows import CLEAR
 from ferrule.scene import Box, Group, Image, Item, Scene, Text
@@ -158,7 +160,7 @@ class Page:
     number of the page that each reference of the package names, by the
     text of the reference, such as "4.1" for "(4.1-06)". `tables` holds the
     tables of strips that the page draws. `pictures` holds the picture files
-    that it draws. `note` says that
+    and the layouts that it draws. `note` says that
     the page may be wrong, when the build or the drawing of the package
     has an error.
     """
@@ -867,8 +869,13 @@ def _pictured(built: BuiltProject, pages: tuple[Page, ...], style: Style) -> tup
                 last = _empty(own[0], style)
                 grid = _nth(last.placed.grid, len(own))
                 own.append(replace(last, placed=replace(last.placed, grid=grid)))
+            layouts = [each.largest[1] for each in sheet.pictures if isinstance(each, Layout)]
+            # In one row, all layouts reach their full size at the height of the highest one.
             boxes = in_row(
-                [picture.largest for picture in sheet.pictures],
+                [
+                    (*each.largest, max(layouts) if isinstance(each, Layout) else each.largest[1])
+                    for each in sheet.pictures
+                ],
                 whole_room(style),
                 CLEAR * style.grid,
             )

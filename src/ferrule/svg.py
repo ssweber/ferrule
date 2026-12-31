@@ -22,7 +22,9 @@ line's own `style` attribute, which overrides the rule of the line's role.
 
 A picture is in the file, so the page needs no other file. The writer turns
 a picture that is not stored upright, because the embedded picture doesn't
-say that a viewer has to (`ferrule.pictures`).
+say that a viewer has to (`ferrule.pictures`). The SVG text of a layout is in
+the file as the other tool wrote it, in an `<svg>` element that scales it
+(`ferrule.layouts`).
 
 The file names Helvetica and embeds no font. A browser without Helvetica uses
 the next font of `FONT` that it has. The texts can be searched.
@@ -36,6 +38,8 @@ import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Set
 from urllib.parse import quote
 
+from ferrule.layouts import Layout
+from ferrule.pictures import Picture
 from ferrule.scene import (
     Arc,
     Circle,
@@ -96,11 +100,17 @@ def svg(scene: Scene, style: Style = STYLE, files: Mapping[str, str] | None = No
     )
     for item in scene.items:
         _add(root, item, style if scene.fit_dashes else None, files or {})
+    layouts = ""
     for image in scene.pictures:
-        ET.SubElement(root, "image", _picture(image))
+        if isinstance(image.picture, Layout):
+            layouts += _layout(image, image.picture)
+        else:
+            ET.SubElement(root, "image", _picture(image, image.picture))
     rules.text = _css(style, {text.get("class") for text in root.iter("text")})
     ET.indent(root, space=" ")
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+    # The tree can't hold the text of a layout without parsing it.
+    text = ET.tostring(root, encoding="unicode").removesuffix("</svg>")
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n{text}{layouts}</svg>\n'
 
 
 def _css(style: Style, drawn: Set[str | None]) -> str:
@@ -207,9 +217,17 @@ def _add(parent: ET.Element, item: Item, fit: Style | None, files: Mapping[str, 
             ET.SubElement(parent, "text", attrs).text = item.text
 
 
-def _picture(image: Image) -> dict[str, str]:
-    """Return the attributes of the element that draws *image*."""
-    picture = image.picture
+def _layout(image: Image, layout: Layout) -> str:
+    """Return the element that draws *layout* on the rectangle of *image*."""
+    # Two decimals would round the height of a long and flat layout to 0.
+    wide, high = num(image.w, 4), num(image.h, 4)
+    place = f'x="{num(image.x)}" y="{num(image.y)}" width="{wide}" height="{high}"'
+    size = f"0 0 {num(layout.width, 3)} {num(layout.height, 3)}"
+    return f' <svg {place} viewBox="{size}">\n{layout.svg}\n </svg>\n'
+
+
+def _picture(image: Image, picture: Picture) -> dict[str, str]:
+    """Return the attributes of the element that draws *picture* on the rectangle of *image*."""
     a, b, c, d, e, f = picture.matrix
     x, y, wide, tall, turn = image.x, image.y, image.w, image.h, {}
     if picture.turn != 1:

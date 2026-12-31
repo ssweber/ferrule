@@ -51,7 +51,7 @@ The nav of `mkdocs.yml` lists the pages of the docs site, and no other file of t
 
 ## Examples and pictures
 
-`tests/test_docs.py` runs every Python block and checks every picture and every link to a file. The Python blocks of a page are one drawing file, in order. In the quickstart, the second block replaces a line of the first.
+`tests/test_docs.py` runs every Python block and checks every picture and every link to a file. The Python blocks of a page are one drawing file, in order. A block marked `py` is not part of that file, because it needs a package that the tests don't have. It has a test of its own, with a stand-in for the package. In the quickstart, the second block replaces a line of the first.
 
 A picture is a page that `ferrule lock` wrote, cropped to the corner that has the rows. So no picture says DRAFT. Never edit one by hand. After a change to the drawing, write them again with `PYTHONPATH=devtools uv run python tests/test_docs.py`.
 

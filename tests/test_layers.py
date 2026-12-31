@@ -36,6 +36,7 @@ RECORDER = {
     "findings",
     "grammar",
     "hints",
+    "layouts",
     "markings",
     "mount",
     "names",
@@ -77,7 +78,8 @@ RECORDER = {
 # selector switch that a part prints with its symbol. It imports quantities for the rating, and
 # positions for the type of the positions. The ladder sheet returns a page that the grid draws. The scene
 # imports nothing. The pictures module reads the bytes of a picture file and imports nothing. The PDF
-# writer asks it which kind of file a picture is. The picturerow module places boxes. The style reads the scene's role names and the two directions of a page. The
+# writer asks it which kind of file a picture is. The layouts module reads the drawing that another
+# tool returns. Both writers and the page ask it whether a picture is a layout. The picturerow module places boxes. The style reads the scene's role names and the two directions of a page. The
 # strokes module reads the scene's role names and the style. It holds the rules of a stroke that
 # both writers read. The SVG writer reads the scene, the style and the strokes. The PDF writer
 # reads these three, the widths of the fonts, and the data file of the standard PDF fonts. Neither
@@ -133,8 +135,8 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "labels": {"drawing", "flow", "fonts", "scene", "style"},
     "style": {"flow", "scene"},
     "strokes": {"scene", "style"},
-    "svg": {"scene", "strokes", "style"},
-    "pdf": {"data", "fonts", "pictures", "scene", "strokes", "style"},
+    "svg": {"layouts", "pictures", "scene", "strokes", "style"},
+    "pdf": {"data", "fonts", "layouts", "pictures", "scene", "strokes", "style"},
     "fonts": {"data", "scene", "style"},
     "symbols": {"drawing", "flow", "fonts", "labels", "scene", "style"},
     "principles": {"fonts", "scene", "style", "symbols"},
@@ -233,6 +235,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
         "fonts",
         "frame",
         "grid",
+        "layouts",
         "picturerow",
         "principles",
         "rows",
@@ -584,6 +587,7 @@ GRID = {
         "ferrule.grid.symbol",
         "ferrule.grid.uses",
         "ferrule.ids",
+        "ferrule.layouts",
         "ferrule.picturerow",
         "ferrule.principles",
         "ferrule.rows",

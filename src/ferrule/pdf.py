@@ -27,7 +27,8 @@ command warns about them.
 
 A picture stands in the file once, also when several pages show it. The file
 holds the compressed pixels of a PNG and the whole of a JPEG as they are
-(`ferrule.pictures`). It states PDF 1.4, unless a picture needs a
+(`ferrule.pictures`). It holds the PDF text of a layout as the other tool
+wrote it (`ferrule.layouts`). It states PDF 1.4, unless a picture needs a
 later version.
 
 The same scenes always give the same bytes. The file holds no date, no
@@ -44,6 +45,7 @@ from typing import assert_never
 
 from ferrule import fonts
 from ferrule.data import rows
+from ferrule.layouts import Layout
 from ferrule.pictures import Jpeg, Picture, Png
 from ferrule.scene import (
     Arc,
@@ -158,7 +160,7 @@ def pdf(pages: Sequence[tuple[str, Scene]], title: str, style: Style = STYLE) ->
     marks = [file.reserve() for _ in pages]
     leaf_of = {scene.page: leaf for (_, scene), leaf in zip(pages, leaves, strict=True)}
     # The number of the object of each picture. A page names the picture by it too, such as /P12.
-    pictures: dict[Picture, int] = {}
+    pictures: dict[Picture | Layout, int] = {}
     for n, (name, scene) in enumerate(pages):
         shown = dict.fromkeys(image.picture for image in scene.pictures)
         for picture in shown:
@@ -247,16 +249,24 @@ class _File:
         return bytes(out + b"startxref\n%d\n%%%%EOF\n" % table)
 
 
-def _version(picture: Picture) -> str:
+def _version(picture: Picture | Layout) -> str:
     """Return the first version of PDF that has all that *picture* needs."""
+    if isinstance(picture, Layout):
+        return "1.4"
     if picture.profile is not None and picture.profile[8] > 2:
         # PDF 1.4 allows version 2 of the ICC profile. The last changes of version 4 came with 1.7.
         return "1.7"
     return "1.5" if isinstance(picture, Png) and picture.bits == 16 else "1.4"
 
 
-def _picture(file: _File, picture: Picture) -> int:
+def _picture(file: _File, picture: Picture | Layout) -> int:
     """Add *picture* to *file* as it is stored, and return the number of its object."""
+    if isinstance(picture, Layout):
+        box = f"0 0 {num(picture.width, 3)} {num(picture.height, 3)}"
+        return file.add_data(
+            f"/Type /XObject /Subtype /Form /BBox [{box}] /Resources {picture.pdf_resources}",
+            picture.pdf.encode("ascii"),
+        )
     assert isinstance(picture, Png | Jpeg)
     space = "/DeviceGray" if picture.channels == 1 else "/DeviceRGB"
     if picture.profile is not None:
@@ -398,7 +408,7 @@ def _escaped(code: int) -> str:
     return chr(code) if 32 <= code < 127 else f"\\{code:03o}"
 
 
-def _content(scene: Scene, style: Style, pictures: Mapping[Picture, int]) -> str:
+def _content(scene: Scene, style: Style, pictures: Mapping[Picture | Layout, int]) -> str:
     """Return the drawing operators of one page. *pictures* holds the number of the object of each picture.
 
     PDF counts y up from the bottom of the page. The first operator turns
@@ -420,8 +430,12 @@ def _content(scene: Scene, style: Style, pictures: Mapping[Picture, int]) -> str
 
 def _placed(image: Image, number: int) -> str:
     """Return the operators that draw *image*, whose picture is object *number*."""
-    a, b, c, d, e, f = image.picture.matrix
     x, y, w, h = image.x, image.y, image.w, image.h
+    if isinstance(image.picture, Layout):
+        # The page counts down here, and so does the layout, in mm.
+        across, down = num(w / image.picture.width, 6), num(h / image.picture.height, 6)
+        return f"q {across} 0 0 {down} {num(x)} {num(y)} cm /P{number} Do Q"
+    a, b, c, d, e, f = image.picture.matrix
     # PDF draws a picture on a square of 1 by 1, with its first row at the top, where the square
     # counts up. The page counts down, so c and d change their signs.
     place = (w * a, h * b, -w * c, -h * d, x + w * (c + e), y + h * (d + f))
