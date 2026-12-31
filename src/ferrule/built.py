@@ -1626,7 +1626,7 @@ class BuiltProject:
         raise KeyError(name)
 
     def as_dict(self) -> dict[str, Any]:
-        """Return the built project as JSON-ready data, with ids and decimals as text."""
+        """Return the built project as JSON-ready data, with each id as its text."""
         own = {"findings", "draft_note", "lock_text", "lock_after"}
         data = {f.name: _plain(getattr(self, f.name)) for f in fields(self) if f.name not in own}
         data["draft"] = self.draft
@@ -1639,15 +1639,15 @@ def _plain(value: Any) -> Any:
 
     An id (`ferrule.ids`) becomes its text. A picture becomes its name, its
     kind and its size in pixels, without the bytes of its file. A layout becomes
-    its name, its kind and its size in mm. A decimal becomes text that keeps
-    each digit, including trailing zeros. Any other dataclass becomes a
-    dict of its fields. A list, a tuple or a dict is copied with each value
-    made plain, and keeps its type.
+    its name, its kind and its size in mm. A decimal becomes a
+    float, as volts and amps are. Any other dataclass becomes a dict of its
+    fields. A list, a tuple or a dict is copied with each value made plain,
+    and keeps its type.
     """
     if isinstance(value, NodeId | WireId):
         return str(value)
     if isinstance(value, Decimal):
-        return format(value, "f")
+        return float(value)
     if isinstance(value, Picture | Layout):
         return value.as_dict()
     if is_dataclass(value) and not isinstance(value, type):

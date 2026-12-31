@@ -48,7 +48,7 @@ def test_generic_device_is_json_ready(tmp_path: Path, name: str) -> None:
         ),
     ],
 )
-def test_timer_delay_keeps_each_digit_in_json(
+def test_timer_delay_is_a_number_in_json(
     tmp_path: Path, way: str, text: str, low: str, high: str, unit: str
 ) -> None:
     source = f"""\
@@ -73,8 +73,8 @@ with Sheet("A"):
     assert type(voltage["low"]) is float and type(voltage["high"]) is float
     device = next(device for device in data["devices"] if device["tag"] == "TR1")
     delays = [part["delay"] for part in device["parts"] if part["delay"] is not None]
-    assert delays and all(
-        value == {"way": way, "low": low, "high": high, "unit": unit} for value in delays
-    )
+    expected = {"way": way, "low": float(low), "high": float(high), "unit": unit}
+    assert delays and all(value == expected for value in delays)
+    assert all(type(value[end]) is float for value in delays for end in ("low", "high"))
     assert isinstance(delay.low, Decimal) and isinstance(delay.high, Decimal)
     assert (delay.low, delay.high) == (Decimal(low), Decimal(high))
