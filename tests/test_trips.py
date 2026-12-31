@@ -95,6 +95,39 @@ CHANNELS = (
 )
 
 
+# Types that a shop could write. `drawing()` puts the ones in the file that *devices* names.
+SHOP = {
+    "Hmi": """\
+@dataclass(kw_only=True)
+class Hmi(Selector):
+    cpu: Device | None = Host()
+    logic = Load("24V", Return("0V"), default=True)
+    x1 = Input("X1")
+""",
+    "Meter": """\
+class Meter(Device):
+    poles = Through(("1", "2"), ("3", "4"), ("5", "6"), default=True)
+    di = Input("DI")
+""",
+    "Reader": """\
+class Reader(Overload):
+    terminals = (*Overload.terminals, "DI")
+    di = Input("DI")
+""",
+    "Powered": """\
+class Powered(Overload):
+    terminals = (*Overload.terminals, "A1", "A2", "DI")
+    logic = Load("A1", Return("A2"))
+    di = Input("DI")
+""",
+    "Healthy": """\
+class Healthy(Overload):
+    terminals = Overload.terminals[:-2]
+    trip = Contact(no=("95", "96"), guards="top:coil")
+""",
+}
+
+
 def drawing(devices: str, power: str, control: str) -> str:
     """Return a file with *devices* in the panel, and the rows of the sheets Power and Control."""
 
@@ -103,7 +136,11 @@ def drawing(devices: str, power: str, control: str) -> str:
 
     sheets = f'with Sheet("Power"):\n{indented(power)}with Sheet("Control"):\n{indented(control)}'
     unused = "".join(f"{pb}.spare()\n" for pb in ("PB1", "PB2") if pb not in control)
-    return HEAD + indented(devices + unused) + sheets
+    types = "".join(f"\n{code}" for name, code in SHOP.items() if f"= {name}(" in devices)
+    if types:
+        types = f"from dataclasses import dataclass\nfrom ferrule.parts import Host\n{types}\n"
+    head = HEAD.replace("L1, L2, L3 = Rail", f"{types}L1, L2, L3 = Rail", 1)
+    return head + indented(devices + unused) + sheets
 
 
 def rungs(*rows: str) -> str:
@@ -153,6 +190,11 @@ def test_a_trip_in_the_rung_of_one_contactor_leaves_the_other_one_on(tmp_path: P
     ]
 
 
+NO_TRIP = (UP.replace(", OL1.trip.nc", ""), DOWN)
+OUTPUTS = (
+    "with wire(PLC1.y1, MD.aux.nc): load(MU)",
+    "with wire(PLC1.y2, MU.aux.nc): load(MD)",
+)
 # Each drawing leaves the contactors in the list on when OL1 trips.
 FAULTS = {
     "the trip in no rung": (
@@ -266,6 +308,69 @@ FAULTS = {
         ),
         ["MD", "MU"],
     ),
+    "a PLC that reads the aux contact of the contactor that the trip stops": (
+        STARTER + PLC,
+        REVERSING,
+        rungs(
+            "with wire(PLC1.y1, OL1.trip.nc): load(MU)",
+            "with wire(PLC1.y2): load(MD)",
+            "with wire(MU.aux.nc): sense(PLC1.x1)",
+        ),
+        ["MD"],
+    ),
+    # The input of the meter loses power, and its poles still pass current.
+    "a power meter that reads the trip": (
+        STARTER + 'PM1 = Meter("PM1")\n',
+        REVERSING.replace("wire(CB1)", "wire(CB1, PM1)"),
+        rungs(
+            "with wire(OL1.trip.nc):",
+            "    sense(PM1.di)",
+            "    with wire(PB1, MD.aux.nc): load(MU)",
+            DOWN,
+        ),
+        ["MD"],
+    ),
+    # The trip feeds the supply of the timer and its start input, so the timer turns on.
+    "a timer that the trip starts": (
+        STARTER + 'TR1 = StartTimer("TR1", off_delay="1 s", timed="NO")\n',
+        REVERSING,
+        rungs(
+            UP,
+            "with wire(OL1.trip.no):",
+            "    load(TR1)",
+            "    sense(TR1.start)",
+            "with wire(PB2, TR1.timed, MU.aux.nc): load(MD)",
+        ),
+        ["MD"],
+    ),
+    "a PLC that has power only after the trip": (
+        STARTER + PLC.replace('.pin("24V", X)', ""),
+        REVERSING,
+        rungs("with wire(OL1.trip.no):", "    load(PLC1)", "    sense(PLC1.x1)", *OUTPUTS),
+        ["MD", "MU"],
+    ),
+    # CR1 stops both contactors, but the build doesn't follow a relay that the trip turns on.
+    "the NC contact of a relay that the trip turns on": (
+        STARTER + CR1.replace("NO NO", "NC"),
+        REVERSING,
+        rungs("with wire(OL1.trip.no): load(CR1)", "with wire(CR1.nc):")
+        + "".join(f"        {row}\n" for row in NO_TRIP),
+        ["MD", "MU"],
+    ),
+    # CR1 needs the trip and CR2, and the trip stops CR2. The build doesn't follow CR1, because
+    # the trip feeds it.
+    "a relay that the trip feeds through a relay that it stops": (
+        STARTER + CR1.replace("NO NO", "NO") + CR2.replace("NO NO", "NO"),
+        REVERSING,
+        rungs(
+            "with wire(OL1.trip.nc):",
+            "    load(CR2)",
+            "    with wire(PB1, MD.aux.nc): load(MU)",
+            "with wire(OL1.trip.no, CR2): load(CR1)",
+            "with wire(PB2, CR1, MU.aux.nc): load(MD)",
+        ),
+        ["MD"],
+    ),
 }
 
 
@@ -297,11 +402,6 @@ BOTH = rungs(
     "with wire(OL1.trip.nc):",
     "    with wire(Or(PB1, MU.aux), MD.aux.nc): load(MU)",
     "    with wire(Or(PB2, MD.aux), MU.aux.nc): load(MD)",
-)
-NO_TRIP = (UP.replace(", OL1.trip.nc", ""), DOWN)
-OUTPUTS = (
-    "with wire(PLC1.y1, MD.aux.nc): load(MU)",
-    "with wire(PLC1.y2, MU.aux.nc): load(MD)",
 )
 # No contactor feeds the motor through OL1 once it has tripped.
 RIGHT = {
@@ -443,6 +543,59 @@ RIGHT = {
             "with wire(PB2, TR1.timed[2], MU.aux.nc): load(MD)",
         ),
     ),
+    "an overload with an input that its own trip feeds": (
+        STARTER.replace("Overload(", "Reader("),
+        REVERSING,
+        BOTH + rungs("with wire(OL1.trip.no): sense(OL1.di)"),
+    ),
+    "an overload with a supply that its own trip feeds": (
+        STARTER.replace("Overload(", "Powered("),
+        REVERSING,
+        BOTH + rungs("sense(OL1.di)", "with wire(OL1.trip.no): load(OL1.logic)"),
+    ),
+    "an overload with an NO contact that a trip opens": (
+        STARTER.replace("Overload(", "Healthy("),
+        REVERSING,
+        BOTH.replace("trip.nc", "trip"),
+    ),
+    "a contactor with a spare coil": (
+        STARTER.replace('aux="NO NC")\nM1', 'aux="NO NC").spare("coil")\nM1'),
+        REVERSING,
+        rungs(UP),
+    ),
+    # The lever is a module of the PLC, and its input reads the trip.
+    **{
+        f"a lever of a PLC module with the positions {order}": (
+            STARTER
+            + f'HM1 = Hmi("HM1", positions="{order}", contacts="HAND AUTO")\n'
+            + 'HM1.pin("24V", X).pin("0V", N)\n',
+            REVERSING,
+            rungs(
+                "with wire(OL1.trip.nc): sense(HM1.x1)",
+                "with wire(HM1.hand[1], MD.aux.nc): load(MU)",
+                "with wire(HM1.auto[1], MU.aux.nc): load(MD)",
+            ),
+        )
+        for order in ("HAND AUTO", "AUTO HAND")
+    },
+    # The trip stops the module, so CR1 and CR2 drop and stay off.
+    "two relays with an interlock behind a lever of a PLC module": (
+        STARTER
+        + CR1.replace("NO NO", "NO NC")
+        + CR2.replace("NO NO", "NO NC")
+        + 'HM1 = Hmi("HM1", positions="HAND AUTO", contacts="HAND").pin("0V", N)\n',
+        REVERSING,
+        rungs(
+            "with wire(OL1.trip.nc):",
+            "    load(HM1)",
+            "    sense(HM1.x1)",
+            "with wire(HM1.hand):",
+            "    with wire(CR2.nc): load(CR1)",
+            "    with wire(CR1.nc): load(CR2)",
+            "with wire(PB1, CR1, MD.aux.nc): load(MU)",
+            "with wire(PB2, CR2, MU.aux.nc): load(MD)",
+        ),
+    ),
 }
 
 
@@ -450,6 +603,38 @@ RIGHT = {
 def test_a_trip_that_stops_the_motor_gets_no_warning(tmp_path: Path, case: str) -> None:
     built = build(tmp_path, drawing(*RIGHT[case]))
     assert warned(built) == []
+
+
+# A shop's own overload, with a face for a contact block. The heaters move the contacts of the block.
+WITH_FACE = """\
+from dataclasses import dataclass
+from ferrule.device import Attach, ContactList, ContactOption
+
+@dataclass(kw_only=True)
+class WithFace(Overload):
+    moves = {"poles": ("trip", "aux")}
+    contact_list = ContactList("aux", family="aux")
+    aux: ContactOption = ContactOption(None)
+    front = Attach(kind="aux-front")
+
+"""
+
+
+def test_a_trip_opens_the_contacts_of_a_block_on_the_overload(tmp_path: Path) -> None:
+    starter = STARTER.replace(
+        'Overload("OL1")', 'WithFace("OL1").mount(AuxBlock(aux="NC NC"))'
+    ).replace("OL1 =", 'PL1 = PilotLight("PL1")\nOL1 =', 1)
+    spare = "with wire(OL1.aux[6].nc): load(PL1)"
+
+    def named(down: str) -> list[str]:
+        text = drawing(starter, REVERSING, rungs(UP, down, spare))
+        text = text.replace("class TwoTrips", WITH_FACE + "class TwoTrips", 1)
+        return [f.message for f in warned(build(tmp_path, text))]
+
+    assert named(DOWN.replace("): load", ", OL1.aux[5].nc): load")) == []
+    # Without the contact of the block in its rung, MD stays on.
+    (message,) = named(DOWN)
+    assert "A trip of OL1 would not stop MD." in message
 
 
 # KM feeds the motor through OL1, KD feeds it past OL1, and KS joins the ends of the windings.

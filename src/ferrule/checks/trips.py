@@ -4,15 +4,12 @@
 contacts are open after a trip:
 
 - The NC contacts that the heaters move. All of them open at once.
-- The NO contacts and the poles that a coil holds closed, when every way from
-  a source to the coil passes an open contact. That can take the power from
-  the next coil. A coil that its own aux contact still feeds stays on.
-- The contacts and the outputs of a device that has inputs, when an input or
-  its supply loses power, or when a trip contact that closes feeds an input.
-  Examples are a safety relay, a soft starter and a timer with a start input.
-  A type that states its `channels` is held by those inputs alone: a trip
-  contact at the reset of a safety relay stops nothing. Another type can't say
-  which of its inputs is a reset, so each of them counts.
+- The NO contacts and the poles of a coil that loses power. That can take the
+  power from the next coil. A coil that its own aux contact still feeds stays on.
+- The NO contacts of a device with inputs, when its supply or an input loses
+  power, or when a trip contact that closes feeds an input. Examples are a
+  safety relay, a soft starter and a timer with a start input. The reset of a
+  safety relay doesn't count (`Running.inputs`).
 - The outputs of every module of a PLC, when an input of one of them reads the
   trip. The input can read it through a relay that the trip turns off or on.
   The build can't read the program, so it assumes that the program turns the
@@ -28,12 +25,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Set
 
-from ferrule.circuit import Circuit, PoleKey
+from ferrule.circuit import At
 from ferrule.model import Model
 from ferrule.movers import coil_of, throw_of, trips
 from ferrule.opened import paths_in
-from ferrule.parts import Input, Load, Source
+from ferrule.parts import Load, Source
 from ferrule.project import DeviceRec
+from ferrule.running import ON, Running, dropped, names
 
 Coil = tuple[DeviceRec, str]
 """A device, and the name of its coil, or of the part or the pin that a guard names."""
@@ -43,119 +41,83 @@ class Trips:
     """The coils, the contacts and the motor circuits of a model, for the trips of its overloads."""
 
     def __init__(self, model: Model) -> None:
-        self.model = model
-        self.circuit = Circuit.of(model)
-        devices = model.project.devices
+        self.behind = paths_in(model).behind
+        self.running = running = Running(model)
+        self.circuit = running.circuit
+        points, devices = running.points, model.project.devices
         self.sides = {pole.key: pole.key.side for pole in self.circuit.poles}
-        live = self.circuit.reached()
-
-        def needs(rec: DeviceRec, names: Iterable[str]) -> set[int]:
-            # A part with no power in the drawing may get it from somewhere else, so it doesn't count.
-            points = [self.points(rec, name) for name in names]
-            return {point for each in points if each <= live for point in each}
-
-        read = {
-            rec: needs(rec, {n for each in rec.channels for n in each} or _names(rec, Input))
-            for rec in devices
-        }
-        shared = {point for rec in devices if rec.module for point in read[rec]}
-        # The device of each contact, and the points of the coil and of the inputs that hold it.
-        self.held: dict[PoleKey, tuple[DeviceRec, set[int], set[int]]] = {}
-        for key, side in self.sides.items():
-            host, coil = side.rec.named_on or side.rec, coil_of(side.rec, side.name)
-            inputs = shared if host.module else read[host]
-            if coil is not None:
-                self.held[key] = host, needs(coil[0], [coil[1]]), inputs
-            elif inputs and (host.module or not side.closed):
-                self.held[key] = host, needs(host, _names(host, Load)), inputs
-        loads = [self.points(rec, name) for rec in devices for name in _names(rec, Load)]
-        self.loads = set[int]().union(*loads) - {-1}
+        movers = [(*x.throw, x.rec.named_on or x.rec, x.part) for x in self.circuit.poles]
+        self.anywhere = {mover: frozenset(range(count)) for mover, _, count, *_ in movers}
+        self.contactors = {mover for mover, *_, host, _ in movers if host.contactor}
+        self.outputs = {mover: dropped(part) for mover, *_, host, part in movers if host.module}
+        self.read = {point for part in running.plc_inputs for point in points(part)}
+        self.loads = {at for x in devices for name in names(x, Load) for at in points((x, name))}
         # A trip can stop a drive through one of its inputs, and the build can't tell. So no way to
         # a motor starts at the three-phase output of a drive.
-        outputs = [(rec, name) for rec in devices for name in _names(rec, Source)]
-        drives = [self.points(*x) for x in outputs if len(x[0].parts[x[1]].pin_names) > 2]
-        self.supplies = self.circuit.sources.difference(*drives)
+        drives = [(x, n) for x in devices for n in names(x, Source) if len(x.parts[n].pins) > 2]
+        self.supplies = self.circuit.sources.difference(*map(points, drives))
 
-    def points(self, rec: DeviceRec, name: str) -> set[int]:
-        """Return the points of part *name* of *rec*. A pin on no point has the number -1."""
-        pins = [self.model.collected.pin(rec, pin) for pin in rec.parts[name].pin_names]
-        return {self.model.point_of.get(pin, -1) for pin in pins}
+    def after(self, rec: DeviceRec, name: str, nc: bool) -> At:
+        """Return the situation after the guard *name* of *rec* trips, on its NC side when *nc*.
 
-    def opened(self, rec: DeviceRec, name: str, nc: bool) -> set[PoleKey]:
-        """Return each contact that is open after the guard *name* of *rec* trips.
-
-        *nc* says whether the guard is the NC side.
+        Each contact counts as closed until a step opens it. So a coil that has lost its
+        power never gets it back, and nothing is `Unsettled`.
         """
-        mover = throw_of(rec, name, nc)[0]
-        own = [key for key in self.sides if key.rec is rec]
-        moved = [key for key in own if throw_of(rec, key.name, key.nc)[0] == mover]
-        opened = {key for key in moved if key.nc == nc}
-        closed = {*moved} - opened
-        trip = self._behind(closed)
-        # The contacts of a relay that the trip turns on tell a PLC about it too.
-        closed |= {key for key, (_, coil, _) in self.held.items() if coil & trip} - opened
-        while True:
-            on = self.circuit.reached(opened)
-            # The contacts of a contactor tell a PLC that it is off, and not that the overload has
-            # tripped.
-            signals = self.circuit.reached({key for key in opened if not self._of_contactor(key)})
-            fed = self._behind({key for key in closed if not self._of_contactor(key)})
-            off = {
-                key
-                for key, (host, coil, inputs) in self.held.items()
-                if not coil <= on
-                or not inputs <= (signals if host.module else on)
-                or inputs & (fed if host.module else trip)
-            }
-            if off <= opened | closed:
-                return opened
-            closed |= {key for key in off - opened if key.nc}
-            opened |= off - closed
+        tripped: At = {throw_of(rec, name, nc)[0]: ON if nc else dropped(rec.parts[name])}
+        trip = self._behind(tripped)
+        followers = self.running.followers
+        fed = {y for x in followers for y in (*x.loads, *x.inputs) if self.running.points(y) & trip}
+        stopped = {x.mover: x.off for x in followers if fed & {*x.inputs}}
+        # The build doesn't follow a relay that the trip turns on, so its contacts may stand anywhere.
+        turned = {x.mover: self.anywhere[x.mover] for x in followers if fed & {*x.loads}}
+        at: At = {**stopped, **turned, **tripped}
+        at = self.running.settle(at, at.keys())
+        # A PLC that reads a contactor knows that it is off, and not that the overload has tripped.
+        relays = {x: at[x] for x in at if x not in self.contactors}
+        if self.read <= self.circuit.live(relays) and not self.read & self._behind(relays):
+            return at
+        at = {**self.outputs, **at}
+        return self.running.settle(at, at.keys())
 
-    def _behind(self, contacts: Set[PoleKey]) -> set[int]:
-        """Return the points that *contacts* can feed."""
-        behind = paths_in(self.model).behind
-        poles = [frozenset(x.ends) for x in self.circuit.poles if x.key in contacts]
-        return {point for pole in poles for point in behind.get(pole, ())}
+    def _behind(self, at: At) -> set[int]:
+        """Return the points that the closed poles of the movers in *at* can feed."""
+        poles = [frozenset(x.ends) for x in self.circuit.poles if x.throw[0] in at and x.closed(at)]
+        return {point for ends in poles for point in self.behind.get(ends, ())}
 
-    def _of_contactor(self, key: PoleKey) -> bool:
-        return (key.rec.named_on or key.rec).contactor
-
-    def left_on(self, rec: DeviceRec, opened: Set[PoleKey], own: Coil | None) -> set[Coil]:
+    def left_on(self, rec: DeviceRec, at: At, own: Coil | None) -> set[Coil]:
         """Return the coil of each contactor that still feeds a load through the overload *rec*.
 
-        *opened* holds the contacts that the trip opens. *own* is the part that
-        the overload guards, if it still has power. It is in the result too,
-        unless the trip cuts every way through the heaters.
+        *at* is the situation after the trip. *own* is the part that the
+        overload guards, if it still has power. It is in the result too, unless
+        the trip cuts every way through the heaters.
         """
-        left = self.coils_on(rec, opened)
-        if left is None and self.coils_on(rec) is not None:
+        left = self.coils_on(rec, at)
+        if left is None and self.coils_on(rec, {}) is not None:
             return set()
         left = left or set()
         return left if own is None or own[0] in {host for host, _ in left} else {*left, own}
 
-    def coils_on(self, rec: DeviceRec, opened: Set[PoleKey] = frozenset()) -> set[Coil] | None:
+    def coils_on(self, rec: DeviceRec, at: At) -> set[Coil] | None:
         """Return the coil of each contactor on the ways through the heaters of *rec*, or None for no way.
 
-        A way leads from a supply to a load, past no part in *opened*. It
-        passes a contactor from its line side to its load side, and a part that
-        stays closed either way round. It passes no soft starter, because the
+        A way leads from a supply to a load, past no part that is open in *at*.
+        It passes a contactor from its line side to its load side, and a part
+        that stays closed either way round. It passes no soft starter, because the
         build can't tell what stops one. A coil with no power is left out.
         """
         ahead: dict[int, set[int]] = {}
         heaters: list[tuple[int, int]] = []
         mains: list[tuple[int, int, Coil]] = []
-        on = self.circuit.reached(opened)
+        on = self.circuit.live(at)
         for pole in self.circuit.poles:
-            (a, b), key = pole.ends, pole.key
-            side = self.sides[key]
+            (a, b), side = pole.ends, self.sides[pole.key]
             if side.rec is rec and side.carries and trips(rec, side.name):
                 heaters.append((a, b))
-            elif key not in opened and (side.closed or side.contactor):
+            elif pole.closed(at) and (side.closed or side.contactor):
                 ahead.setdefault(a, set()).add(b)
                 if side.closed:
                     ahead.setdefault(b, set()).add(a)
-                elif (coil := coil_of(side.rec, side.name)) and self.points(*coil[:2]) <= on:
+                elif (coil := coil_of(side.rec, side.name)) and self.running.on(coil[:2], on):
                     mains.append((a, b, coil[:2]))
         fed = _reach(ahead, self.supplies)
         ways = [(line, _reach(ahead, [load])) for line, load in heaters if line in fed]
@@ -166,10 +128,6 @@ class Trips:
             if any(a in fed and x in onto or a in after and onto & self.loads for x, after in ways):
                 found.add(coil)
         return found if ways else None
-
-
-def _names(rec: DeviceRec, role: type[Input | Load | Source]) -> list[str]:
-    return [name for name, part in rec.parts.items() if isinstance(part, role)]
 
 
 def _reach(links: Mapping[int, Set[int]], starts: Iterable[int]) -> set[int]:

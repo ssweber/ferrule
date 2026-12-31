@@ -57,7 +57,7 @@ def unguarded(model: Model) -> list[Finding]:
     """Report each part flagged `guards=` that leaves on what it must stop when it trips.
 
     A guard stops the guarded pins when they have power with every pole in
-    place, and have none once the guard has tripped (`Trips.opened`).
+    place, and have none once the guard has tripped (`Trips.after`).
     Guarded pins that have no power at all are left alone.
 
     The trip contact of an overload must also stop each other contactor that
@@ -121,13 +121,13 @@ def _guards(model: Model) -> Iterator[_Guard]:
         assert part.guards is not None and trips is not None
         host, key, pins = _guarded(rec, part.guards) or (None, "", [])
         own = None if host is None else (host, key)
-        opened = trips.opened(rec, name, bool(part.nc))
+        at = trips.after(rec, name, bool(part.nc))
         # A trip only opens contacts, so a part that has power after it had power before it.
         ends = {model.point_of.get(model.collected.pin(host, pin)) for pin in pins if host}
-        on = own if ends <= trips.circuit.reached(opened) else None
+        on = own if ends <= trips.circuit.live(at) else None
         wired = any(model.collected.pin(rec, pin) in model.wired for pin in part.pin_names)
-        left = trips.left_on(rec, opened, on) if on or wired else set[Coil]()
-        stops = left | (trips.coils_on(rec) or set())
+        left = trips.left_on(rec, at, on) if on or wired else set[Coil]()
+        stops = left | (trips.coils_on(rec, {}) or set())
         yield _Guard(rec, name, part, own, sorted(left, key=_order), sorted(stops, key=_order))
 
 

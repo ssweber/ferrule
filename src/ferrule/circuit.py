@@ -10,12 +10,14 @@ unless the caller says which ones are.
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator, Mapping, Set
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Set
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple, TypeVar
 
 from ferrule.feeders import Side
 from ferrule.groups import groups
+from ferrule.movers import Throw, throw_of
 from ferrule.parts import Load, Pin, Through
 from ferrule.project import DeviceRec
 
@@ -23,6 +25,9 @@ if TYPE_CHECKING:
     from ferrule.model import Model
 
 T = TypeVar("T")
+
+At = Mapping[Hashable, frozenset[int]]
+"""A situation: where each mover may stand (`movers.throw_of()`). One that it leaves out is free."""
 
 
 class PoleKey(NamedTuple):
@@ -75,6 +80,16 @@ class Pole:
     @property
     def part(self) -> Through:
         return self.key.part
+
+    def closed(self, at: At) -> bool:
+        """Say whether the pole can be closed in the situation *at*. A free mover closes each pole."""
+        mover, closes, _ = self.throw
+        return mover not in at or not closes.isdisjoint(at[mover])
+
+    @cached_property
+    def throw(self) -> Throw:
+        """What moves the pole, and where it is closed."""
+        return throw_of(self.rec, self.key.name, self.key.nc)
 
 
 def _every(_: Pole) -> bool:
@@ -139,6 +154,11 @@ class Circuit:
         """Return the points that a source reaches while the poles in *opened* are open."""
         live = dict.fromkeys(self.sources, frozenset[None]())
         return set(self.flood(live, lambda pole: pole.key not in opened))
+
+    def live(self, at: At) -> set[int]:
+        """Return the points that a source reaches in the situation *at*."""
+        live = dict.fromkeys(self.sources, frozenset[None]())
+        return set(self.flood(live, lambda pole: pole.closed(at)))
 
     def powered(self, ends: Set[int], opened: Set[PoleKey] = frozenset()) -> bool:
         """Say whether a source reaches every point in *ends* while the poles in *opened* are open."""
