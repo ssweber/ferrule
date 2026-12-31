@@ -91,6 +91,12 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 - ferrule may break compatibility in any 0.x release (Sam, 2026-12-30). Each breaking change gets
   a line in the release notes that says what the user must do.
 
+## When a job gets too large
+
+These limits are Sam's (2026-12-30). They count the net lines that a branch adds in `src/`, with
+docstrings and without tests: 300 for a fix, 100 for a refactor, 800 for a feature or a step of an
+arc. A job over its limit stops and goes to an advisor, as after the verdict ADVISOR.
+
 ## Models
 
 - Builders: Opus at `effort: high` by default. Sonnet for docs-only, tests-only or a single
