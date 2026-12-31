@@ -1,8 +1,8 @@
 """The built project: plain data that every output reads.
 
 `ferrule.build()` returns a BuiltProject. It holds strings, numbers, ids
-(`ferrule.ids`), lists and dicts only, so nothing downstream needs the
-recorder. Each end of a wire, each pin of a point and each pin that a row
+(`ferrule.ids`), lists, dicts and the pictures of the sheets only, so nothing
+downstream needs the recorder. Each end of a wire, each pin of a point and each pin that a row
 uses is a `NodeId`. Wires, bonds and devices refer to a point by its `id`,
 a `NodeId` too. A wire's `id` is a `WireId`. `as_dict()` returns
 JSON-ready data, with each id as its text: a pin prints as `TAG:PIN`, such
@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 from ferrule.colors import color_of_marking
 from ferrule.findings import Finding, Frame, Where, count
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
+from ferrule.pictures import Picture
 
 if TYPE_CHECKING:
     from ferrule.positions import Turn
@@ -726,6 +727,7 @@ class BuiltSheet:
     `title` is None when the title is not text. A finding reports that.
     `show` lists the tags of the strips, cables and devices that `show=` places on
     the sheet. `marks` holds the tag and the place of each device in it.
+    `pictures` holds the picture files of `show=`, in its order.
     """
 
     number: int
@@ -736,6 +738,7 @@ class BuiltSheet:
     file: str
     line: int
     marks: tuple[tuple[str, Frame], ...] = ()
+    pictures: tuple[Picture, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1628,12 +1631,15 @@ class BuiltProject:
 def _plain(value: Any) -> Any:
     """Return *value* as `dataclasses.asdict` would, but with each id as its text.
 
-    An id (`ferrule.ids`) becomes its text. Any other dataclass becomes a
+    An id (`ferrule.ids`) becomes its text. A picture becomes its name, its
+    kind and its size in pixels, without the bytes of its file. Any other dataclass becomes a
     dict of its fields. A list, a tuple or a dict is copied with each value
     made plain, and keeps its type.
     """
     if isinstance(value, NodeId | WireId):
         return str(value)
+    if isinstance(value, Picture):
+        return value.as_dict()
     if is_dataclass(value) and not isinstance(value, type):
         return {f.name: _plain(getattr(value, f.name)) for f in fields(value)}
     if isinstance(value, tuple) and hasattr(value, "_fields"):

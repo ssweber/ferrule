@@ -25,6 +25,11 @@ an IEC temperature switch is one of them. A character that Symbol lacks too
 prints as "?". `missing()` returns those characters, and the `ferrule`
 command warns about them.
 
+A picture stands in the file once, also when several pages show it. The file
+holds the compressed pixels of a PNG and the whole of a JPEG as they are
+(`ferrule.pictures`). It states PDF 1.4, unless a picture needs a
+later version.
+
 The same scenes always give the same bytes. The file holds no date, no
 random number and no path. Its pages are not compressed, because two
 versions of Python can compress the same page to different bytes.
@@ -33,17 +38,19 @@ versions of Python can compress the same page to different bytes.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from itertools import groupby
 from typing import assert_never
 
 from ferrule import fonts
 from ferrule.data import rows
+from ferrule.pictures import Jpeg, Picture, Png
 from ferrule.scene import (
     Arc,
     Box,
     Circle,
     Group,
+    Image,
     Item,
     Line,
     Polygon,
@@ -150,8 +157,16 @@ def pdf(pages: Sequence[tuple[str, Scene]], title: str, style: Style = STYLE) ->
     leaves = [file.reserve() for _ in pages]
     marks = [file.reserve() for _ in pages]
     leaf_of = {scene.page: leaf for (_, scene), leaf in zip(pages, leaves, strict=True)}
+    # The number of the object of each picture. A page names the picture by it too, such as /P12.
+    pictures: dict[Picture, int] = {}
     for n, (name, scene) in enumerate(pages):
-        content = file.add_stream(_content(scene, style))
+        shown = dict.fromkeys(image.picture for image in scene.pictures)
+        for picture in shown:
+            if picture not in pictures:
+                pictures[picture] = _picture(file, picture)
+        named = " ".join(f"/P{pictures[each]} {pictures[each]} 0 R" for each in shown)
+        drawn = f" /XObject << {named} >>" if shown else ""
+        content = file.add_stream(_content(scene, style, pictures))
         links = [
             file.add(_link(box, scene.height, leaf_of[page]))
             for box, page in _linked(scene.items)
@@ -162,7 +177,7 @@ def pdf(pages: Sequence[tuple[str, Scene]], title: str, style: Style = STYLE) ->
             leaves[n],
             f"<< /Type /Page /Parent {tree} 0 R"
             f" /MediaBox [0 0 {num(scene.width)} {num(scene.height)}]"
-            f" /Resources << /Font << {resources} >> >> /Contents {content} 0 R{annotations} >>",
+            f" /Resources << /Font << {resources} >>{drawn} >> /Contents {content} 0 R{annotations} >>",
         )
         before = f" /Prev {marks[n - 1]} 0 R" if n else ""
         after = f" /Next {marks[n + 1]} 0 R" if n + 1 < len(marks) else ""
@@ -180,7 +195,7 @@ def pdf(pages: Sequence[tuple[str, Scene]], title: str, style: Style = STYLE) ->
         f"<< /Type /Catalog /Pages {tree} 0 R /Outlines {outline} 0 R /PageMode /UseOutlines"
         " /ViewerPreferences << /DisplayDocTitle true >> >>",
     )
-    return file.written(catalog, info)
+    return file.written(catalog, info, max(map(_version, pictures), default="1.4"))
 
 
 class _File:
@@ -205,10 +220,17 @@ class _File:
     def add_stream(self, text: str) -> int:
         return self.add(f"<< /Length {len(text)} >>\nstream\n{text}\nendstream")
 
-    def written(self, catalog: int, info: int) -> bytes:
-        """Return the file: its objects, the table of the place of each, and the trailer."""
+    def add_data(self, entries: str, data: bytes) -> int:
+        """Add a stream of any bytes, with *entries* in its dictionary, and return its number."""
+        number = self.reserve()
+        head = f"<< {entries} /Length {len(data)} >>\nstream\n".encode("ascii")
+        self._objects[number - 1] = head + data + b"\nendstream"
+        return number
+
+    def written(self, catalog: int, info: int, version: str) -> bytes:
+        """Return the file in the PDF *version*: its objects, the table of the place of each, and the trailer."""
         # The four bytes over 127 tell a program that copies the file that it is not a text.
-        out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+        out = bytearray(b"%%PDF-%b\n%%\xe2\xe3\xcf\xd3\n" % version.encode("ascii"))
         places: list[int] = []
         for number, body in enumerate(self._objects, 1):
             places.append(len(out))
@@ -223,6 +245,46 @@ class _File:
             info,
         )
         return bytes(out + b"startxref\n%d\n%%%%EOF\n" % table)
+
+
+def _version(picture: Picture) -> str:
+    """Return the first version of PDF that has all that *picture* needs."""
+    if picture.profile is not None and picture.profile[8] > 2:
+        # PDF 1.4 allows version 2 of the ICC profile. The last changes of version 4 came with 1.7.
+        return "1.7"
+    return "1.5" if isinstance(picture, Png) and picture.bits == 16 else "1.4"
+
+
+def _picture(file: _File, picture: Picture) -> int:
+    """Add *picture* to *file* as it is stored, and return the number of its object."""
+    assert isinstance(picture, Png | Jpeg)
+    space = "/DeviceGray" if picture.channels == 1 else "/DeviceRGB"
+    if picture.profile is not None:
+        entries = f"/N {picture.channels} /Alternate {space}"
+        space = f"[/ICCBased {file.add_data(entries, picture.profile)} 0 R]"
+    match picture:
+        case Png():
+            samples, bits, data = picture.channels, picture.bits, picture.pixels
+            if picture.palette is not None:
+                samples = 1
+                colors = [
+                    picture.palette[n : n + 3].hex() for n in range(0, len(picture.palette), 3)
+                ]
+                space = f"[/Indexed {space} {len(colors) - 1} <{_lines(colors)}>]"
+            # Predictor 15 says that each row starts with the number of its PNG filter.
+            how = (
+                f"/Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors {samples}"
+                f" /BitsPerComponent {bits} /Columns {picture.columns} >>"
+            )
+        case Jpeg():
+            bits, data, how = 8, picture.file, "/Filter /DCTDecode"
+        case _:
+            assert_never(picture)
+    return file.add_data(
+        f"/Type /XObject /Subtype /Image /Width {picture.columns} /Height {picture.rows}"
+        f" /ColorSpace {space} /BitsPerComponent {bits} {how}",
+        data,
+    )
 
 
 def _runs(values: Iterable[str], size: int) -> list[list[str]]:
@@ -336,8 +398,8 @@ def _escaped(code: int) -> str:
     return chr(code) if 32 <= code < 127 else f"\\{code:03o}"
 
 
-def _content(scene: Scene, style: Style) -> str:
-    """Return the drawing operators of one page.
+def _content(scene: Scene, style: Style, pictures: Mapping[Picture, int]) -> str:
+    """Return the drawing operators of one page. *pictures* holds the number of the object of each picture.
 
     PDF counts y up from the bottom of the page. The first operator turns
     that over, so every number after it is the one that the SVG prints.
@@ -352,7 +414,18 @@ def _content(scene: Scene, style: Style) -> str:
             lines.append(_words(item, style))
         else:
             lines += pen.operators(item)
+    lines += [_placed(image, pictures[image.picture]) for image in scene.pictures]
     return "\n".join(lines)
+
+
+def _placed(image: Image, number: int) -> str:
+    """Return the operators that draw *image*, whose picture is object *number*."""
+    a, b, c, d, e, f = image.picture.matrix
+    x, y, w, h = image.x, image.y, image.w, image.h
+    # PDF draws a picture on a square of 1 by 1, with its first row at the top, where the square
+    # counts up. The page counts down, so c and d change their signs.
+    place = (w * a, h * b, -w * c, -h * d, x + w * (c + e), y + h * (d + f))
+    return f"q {' '.join(num(v) for v in place)} cm /P{number} Do Q"
 
 
 class _Pen:

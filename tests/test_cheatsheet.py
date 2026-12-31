@@ -21,6 +21,7 @@ from typing import get_args, get_type_hints
 
 import pytest
 import test_docs
+from picture_files import BASELINE
 
 import ferrule
 from ferrule import parts
@@ -138,6 +139,7 @@ PIECES = {
     'TB1["10..12"]': STRIP + MOTOR + "    with wire({}): load(motor)",
     "TB1.PE": STRIP + 'with Sheet("S"), power(PE), wire({}): feed(motor.earth)',
     "TB1": STRIP + 'with Sheet("S", show=[{}]): ...',
+    'show=["photo.jpg"]': 'with Sheet("S", {}): ...',
     "W2[1, 2, 3]": (
         'W2 = Cable("W2", cores=3, ends=(panel, machine))\n'
         "with machine: pump = Motor('MTR2')\n" + MOTOR + "    with wire({}): load(pump)"
@@ -267,6 +269,7 @@ def test_the_table_has_each_form_of_a_contact() -> None:
 @pytest.mark.parametrize("piece", PIECES)
 def test_a_piece_of_code_does_what_ferrule_accepts(piece: str, tmp_path: Path) -> None:
     around = PIECES[piece]
+    (tmp_path / "photo.jpg").write_bytes(BASELINE)
     if around is None:
         built(tmp_path, f"{START}\n{piece}\n")
     else:

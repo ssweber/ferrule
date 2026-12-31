@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1224pt" height="792pt" viewBox="0 0 1224 792" fill="none" stroke="black" stroke-linecap="butt" stroke-linejoin="miter" font-family="Helvetica, 'Nimbus Sans', 'Nimbus Sans L', 'TeX Gyre Heros', Arial, 'Liberation Sans', Arimo, sans-serif">
+ <style>
+text{fill:black;stroke:none}
+.fill{fill:black}
+.line{stroke-width:0.72;stroke-linecap:square}
+.symbol{stroke-width:0.72}
+.detail{stroke-width:0.48}
+.link{stroke-width:0.48;stroke-dasharray:2.7}
+.location{stroke-width:0.48;stroke-dasharray:8.1 1.8 1.08 1.8}
+.outline{stroke-width:1.08}
+.grid{stroke-width:0.48}
+text.tag{font-size:8px;font-weight:bold}
+text.port{font-size:8px}
+text.cable{font-size:7px}
+text.description{font-size:7px}
+text.pin{font-size:6px}
+text.number{font-size:7px}
+text.rail{font-size:7px}
+text.mark{font-size:8px}
+text.note{font-size:7px}
+text.zone{font-size:6px}
+text.title{font-size:10px;font-weight:bold}
+text.caption{font-size:6px}
+text.xref{font-size:7px}
+</style>
+ <rect x="0" y="0" width="1224" height="792" fill="white" stroke="none" />
+ <g class="border">
+  <rect class="outline" x="18" y="18" width="1188" height="756" />
+  <rect class="grid" x="32" y="32" width="1160" height="728" />
+  <text class="zone" x="60.43" y="27" text-anchor="middle">1</text>
+  <text class="zone" x="60.43" y="769" text-anchor="middle">1</text>
+  <line class="grid" x1="102.86" y1="18" x2="102.86" y2="32" />
+  <line class="grid" x1="102.86" y1="760" x2="102.86" y2="774" />
+  <text class="zone" x="145.29" y="27" text-anchor="middle">2</text>
+  <text class="zone" x="145.29" y="769" text-anchor="middle">2</text>
+  <line class="grid" x1="187.71" y1="18" x2="187.71" y2="32" />
+  <line class="grid" x1="187.71" y1="760" x2="187.71" y2="774" />
+  <text class="zone" x="230.14" y="27" text-anchor="middle">3</text>
+  <text class="zone" x="230.14" y="769" text-anchor="middle">3</text>
+  <line class="grid" x1="272.57" y1="18" x2="272.57" y2="32" />
+  <line class="grid" x1="272.57" y1="760" x2="272.57" y2="774" />
+  <text class="zone" x="315" y="27" text-anchor="middle">4</text>
+  <text class="zone" x="315" y="769" text-anchor="middle">4</text>
+  <line class="grid" x1="357.43" y1="18" x2="357.43" y2="32" />
+  <line class="grid" x1="357.43" y1="760" x2="357.43" y2="774" />
+  <text class="zone" x="399.86" y="27" text-anchor="middle">5</text>
+  <text class="zone" x="399.86" y="769" text-anchor="middle">5</text>
+  <line class="grid" x1="442.29" y1="18" x2="442.29" y2="32" />
+  <line class="grid" x1="442.29" y1="760" x2="442.29" y2="774" />
+  <text class="zone" x="484.71" y="27" text-anchor="middle">6</text>
+  <text class="zone" x="484.71" y="769" text-anchor="middle">6</text>
+  <line class="grid" x1="527.14" y1="18" x2="527.14" y2="32" />
+  <line class="grid" x1="527.14" y1="760" x2="527.14" y2="774" />
+  <text class="zone" x="569.57" y="27" text-anchor="middle">7</text>
+  <text class="zone" x="569.57" y="769" text-anchor="middle">7</text>
+  <line class="grid" x1="612" y1="18" x2="612" y2="32" />
+  <line class="grid" x1="612" y1="760" x2="612" y2="774" />
+  <text class="zone" x="654.43" y="27" text-anchor="middle">8</text>
+  <text class="zone" x="654.43" y="769" text-anchor="middle">8</text>
+  <line class="grid" x1="696.86" y1="18" x2="696.86" y2="32" />
+  <line class="grid" x1="696.86" y1="760" x2="696.86" y2="774" />
+  <text class="zone" x="739.29" y="27" text-anchor="middle">9</text>
+  <text class="zone" x="739.29" y="769" text-anchor="middle">9</text>
+  <line class="grid" x1="781.71" y1="18" x2="781.71" y2="32" />
+  <line class="grid" x1="781.71" y1="760" x2="781.71" y2="774" />
+  <text class="zone" x="824.14" y="27" text-anchor="middle">10</text>
+  <text class="zone" x="824.14" y="769" text-anchor="middle">10</text>
+  <line class="grid" x1="866.57" y1="18" x2="866.57" y2="32" />
+  <line class="grid" x1="866.57" y1="760" x2="866.57" y2="774" />
+  <text class="zone" x="909" y="27" text-anchor="middle">11</text>
+  <text class="zone" x="909" y="769" text-anchor="middle">11</text>
+  <line class="grid" x1="951.43" y1="18" x2="951.43" y2="32" />
+  <line class="grid" x1="951.43" y1="760" x2="951.43" y2="774" />
+  <text class="zone" x="993.86" y="27" text-anchor="middle">12</text>
+  <text class="zone" x="993.86" y="769" text-anchor="middle">12</text>
+  <line class="grid" x1="1036.29" y1="18" x2="1036.29" y2="32" />
+  <line class="grid" x1="1036.29" y1="760" x2="1036.29" y2="774" />
+  <text class="zone" x="1078.71" y="27" text-anchor="middle">13</text>
+  <text class="zone" x="1078.71" y="769" text-anchor="middle">13</text>
+  <line class="grid" x1="1121.14" y1="18" x2="1121.14" y2="32" />
+  <line class="grid" x1="1121.14" y1="760" x2="1121.14" y2="774" />
+  <text class="zone" x="1163.57" y="27" text-anchor="middle">14</text>
+  <text class="zone" x="1163.57" y="769" text-anchor="middle">14</text>
+  <text class="zone" x="25" y="54.36" text-anchor="middle">A</text>
+  <text class="zone" x="1199" y="54.36" text-anchor="middle">A</text>
+  <line class="grid" x1="18" y1="86.73" x2="32" y2="86.73" />
+  <line class="grid" x1="1192" y1="86.73" x2="1206" y2="86.73" />
+  <text class="zone" x="25" y="123.09" text-anchor="middle">B</text>
+  <text class="zone" x="1199" y="123.09" text-anchor="middle">B</text>
+  <line class="grid" x1="18" y1="155.45" x2="32" y2="155.45" />
+  <line class="grid" x1="1192" y1="155.45" x2="1206" y2="155.45" />
+  <text class="zone" x="25" y="191.82" text-anchor="middle">C</text>
+  <text class="zone" x="1199" y="191.82" text-anchor="middle">C</text>
+  <line class="grid" x1="18" y1="224.18" x2="32" y2="224.18" />
+  <line class="grid" x1="1192" y1="224.18" x2="1206" y2="224.18" />
+  <text class="zone" x="25" y="260.55" text-anchor="middle">D</text>
+  <text class="zone" x="1199" y="260.55" text-anchor="middle">D</text>
+  <line class="grid" x1="18" y1="292.91" x2="32" y2="292.91" />
+  <line class="grid" x1="1192" y1="292.91" x2="1206" y2="292.91" />
+  <text class="zone" x="25" y="329.27" text-anchor="middle">E</text>
+  <text class="zone" x="1199" y="329.27" text-anchor="middle">E</text>
+  <line class="grid" x1="18" y1="361.64" x2="32" y2="361.64" />
+  <line class="grid" x1="1192" y1="361.64" x2="1206" y2="361.64" />
+  <text class="zone" x="25" y="398" text-anchor="middle">F</text>
+  <text class="zone" x="1199" y="398" text-anchor="middle">F</text>
+  <line class="grid" x1="18" y1="430.36" x2="32" y2="430.36" />
+  <line class="grid" x1="1192" y1="430.36" x2="1206" y2="430.36" />
+  <text class="zone" x="25" y="466.73" text-anchor="middle">G</text>
+  <text class="zone" x="1199" y="466.73" text-anchor="middle">G</text>
+  <line class="grid" x1="18" y1="499.09" x2="32" y2="499.09" />
+  <line class="grid" x1="1192" y1="499.09" x2="1206" y2="499.09" />
+  <text class="zone" x="25" y="535.45" text-anchor="middle">H</text>
+  <text class="zone" x="1199" y="535.45" text-anchor="middle">H</text>
+  <line class="grid" x1="18" y1="567.82" x2="32" y2="567.82" />
+  <line class="grid" x1="1192" y1="567.82" x2="1206" y2="567.82" />
+  <text class="zone" x="25" y="604.18" text-anchor="middle">I</text>
+  <text class="zone" x="1199" y="604.18" text-anchor="middle">I</text>
+  <line class="grid" x1="18" y1="636.55" x2="32" y2="636.55" />
+  <line class="grid" x1="1192" y1="636.55" x2="1206" y2="636.55" />
+  <text class="zone" x="25" y="672.91" text-anchor="middle">J</text>
+  <text class="zone" x="1199" y="672.91" text-anchor="middle">J</text>
+  <line class="grid" x1="18" y1="705.27" x2="32" y2="705.27" />
+  <line class="grid" x1="1192" y1="705.27" x2="1206" y2="705.27" />
+  <text class="zone" x="25" y="741.64" text-anchor="middle">K</text>
+  <text class="zone" x="1199" y="741.64" text-anchor="middle">K</text>
+  <line class="outline" x1="32" y1="706" x2="1192" y2="706" />
+  <line class="grid" x1="554" y1="706" x2="554" y2="760" />
+  <line class="grid" x1="1072" y1="706" x2="1072" y2="760" />
+  <text class="caption" x="38" y="716">PROJECT</text>
+  <text class="title" x="38" y="736.33">Conveyor</text>
+  <text class="caption" x="560" y="716">TITLE</text>
+  <text class="title" x="560" y="736.33">HMI screens</text>
+  <text class="caption" x="1078" y="716">SHEET</text>
+  <text class="title" x="1078" y="736.33">Sheet 16</text>
+ </g>
+ <image x="324" y="196.2" width="576" height="345.6" preserveAspectRatio="none" href="data:image/png;base64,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" />
+</svg>

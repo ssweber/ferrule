@@ -1,4 +1,4 @@
-"""A drawing as plain data: lines, arcs, circles, polygons and text, in groups.
+"""A drawing as plain data: lines, arcs, circles, polygons and text, in groups, and pictures.
 
 A renderer, such as the ladder sheet in `ladder.py`, builds a `Scene`. A writer,
 such as `svg.py`, turns the scene into a file. The scene holds no sizes, no
@@ -18,7 +18,10 @@ import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
-from typing import Literal, TypeAlias
+from typing import TYPE_CHECKING, Literal, TypeAlias
+
+if TYPE_CHECKING:
+    from ferrule.pictures import Picture
 
 Anchor: TypeAlias = Literal["start", "middle", "end"]
 
@@ -296,6 +299,17 @@ TOUCH = 0.01
 
 
 @dataclass(frozen=True)
+class Image:
+    """A picture of a `show=`, upright, with its top left corner at (x, y). It fills the whole rectangle."""
+
+    x: float
+    y: float
+    w: float
+    h: float
+    picture: Picture
+
+
+@dataclass(frozen=True)
 class Group:
     """Shapes and groups that belong together, such as the symbol and labels of one part.
 
@@ -335,7 +349,8 @@ class Scene:
 
     `page` is the number of the page as it prints, such as "4.1", which a
     link to the page names (`Group.href`). It is "" for a scene that is no
-    page of a package.
+    page of a package. `pictures` holds the pictures of the page, which a
+    writer draws after the items.
     """
 
     width: float
@@ -343,6 +358,7 @@ class Scene:
     items: tuple[Item, ...] = field(default_factory=tuple)
     fit_dashes: bool = False
     page: str = ""
+    pictures: tuple[Image, ...] = ()
 
 
 def refs(item: Scene | Group) -> list[tuple[str, str]]:

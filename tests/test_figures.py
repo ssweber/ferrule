@@ -611,8 +611,8 @@ with Sheet("One", show=[{item}]): ...
         ("M1.relays[0]", "R1 is a relay of M1", "list the module, M1"),
         (
             "K1.outs",
-            "not a strip, a cable or a device",
-            "list only strips, cables and devices in show=",
+            "not a strip, a cable, a device or a picture file",
+            "list only strips, cables, devices and picture files in show=",
         ),
     ],
     ids=["a group", "a part", "a relay", "a group of no block"],

@@ -208,6 +208,7 @@ class Drawing:
                 file=sheet.where.file,
                 line=sheet.where.line,
                 marks=tuple(sheet.marks.items()),
+                pictures=tuple(sheet.pictures),
             )
             for sheet, (number, origin) in zip(sheets, self.numbered, strict=True)
         ]

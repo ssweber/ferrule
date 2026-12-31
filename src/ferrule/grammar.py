@@ -19,6 +19,7 @@ import json
 import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import replace
+from pathlib import Path, PurePath
 from typing import Any, Literal, Self, assert_never
 
 from ferrule.context import _active, current, receiver, respelled, user_frame, where
@@ -74,6 +75,7 @@ from ferrule.names import (
     with_target,
 )
 from ferrule.parts import Contact, Core, Part, Pin, Source, Through, Window
+from ferrule.pictures import Picture, Refused, read_picture
 from ferrule.project import (
     DECLARE_EARTH,
     EARTH,
@@ -259,9 +261,17 @@ class Sheet(_Block):
 
     A sheet is layout only and never changes a connection. `show=` lists what
     the sheet draws besides its rows: a strip as a table of its terminals, a
-    cable with a line for each of its cores, and the box of a device. Several
-    sheets can list the same item, and each of them draws the whole of it.
-    ferrule adds a sheet "Devices" with each box that no sheet lists.
+    cable with a line for each of its cores, the box of a device, and a
+    picture. Several sheets can list the same item, and each of them draws
+    the whole of it. ferrule adds a sheet "Devices" with each box that no
+    sheet lists.
+
+    A picture is the path of a flat PNG or a JPEG, such as
+    `show=["photos/box-1.jpg"]`. The path starts at the folder of the
+    drawing file that you build. The pictures of a sheet stand in one row on
+    a page, in the order of the list. ferrule never stretches or crops one,
+    and never prints one at fewer than 100 pixels per inch.
+
     `number=` overrides the number the build gives the sheet.
     """
 
@@ -271,14 +281,18 @@ class Sheet(_Block):
         self,
         title: str,
         *,
-        show: Sequence[Strip | Cable | Device] = (),
+        show: Sequence[Strip | Cable | Device | str] = (),
         number: int | None = None,
     ) -> None:
         super().__init__()
         self.title = title
         # One item with no brackets, such as show=TB1, is a finding, and the sheet still shows it.
-        self._bare = isinstance(show, str | StandIn) or not isinstance(show, Iterable)
+        self._bare = isinstance(show, str | bytes | StandIn) or not isinstance(show, Iterable)
         self.show = [show] if self._bare else list(show)
+        # A set is a finding too, because its order changes from run to run.
+        self._unordered = isinstance(show, set | frozenset)
+        if self._unordered:
+            self.show.sort(key=_text)
         self._show_arg = Written()
         frame = user_frame()
         if self.show and frame is not None:
@@ -308,10 +322,15 @@ class Sheet(_Block):
             items = (self._show_arg,) * len(self.show)
         named: list[DeviceRec] = []
         marks: dict[str, Frame] = {}
+        # Each picture file of the list, with what the sheet draws of it. That is None after a finding.
+        files: dict[Path, Picture | None] = {}
         for item, arg in zip(self.show, items, strict=True):
             if spoiled(item):
                 # A finding reports the item, and the sheet places nothing for it.
                 leave_out(project, [item])
+                continue
+            if isinstance(item, str):
+                _add_picture(project, files, item, arg, arg.at or self.where)
                 continue
             relay = _relay_of(item) if isinstance(item, Ref) else None
             if isinstance(item, Strip | Cable | Device):
@@ -348,22 +367,23 @@ class Sheet(_Block):
                         ),
                     )
             else:
-                project.report(
-                    "show-item",
-                    site(
-                        arg.at or self.where,
-                        "not a strip, a cable or a device",
-                        arg.text or _text(item),
-                    ),
-                    hint="list only strips, cables and devices in show=",
-                )
-        if self._bare and show:
+                label = "not a strip, a cable, a device or a picture file"
+                hint = "list only strips, cables, devices and picture files in show="
+                if isinstance(item, PurePath | bytes):
+                    label = "this path is not text"
+                    hint = 'write the path as text, such as "a.png"'
+                written = arg.text or _text(item)
+                project.report("show-item", site(arg.at or self.where, label, written), hint=hint)
+        pictures = [picture for picture in files.values() if picture is not None]
+        if (self._bare or self._unordered) and (show or pictures):
             written = self._show_arg.text or _text(self.show[0])
-            shown = Code("show=[", written_code(self.show[0], self._show_arg), "]")
+            fix = Hint("write ", Code("show=[", written_code(self.show[0], self._show_arg), "]"))
+            if self._unordered:
+                fix = "write the items in [ ], because a set has no order"
             project.report(
                 "show-item",
                 site(self._show_arg.at or self.where, "show= takes a list", written),
-                hint=Hint("write ", shown),
+                hint=fix,
             )
         self._block = SheetBlock(
             project.text(self.title, self.where, example='Sheet("PLC")'),
@@ -372,6 +392,7 @@ class Sheet(_Block):
             self.where,
             project.next_seq(),
             marks,
+            pictures,
         )
         project.sheets.append(self._block)
         project._stack.append(self._block)
@@ -382,6 +403,86 @@ class Sheet(_Block):
         project._stack.pop()
         if exc_type is None:
             _dangling(project, self._block)
+
+
+def _add_picture(
+    project: RecordedProject,
+    files: dict[Path, Picture | None],
+    text: str,
+    arg: Written,
+    at: Where,
+) -> None:
+    """Read the picture file that *text* names in a `show=`, and add it to *files*. A mistake is a finding.
+
+    The path starts at the folder of the drawing file, where `ferrule.lock`
+    and `ferrule.toml` are too.
+    """
+    quoted = json.dumps(text, ensure_ascii=False)
+    written = arg.text or quoted
+
+    def refuse(label: str, hint: Words, code: str = "picture-file") -> None:
+        project.report(code, site(at, label, written), hint=hint)
+
+    if "\\" in text:
+        # Only Windows reads it as the end of a folder.
+        fix = Code(json.dumps(text.replace("\\", "/"), ensure_ascii=False))
+        refuse(f"{shown(text)} has a backslash", Hint("write ", fix))
+        return
+    path = (Path() if project.file is None else Path(project.file).parent) / text
+    found = None
+    try:
+        path = path.resolve()
+        if path in files:
+            refuse(
+                f"{shown(text)} is listed twice", Hint("list ", Code(quoted), " once"), "show-item"
+            )
+            return
+        if text and path.is_dir():
+            refuse(f"{shown(text)} is a folder", "list each picture file that is in it")
+        elif text and path.is_file():
+            found = read_picture(path.read_bytes(), text)
+        else:
+            _no_picture(project, text, refuse)
+    except PermissionError:
+        refuse(
+            f"ferrule may not read {shown(text)}",
+            "close the program that has the file open, or allow your user to read it",
+        )
+    except (OSError, ValueError):
+        # The text can't be a path, such as one with a line break on Windows.
+        _no_picture(project, text, refuse)
+    if isinstance(found, Refused):
+        refuse(found.problem, found.fix)
+        found = None
+    files[path] = found
+
+
+def _no_picture(project: RecordedProject, text: str, refuse: Callable[..., None]) -> None:
+    """Report *text* of a `show=`, which names no file: it is the tag of a declared thing, or a wrong path."""
+    declared = (
+        *((rec, "device") for rec in project.devices),
+        *((strip._rec, "strip") for strip in project.strips),
+        *((cable._rec, "cable") for cable in project.cables),
+    )
+    for rec, kind in declared:
+        if rec.tag == text:
+            refuse(
+                f"{shown(text)} is text, so ferrule looks for a picture file",
+                Hint(f"list the {kind} itself, with no quotes: ", rec.code),
+                "show-item",
+            )
+            return
+    start = ""
+    if not Path(text).is_absolute():
+        drawing = "the drawing file" if project.file is None else Path(project.file).name
+        start = f"The path starts at the folder of {drawing}. "
+    # A \b in "photos\box.png" is one character that does not print.
+    slash = "" if text.isprintable() else "Write / between two folders. "
+    refuse(
+        f"there is no file {shown(text)}",
+        f"check the path. {start}{slash}"
+        "To list a strip, a cable or a device, write its name with no quotes",
+    )
 
 
 def _relay_of(item: Ref) -> Relay | None:

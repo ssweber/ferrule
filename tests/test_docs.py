@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import re
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -50,6 +51,7 @@ PICTURES = {
     "concepts-strips.svg": (CONCEPTS, "conveyor.page-13.svg", "0 0 766 360"),
     "concepts-cable.svg": (CONCEPTS, "conveyor.page-14.svg", "0 0 766 235"),
     "concepts-device.svg": (CONCEPTS, "conveyor.page-15.svg", "0 0 766 290"),
+    "concepts-picture.svg": (CONCEPTS, "conveyor.page-16.svg", "0 0 1224 792"),
     "circuits-transformer.svg": (CIRCUITS, "circuits.page-2.svg", "0 0 766 285"),
     "circuits-reversing.svg": (CIRCUITS, "circuits.page-3.svg", "0 0 766 245"),
     "circuits-reversing-control.svg": (CIRCUITS, "circuits.page-4.svg", "0 0 766 330"),
@@ -126,7 +128,12 @@ def looks() -> dict[str, str]:
 
 
 def save(folder: Path, name: str, text: str, style: str | None = None) -> None:
-    """Write the drawing *text* in *folder*, with the ferrule.toml *style*, or else that of the quickstart."""
+    """Write the drawing *text* in *folder*, with the ferrule.toml *style*, or else that of the quickstart.
+
+    The picture files of the docs go beside it, for a `show=` that lists one.
+    """
+    for file in (DOCS / "images").glob("*.png"):
+        shutil.copy(file, folder)
     (folder / name).write_text(text, encoding="utf-8")
     if style is None:
         (style,) = blocks(QUICKSTART, "toml")

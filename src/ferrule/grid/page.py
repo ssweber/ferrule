@@ -52,6 +52,10 @@ they move nothing on the other pages. On a sheet with no rows, they start
 right of its last figure. A sheet with rows gets a page of its own
 for them, after the pages of its rows.
 
+The pictures of a `show=` stand in one row in the middle of a page
+(`ferrule.picturerow`). That page comes after all other pages of the sheet. When
+the sheet has nothing else to draw, it is the only page.
+
 A reference names the middle of the symbol of a part, the end of the line
 at an arrow, and the terminal of a figure. A reference by line names the
 first line of a part. Under a coil, the places of a contact follow the
@@ -135,8 +139,9 @@ from ferrule.grid.sheet import composed, edges, measure
 from ferrule.grid.symbol import stubs
 from ferrule.grid.uses import Crossed, Uses
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, TerminalId, tag_of
+from ferrule.picturerow import in_row
 from ferrule.rows import CLEAR
-from ferrule.scene import Box, Group, Item, Scene, Text
+from ferrule.scene import Box, Group, Image, Item, Scene, Text
 from ferrule.shown import Shown, laid, whole_room
 from ferrule.style import STYLE, Style
 
@@ -152,7 +157,8 @@ class Page:
     of the page that a reference names (`xref.line_of`). `cited` holds the
     number of the page that each reference of the package names, by the
     text of the reference, such as "4.1" for "(4.1-06)". `tables` holds the
-    tables of strips that the page draws. `note` says that
+    tables of strips that the page draws. `pictures` holds the picture files
+    that it draws. `note` says that
     the page may be wrong, when the build or the drawing of the package
     has an error.
     """
@@ -164,6 +170,7 @@ class Page:
     lines: frozenset[int] = frozenset()
     cited: Mapping[str, str] = field(default_factory=dict)
     tables: tuple[Group, ...] = ()
+    pictures: tuple[Image, ...] = ()
     note: str = ""
 
     @property
@@ -302,6 +309,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     findings += _principles(built, style)
     pages, wide = _tables(built, pages, style)
     findings += wide
+    pages = _pictured(built, pages, style)
     findings += _titles(built, pages, style)
     note = margin_note(built, [*built.findings, *findings])
     return Package(tuple(replace(page, note=note) for page in pages), tuple(findings))
@@ -429,8 +437,8 @@ def draw(built: BuiltProject, page: Page) -> Scene:
     """
     grid, style = page.placed.grid, page.placed.style
     frame = Frame(style)
-    # No reference names a line of a page that has only tables, so it prints no line numbers.
-    span = None if page.tables and not page.figures else frame.span
+    # No reference names a line of a page that has only tables or pictures, so it prints no line numbers.
+    span = None if (page.tables or page.pictures) and not page.figures else frame.span
     edge = border(
         built.project,
         grid.title,
@@ -449,7 +457,12 @@ def draw(built: BuiltProject, page: Page) -> Scene:
     items += _links(page)
     items += page_note(page.note, style)
     return Scene(
-        style.page_width, style.page_height, tuple(items), fit_dashes=True, page=page.label
+        style.page_width,
+        style.page_height,
+        tuple(items),
+        fit_dashes=True,
+        page=page.label,
+        pictures=page.pictures,
     )
 
 
@@ -826,9 +839,7 @@ def _tables(
                     )
                 )
             tables.append(table)
-        # A grid with no cells, so the page can draw nothing of the rows.
-        grid = Grid(str(sheet.number), sheet.title or "", (), 0, {}, (), 0, 0)
-        empty = Page(sheet.number, own[0].where, place(grid, (), style))
+        empty = _empty(own[0], style)
         first, before = (empty, len(own)) if sheet.blocks else (out.pop(), len(own) - 1)
         for k, placed in enumerate(laid(tables, right_of(first), room, style)):
             page = empty if k else first
@@ -837,6 +848,37 @@ def _tables(
                 replace(page, placed=put, tables=tuple(placed), cited={**page.cited, **cited})
             )
     return tuple(out), findings
+
+
+def _empty(page: Page, style: Style) -> Page:
+    """Return a page of the sheet of *page* that draws only its border."""
+    # A grid with no cells, so the page can draw nothing of the rows.
+    grid = Grid(str(page.number), page.placed.grid.title, (), 0, {}, (), 0, 0)
+    return Page(page.number, page.where, place(grid, (), style))
+
+
+def _pictured(built: BuiltProject, pages: tuple[Page, ...], style: Style) -> tuple[Page, ...]:
+    """Return *pages* with the pictures of each `show=`, on the last page of their sheet."""
+    out: list[Page] = []
+    for sheet in built.sheets:
+        own = [page for page in pages if page.number == sheet.number]
+        if sheet.pictures:
+            if sheet.blocks or own[0].figures or own[0].tables:
+                last = _empty(own[0], style)
+                grid = _nth(last.placed.grid, len(own))
+                own.append(replace(last, placed=replace(last.placed, grid=grid)))
+            boxes = in_row(
+                [picture.largest for picture in sheet.pictures],
+                whole_room(style),
+                CLEAR * style.grid,
+            )
+            images = tuple(
+                Image(box.x, box.y, box.w, box.h, picture)
+                for box, picture in zip(boxes, sheet.pictures, strict=True)
+            )
+            own[-1] = replace(own[-1], pictures=images)
+        out += own
+    return tuple(out)
 
 
 def _terminal_spots(pages: tuple[Page, ...], ends: Ends) -> dict[NodeId, list[xref.Spot]]:

@@ -478,6 +478,20 @@ On a sheet that has rows too, the box stands right of the rows and takes some of
 
 ferrule draws each box that no `show=` lists on a sheet named "Devices", which it adds after your last sheet. A device that only `.pin()` wires, and that no row draws, has a small box with its wired pins. You can list it in `show=` too.
 
+## A picture
+
+```python
+with Sheet("HMI screens", show=["main-screen.png"]): ...
+```
+
+![The HMI screens sheet, with a screenshot of the main screen in the middle of the page](../images/concepts-picture.svg)
+
+`show=` also puts a picture on a page, such as a screenshot or a photo of a field box. The file is a JPEG or a flat PNG, which is a PNG with no transparency. Its path starts at the folder of the drawing file that you build.
+
+The pictures of a sheet stand in one row, in the order of the list, as large as the page allows. ferrule never stretches or crops one, and never prints one at fewer than 100 pixels per inch, so a small picture stays small. When a sheet draws something else too, its pictures get a page of their own, after its other pages.
+
+No setting changes the size, the place, the crop or the rotation. Edit the picture file, and build again. The pages leave out what a phone saves with a photo, such as the place where you took it.
+
 ## The names of a device
 
 ```python
@@ -505,7 +519,7 @@ M1  Contactor
 |------|---------------|
 | `conveyor.package.pdf` | all the pages, to print or to send |
 | `conveyor.page-1.svg` | the cover |
-| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-13` |
+| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-17` |
 | `conveyor.wires.csv` | every wire, from pin to pin, with its color, gauge and kind |
 | `conveyor.field.csv` | each end of the wires between locations |
 | `conveyor.terminals.csv` | what lands on each terminal |

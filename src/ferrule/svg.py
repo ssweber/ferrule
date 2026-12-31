@@ -20,18 +20,35 @@ same text, byte for byte.
 of a dashed line to its length. The writer prints fitted dashes in the
 line's own `style` attribute, which overrides the rule of the line's role.
 
+A picture is in the file, so the page needs no other file. The writer turns
+a picture that is not stored upright, because the embedded picture doesn't
+say that a viewer has to (`ferrule.pictures`).
+
 The file names Helvetica and embeds no font. A browser without Helvetica uses
 the next font of `FONT` that it has. The texts can be searched.
 """
 
 from __future__ import annotations
 
+import base64
 import math
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Set
 from urllib.parse import quote
 
-from ferrule.scene import Arc, Circle, Group, Item, Line, Polygon, Polyline, Rect, Scene, Text
+from ferrule.scene import (
+    Arc,
+    Circle,
+    Group,
+    Image,
+    Item,
+    Line,
+    Polygon,
+    Polyline,
+    Rect,
+    Scene,
+    Text,
+)
 from ferrule.strokes import cap, dashes, join, num
 from ferrule.style import STYLE, Pen, Style
 
@@ -79,6 +96,8 @@ def svg(scene: Scene, style: Style = STYLE, files: Mapping[str, str] | None = No
     )
     for item in scene.items:
         _add(root, item, style if scene.fit_dashes else None, files or {})
+    for image in scene.pictures:
+        ET.SubElement(root, "image", _picture(image))
     rules.text = _css(style, {text.get("class") for text in root.iter("text")})
     ET.indent(root, space=" ")
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
@@ -186,6 +205,30 @@ def _add(parent: ET.Element, item: Item, fit: Style | None, files: Mapping[str, 
             if item.angle:
                 attrs["transform"] = f"rotate({num(item.angle)} {num(item.x)} {num(item.y)})"
             ET.SubElement(parent, "text", attrs).text = item.text
+
+
+def _picture(image: Image) -> dict[str, str]:
+    """Return the attributes of the element that draws *image*."""
+    picture = image.picture
+    a, b, c, d, e, f = picture.matrix
+    x, y, wide, tall, turn = image.x, image.y, image.w, image.h, {}
+    if picture.turn != 1:
+        moved = (num(x + wide * e), num(y + tall * f))
+        turn = {"transform": f"matrix({a} {b} {c} {d} {' '.join(moved)})"}
+        x, y = 0.0, 0.0
+        if picture.sideways:
+            wide, tall = tall, wide
+    return {
+        "x": num(x),
+        "y": num(y),
+        "width": num(wide),
+        "height": num(tall),
+        **turn,
+        # The rectangle has the shape of the picture. Without this, a viewer would fit the picture
+        # to the rounded numbers and leave a thin line of paper beside it.
+        "preserveAspectRatio": "none",
+        "href": f"data:image/{picture.kind};base64,{base64.b64encode(picture.file).decode()}",
+    }
 
 
 def _fit(attrs: dict[str, str], points: tuple[tuple[float, float], ...], pen: Pen | None) -> None:

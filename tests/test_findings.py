@@ -115,7 +115,7 @@ TUMBLER_EDITS = [
         167,
         "show=[TB1, TB2, TB3]",
         "show=[TB1, OL1.trip]",
-        "list only strips, cables and devices",
+        "list only strips, cables, devices and picture files in show=",
     ),
     ("mount-item", 105, 105, ".mount(OL1,", '.mount("OL1",', "mount declared devices only"),
     ("bus-host", 116, 116, ", cpu=PLC1", "", "write cpu="),

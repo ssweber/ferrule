@@ -130,4 +130,5 @@ Some of these look like a missing check. They are not one.
 - **A description prints as it is typed.** Never change its case.
 - **On a ladder page, the description of a device stands just under its pin numbers.** A short one never stands between two pin numbers, so the descriptions along a row line up. A symbol that reaches lower than its pin numbers, such as a float switch, has its description under the symbol.
 - **A sheet is labeled "Sheet 4", with no "of 12".** A sheet that runs over makes pages 4, 4.1 and 4.2, and the later sheets keep their numbers.
-- **The layout of a panel, the routing of its wires and pictures of its DIN rail are out of scope.** Cables are drawn on the schematic, and `show=` draws the cores of one cable.
+- **ferrule does not lay out a panel, and it does not route the wires in one.** Cables are drawn on the schematic, and `show=` draws the cores of one cable.
+- **A sheet can show a picture: a flat PNG or a JPEG that its `show=` lists.** The pictures of a sheet stand in one row. There is no setting for the size, the place, the crop or the rotation, because you change those in the picture file. So a rebuild of the package needs no work by hand.

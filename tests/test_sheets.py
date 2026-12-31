@@ -1170,12 +1170,23 @@ def test_a_loop_over_a_strip_a_cable_or_a_family_ends(tmp_path: Path, item: str)
         ferrule.record(path)
 
 
-@pytest.mark.parametrize("item", ["LS1.contact", '"PWS1"', "None", "5"])
-def test_one_item_that_a_sheet_cannot_show_gets_one_finding(tmp_path: Path, item: str) -> None:
+@pytest.mark.parametrize(
+    ("item", "message"),
+    [
+        *(
+            (item, "not a strip, a cable, a device or a picture file")
+            for item in ("LS1.contact", "None", "5")
+        ),
+        ('"PWS1"', "'PWS1' is text, so ferrule looks for a picture file"),
+    ],
+)
+def test_one_item_that_a_sheet_cannot_show_gets_one_finding(
+    tmp_path: Path, item: str, message: str
+) -> None:
     path = tmp_path / "panel.py"
     path.write_text(SHOWN.format(b="", c=f", show={item}"), encoding="utf-8")
     (finding,) = ferrule.record(path).findings
-    assert (finding.code, finding.message) == ("show-item", "not a strip, a cable or a device")
+    assert (finding.code, finding.message) == ("show-item", message)
 
 
 # ── strips ──────────────────────────────────────────────────────────────
