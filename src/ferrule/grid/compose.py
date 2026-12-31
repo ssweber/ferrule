@@ -84,6 +84,9 @@ that its own rows pass, whatever else the page draws at them
   draws no pin there and no line into it. A lower row that brings in
   another wire draws its own. The pages
   that the cut makes play no part in this.
+- Several lines of one box of a block device can leave it at one pin
+  (`Spans.shared`). The topmost of them draws the pin, with the cores
+  and the terminal after it. The others go on from the end of these.
 - Several items can name one terminal or one core, as
   `wire(TB[2], PB1)` and `wire(TB[2], PB2)` under one `power(P)` do.
   `ferrule.grid.claims` says which of them draws it, and the composer
@@ -351,7 +354,8 @@ def grid(
     rounds end.
 
     A finished walk also shows which rows belong to the block above them
-    (`_Composer.risen`). The next walk draws those close under it.
+    (`_Composer.risen`). The next walk draws those close under it. It also
+    shows which lines leave a box at a pin that a line above draws.
 
     The cells keep moving when a header stands right of a line that
     starts at one of its own pins, since the line then pushes the header
@@ -372,6 +376,7 @@ def grid(
     bare: frozenset[_Head] = frozenset()
     shifts: dict[int, int] = {}
     close: frozenset[int] = frozenset()
+    boxed: frozenset[tuple[NodeId, NodeId]] = frozenset()
     built = started(with_crossed(built, sheet.number, crossed))
     built = rows_joined(built, sheet.number, apart)
     (sheet,) = (each for each in built.sheets if each.number == sheet.number)
@@ -396,6 +401,7 @@ def grid(
             prints,
             outputs,
             shifts,
+            boxed,
         )
         found = composer.compose()
         moved = {pin for pin in composer.asked if known.get(pin) != composer.places.get(pin)}
@@ -421,6 +427,9 @@ def grid(
             # A name that the page leaves out keeps its lane, so the next walk moves no line.
             if not composer.unused <= bare:
                 bare |= composer.unused
+                continue
+            if not composer.shared <= boxed:
+                boxed |= composer.shared
                 continue
             if composer.risen <= close:
                 return replace(found, apart=apart, crossed=crossed)
@@ -665,6 +674,8 @@ class _Composer:
     output_places: Outputs | None = None
     # How many columns the header of each row moves right, by the `id()` of the row (`_short`).
     shifts: Mapping[int, int] = field(default_factory=dict)
+    # The two pins of each line that leaves a box at a pin of a line above it (`Spans.shared`).
+    boxed: frozenset[tuple[NodeId, NodeId]] = frozenset()
     pen: Pen = field(default_factory=Pen)
     glyphs: list[Glyph] = field(default_factory=list)
     kinds: dict[int, TrackKind] = field(default_factory=dict)
@@ -741,6 +752,8 @@ class _Composer:
     heights: dict[int, int] = field(default_factory=dict)
     # The cores of the pre-made cables that stand after the pin of their card (`_onto`).
     after: set[NodeId] = field(default_factory=set)
+    # The cell that the line out of each pin of a part leaves last, past the pieces after the pin.
+    leaving: dict[NodeId, _Where] = field(default_factory=dict)
     # The devices whose outputs a load of this walk has drawn (`_led`).
     led: set[str] = field(default_factory=set)
     # The line of each output: its track, the column of the load and the column of the name (`_lead`).
@@ -1048,7 +1061,6 @@ class _Composer:
             self.sheet,
             self.screws,
             self.symbols,
-            self.heads,
             self.after,
             self.group,
             self.carries,
@@ -1056,6 +1068,7 @@ class _Composer:
             self.prints,
             self.draw_spares,
         )
+        self.shared = spans.shared(found)
         found = spans.drawn(found)
         return replace(found, glyphs=tuple(self._citing(g, found) for g in found.glyphs))
 
@@ -2631,19 +2644,35 @@ class _Composer:
         """Put the pieces after each of *lines*, which leave a part in *column*, *step* columns apart.
 
         Return the lines that leave them, and the first free column right
-        of them.
+        of them. A line whose last pin a line above draws goes on from the
+        end of that line's pieces.
         """
         chains = [self._pieces_out(line) for _, line in lines]
         deep = max((len(chain) for chain in chains), default=0)
         for i, ((track, line), chain) in enumerate(zip(lines, chains, strict=True)):
             at = outs[i] if i < len(outs) else None
+            if at is None and self._again(line):
+                end = self._wire_end(line[-1])
+                outs[i] = self._tap(end, self.leaving[line[-1].pin], track, id(line))
+                continue
             self.after |= {piece.pin for piece in chain if isinstance(piece, BuiltCord)}
             for k, piece in enumerate(chain):
                 g = column + (k + 1) * step
                 at = self._piece(piece, line[-1].point, track, g, at, east=False)
             if chain and i < len(outs):
                 outs[i] = at
+                self.leaving[line[-1].pin] = (track, column + len(chain) * step, "E")
         return outs, column + deep * step + 1
+
+    def _again(self, line: tuple[BuiltPinAt, ...]) -> bool:
+        """Say whether *line* leaves a box at a pin that a line above it in the box draws.
+
+        The value is False when a tap from that line has no free way (`wrong`).
+        """
+        if len(line) < 2 or (line[0].pin, line[-1].pin) not in self.boxed:
+            return False
+        tap = (id(line), self._wire_end(line[-1]).pin)
+        return line[-1].pin in self.leaving and tap not in self.names
 
     def _piece(
         self,
@@ -2733,6 +2762,9 @@ class _Composer:
             first = line[0] if line else None
             last = line[-1] if len(line) > 1 else outlets[i].at if i in outlets else None
             at = ats[i] if i < len(ats) else None
+            token = "part" if last is not None else "screw"
+            if again := self._again(line):
+                last = None
             if kind == "part" and self._sharing(ref, line) and not self._brings(line, top + i):
                 # A row above draws this wire into the pin, so this cell draws no pin there.
                 first = None
@@ -2747,7 +2779,6 @@ class _Composer:
             bare = i in outlets and outlets[i].at.point is None
             e = Port(last.pin, last.point) if last and not bare else None
             number = self.screws.number(first.point) if fed and first and not chain else None
-            token = "part" if last is not None else "screw"
             self.pen.put(top + i, column, Cell(token, "", index, i, w, e, number))
             self.home_of[top + i, column] = self._home(first.pin) if first else 0
             if fed and at is not None and first is not None:
@@ -2758,13 +2789,15 @@ class _Composer:
                 (pin_name(first.pin) if first else None, pin_name(last.pin) if last else None)
             )
             leaves = last if kind == "end" else last or first
-            if leaves is None or leaves.point is None:
+            if leaves is None or leaves.point is None or again:
                 outs.append(None)
             else:
                 root = (top + i, column)
                 outs.append(
                     _At(leaves.point, top + i, column, pins=frozenset({leaves.pin}), root=root)
                 )
+                if last is not None:
+                    self.leaving[last.pin] = (top + i, column, "E")
         self.glyphs.append(
             Glyph(
                 kind,
@@ -3039,7 +3072,8 @@ class _Composer:
                         leaves = self.screws.wire_to(pin.pin, at.point, into[0].wire)
                         pin = replace(pin, wire=leaves)
                         drawn = into[0].wire
-                if at is not None and at.point is not None:
+                # A line that goes on from the end of a line above has one wire with it.
+                if at is not None and at.point is not None and at.track == track:
                     found = self._land(pin, at, waiting.ret, land, drawn)
                     if found is not None and self.one_return:
                         apart.append(found)

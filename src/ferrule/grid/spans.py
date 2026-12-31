@@ -5,7 +5,8 @@ row. `Spans.drawn()` takes that `Grid` when every line stands, and
 returns it after these steps:
 
 - The parts of a block device on rows that follow each other become one
-  span, such as the box of a PLC card.
+  span, such as the box of a PLC card. `Spans.shared()` returns the lines
+  of such a span that leave it at a pin of a line above.
 - The cores of a cable on rows that follow each other become one span, the
   capsule. The spare cores of a field cable join a capsule of it, or stand
   in a capsule of their own. The notes of the cable stand over its first
@@ -95,8 +96,6 @@ class Spans:
     screws: Screws
     # The symbol of each part, by the tag of its device and the name of the part.
     symbols: Mapping[tuple[str, str], str]
-    # The glyphs of the parts that a row starts from, by index.
-    heads: Collection[int]
     # The cores of the pre-made cables that stand after the pin of their card.
     after: Collection[NodeId]
     # The number of columns from one symbol column to the next, up to the column of the loads.
@@ -135,11 +134,10 @@ class Spans:
         symbol that can spread over the rows (`Spreads`), prints only the
         reference to its figure, and hangs no stub. Each of its tracks must
         reach the device once. A part of several lines, such as a channel
-        with two pins, joins as a whole. A part is a head when its row starts
-        from it, and an end when its row ends at it. A part in the middle of
-        a row joins no span. The parts of a run are of one device and one
-        class, in one column. Their tracks follow each other, but for the
-        tracks that `_Composer._free` left empty. No part appears twice in a
+        with two pins, joins as a whole. The parts of a run are of one device,
+        in one column. A row ends at each of them, or goes on through each.
+        Their tracks follow each other, but for the tracks that
+        `_Composer._free` left empty. No part appears twice in a
         run. The cut splits a span that a page ends in.
         """
 
@@ -153,6 +151,18 @@ class Spans:
 
         return self._merged(found, self._span_runs(found), span)
 
+    def shared(self, found: Grid) -> frozenset[tuple[NodeId, NodeId]]:
+        """Return the first and the last pin of each line of a span of *found* that leaves it at a pin of a line above."""
+        shared: set[tuple[NodeId, NodeId]] = set()
+        for run in self._span_runs(found):
+            drawn: set[NodeId] = set()
+            for cell in (found.cells[at] for i in run for at in cells_of(found.glyphs[i])):
+                if cell.token == "part" and cell.w and cell.w.pin and cell.e and cell.e.pin:
+                    if cell.e.pin in drawn:
+                        shared.add((cell.w.pin, cell.e.pin))
+                    drawn.add(cell.e.pin)
+        return frozenset(shared)
+
     def _span_runs(self, found: Grid) -> list[list[int]]:
         """Return the glyphs of each span of *found*, by index, from the top down (`_spanned`)."""
         reach: dict[tuple[int, str], int] = {}
@@ -163,10 +173,9 @@ class Spans:
         hung = {stub.glyph for stub in found.stubs}
         runs: dict[tuple[str, str, int], list[int]] = {}
         for index, glyph in enumerate(found.glyphs):
-            kind = "end" if glyph.kind == "end" else "head" if index in self.heads else None
             device = glyph.device
             if (
-                kind is None
+                glyph.kind not in ("part", "end")
                 or device not in self.blocks
                 or glyph.part is None
                 or (device, glyph.part) in self.moving
@@ -175,7 +184,7 @@ class Spans:
                 or not can_spread(glyph.symbol, self.spreads)
             ):
                 continue
-            runs.setdefault((device, kind, glyph.column), []).append(index)
+            runs.setdefault((device, glyph.kind, glyph.column), []).append(index)
         merged: list[list[int]] = []
         for members in runs.values():
             members.sort(key=lambda index: found.glyphs[index].track)

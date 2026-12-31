@@ -189,8 +189,9 @@ sheet asks its pages for each of these:
     pin's point. It holds both ends of each wire that a declaration lands
     on that pin. The page has such a net at one cell of that pin for
     each odd return that ends on it, right of the column where the rows
-    end. A drawing can name the same contact a second time, which the
-    build reports, and those other cells of the pin need no such net.
+    end. The returns that leave a box there share one cell. A drawing can
+    name the same contact a second time, which the build reports, and
+    those other cells of the pin need no such net.
 - The first cell that brings in a wire (`Port.wire`) has it in `Port.wires`
   too, and no other cell brings it in. The net of a port holds both ends of
   each wire in `Port.wires`. A port of a stub counts too.
@@ -983,9 +984,11 @@ def check_pages(
                 found += _ends(port, net, by_id, here, screws, None, page.label)
     # A drawing can name a contact of an odd return a second time, which the build reports:
     # in a header, or among the contacts of another odd return. So the page must land as
-    # many cells of the pin, right of the loads, as odd returns end on it.
-    for name, count in sorted(asked.switched.items()):
-        if landed.get(name, 0) < count:
+    # many cells of the pin, right of the loads, as odd returns end on it. Returns that leave a box
+    # at one pin share one cell of it. The lines of the others show only the pin that they enter at.
+    entered = {c.w.pin for _, _, c in every if c.token == "part" and c.w and c.e is None}
+    for name, into in sorted(asked.switched.items()):
+        if landed.get(name, 0) < max(1, sum(pin not in entered for pin in into)):
             text = f"the name that {name} returns to"
             ends = (name, asked.returns[name])
             found += open_cells.get(name) or [Fault("undrawn", text, ends=ends)]

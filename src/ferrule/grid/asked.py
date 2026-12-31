@@ -148,9 +148,10 @@ class Asked:
     parts. The contacts of an odd return count in all three.
     `returns` holds the Return pin of each line of each load, with its
     point. For a Return pin with an odd return, it holds the pin that the
-    line leaves the last contact at, and `switched` counts the odd returns
-    that end on that pin. `led` holds each output that the symbol of a load
-    draws and a wire lands on, by its pin. `cites` holds each pin where this sheet
+    line leaves the last contact at. `switched` holds that pin too, with
+    the pin that each such line enters the last contact at. `led` holds
+    each output that the symbol of a load draws and a wire lands on, by
+    its pin. `cites` holds each pin where this sheet
     and another one share a line (`Glyph.cites`). The flag is True when
     this sheet has the arrow, and False when it has a text that stands for the pin.
     `texts` holds each pin of `cites` that a text names by the pin itself, such
@@ -181,7 +182,7 @@ class Asked:
     parts: dict[tuple[str, str | None], int] = field(default_factory=dict)
     pins: dict[tuple[str, str | None], set[NodeId]] = field(default_factory=dict)
     returns: dict[NodeId, NodeId] = field(default_factory=dict)
-    switched: dict[NodeId, int] = field(default_factory=dict)
+    switched: dict[NodeId, list[NodeId]] = field(default_factory=dict)
     led: dict[NodeId, Outlet] = field(default_factory=dict)
     cites: set[tuple[NodeId, bool]] = field(default_factory=set)
     texts: set[NodeId] = field(default_factory=set)
@@ -236,6 +237,7 @@ def asks(built: BuiltProject, sheet: BuiltSheet, used: Users) -> Asked:
             if len(line) < 2 or line[-1].pin in seen:
                 continue
             last: BuiltPinAt | None = line[-1]
+            into: tuple[BuiltPinAt, ...] = ()
             seen.add(line[-1].pin)
             if line[-1].pin in lands:
                 cabled.add(line[-1].pin)
@@ -247,8 +249,8 @@ def asks(built: BuiltProject, sheet: BuiltSheet, used: Users) -> Asked:
             if last is None or last.point is None:
                 continue
             found.returns[last.pin] = last.point
-            if chain is not None:
-                found.switched[last.pin] = found.switched.get(last.pin, 0) + 1
+            if into:
+                found.switched.setdefault(last.pin, []).append(into[0].pin)
         return contacts
 
     def nowhere(ref: BuiltRef) -> bool:

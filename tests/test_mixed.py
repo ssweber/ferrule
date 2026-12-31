@@ -14,13 +14,14 @@ from collections import Counter
 
 import pytest
 import test_shapes as shapes
-from crossed import HYPOTHESIS
-from mixed_shapes import NAMED, again, mixed
-from ways import STYLES, sized
+from crossed import HYPOTHESIS, cross
+from mixed_shapes import NAMED, again, drawing, mixed
+from test_grid import _mutations_are_reported
+from ways import STYLES, WAYS, sized
 
 import ferrule
 from ferrule.built import BuiltProject
-from ferrule.grid.cells import Grid
+from ferrule.grid.cells import Glyph, Grid
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import package
 from ferrule.grid.sheet import composed
@@ -34,8 +35,10 @@ SMALL = {"us": sized(PRESETS["us"], 792, 612), "iec": sized(PRESETS["iec"], 612,
 NAMED_FAULTS: dict[str, tuple[str, dict[str, int]]] = {
     "a later row whose last names a block uses": ("no issue yet", {"repeated": 3}),
     "two rows into one input on a module": ("no issue yet", {"again": 1}),
-    "returns that leave a card at one pin": ("#702", {"repeated": 1, "twice": 1, "again": 6}),
-    "rows that leave a card at one pin": ("#702", {"twice": 1, "again": 6}),
+    "rows that leave a card at one pin with another row between": (
+        "no issue yet",
+        {"twice": 1, "again": 3},
+    ),
     "a row through one relay of a jumpered base": ("#693", {"undrawn": 3}),
     "a block that starts at a pin that a bank feeds": ("#694", {"undrawn": 1}),
     "two blocks from a name that ends at a terminal": ("#712", {"undrawn": 1}),
@@ -45,38 +48,34 @@ NAMED_FAULTS: dict[str, tuple[str, dict[str, int]]] = {
 # counts the faults of each kind and ends with a hash of the seed and the text of each fault.
 # "again" comes from `mixed_shapes.again()`, and the other kinds from `ferrule.grid.nets`.
 MIXED_COUNTS: dict[int, tuple[dict[str, int], str]] = {
-    0: ({"again": 34, "false": 7, "repeated": 3, "twice": 10, "undrawn": 12}, "891f99ea"),
-    25: ({"again": 50, "false": 9, "repeated": 6, "twice": 12, "undrawn": 8}, "58e4006b"),
-    50: ({"again": 40, "false": 6, "repeated": 4, "twice": 10, "undrawn": 7}, "c7934ff1"),
-    75: ({"again": 41, "false": 8, "repeated": 5, "twice": 9, "undrawn": 6}, "ce5f89aa"),
-    100: ({"again": 35, "false": 10, "repeated": 5, "twice": 9, "undrawn": 21}, "e410876f"),
-    125: ({"again": 50, "false": 7, "repeated": 1, "twice": 10, "undrawn": 11}, "8603413a"),
-    150: ({"again": 27, "false": 5, "repeated": 5, "twice": 6, "undrawn": 13}, "c0f5bc78"),
-    175: ({"again": 55, "false": 3, "repeated": 8, "twice": 13, "undrawn": 7}, "69a96ee3"),
-    200: ({"again": 24, "false": 9, "repeated": 1, "twice": 5, "undrawn": 10}, "a34e6aa5"),
-    225: ({"again": 44, "false": 6, "repeated": 6, "twice": 10, "undrawn": 12}, "40259e75"),
-    250: ({"again": 27, "false": 6, "repeated": 2, "twice": 6, "undrawn": 13}, "ac552870"),
-    275: ({"again": 25, "false": 5, "repeated": 3, "twice": 7, "undrawn": 15}, "59de2aca"),
+    0: ({"again": 13, "false": 7, "twice": 4, "undrawn": 12}, "81a83cad"),
+    25: ({"again": 8, "false": 9, "repeated": 1, "twice": 2, "undrawn": 8}, "d071b161"),
+    50: ({"again": 19, "false": 6, "repeated": 1, "twice": 5, "undrawn": 7}, "9d9775ab"),
+    75: ({"again": 23, "false": 8, "repeated": 2, "twice": 5, "undrawn": 6}, "849cffe7"),
+    100: ({"again": 8, "false": 10, "repeated": 2, "twice": 2, "undrawn": 21}, "fe326420"),
+    125: ({"again": 23, "false": 7, "twice": 6, "undrawn": 11}, "9e3480c2"),
+    150: ({"again": 14, "false": 5, "repeated": 4, "twice": 4, "undrawn": 13}, "abd71153"),
+    175: ({"again": 22, "false": 3, "repeated": 3, "twice": 6, "undrawn": 7}, "301da07f"),
+    200: ({"again": 9, "false": 9, "twice": 2, "undrawn": 10}, "79cc9694"),
+    225: ({"again": 22, "false": 6, "repeated": 3, "twice": 6, "undrawn": 12}, "8853b141"),
+    250: ({"again": 12, "false": 6, "twice": 3, "undrawn": 13}, "b5957ca5"),
+    275: ({"again": 11, "false": 5, "repeated": 2, "twice": 3, "undrawn": 15}, "42e2a137"),
 }
 
 # The faults of the pages of `mixed()` on small paper, by the seed.
 SMALL_COUNTS: dict[int, dict[str, int]] = {
     0: {"twice": 1, "false": 1, "again": 3},
-    10: {"repeated": 2, "undrawn": 3, "twice": 2, "again": 6},
-    20: {"twice": 1, "again": 3},
+    10: {"undrawn": 3},
     30: {"false": 1},
-    40: {"twice": 1, "false": 1, "again": 6},
+    40: {"false": 1},
     60: {"twice": 1, "false": 2, "again": 3},
-    70: {"repeated": 1, "twice": 1, "again": 6},
     90: {"again": 1},
-    100: {"twice": 1, "undrawn": 1, "again": 3},
+    100: {"undrawn": 1},
     110: {"undrawn": 1},
-    120: {"twice": 1, "false": 1, "again": 6},
-    130: {"twice": 1, "again": 6},
+    120: {"false": 1},
     140: {"false": 1},
     150: {"undrawn": 3},
-    160: {"twice": 1, "again": 3},
-    170: {"false": 1, "again": 1},
+    170: {"false": 1},
     190: {"twice": 1, "again": 3},
     210: {"again": 1},
     220: {"undrawn": 3, "again": 1},
@@ -85,7 +84,7 @@ SMALL_COUNTS: dict[int, dict[str, int]] = {
     250: {"twice": 1, "again": 3},
     270: {"undrawn": 1},
     280: {"false": 1},
-    290: {"undrawn": 3, "again": 2},
+    290: {"undrawn": 3, "again": 1},
 }
 
 
@@ -136,6 +135,74 @@ def _counts(first: int, style: str) -> tuple[dict[str, int], str]:
 def test_a_small_mixed_drawing_has_only_its_known_faults(name: str, style: str) -> None:
     found = Counter(kind for kind, _ in whole(_built(NAMED[name]), STYLES[style]))
     assert found == NAMED_FAULTS.get(name, ("", {}))[1]
+
+
+def _is_output(glyph: Glyph) -> bool:
+    """Say whether *glyph* is a box of PLC2 that shows outputs."""
+    return glyph.device == "PLC2" and (glyph.pins[0][0] or "").startswith("Y")
+
+
+# The names of the pins on the two sides of the box of PLC2, from the top down.
+BOXES = {
+    "returns that leave a card at one pin": [[("Y1", "V1"), ("Y2", None), ("Y3", None)]],
+    "rows that leave a card at one pin": [[("Y1", "V1"), ("Y2", None), ("Y3", None)]],
+    "rows behind switches that leave a card at one pin": [
+        [("Y1", "V1"), ("Y2", None), ("Y3", None)]
+    ],
+    "returns that leave a card with no module at one pin": [
+        [("Y1", "V1"), ("Y2", None), ("Y3", None)]
+    ],
+    "rows that leave a card at two pins": [
+        [("Y3", "V1"), ("Y5", "V2"), ("Y4", None), ("Y6", None)]
+    ],
+    # The two boxes stand apart, so each of them shows the pin.
+    "rows that leave a card at one pin with another row between": [
+        [("Y1", "V1")],
+        [("Y2", "V1"), ("Y3", None)],
+    ],
+}
+
+
+@pytest.mark.parametrize(("name", "style"), cross({name: name for name in BOXES}, WAYS))
+def test_the_rows_through_a_card_share_one_box_that_shows_a_shared_pin_once(
+    name: str, style: Style
+) -> None:
+    built = _built(NAMED[name])
+    page = composed(built, built.sheets[-1], style)
+    found = sorted((g.track, g.pins) for g in page.glyphs if _is_output(g))
+    assert [list(pins) for _, pins in found] == BOXES[name]
+
+
+@pytest.mark.parametrize("name", [name for name in BOXES if name.startswith("returns")])
+@pytest.mark.parametrize("style", ["us", "iec"])
+def test_the_check_reports_each_lost_line_of_returns_that_share_a_pin(
+    name: str, style: str
+) -> None:
+    _mutations_are_reported(_built(NAMED[name]), STYLES[style])
+
+
+@pytest.mark.parametrize("name", [name for name in BOXES if not name.endswith("between")])
+@pytest.mark.parametrize("style", ["us", "iec"])
+def test_a_page_that_ends_in_the_box_of_a_card_has_no_fault(name: str, style: str) -> None:
+    # The box takes two pages on this paper. Only the first of them shows the shared pin.
+    small = sized(STYLES[style], *((1000, 250) if style == "us" else (300, 1000)))
+    built = _built(NAMED[name])
+    pages = [page.placed.grid for page in package(built, small).pages if page.placed.grid.cells]
+    assert sum(_is_output(glyph) for page in pages for glyph in page.glyphs) > 1
+    assert paged(built, small) == []
+
+
+@pytest.mark.parametrize("style", ["us", "iec"])
+def test_a_shared_pin_with_no_way_for_a_second_line_stands_twice(style: str) -> None:
+    # The build has an error, because one return leaves V1 to N1 and the other to LS1. A line from
+    # the V1 of the first to LS1 would run along the line to N1.
+    pins = (
+        "    R1.pin(Return, And(PLC2.y[1], N1))\n    R2.pin(Return, And(PLC2.y[2], LS1.no, N1))\n"
+    )
+    rows = "    with power(P, ret=N1):\n        load(R1)\n        load(R2)\n"
+    built = ferrule.build(shapes._record(drawing(rows + pins, ("PLC2",))))
+    assert [f.code for f in built.errors] == ["pin-two-points"]
+    assert composed(built, built.sheets[-1], STYLES[style]).problems == ()
 
 
 @pytest.mark.parametrize("style", ["us", "iec"])

@@ -201,6 +201,18 @@ NAMED = {
         "rows that leave a card at one pin": _block(
             *(f"with wire(PLC2.y[{n}]): load(R{n})" for n in (1, 2, 3))
         ),
+        "rows behind switches that leave a card at one pin": _block(
+            *(f"with wire(LS{n}.no, PLC2.y[{n}]): load(R{n})" for n in (1, 2, 3))
+        ),
+        "rows that leave a card at two pins": _block(
+            *(f"with wire(PLC2.y[{n}]): load(R{n - 2})" for n in (3, 5, 4, 6))
+        ),
+        "rows that leave a card at one pin with another row between": _block(
+            "with wire(PLC2.y[1]): load(R1)",
+            "with wire(LS1.no): load(R4)",
+            "with wire(PLC2.y[2]): load(R2)",
+            "with wire(PLC2.y[3]): load(R3)",
+        ),
         "rows that come into a card at one pin": _block(
             *(f"with wire(PLC1.y[{n}]): load(R{n})" for n in (1, 2, 3))
         ),
@@ -211,6 +223,10 @@ NAMED = {
         + _block("with wire(K1.contact): load(R1)", head='power(K1["13"], ret=N1)'),
     }.items()
 }
+
+NAMED["returns that leave a card with no module at one pin"] = drawing(
+    _returns("PLC2"), plain=("PLC2",)
+)
 
 # A name ends at a terminal on one sheet, and two blocks of the next sheet start from the name.
 NAMED["two blocks from a name that ends at a terminal"] = """\

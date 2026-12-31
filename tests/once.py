@@ -26,11 +26,9 @@ from dataclasses import dataclass
 from ferrule.boxes import Box, header
 from ferrule.built import (
     BuiltBankRef,
-    BuiltBranches,
     BuiltCords,
     BuiltEnd,
     BuiltGround,
-    BuiltItem,
     BuiltLines,
     BuiltPartRef,
     BuiltPower,
@@ -388,17 +386,17 @@ def unspanned(
     """Return each run of parts that must be a span and that *found* draws as none, as a sentence.
 
     *found* is the grid of *sheet* that the composer made, with its
-    `Grid.ranges`. The ranges say which track each row and each end of
-    the sheet starts on. The rows say which part a row starts from, and
-    the ends which part a row ends at. Nothing else here comes from the
-    composer.
+    `Grid.ranges`. The ranges say which track each end of the sheet
+    starts on, and the ends say which part a row ends at. The other parts
+    that lines run through, in a header or in an odd return, are the
+    glyphs of kind "part".
 
     A part can join a run when it is a part of a block device, alone on its
     lines and on tracks that each reach the device once,
     with a symbol that can stand as one box over the rows (*spreads* says
     which symbols can), printing only the reference to the figure, and
-    hanging no stub. Each part of a run is a head, which its row starts
-    from, or each is an end, where its row ends. The parts of a run stand
+    hanging no stub. A row ends at each part of a run, or a line runs
+    through each part of it. The parts of a run stand
     on tracks that follow each other, in one column. A run ends where a
     part would appear in it a second time, and the next run starts there.
     No part moves to line up with another, so two such parts in two
@@ -420,21 +418,23 @@ def unspanned(
                 lines[glyph.track + line, glyph.device, part] = (index, glyph)
     # Each part that can join a run, by its device, its kind and its column.
     can: defaultdict[tuple[str, str, int], list[tuple[int, int, str]]] = defaultdict(list)
-    for track, kind, ref in _starts_and_ends(found, sheet):
-        if ref.device not in blocks or ref.part is None or (ref.device, ref.part) in moving:
+    ends = [
+        (track, ref.device, ref.part) for track, ref in _ends(found, sheet) if ref.part is not None
+    ]
+    through = [place for place, (_, glyph) in lines.items() if glyph.kind == "part"]
+    for place in dict.fromkeys((*ends, *through)):
+        track, device, part = place
+        if device not in blocks or (device, part) in moving or place not in lines:
             continue
-        held = lines.get((track, ref.device, ref.part))
-        if held is None:
-            continue
-        index, glyph = held
+        index, glyph = lines[place]
         length = _length(glyph, track - glyph.track)
         if (
-            glyph.kind == ("end" if kind == "end" else "part")
+            glyph.kind == ("end" if place in ends else "part")
             and index not in hung
             and spreads(glyph.symbol or "box")
-            and all(reach[track + line, ref.device] == 1 for line in range(length))
+            and all(reach[track + line, device] == 1 for line in range(length))
         ):
-            can[ref.device, kind, glyph.column].append((track, length, ref.part))
+            can[device, glyph.kind, glyph.column].append((track, length, part))
     runs: set[Span] = set()
     for (device, _, column), parts in can.items():
         found_runs: list[list[tuple[int, int, str]]] = []
@@ -1217,36 +1217,29 @@ def pieces(pages: Sequence[Grid], whole: Grid) -> list[str]:
     return out
 
 
-def _starts_and_ends(found: Grid, sheet: BuiltSheet) -> list[tuple[int, str, BuiltRef]]:
-    """Return each part of *sheet* that a row starts from or ends at, with its track in *found*.
+def _ends(found: Grid, sheet: BuiltSheet) -> list[tuple[int, BuiltRef]]:
+    """Return each part of *sheet* that a row ends at, with its track in *found*.
 
-    Each value holds the track, "head" or "end", and the part. The track
-    of each row and each end is that of its range (`Grid.ranges`). Rows
-    and ends on one line of the file take its ranges from the top down,
-    in the order of the file.
+    The track of each end is that of its range (`Grid.ranges`). Ends on
+    one line of the file take its ranges from the top down, in the order
+    of the file.
     """
-    tracks: defaultdict[tuple[str, str, int], deque[int]] = defaultdict(deque)
+    tracks: defaultdict[tuple[str, int], deque[int]] = defaultdict(deque)
     for each in sorted(found.ranges, key=lambda r: r.track):
-        tracks[each.kind, each.file, each.line].append(each.track)
-    out: list[tuple[int, str, BuiltRef]] = []
-    for block in sheet.blocks:
-        for item in _walk(block):
-            match item:
-                case BuiltRow():
-                    queue = tracks["row", item.file, item.line]
-                    track = queue.popleft() if queue else None
-                    ref = _head(item.items[0]) if item.items else None
-                    if track is not None and ref is not None:
-                        out.append((track, "head", ref))
-                case BuiltEnd():
-                    queue = tracks["end", item.file, item.line]
-                    track = queue.popleft() if queue else None
-                    places = item.item.places if isinstance(item.item, BuiltLines) else (item.item,)
-                    for place in places:
-                        # A `feed(PE)` ends on a rail, which is no part.
-                        if track is not None and not isinstance(place, BuiltGround):
-                            out.append((track, "end", place))
-                            track += max(len(place.pins), 1)
+        if each.kind == "end":
+            tracks[each.file, each.line].append(each.track)
+    out: list[tuple[int, BuiltRef]] = []
+    for item in (each for block in sheet.blocks for each in _walk(block)):
+        if not isinstance(item, BuiltEnd):
+            continue
+        queue = tracks[item.file, item.line]
+        track = queue.popleft() if queue else None
+        places = item.item.places if isinstance(item.item, BuiltLines) else (item.item,)
+        for place in places:
+            # A `feed(PE)` ends on a rail, which is no part.
+            if track is not None and not isinstance(place, BuiltGround):
+                out.append((track, place))
+                track += max(len(place.pins), 1)
     return out
 
 
@@ -1264,22 +1257,3 @@ def _walk(item: BuiltPower | BuiltRow | BuiltEnd) -> Iterator[BuiltRow | BuiltEn
 def _rows(item: BuiltPower | BuiltRow | BuiltEnd) -> list[BuiltRow]:
     """Return each row in *item*, at any depth."""
     return [each for each in _walk(item) if isinstance(each, BuiltRow)]
-
-
-def _head(item: BuiltItem) -> BuiltRef | None:
-    """Return the part that the lines of a row enter *item* at, or None.
-
-    The value is None when the lines enter a name, places in parentheses
-    or an `Or`. An `And` is entered at its first item.
-
-    This reads the first item directly, where compose goes through
-    `header()`. The two can differ only on a header that `header()` drops
-    an item of, which the recorder rejects (`point-in-header`).
-    """
-    match item:
-        case BuiltPartRef() | BuiltBankRef():
-            return item
-        case BuiltBranches(kind="and"):
-            return _head(item.items[0]) if item.items else None
-        case _:
-            return None
