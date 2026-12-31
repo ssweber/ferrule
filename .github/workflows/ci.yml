@@ -1,9 +1,12 @@
 name: CI
 
-# No run on a push to main: a PR must be up to date to merge, so its run already
-# tested the merged tree.
+# A pull request can merge while it is behind main, so that nobody has to update a branch that has
+# no conflict. Two changes can each pass alone and fail together, so CI also runs on main after
+# each merge.
 on:
   pull_request:
+    branches: ["main"]
+  push:
     branches: ["main"]
   workflow_dispatch:
 

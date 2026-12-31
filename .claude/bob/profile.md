@@ -62,6 +62,14 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 - CI runs `devtools/lint.py --check` and `make test` on Linux for Python 3.11 and 3.14, summed up
   by the `ci` check, which `main` requires. A pull request merges only when CI is green on the
   reviewed commit.
+- A pull request can merge while it is behind `main` (Sam, 2026-12-31: "I don't want to stifle
+  help"). CI runs on `main` after each merge. So:
+  - BOB doesn't rebase an open branch after each merge. BOB rebases it when it has a conflict, or
+    when the merged change touches a source file of the branch. Compare
+    `git diff --name-only origin/main...<branch>` with the files of the merged pull request. After
+    a rebase, the local gate and CI run again.
+  - BOB reads the CI run of `main` after each merge. While it is red, nothing merges but the fix.
+  - A release needs a green CI run on its commit of `main`. `publish.yml` checks that.
 - Run `make test` on this machine only in two cases. CI fails, and the failing test passes when
   you run it by itself here. Or the change can behave differently on Windows, for example in
   paths, line endings or the shell.

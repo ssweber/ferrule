@@ -11,6 +11,7 @@ jobs:
     permissions:
       id-token: write # Mandatory for OIDC.
       contents: read
+      checks: read # For the result of CI on the commit.
     steps:
       - name: Checkout (official GitHub action)
         uses: actions/checkout@v6
@@ -28,13 +29,21 @@ jobs:
       - name: Set up Python (using uv)
         run: uv python install
 
-      # main accepts only pull requests that pass CI, so the tests have already run on this
-      # commit. Publish only a commit that is on main.
-      - name: Check that the commit is on main
+      # Publish only a commit that is on main and that passed CI. A pull request can merge while
+      # it is behind main, so its own run says nothing about the commit that main gets.
+      - name: Check that the commit is on main and passed CI
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git fetch --quiet origin main
           if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
             echo "::error::$GITHUB_SHA is not on main. Publish only a commit on main."
+            exit 1
+          fi
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=ci" \
+            --jq '[.check_runs[] | select(.conclusion == "success")] | length')
+          if [ "$passed" = 0 ]; then
+            echo "::error::CI has not passed on $GITHUB_SHA. When its run is green, run this job again. If it has no run, start one with: gh workflow run ci.yml --ref <tag>"
             exit 1
           fi
 

@@ -17,6 +17,8 @@ uv run pytest tests/test_strips.py
 2. Run the test files that cover your change. They are in `tests/`, and most are named after a feature. If you change what the code does, add a test that fails without your change. You don't have to run the whole suite. CI runs it on your pull request, and that can take an hour.
 3. Paste into the pull request each command that you ran and the last lines of its output.
 
+You don't have to update your branch with `main` unless it has a conflict. CI runs again on `main` after the merge.
+
 ## Rules for the code
 
 - Don't use a private name of Python or its standard library, such as a method that starts with `_`. ferrule has one exception: it calls `sys._getframe` to find the line of your drawing that a message is about.
