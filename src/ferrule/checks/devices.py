@@ -122,9 +122,9 @@ def _guards(model: Model) -> Iterator[_Guard]:
         host, key, pins = _guarded(rec, part.guards) or (None, "", [])
         own = None if host is None else (host, key)
         at = trips.after(rec, name, bool(part.nc))
-        # A trip only opens contacts, so a part that has power after it had power before it.
+        # A part that can have power after the trip could have it before the trip too.
         ends = {model.point_of.get(model.collected.pin(host, pin)) for pin in pins if host}
-        on = own if ends <= trips.circuit.live(at) else None
+        on = own if ends <= trips.engine.reached(at) else None
         wired = any(model.collected.pin(rec, pin) in model.wired for pin in part.pin_names)
         left = trips.left_on(rec, at, on) if on or wired else set[Coil]()
         stops = left | (trips.coils_on(rec, {}) or set())

@@ -247,6 +247,24 @@ def test_a_device_view_lists_both_hosts(tmp_path: Path) -> None:
     assert not c1.powered("side")
 
 
+@pytest.mark.parametrize("reads", ["LS1.no", "LS1.no, C2.aux.nc"])
+def test_a_coil_with_a_second_feed_from_another_supply_has_power(
+    tmp_path: Path, reads: str
+) -> None:
+    """The second feed goes past the NC contact of C2, and a fuse joins the two minuses."""
+    second = (
+        '    P, M = Rail.supply("P", neutral="M", volts="24vdc")\n'
+        '    FU1 = Fuse("FU1").pin("1", M).pin("2", DC_0V)\n'
+        '    LS3 = LimitSwitch("LS3")\n'
+        '    TB = Strip("TB", S=Terminals(4, wires=5))\n'
+    )
+    text = pair(reads, extra=second).replace("load(C1)", "feed(TB[1])")
+    text += "    with power(P), wire(LS3.no): feed(TB[1])\n    with power(TB[1]): load(C1)\n"
+    _, built = build_text(tmp_path, text, "panel.py")
+    (finding,) = [f for f in built.findings if f.code == "interlock-not-in-series"]
+    assert finding.message == "no NC contact of C2 is in series with C1.coil"
+
+
 # ── how many hosts ──────────────────────────────────────────────────────
 
 

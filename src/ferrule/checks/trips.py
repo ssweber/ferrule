@@ -1,88 +1,144 @@
 """Work out what a trip of an overload stops, and which contactors stay closed.
 
-`checks.devices.unguarded` reads the result for `guard-not-in-series`. These
-contacts are open after a trip:
+`checks.devices.unguarded` reads the result for `guard-not-in-series`.
 
-- The NC contacts that the heaters move. All of them open at once.
-- The NO contacts and the poles of a coil that loses power. That can take the
-  power from the next coil. A coil that its own aux contact still feeds stays on.
-- The NO contacts of a device with inputs, when its supply or an input loses
-  power, or when a trip contact that closes feeds an input. Examples are a
-  safety relay, a soft starter and a timer with a start input. The reset of a
-  safety relay doesn't count (`Running.inputs`).
-- The outputs of every module of a PLC, when an input of one of them reads the
-  trip. The input can read it through a relay that the trip turns off or on.
-  The build can't read the program, so it assumes that the program turns the
-  outputs off.
+A trip only takes power away. Before it, nothing is known: a fuse can be blown, a supply can be
+dead, and somebody can press any button. So every contact counts as closed until the trip opens
+it, and then it stays open. The check never reasons from the power that a part has. For example, a
+relay that has to turn on to stop the motor gets a warning, because with a blown fuse it stays off.
 
-The build doesn't follow two other ways to stop a contactor, so a drawing
-with one of them gets the warning. One is an NO trip contact that turns on a
-relay, with an NC contact of the relay ahead of the coil. The other is a trip
-contact ahead of the power supply that feeds the coil.
+The trip opens these contacts:
+
+- The NC contacts of the overload.
+- The contacts that close with power, on each device that has lost it: a relay, a contactor, a
+  timer, a soft starter, a safety relay, and the speed switch of a motor. A device with inputs
+  also needs those. The reset of a safety relay doesn't count (`engine.followed`).
+- The outputs of a PLC, a sensor or a drive that has lost its supply. The output of a power supply
+  that has lost its input is dead too. A device with several supplies keeps its outputs until it
+  has lost all of them, because the drawing doesn't say which output needs which supply.
+- The contacts of a drive, or of another device with inputs that the engine doesn't follow, when
+  it loses an input, or when a trip contact that closes feeds an input.
+- The outputs of every module of a PLC, when an input of one of them reads the trip. The input can
+  read it through a relay that the trip turns off or on. But a contactor that drops or a motor
+  that stops tells the PLC only that. The drawing doesn't have the program, so the check assumes
+  that the program turns the outputs off.
+
+The check looks at the end, after every delay. The speed switch of a motor that the trip stops opens
+only once the motor has run down, and a large fan can take a minute for that.
+
+In two cases a part can keep its power after the trip while the check takes it as off, so a warning
+can be missing. One is a device that stores power, such as a DC UPS behind the trip contact. The
+other is a power supply, a motor or a coil behind a contact that the trip opens, with a resistor or
+another load beside that contact. The current through the resistor can be enough to keep it on.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Set
+from collections.abc import Hashable, Iterable, Mapping, Set
 
 from ferrule.circuit import At
+from ferrule.engine import OFF, ON, Ask, Engine, dropped, followed, live_of, names
 from ferrule.model import Model
 from ferrule.movers import coil_of, throw_of, trips
 from ferrule.opened import paths_in
 from ferrule.parts import Load, Source
 from ferrule.project import DeviceRec
-from ferrule.running import ON, Running, dropped, names
 
 Coil = tuple[DeviceRec, str]
 """A device, and the name of its coil, or of the part or the pin that a guard names."""
 
 
 class Trips:
-    """The coils, the contacts and the motor circuits of a model, for the trips of its overloads."""
+    """What each mover of a model needs, and its motor circuits, for the trips of its overloads."""
 
     def __init__(self, model: Model) -> None:
-        self.behind = paths_in(model).behind
-        self.running = running = Running(model)
-        self.circuit = running.circuit
-        points, devices = running.points, model.project.devices
+        self.behind, self.engine = paths_in(model).behind, Engine(model)
+        self.circuit, devices = self.engine.circuit, model.project.devices
+        # `Pole.key.side` works the side out on each call, so keep it.
         self.sides = {pole.key: pole.key.side for pole in self.circuit.poles}
-        movers = [(*x.throw, x.rec.named_on or x.rec, x.part) for x in self.circuit.poles]
-        self.anywhere = {mover: frozenset(range(count)) for mover, _, count, *_ in movers}
-        self.contactors = {mover for mover, *_, host, _ in movers if host.contactor}
-        self.outputs = {mover: dropped(part) for mover, *_, host, part in movers if host.module}
-        self.read = {point for part in running.plc_inputs for point in points(part)}
-        self.loads = {at for x in devices for name in names(x, Load) for at in points((x, name))}
+        # The supplies of each device, by the mover that the engine has for its outputs.
+        self.supplied = {
+            live_of(x): [(x, name) for name in names(x, Load)]
+            for x in devices
+            if x.named_on is None
+        }
+        asks = {x.mover: [*x.needs, *self.supplied.get(x.mover, ())] for x in self.engine.driven}
+        # The points of the supplies of each device with inputs that the engine doesn't follow.
+        self.drives: dict[Hashable, set[int]] = {}
+        # Each output of a PLC, with the mover of its module and where the output stands when off.
+        self.outputs: dict[Hashable, tuple[Hashable, frozenset[int]]] = {}
+        # Where the contacts of each mover stand without power.
+        self.off = {pole.throw[0]: dropped(pole.part) for pole in self.circuit.poles}
+        # The movers that can tell a PLC of the trip.
+        self.relays: set[Hashable] = set()
+        for pole in self.circuit.poles:
+            side, mover = self.sides[pole.key], pole.throw[0]
+            host = side.rec.named_on or side.rec
+            if not host.contactor and not host.motors:
+                self.relays.add(mover)
+            if host.module:
+                if mover in self.engine.dead:
+                    self.outputs[mover] = self.engine.dead[mover]
+            elif mover not in asks and not side.closed and (inputs := followed(host)):
+                loads = [(host, name) for name in names(host, Load)]
+                self.drives[mover] = self._points(loads)
+                asks[mover] = [*loads, *((host, name) for name in inputs)]
+        # A part that nothing in the drawing feeds may get its power elsewhere, so it doesn't count.
+        fed = self.engine.powered({x for each in asks.values() for x in each}, {})
+        self.needs = {x: on for x, each in asks.items() if (on := fed.intersection(each))}
+        read = [(x, name) for x in devices if x.module for name in followed(x)]
+        self.read = self.engine.powered(read, {})
+        self.loads = self._points((x, name) for x in devices for name in names(x, Load))
         # A trip can stop a drive through one of its inputs, and the build can't tell. So no way to
         # a motor starts at the three-phase output of a drive.
         drives = [(x, n) for x in devices for n in names(x, Source) if len(x.parts[n].pins) > 2]
-        self.supplies = self.circuit.sources.difference(*map(points, drives))
+        self.supplies = self.circuit.sources - self._points(drives)
 
     def after(self, rec: DeviceRec, name: str, nc: bool) -> At:
         """Return the situation after the guard *name* of *rec* trips, on its NC side when *nc*.
 
-        Each contact counts as closed until a step opens it. So a coil that has lost its
-        power never gets it back, and nothing is `Unsettled`.
+        It has the guard, and each mover that the trip turns off. Every other mover is free.
         """
-        tripped: At = {throw_of(rec, name, nc)[0]: ON if nc else dropped(rec.parts[name])}
-        trip = self._behind(tripped)
-        followers = self.running.followers
-        fed = {y for x in followers for y in (*x.loads, *x.inputs) if self.running.points(y) & trip}
-        stopped = {x.mover: x.off for x in followers if fed & {*x.inputs}}
-        # The build doesn't follow a relay that the trip turns on, so its contacts may stand anywhere.
-        turned = {x.mover: self.anywhere[x.mover] for x in followers if fed & {*x.loads}}
-        at: At = {**stopped, **turned, **tripped}
-        at = self.running.settle(at, at.keys())
+        guard = throw_of(rec, name, nc)[0]
+        trip: At = {guard: ON if nc else dropped(rec.parts[name])}
+        fed = self._behind({guard}, trip)
+        gains = {x for x, needs in self.needs.items() if self._points(needs) & fed}
+        # A drive stops when the trip feeds an input of it, unless the trip feeds its supply too.
+        stops = {
+            x: self.off[x] for x, supply in self.drives.items() if x in gains and not supply & fed
+        }
         # A PLC that reads a contactor knows that it is off, and not that the overload has tripped.
-        relays = {x: at[x] for x in at if x not in self.contactors}
-        if self.read <= self.circuit.live(relays) and not self.read & self._behind(relays):
-            return at
-        at = {**self.outputs, **at}
-        return self.running.settle(at, at.keys())
+        # So the contactors stay free here, and so does what follows them.
+        at = self._drop({**stops, **trip}, self.relays - gains)
+        news = self._behind(at.keys() | gains & self.relays, at)
+        if self.read - self.engine.powered(self.read, at) or self._points(self.read) & news:
+            outputs = {x: off for x, (live, off) in self.outputs.items() if live not in gains}
+            at = {**outputs, **at}
+        return self._drop(at, self.needs.keys())
 
-    def _behind(self, at: At) -> set[int]:
-        """Return the points that the closed poles of the movers in *at* can feed."""
-        poles = [frozenset(x.ends) for x in self.circuit.poles if x.throw[0] in at and x.closed(at)]
-        return {point for ends in poles for point in self.behind.get(ends, ())}
+    def _drop(self, at: At, moving: Set[Hashable]) -> At:
+        """Return *at* after each mover of *moving* that has surely lost its power is off.
+
+        A coil drops when it loses one of its needs, and the outputs of a device when it has lost
+        every supply. The other movers stay free, so each of their contacts still counts as closed.
+        """
+        while True:
+            wait = {x: self.needs[x] for x in moving & self.needs.keys() - at.keys()}
+            on = self.engine.powered({x for needs in wait.values() for x in needs}, at)
+            stays = {x for x, y in wait.items() if (y & on if x in self.supplied else y <= on)}
+            lost = {x: self.off.get(x, OFF) for x in wait.keys() - stays}
+            if not lost:
+                return at
+            at = {**at, **lost}
+
+    def _behind(self, movers: Set[Hashable], at: At) -> set[int]:
+        """Return the points that the closed poles of *movers* can feed in the situation *at*."""
+        poles = [pole for pole in self.circuit.poles if pole.throw[0] in movers and pole.closed(at)]
+        return {point for x in poles for point in self.behind.get(frozenset(x.ends), ())}
+
+    def _points(self, parts: Iterable[Ask]) -> set[int]:
+        """Return the points of all *parts*."""
+        return {point for part in parts for point in self.engine.points(part)}
 
     def left_on(self, rec: DeviceRec, at: At, own: Coil | None) -> set[Coil]:
         """Return the coil of each contactor that still feeds a load through the overload *rec*.
@@ -108,7 +164,6 @@ class Trips:
         ahead: dict[int, set[int]] = {}
         heaters: list[tuple[int, int]] = []
         mains: list[tuple[int, int, Coil]] = []
-        on = self.circuit.live(at)
         for pole in self.circuit.poles:
             (a, b), side = pole.ends, self.sides[pole.key]
             if side.rec is rec and side.carries and trips(rec, side.name):
@@ -117,7 +172,7 @@ class Trips:
                 ahead.setdefault(a, set()).add(b)
                 if side.closed:
                     ahead.setdefault(b, set()).add(a)
-                elif (coil := coil_of(side.rec, side.name)) and self.running.on(coil[:2], on):
+                elif coil := coil_of(side.rec, side.name):
                     mains.append((a, b, coil[:2]))
         fed = _reach(ahead, self.supplies)
         ways = [(line, _reach(ahead, [load])) for line, load in heaters if line in fed]
@@ -127,7 +182,7 @@ class Trips:
             onto = _reach(ahead, [b])
             if any(a in fed and x in onto or a in after and onto & self.loads for x, after in ways):
                 found.add(coil)
-        return found if ways else None
+        return self.engine.powered(found, at) if ways else None
 
 
 def _reach(links: Mapping[int, Set[int]], starts: Iterable[int]) -> set[int]:

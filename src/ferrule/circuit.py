@@ -126,16 +126,7 @@ class Circuit:
         every start that reaches it. No walk enters a point with a source of its
         own, so such a point has only the labels that *starts* states for it.
         """
-        links = self.links(closed)
-        found = dict(starts)
-        queue = deque(starts)
-        while queue:
-            at = queue.popleft()
-            for to in links.get(at, ()):
-                if to not in found or not found[at] <= found[to]:
-                    found[to] = found[at] | found.get(to, frozenset())
-                    queue.append(to)
-        return found
+        return spread(starts, self.links(closed))
 
     def links(self, closed: Callable[[Pole], bool] = _every) -> dict[int, set[int]]:
         """Return the points that each point feeds through one closed pole.
@@ -155,14 +146,24 @@ class Circuit:
         live = dict.fromkeys(self.sources, frozenset[None]())
         return set(self.flood(live, lambda pole: pole.key not in opened))
 
-    def live(self, at: At) -> set[int]:
-        """Return the points that a source reaches in the situation *at*."""
-        live = dict.fromkeys(self.sources, frozenset[None]())
-        return set(self.flood(live, lambda pole: pole.closed(at)))
-
     def powered(self, ends: Set[int], opened: Set[PoleKey] = frozenset()) -> bool:
         """Say whether a source reaches every point in *ends* while the poles in *opened* are open."""
         return ends <= self.reached(opened)
+
+
+def spread(
+    starts: Mapping[int, frozenset[T]], links: Mapping[int, Set[int]]
+) -> dict[int, frozenset[T]]:
+    """Return the labels that reach each point from *starts* along *links*, as `Circuit.flood()` does."""
+    found = dict(starts)
+    queue = deque(starts)
+    while queue:
+        at = queue.popleft()
+        for to in links.get(at, ()):
+            if to not in found or not found[at] <= found[to]:
+                found[to] = found[at] | found.get(to, frozenset())
+                queue.append(to)
+    return found
 
 
 def poles_of(rec: DeviceRec, names: Iterable[str], nc: bool = False) -> list[PoleKey]:

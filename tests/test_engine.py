@@ -14,16 +14,16 @@ from test_circuit import model_of
 import ferrule
 from ferrule.circuit import At
 from ferrule.connect import collect
-from ferrule.engine import Engine, mover_of
+from ferrule.engine import OFF, ON, Ask, Engine, Unsettled, mover_of
 from ferrule.lock import read_lock
 from ferrule.model import Model
 from ferrule.parts import Load
 from ferrule.resolve import resolve
-from ferrule.running import OFF, ON, Ask, Unsettled
 
 ROOT = Path(__file__).resolve().parent.parent
 
 HEAD = """\
+from dataclasses import dataclass
 from ferrule import *
 from ferrule.device import Device
 from ferrule.hardware.generic import *
@@ -42,6 +42,10 @@ class Card(PlcModule):
     logic = Bus("cpu", "logic")
     y1 = Through("V1", "Y1")
     fuse = Through("F1", "F2", protects="fuse")
+@dataclass(kw_only=True)
+class Hmi(Selector):
+    cpu: Device | None = Host()
+    logic = Load("24V", Return("0V"), default=True)
 class Brick(Device):
     logic = Load("24V", Return("0V"), default=True)
     y1 = Through("V1", "Y1", symmetric=True)
@@ -360,6 +364,24 @@ def test_a_lever_stays_where_somebody_put_it(panel: Make) -> None:
         made.set("S1", place)
         seen.append(made.lit())
     assert seen == ["PL3", "PL1", "PL3", "PL2 PL3"]
+
+
+def test_a_lever_of_a_module_without_a_supply_closes_no_contact(panel: Make) -> None:
+    made = panel(
+        LAMPS,
+        BUTTONS,
+        'HM1 = Hmi("HM1", positions="HAND AUTO", contacts="HAND AUTO")',
+        "with power(X, ret=N), wire(PB2.nc): load(HM1)",
+        "with power(X, ret=N), wire(HM1.hand): load(PL1)",
+        "with power(X, ret=N), wire(HM1.auto): load(PL2)",
+    )
+    assert made.lit() == "PL1"
+    made.flip("PB2")
+    assert made.lit() == ""
+    made.set("HM1", 1)
+    assert made.lit() == ""
+    made.flip("PB2")
+    assert made.lit() == "PL2"
 
 
 def test_the_speed_switch_follows_its_motor(panel: Make) -> None:
@@ -1242,3 +1264,80 @@ def test_random_ladders_settle_as_a_person_reads_them(tmp_path: Path, first: int
             expected = {x: want.state[x] for x in want.relays} | want.coil
             for made in panels:
                 assert {x: made.on(x) for x in expected} == expected, seed
+
+
+# ── movers that may stand anywhere ──────────────────────────────────────
+
+FAN = (
+    'CB1, MTR1 = Breaker("CB1", poles=3), Motor("MTR1")',
+    "CR1, CR2, CR3 = [ControlRelay(f'CR{n}', contacts='NO') for n in (1, 2, 3)]",
+    "with power(L1, L2, L3), wire(CB1) as (A, B, C): ...",
+    "with power(A), wire(CR1) as U: ...",
+    "with power(B), wire(CR2) as V: ...",
+)
+
+
+@pytest.mark.parametrize(
+    ("lines", "opened", "may"),
+    [
+        # Both contacts of the button count as closed.
+        (
+            (
+                LAMPS,
+                'PB1 = Pushbutton("PB1", contacts="NO NC")',
+                "with power(X, ret=N), wire(PB1.contact[1]): load(PL1)",
+                "with power(X, ret=N), wire(PB1.contact[2].nc): load(PL2)",
+            ),
+            {},
+            "PL1 PL2",
+        ),
+        # PL1 has its plus on one supply and its minus on another one.
+        (
+            (
+                LAMPS,
+                "with power(P): load(PL1)",
+                'PL1.pin("X2", N)',
+                "with power(X, ret=N): load(PL2)",
+            ),
+            {},
+            "PL1 PL2",
+        ),
+        # No source reaches the point between the two lamps.
+        (
+            (LAMPS, 'PL2.pin("X2", N)', 'PL1.pin("X2", PL2["X1"])', "with power(X): load(PL1)"),
+            {},
+            "PL1 PL2",
+        ),
+        # A motor runs on with two lines, and a phase monitor drops.
+        ((*FAN, "with power(U, V, C): load(MTR1)"), {}, "MTR1"),
+        ((*FAN, "with power(U, V, C): load(MTR1)"), {"CR1"}, "MTR1"),
+        ((*FAN, "with power(U, V, C): load(MTR1)"), {"CR1", "CR2"}, ""),
+        (
+            (
+                *FAN,
+                'PM1 = MonitoringRelay("PM1")',
+                "with power(U, V, C): load(PM1)",
+            ),
+            {"CR1"},
+            "",
+        ),
+    ],
+    ids=[
+        "two contacts of one button",
+        "two supplies",
+        "two lamps in series",
+        "three lines",
+        "two lines",
+        "one line",
+        "a phase monitor",
+    ],
+)
+def test_what_may_have_power_while_most_contacts_are_free(
+    panel: Make, lines: tuple[str, ...], opened: set[str], may: str
+) -> None:
+    made = panel(*lines, allowed=("not-fed",))
+    recs = made.devices.values()
+    loads = [(x, name) for x in recs for name, part in x.parts.items() if isinstance(part, Load)]
+    at = {mover_of(*made._part(tag)): OFF for tag in opened}
+    on = made.engine.powered(loads, at)
+    assert " ".join(x[0].tag for x in loads if x in on) == may

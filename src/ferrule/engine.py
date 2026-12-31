@@ -26,6 +26,8 @@ The answers have these limits:
   through resistors is off until the contacts beside them close. A contactor that holds in through
   a resistor beside its own NC contact never comes to rest, and `settle()` raises an error.
 - A capacitor passes DC as a wire does.
+- A device with several supplies, such as a PLC module with two banks of outputs, has dead outputs
+  as soon as it loses one of them. The drawing doesn't say which output needs which supply.
 - Loads that are in series only while a contact is open are off. One example is a heater from L1
   to a terminal, a second one from there to L2, and a contact from L1 to the terminal.
 - Separate loads that a contactor joins in star are off when their supply has a neutral and a
@@ -34,29 +36,36 @@ The answers have these limits:
 - Two live supplies count as separate when only a fuse or a contact joins their minuses. So a load
   from the plus of one to the minus of the other is off. When a wire joins the minuses, it is on.
 
-The checks use `running.Running`, which shares `settled()` with this module. They leave most
-contacts free and let each delay finish at once. For them, a load has power when any source
-reaches each of its leads.
+A situation can also leave a mover out, because nobody knows where it stands. The mover is then
+free, and each of its contacts counts as closed. `Engine.powered()` says which parts may have power
+in such a situation. `checks.trips` asks it. `settle()` and `wait()` need the place of each mover.
 """
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Iterable, Mapping, Set
+from collections.abc import Callable, Hashable, Iterable, Mapping, Set
 from dataclasses import dataclass
 from itertools import combinations
-from typing import NamedTuple
+from typing import NamedTuple, TypeVar
 
-from ferrule.circuit import At, Circuit, poles_of
+from ferrule.circuit import At, Circuit, poles_of, spread
 from ferrule.collected import Node
 from ferrule.feeders import Side
 from ferrule.model import Model
 from ferrule.movers import Steps, coil_of, steps_of, throw_of
 from ferrule.opened import Source, paths_in, supplied
-from ferrule.parts import Contact, Input, Load, Through, Transform
+from ferrule.parts import Contact, Input, Load, Part, Through, Transform
 from ferrule.parts import Source as Output
-from ferrule.project import DeviceRec
-from ferrule.running import OFF, ON, Ask, followed, names, settled
+from ferrule.project import DeviceRec, name_order
 from ferrule.volts import commons_of, has_lines, hosted, pins_of, points_of
+
+S = TypeVar("S")
+
+Ask = tuple[DeviceRec, str]
+"""A load or an input: its device, and the name of the part."""
+
+OFF, ON = frozenset({0}), frozenset({1})
+"""The positions of a mover without power and with it, after every delay (`movers.throw_of()`)."""
 
 Winding = tuple[DeviceRec, str, int]
 """A load with two leads, or one winding: the device, the part, and the place in `Load.pairs`."""
@@ -86,6 +95,10 @@ class Power(NamedTuple):
     joins: Mapping[int, Set[int]]
 
 
+class Unsettled(Exception):
+    """Raised when the contacts of the devices that it names never come to rest."""
+
+
 class Engine:
     """The movers of a model, and what has power for each place that they stand in."""
 
@@ -103,7 +116,8 @@ class Engine:
             for point in model.points
             for node in point.sources
         }
-        self.fed, self.lines = self._power({}).sources.keys(), _lines(model)
+        self.free, self.lines = self._power({}), _lines(model)
+        self.fed = self.free.sources.keys()
         self.poled = {end for pole in self.circuit.poles for end in pole.ends}
         moved: dict[Hashable, tuple[Side, list[Ask]]] = {}
         for rec in model.project.devices:
@@ -128,7 +142,8 @@ class Engine:
                     moved[mover] = side, [(host, load) for load in names(host, Load)]
                 elif host.module or side.of_plc or side.kind == "solid-state" or is_drive(host):
                     # A dead transistor is open, also when it is drawn closed.
-                    self.dead[mover] = _live(host), OFF if side.kind == "contact" else frozenset()
+                    off = dropped(side.part) if side.kind == "contact" else frozenset()
+                    self.dead[mover] = live_of(host), off
         for mover, (side, loads) in moved.items():
             host, relay = side.rec.named_on or side.rec, side.rec.relay_of(side.name)
             inputs = [(host, name) for name in followed(host)]
@@ -138,10 +153,10 @@ class Engine:
             self._drive(tag, mover, steps, [*loads, *inputs], resets, loads if inputs else [])
         outputs = {x for _, needs in self.feeds for x in needs} | {x for x, _ in self.dead.values()}
         for rec in model.project.devices:
-            if rec.named_on is None and _live(rec) in outputs:
+            if rec.named_on is None and live_of(rec) in outputs:
                 needs = [(rec, name) for name in names(rec, Transform) or names(rec, Load)]
                 needs += filter(None, map(hosted, rec.bus.values()))
-                self._drive(rec.tag, _live(rec), Steps(), needs, [], [])
+                self._drive(rec.tag, live_of(rec), Steps(), needs, [], [])
 
     def _drive(self, tag: str, mover: Hashable, steps: Steps, *asks: Iterable[Ask]) -> None:
         """Add a mover that power moves. *asks* are its needs, its resets and its supply.
@@ -158,7 +173,8 @@ class Engine:
         """Say whether the drawing feeds *ask*: a source can reach it, and not only at its return."""
         rec, name = ask
         leads = tuple(pin.name for pin in rec.parts[name].pins if pin.function != "Return")
-        return self.on(ask, {}) or not self.fed.isdisjoint(points_of(self.model, rec, leads))
+        on = self._on(ask, self.free)
+        return on or not self.fed.isdisjoint(points_of(self.model, rec, leads))
 
     def rest(self) -> At:
         """Return the situation at the start, once the supplies are on and the coils have moved."""
@@ -168,7 +184,7 @@ class Engine:
         """Return the situation *at* after power has moved every coil, and no time has passed.
 
         All of them move at the same moment, from where they stood before. It raises
-        `running.Unsettled` when they never come to rest.
+        `Unsettled` when they never come to rest.
         """
 
         def step(at: At) -> At:
@@ -190,8 +206,8 @@ class Engine:
         """Return the situation *at* after every timer has finished, also one that starts meanwhile.
 
         The timer with the least time left finishes first, because it can stop another one. The
-        range of a dial counts as its longest time. It raises `running.Unsettled` when the
-        timers start each other forever.
+        range of a dial counts as its longest time. It raises `Unsettled` when the timers
+        start each other forever.
         """
 
         def step(state: tuple[At, Mapping]) -> tuple[At, Mapping]:
@@ -216,13 +232,41 @@ class Engine:
         """Say whether *part*, a load or an input, has power in the situation *at*."""
         return self._on(part, self._power(at))
 
+    def points(self, part: Ask) -> set[int]:
+        """Return the points of *part*. A pin on no point has the number -1."""
+        rec, name = part
+        pins = [self.model.collected.pin(rec, pin) for pin in rec.parts[name].pin_names]
+        return {self.model.point_of.get(pin, -1) for pin in pins}
+
+    def reached(self, at: At) -> Set[int]:
+        """Return the points that a source can reach in *at*, which can leave movers free."""
+        return self._power(at).sources.keys()
+
+    def powered(self, parts: Iterable[Ask], at: At) -> set[Ask]:
+        """Return those of *parts* that may have power in *at*, which can leave movers free.
+
+        A free mover closes each of its contacts, also two that never close together. They can
+        join two supplies, and the voltage between the two is then unknown. So a part also counts
+        when a source reaches each of its leads. Two leads are enough for a motor or a supply, which
+        can run on two lines of three, or on half of its windings.
+        """
+        power = self._power(at) if at else self.free
+
+        def may(ask: Ask) -> bool:
+            (rec, name), points = ask, self.points(ask)
+            runs = name in rec.motors or isinstance(rec.parts[name], Transform)
+            enough = min(len(points), 2) if runs else len(points)
+            return len(points & power.sources.keys()) >= enough or self._on(ask, power)
+
+        return {x for x in parts if may(x)}
+
     def _feeding(self, node: Node) -> tuple[Hashable, ...]:
         """Return the movers that must be on for *node*, a rail or an output, to be live."""
         rec = node.device
         if rec is None:
             return ()
         parts = [x for x in rec.parts if node.pin in rec.parts[x].pin_names and _switched(rec, x)]
-        return _live(rec), *(mover_of(rec, name) for name in parts)
+        return live_of(rec), *(mover_of(rec, name) for name in parts)
 
     def _power(self, at: At) -> Power:
         """Return what has power in the situation *at*. A mover that it leaves out stands anywhere."""
@@ -231,9 +275,9 @@ class Engine:
         live = {point for point, needs in self.feeds if all(at.get(x, ON) == ON for x in needs)}
         # A dead output is an ordinary point, so power can pass it.
         circuit = Circuit(self.circuit.poles, frozenset(live))
+        links = circuit.links(lambda pole: pole.closed(at))
         starts = {x: y for x, y in paths_in(self.model).sources.items() if x in live}
-        sources = circuit.flood(starts, lambda pole: pole.closed(at))
-        return Power(sources, circuit.links(lambda pole: pole.closed(at)))
+        return Power(spread(starts, links), links)
 
     def _on(self, ask: Ask, power: Power) -> bool:
         rec, name = ask
@@ -292,6 +336,26 @@ class Engine:
         return any(all(a.across(b) for a, b in combinations(three, 2)) for three in threes)
 
 
+def settled(
+    state: S, step: Callable[[S], S], stands: Callable[[S], At], tags: Mapping[Hashable, str]
+) -> S:
+    """Return the state in which *step* changes nothing, from *state* on.
+
+    *stands* returns the situation of a state, and *tags* names the device of each mover that
+    *step* moves. It raises `Unsettled` when the states come back in turn, or never end.
+    """
+    seen, most = list[S](), 500 + len(tags)
+    while state not in seen and len(seen) < most:
+        seen.append(state)
+        state = step(state)
+    # No chain of relays takes that many steps, and rings of relays can take millions.
+    again = [stands(x) for x in seen[seen.index(state) if state in seen else most // 2 :]]
+    if len(again) > 1:
+        moved = {tag for x, tag in tags.items() if len({at.get(x) for at in again}) > 1}
+        raise Unsettled("these devices never rest: " + ", ".join(sorted(moved, key=name_order)))
+    return state
+
+
 def mover_of(rec: DeviceRec, name: str) -> Hashable:
     """Return the mover of part *name* of *rec*: contacts, poles, or an output that a test turns on."""
     if isinstance(rec.parts[name], Through):
@@ -317,7 +381,7 @@ def _is_line(node: Node) -> bool:
     return node.rail is not None or three
 
 
-def _live(rec: DeviceRec) -> Hashable:
+def live_of(rec: DeviceRec) -> Hashable:
     """Return the mover that is on while *rec* has the power that its outputs need."""
     return id(rec.named_on or rec), "live"
 
@@ -358,3 +422,19 @@ def has_handle(rec: DeviceRec) -> bool:
     host = rec.named_on or rec
     breaks = any(isinstance(x, Through) and x.protects == "breaker" for x in host.parts.values())
     return breaks or host.main is not None
+
+
+def dropped(part: Part) -> frozenset[int]:
+    """Return where the mover of *part* stands without power."""
+    # No position of a lever opens all its contacts, so a lever gets none.
+    return frozenset() if isinstance(part, Contact) and part.turn else OFF
+
+
+def followed(rec: DeviceRec) -> list[str]:
+    """Return the inputs that the contacts of *rec* follow: those of its `channels`, or else all."""
+    return [name for channel in rec.channels for name in channel] or names(rec, Input)
+
+
+def names(rec: DeviceRec, role: type[Part]) -> list[str]:
+    """Return the name of each part of *rec* that is a *role*, such as `Load`."""
+    return [name for name, part in rec.parts.items() if isinstance(part, role)]

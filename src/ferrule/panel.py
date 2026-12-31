@@ -30,7 +30,7 @@ from ferrule.build import build
 from ferrule.circuit import At
 from ferrule.connect import collect
 from ferrule.device import ContactRef, Device, Ref, RefList, ScrewRef, default_part, family_members
-from ferrule.engine import Engine, has_handle, is_drive, mover_of
+from ferrule.engine import OFF, ON, Engine, Unsettled, has_handle, is_drive, mover_of
 from ferrule.findings import count, shown
 from ferrule.lock import lock_path, read_lock
 from ferrule.movers import trips
@@ -40,7 +40,6 @@ from ferrule.project import DeviceRec, family_of
 from ferrule.record import record_again
 from ferrule.relays import RelayRef
 from ferrule.resolve import resolve
-from ferrule.running import OFF, ON, Unsettled
 
 # pytest leaves the code of this module out of a traceback, so an error points at the test.
 __tracebackhide__ = True
