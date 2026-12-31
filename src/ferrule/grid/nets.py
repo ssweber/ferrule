@@ -129,8 +129,8 @@ sheet asks its pages for each of these:
   block device once on the sheet. The other lines into that pin have no W
   port.
 - A cell for each core of the ZIPLink cable of a card's pin that a row of
-  the sheet names (`drawn_cords`, `row_pins`, `_cores_undrawn`). A
-  cordset draws no core.
+  the sheet names, and one for the module terminal where the core ends
+  (`drawn_cords`, `row_pins`, `_cores_undrawn`). A cordset draws no core.
 - One cell for each free pin of such a cable, and a cell for the module
   terminal and the card's pin that it is tied to, on the sheet that the
   build puts the pin on (`BuiltFreePins`). A second cell of the pin there is
@@ -1224,10 +1224,10 @@ def _cores_undrawn(
     sheet: BuiltSheet,
     named: set[NodeId],
 ) -> list[Fault]:
-    """Return a fault for each core of a pre-made cable that *pages* leave out.
+    """Return a fault for each core of a pre-made cable, and each end of one, that *pages* leave out.
 
     A pin that the sheet names (*named*) has a core of each pre-made cable
-    under it (`drawn_cords`). Each pin of such a cable that no row of the
+    under it (`drawn_cords`), and the terminal where the last one ends. Each pin of such a cable that no row of the
     drawing draws stands with what it is tied to, on the sheet that
     `BuiltProject.free_pins` gives. When a wire ends at its terminal, its
     net holds a name of its point that no page cut put there. A name on
@@ -1255,6 +1255,8 @@ def _cores_undrawn(
             for cord in cords.cords
             if (cord.tag, cord.type, cord.pin) not in drawn
         ]
+        if cords.lands not in ported:
+            found.append(Fault("undrawn", f"{cords.lands}, where the core for {pin} ends"))
     # Each pin whose net holds a name or an arrow of the build, with the port of the name.
     names = [
         (port.pin, cell.w)

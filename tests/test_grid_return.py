@@ -359,6 +359,29 @@ def test_a_line_through_a_sensor_on_a_field_box_draws_the_terminals_of_the_box(
     assert ["BOX1:BN", "PX1:BN", "PX1:BK", "BOX1:BK"] in lines
 
 
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "        with wire(PLC1.y[5], LS1.no): load(R1)\n",
+        "        load(R1)\n    R1.pin(Return, And(PLC1.y[5], LS1.no, N1))\n",
+    ],
+    ids=["a header", "a return"],
+)
+def test_the_check_asks_for_the_terminal_where_a_core_ends(rows: str) -> None:
+    # LS1.no is in two rows, so the build leaves it off the second line. No wire of the build then
+    # ends at ZL1:Y5, but the core of PLC1:Y5 still does.
+    first = "    with power(P, ret=N1):\n        with wire(LS1.no): load(R2)\n"
+    built, sheet, found = one(drawing(first + rows, module=True))
+    assert [f.code for f in built.findings if f.level == "error"][:1] == ["contact-twice"]
+    assert check(found, built, sheet) == []
+    last = next(
+        k for k, g in enumerate(found.glyphs) if g.device == "ZL1" and g.pins == (("Y5", None),)
+    )
+    assert [f.text for f in check(without(found, last), built, sheet)] == [
+        "ZL1:Y5, where the core for PLC1:Y5 ends"
+    ]
+
+
 def _columns_of(found: Grid) -> dict[str, set[int]]:
     """Return the columns that each pin of *found* stands in."""
     columns: dict[str, set[int]] = {}
