@@ -58,18 +58,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ferrule.capacity import Current, Reach, carried, current_pins, left_out, reach
+from ferrule.circuit import Circuit, PoleKey, same_pins
 from ferrule.model import Model
-from ferrule.parts import Through
 from ferrule.phasors import Places, potentials
 from ferrule.project import DeviceRec, name_order
-from ferrule.view import Circuit
-from ferrule.volts import LoadVolts, pins_of, spread, voltages
-
-Pole = tuple[DeviceRec, str, int]
-"""One pole of a Through part: the device, the part's name, and the pole's place.
-
-The place counts through the part's `poles`, and then through its `nc`.
-"""
+from ferrule.volts import LoadVolts, pins_of, voltages
 
 
 @dataclass(frozen=True)
@@ -166,13 +159,9 @@ def by_name(loads: Iterable[LoadVolts]) -> tuple[LoadVolts, ...]:
     return tuple(sorted(once, key=lambda x: name_order(x.text)))
 
 
-def poles_of(rec: DeviceRec, names: Iterable[str], nc: bool = False) -> list[Pole]:
-    """Return every pole of the parts *names* of *rec*, and with *nc* the poles of their NC side."""
-    parts = [(name, part) for name in names if isinstance(part := rec.parts.get(name), Through)]
-    return [(rec, n, i) for n, p in parts for i in range(len(p.poles) + nc * len(p.nc))]
-
-
-def current_of(model: Model, name: str | None, poles: Collection[Pole], seen: set[int]) -> Current:
+def current_of(
+    model: Model, name: str | None, poles: Collection[PoleKey], seen: set[int]
+) -> Current:
     """Return the current through *poles*, for the entry *name*, when the walk reaches *seen*.
 
     It is the largest of `Carried.sums`. The loads of the other sums are
@@ -199,7 +188,7 @@ def current_of(model: Model, name: str | None, poles: Collection[Pole], seen: se
     return Current(name, most.amps, most.counted, left, returns=loads is not found.fed)
 
 
-def carried_by(model: Model, poles: Collection[Pole], seen: set[int] | None = None) -> Carried:
+def carried_by(model: Model, poles: Collection[PoleKey], seen: set[int] | None = None) -> Carried:
     """Return the loads that *poles* carry and may carry, when all of them open together.
 
     *seen* holds the points that the walk reaches. Without it, the walk
@@ -208,21 +197,17 @@ def carried_by(model: Model, poles: Collection[Pole], seen: set[int] | None = No
     col = model.collected
     paths = paths_in(model)
     downstream = paths.downstream
-    crossed: set[frozenset[int]] = set()
     starts: set[int] = set()
     may: set[int] = set()
-    for rec, name, number in poles:
-        part = rec.parts[name]
-        assert isinstance(part, Through)
-        x, y = (col.pin(rec, pin.name) for pin in (*part.poles, *part.nc)[number])
-        crossed.add(frozenset((x, y)))
-        a, b = model.point_of.get(x), model.point_of.get(y)
+    for key in poles:
+        a, b = (model.point_of.get(col.pin(key.rec, pin.name)) for pin in key.pins)
         starts |= load_side(downstream, a, b)
         if a is not None and b is not None:
             may |= paths.behind.get(frozenset((a, b)), set())
     seen = downstream.walk(starts) if seen is None else seen
     reached = {id(x) for p in seen for x in downstream.on.get(p, ())}
-    closed, opened = paths.closed, spread(model, paths.sources, crossed)
+    closed, crossed = paths.closed, same_pins(poles)
+    opened = Circuit.of(model).flood(paths.sources, lambda pole: pole.key not in crossed)
     off: list[LoadVolts] = []
     unsure: list[LoadVolts] = []
     dead: list[LoadVolts] = []
@@ -302,9 +287,8 @@ def paths_in(model: Model) -> Paths:
             for load in voltages(model).loads
             if load.carrier is not None and current_pins(*load.carrier)
         ]
-        model.paths = Paths(
-            at, spread(model, at), _behind(model), loads, reach(model), _places(model, at)
-        )
+        closed = Circuit.of(model).flood(at)
+        model.paths = Paths(at, closed, _behind(model), loads, reach(model), _places(model, at))
     return model.paths
 
 
@@ -336,10 +320,10 @@ def _behind(model: Model) -> dict[frozenset[int], set[int]]:
     top = -1
     links: dict[int, set[int]] = {top: set()}
     edges: dict[frozenset[int], tuple[int, int]] = {}
-    for a, b, *_ in circuit.edges:
-        x, y = (top if p in circuit.sources else p for p in (a, b))
+    for pole in circuit.poles:
+        x, y = (top if p in circuit.sources else p for p in pole.ends)
         if x != y:
-            edges[frozenset((a, b))] = (x, y)
+            edges[frozenset(pole.ends)] = (x, y)
             links.setdefault(x, set()).add(y)
             links.setdefault(y, set()).add(x)
     # The points in the order that the search finds them, with each one's place in it.

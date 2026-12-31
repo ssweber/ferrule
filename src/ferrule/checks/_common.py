@@ -7,6 +7,7 @@ from collections.abc import Collection, Sequence, Set
 from typing import Literal, assert_never
 
 from ferrule.capacity import Current, LeftOut
+from ferrule.circuit import Circuit
 from ferrule.collected import Connection
 from ferrule.currents import STAR, WINDING, Doubt
 from ferrule.declare import Rail
@@ -38,6 +39,13 @@ def connection_at(connection: Connection) -> Where:
     if decl is not None and connection.kind in ("pin", "feed") and decl.target_at is not None:
         return decl.target_at
     return connection.where
+
+
+def earthed(model: Model) -> set[int]:
+    """Return the index of each point that an earth rail reaches, through any contacts."""
+    earth = model.collected.earth
+    rails = [point.index for point in model.points if not earth.isdisjoint(point.nodes)]
+    return set(Circuit.of(model).flood(dict.fromkeys(rails, frozenset({"earth"}))))
 
 
 def delete_entry(model: Model, table: str, key: PinId | str) -> str:

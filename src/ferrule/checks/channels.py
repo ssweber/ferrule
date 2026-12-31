@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from itertools import permutations
 
 from ferrule.checks._common import contact_use, contacts_like, joined, what_at
+from ferrule.circuit import Circuit, Pole, PoleKey
 from ferrule.findings import Finding, Where, finding
 from ferrule.grammar import elements
 from ferrule.hints import Code, Hint
@@ -48,7 +49,6 @@ from ferrule.model import Model
 from ferrule.parts import Contact
 from ferrule.positions import Turn
 from ferrule.project import DeviceRec
-from ferrule.view import Circuit, Edge, Side
 
 
 @dataclass(frozen=True, eq=False)
@@ -58,14 +58,14 @@ class _Input:
     `name` and `output` are the names of two parts of the relay: the input, and
     the test output that the type states for it. `point` is the point of the
     input, and `sources` are the points that feed it. `contacts` maps each
-    device to the sides of its contacts on the way from them.
+    device to the poles of its contacts on the way from them.
     """
 
     name: str
     output: str
     point: int
     sources: Set[int]
-    contacts: dict[DeviceRec, set[Side]]
+    contacts: dict[DeviceRec, set[PoleKey]]
 
 
 def channels(model: Model) -> list[Finding]:
@@ -106,14 +106,15 @@ def _one_channel(
         tested = _point(model, rec, broken.output) in broken.sources
         to = max(other, key=lambda each: (each.sources != broken.sources) == tested)
         rest = joined([_pin(rec, each.name) for each in other])
-        owners, sides = model.project.devices, broken.contacts[device]
+        order = {id(r): i for i, r in enumerate(model.project.devices)}
+        poles = sorted(broken.contacts[device], key=lambda x: (order[id(x.rec)], *x[1:]))
         # A relay that has a name on its module goes by that name.
-        relays = [owners[index].relay_of(part) for index, part, _ in sorted(sides)]
+        relays = [pole.rec.relay_of(pole.name) for pole in poles]
         names = dict.fromkeys(device.tag if relay is None else relay.name for relay in relays)
         found.append(
             finding(
                 "one-channel",
-                _at(model, {(owners[index], part, nc) for index, part, nc in sides}),
+                _at(model, {_contact(pole) for pole in poles}),
                 _at(model, {(rec, to.name, False)}),
                 problem=f"{_pin(rec, broken.name)} is fed through a contact of {joined(list(names))}, "
                 f"and {rest} {'is' if len(other) == 1 else 'are'} not.",
@@ -127,8 +128,8 @@ def _one_channel(
 def _broken(circuit: Circuit, channel: Sequence[_Input], device: DeviceRec) -> _Input | None:
     """Return the first input of *channel* that nothing feeds once *device* opens its contacts."""
     for each in channel:
-        sides = each.contacts.get(device)
-        if sides and not circuit.powered({each.point}, sides):
+        poles = each.contacts.get(device)
+        if poles and not circuit.powered({each.point}, poles):
             return each
     return None
 
@@ -137,12 +138,10 @@ def _second_contact(
     model: Model, circuit: Circuit, one: Sequence[_Input], device: DeviceRec, end: Code
 ) -> Hint:
     """Return the hint that puts a contact of *device*, which breaks *one*, in series with *end*."""
-    indexes = {id(r): i for i, r in enumerate(model.project.devices)}
-    ways = [(each, sides) for each in one if (sides := each.contacts.get(device))]
-    devices = model.project.devices
-    kinds = {(_turn(devices[i], part), nc) for _, sides in ways for i, part, nc in sides}
+    ways = [(each, poles) for each in one if (poles := each.contacts.get(device))]
+    kinds = {(_turn(pole), pole.nc) for _, poles in ways for pole in poles}
     move = None
-    broken = {(devices[i], part, nc) for _, sides in ways for i, part, nc in sides}
+    broken = {_contact(pole) for _, poles in ways for pole in poles}
     for side in contacts_like(device, broken):
         if side.delay is not None:
             continue
@@ -153,13 +152,12 @@ def _second_contact(
                 take = Hint("take ", side.code, " out of .spare(), and put it in series with ")
                 return Hint(take, end)
     for side in device.contacts_in(None):
-        if side.delay is not None or (side.owner, side.part, side.nc) not in broken:
+        this = side.owner, side.part, side.nc
+        if side.delay is not None or this not in broken:
             continue
         # The device has to break its first channel also without the contact that moves.
-        this = {(indexes[id(side.owner)], side.part, side.nc)}
-        if any(this <= sides for _, sides in ways) and any(
-            not circuit.powered({each.point}, sides - this) for each, sides in ways
-        ):
+        rest = [(each, {pole for pole in poles if _contact(pole) != this}) for each, poles in ways]
+        if any(not circuit.powered({each.point}, poles) for each, poles in rest):
             move = side.code
     if move is not None:
         return Hint("move ", move, ", so that it is in series with ", end)
@@ -199,10 +197,14 @@ def _second_contact(
     )
 
 
-def _turn(device: DeviceRec, part: str) -> Turn | None:
-    """Return the positions of the selector switch that work contact *part*, or None for any other part."""
-    found = device.parts[part]
-    return found.turn if isinstance(found, Contact) else None
+def _contact(pole: PoleKey) -> tuple[DeviceRec, str, bool]:
+    """Return the contact of *pole*: its device, its part, and whether it is the NC side."""
+    return pole.rec, pole.name, pole.nc
+
+
+def _turn(pole: PoleKey) -> Turn | None:
+    """Return the positions of the selector switch that close *pole*, or None for any other contact."""
+    return pole.part.turn if isinstance(pole.part, Contact) else None
 
 
 def _wrong_output(model: Model, rec: DeviceRec, each: _Input) -> list[Finding]:
@@ -238,29 +240,29 @@ def _fed(
         end = _point(model, rec, name)
         if end is None:
             continue
-        points = _reached(circuit.edges, {end}, circuit.sources)
+        points = _reached(circuit.poles, {end}, circuit.sources)
         sources = points & circuit.sources
-        way = [each for each in circuit.edges if points.issuperset(each[:2])]
+        way = [each for each in circuit.poles if points.issuperset(each.ends)]
         for cut in points:
             # A pole that the sources and the input reach only through one point is on a branch.
             kept = _reached(way, (sources | {end}) - {cut}, {cut})
-            way = [each for each in way if kept.issuperset(each[:2])]
-        contacts: dict[DeviceRec, set[Side]] = {}
-        for a, b, side, _ in way:
-            owner = model.project.devices[side[0]]
+            way = [each for each in way if kept.issuperset(each.ends)]
+        contacts: dict[DeviceRec, set[PoleKey]] = {}
+        for pole in way:
             # A fuse or a breaker is no contact, and a pole between two sources is on no way.
-            if isinstance(owner.parts[side[1]], Contact) and not {a, b} <= sources:
-                contacts.setdefault(owner.named_part(side[1])[0], set()).add(side)
+            if isinstance(pole.part, Contact) and not sources.issuperset(pole.ends):
+                device = pole.rec.named_part(pole.key.name)[0]
+                contacts.setdefault(device, set()).add(pole.key)
         if sources:
             found.append(_Input(name, output, end, sources, contacts))
     return found
 
 
-def _reached(edges: Collection[Edge], starts: Set[int], ends: Set[int]) -> set[int]:
-    """Return the points that *edges* join to *starts*, and stop at each point in *ends*."""
+def _reached(poles: Collection[Pole], starts: Set[int], ends: Set[int]) -> set[int]:
+    """Return the points that *poles* join to *starts*, and stop at each point in *ends*."""
     reached, last = set(starts), set(starts)
     while last := last - ends:
-        ways = [x[:2] for x in edges] + [(b, a) for a, b, *_ in edges]
+        ways = [way for pole in poles for way in (pole.ends, pole.ends[::-1])]
         last = {far for near, far in ways if near in last} - reached
         reached |= last
     return reached

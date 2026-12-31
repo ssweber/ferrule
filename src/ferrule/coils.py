@@ -38,7 +38,7 @@ from ferrule.ids import NodeId, PinId
 COILS = frozenset({"coil", "on_delay_coil", "off_delay_coil"})
 """The symbols of a part that is a coil."""
 
-Pole = tuple[PinId, PinId]
+PinPair = tuple[PinId, PinId]
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,7 @@ class Moved:
 
     device: str
     part: str
-    pole: Pole
+    pole: PinPair
     symbol: str
     nc: bool
     free: bool
@@ -122,7 +122,7 @@ def _contacts(device: str, part: BuiltPart, spares: frozenset[NodeId]) -> list[M
     *spares* holds every spare pin of the build.
     """
 
-    def one(pole: Pole, nc: bool) -> Moved:
+    def one(pole: PinPair, nc: bool) -> Moved:
         return Moved(device, part.name, pole, part.symbol, nc, not spares.isdisjoint(pole))
 
     left = list(part.nc)

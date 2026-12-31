@@ -14,10 +14,10 @@ from ferrule.project import DeviceRec
 from ferrule.rules import coils
 from ferrule.view import device_views
 
-Pole = tuple[int, int]
+PinPair = tuple[int, int]
 """The line pin and the load pin of a pole."""
 
-Way = tuple[Pole, ...]
+Way = tuple[PinPair, ...]
 """The poles that lead from one point to another."""
 
 Starter = tuple[DeviceRec, set[int]]
@@ -154,12 +154,12 @@ def kept_live(model: Model) -> list[Finding]:
     feeders = Feeders(model.project, model.collected)
     sides = feeders.sides
 
-    def names(poles: Iterable[Pole]) -> str:
+    def names(poles: Iterable[PinPair]) -> str:
         return joined([*dict.fromkeys(sides[frozenset(pole)].text for pole in poles)])
 
     found = []
     for rec, pins in feeders.starters:
-        ways: list[tuple[int, str, Way, list[Pole]]] = []
+        ways: list[tuple[int, str, Way, list[PinPair]]] = []
         for a, b in _open_poles(model, pins):
             ahead = _lines(model, _walk(model, feeders.closed, a))
             passed = {sides[frozenset(pole)] for _, way in ahead.values() for pole in way}
@@ -252,7 +252,7 @@ def _always(side: Side) -> bool:
     return side.carries and not side.by_hand
 
 
-def _open_poles(model: Model, pins: set[int]) -> list[Pole]:
+def _open_poles(model: Model, pins: set[int]) -> list[PinPair]:
     """Return the poles whose load pins are in *pins*. A pole with one point on both sides is left out.
 
     Such a pole is a `bypassed` finding.

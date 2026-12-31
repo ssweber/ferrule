@@ -543,10 +543,10 @@ class Part(Declared):
         return f"{type(self).__name__}({', '.join(self.pin_names)})"
 
 
-Pole = tuple[PinLike, PinLike]
+PinPair = tuple[PinLike, PinLike]
 
 
-def _poles(part: Part, args: Sequence[Any], what: str) -> tuple[Pole, ...]:
+def _poles(part: Part, args: Sequence[Any], what: str) -> tuple[PinPair, ...]:
     """Read the poles of *part*, written as one (in, out) pair of pins, or as several pairs."""
     if not args:
         return ()
@@ -783,7 +783,7 @@ def _side(value: Any) -> Sequence[Any]:
     return (value,) if single else tuple(value)
 
 
-def _make_poles(poles: Sequence[Pole], confirmed: bool) -> tuple[tuple[Pin, Pin], ...]:
+def _make_poles(poles: Sequence[PinPair], confirmed: bool) -> tuple[tuple[Pin, Pin], ...]:
     return tuple((_pin(a, confirmed), _pin(b, confirmed)) for a, b in poles)
 
 

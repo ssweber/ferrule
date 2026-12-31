@@ -36,10 +36,11 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal
 
+from ferrule.circuit import PoleKey, poles_of
 from ferrule.currents import STAR, WINDING, feeds_one_winding, joins_star
 from ferrule.data import Source, motor_columns, motor_current, unread
 from ferrule.model import Model
-from ferrule.opened import Pole, carried_by, poles_of
+from ferrule.opened import carried_by
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, name_order, py_name
 from ferrule.quantities import HP, NUMBERS, AmpRange, Amps, Unusable, Value, Voltage
@@ -191,7 +192,7 @@ def _stated_volts(rec: DeviceRec, part: str) -> Voltage | None:
     )
 
 
-def motors_on(model: Model, poles: Collection[Pole]) -> list[set[tuple[int, str]]]:
+def motors_on(model: Model, poles: Collection[PoleKey]) -> list[set[tuple[int, str]]]:
     """Return the motors in each of the sums of loads that *poles* carry (`Carried.sums`).
 
     Each motor is written as its `MotorLoad.key`. The motors that the walk
@@ -203,7 +204,7 @@ def motors_on(model: Model, poles: Collection[Pole]) -> list[set[tuple[int, str]
     ]
 
 
-def share(model: Model, poles: Collection[Pole], motor: MotorLoad) -> float:
+def share(model: Model, poles: Collection[PoleKey], motor: MotorLoad) -> float:
     """Return the share of the current of *motor* that *poles* are sized for: 1, `WINDING` or `STAR`.
 
     It is `WINDING` when each pole feeds one winding of a motor in delta. A
@@ -216,7 +217,7 @@ def share(model: Model, poles: Collection[Pole], motor: MotorLoad) -> float:
     return STAR if joins_star(model, poles, motor.rec, motor.part) else 1
 
 
-def contactor_poles(model: Model, rec: DeviceRec) -> list[Pole]:
+def contactor_poles(model: Model, rec: DeviceRec) -> list[PoleKey]:
     """Return the main poles of the contactor *rec*, and of each device that is named on it."""
     hosted = [r for r in model.project.devices if (r.named_on or r) is rec]
     return [pole for r in hosted for pole in poles_of(r, main_poles(r))]

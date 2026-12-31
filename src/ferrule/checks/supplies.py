@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from ferrule.bonds import is_bond
 from ferrule.checks._common import connection_at, joined, shorted, source_text, target_at
+from ferrule.circuit import Circuit, resistors, through_poles
 from ferrule.currents import net_in
 from ferrule.feeders import supply_of
 from ferrule.findings import Finding, Level, Where, finding, site
@@ -17,8 +18,6 @@ from ferrule.model import Model
 from ferrule.opened import paths_in
 from ferrule.parts import Load, Part, Source, Through, own_power
 from ferrule.project import DeviceRec, name_order, py_name
-from ferrule.view import resistors, through_poles
-from ferrule.volts import spread as spread_over
 
 Nodes = tuple[int, ...]
 
@@ -118,7 +117,7 @@ def _line_twice(model: Model, said: Set[tuple[int, str]], unsure: set[int]) -> l
     # when both are closed. So the resistor is no path there, and the load behind it isn't sure.
     # One across a contact has the same line at both ends, and one between two pins of a load
     # is a snubber. Neither says anything about the lines.
-    poles = [{at[pin] for pin in pole} for pole in resistors(model).beside]
+    poles = [{*pole.ends} for pole in resistors(model).beside]
     loads = [
         {at.get(model.collected.pin(rec, pin)) for pin in part.pin_names}
         for rec in model.project.devices
@@ -136,7 +135,7 @@ def _line_twice(model: Model, said: Set[tuple[int, str]], unsure: set[int]) -> l
         for p in model.points
         if shorted(model, p) or not p.sources and (unsure & {*p.nodes} or p.index in behind)
     )
-    doubtful = spread_over(model, {p.index: frozenset({p.index}) for p in bad})
+    doubtful = Circuit.of(model).flood({p.index: frozenset({p.index}) for p in bad})
     for rec in model.project.devices:
         for name in (n for n, x in rec.parts.items() if _on_three_lines(x)):
             pins = [model.collected.pin(rec, x) for x in rec.parts[name].pin_names]
@@ -482,9 +481,9 @@ def supplies_apart(model: Model) -> list[Finding]:
     sources = {model.joined.get(n.index, n.index) for n in col.nodes if n.source} - col.earth
     count = Counter(joint(n) for n in sources)
     poles: dict[int, list[Nodes]] = {}
-    for pole, _ in through_poles(model):
-        for pin in pole:
-            poles.setdefault(pin, []).append(tuple(pole))
+    for pole in through_poles(model):
+        for node in pole.nodes:
+            poles.setdefault(node, []).append(tuple(pole.nodes))
 
     def reached(pin: int) -> set[int]:
         """Return the sources that *pin* reaches, or nothing when in doubt."""
@@ -554,7 +553,7 @@ def _joint_supplies(model: Model) -> Callable[[int], int]:
     col = model.collected
     links = [(point.nodes[0], n) for point in model.points for n in point.nodes]
     links += model.joined.items()
-    links += [(min(pole), max(pole)) for pole, _ in through_poles(model)]
+    links += [(min(x.nodes), max(x.nodes)) for x in through_poles(model)]
     first: dict[Hashable, int] = {}
     sources = [n for n in col.nodes if n.source and n.index not in col.earth]
     links += [(first.setdefault(supply_of(n), n.index), n.index) for n in sources]

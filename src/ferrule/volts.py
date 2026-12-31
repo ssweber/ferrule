@@ -36,8 +36,9 @@ from __future__ import annotations
 import math
 from collections.abc import Set
 from dataclasses import dataclass, replace
-from typing import Literal, TypeVar, assert_never
+from typing import Literal, assert_never
 
+from ferrule.circuit import Circuit, resistors
 from ferrule.data import nameplate_volts
 from ferrule.declare import Rail
 from ferrule.hints import Code
@@ -58,9 +59,6 @@ from ferrule.quantities import (
     Wrong,
     parse,
 )
-from ferrule.view import Circuit, resistors
-
-T = TypeVar("T")
 
 UNITS = {"watts": "W", "va": "VA", "inrush_va": "VA", "ma": "mA", "amps": "A", "fla": "A"}
 """The unit that each number keyword of a draw or a rating is written in."""
@@ -392,7 +390,8 @@ def untold(model: Model) -> list[tuple[Untold, ...]]:
         pairs = {f.pair for f in found}
         met = [group for group in linked if group & pairs]
         linked = [group for group in linked if not group & pairs] + [pairs.union(*met)]
-    reached = spread(model, {p.index: frozenset(p.sources) for p in model.points if p.sources})
+    starts = {p.index: frozenset(p.sources) for p in model.points if p.sources}
+    reached = Circuit.of(model).flood(starts)
 
     def supply(a: int, b: int) -> Untold | None:
         """Return the one supply that has *a* and *b* as two outputs, or None."""
@@ -506,43 +505,7 @@ def feeds(
                 found |= outputs.get(model.joined.get(node, node), set())
         if found:
             fed[point.index] = frozenset(found)
-    return spread(model, fed)
-
-
-def pole_links(model: Model, opened: Set[frozenset[int]] = frozenset()) -> dict[int, set[int]]:
-    """Return the points that each point feeds through one pole of a Through part.
-
-    Every pole carries, except the poles in *opened*, each written as its two
-    pins. A point with a source of its own takes nothing through a pole.
-    """
-    circuit = Circuit.of(model, opened)
-    links: dict[int, set[int]] = {}
-    for a, b, *_ in circuit.edges:
-        for at, to in ((a, b), (b, a)):
-            if to not in circuit.sources:
-                links.setdefault(at, set()).add(to)
-    return links
-
-
-def spread(
-    model: Model, fed: dict[int, frozenset[T]], opened: Set[frozenset[int]] = frozenset()
-) -> dict[int, frozenset[T]]:
-    """Return *fed* with each point that its points reach through the poles of Through parts.
-
-    `pole_links()` says which poles carry, with those in *opened* open.
-    """
-    links = pole_links(model, opened)
-    reached: dict[int, set[T]] = {}
-    for start, found in fed.items():
-        seen = {start}
-        queue = [start]
-        for at in queue:
-            for nxt in links.get(at, ()):
-                if nxt not in seen:
-                    seen.add(nxt)
-                    queue.append(nxt)
-                    reached.setdefault(nxt, set()).update(found)
-    return fed | {index: frozenset(found) for index, found in reached.items()}
+    return Circuit.of(model).flood(fed)
 
 
 def point_voltage(found: frozenset[Feed]) -> Voltage | None:

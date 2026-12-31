@@ -28,12 +28,12 @@ from ferrule.terminals import Picks
 if TYPE_CHECKING:
     from ferrule.capacity import GroupCurrents
     from ferrule.checks.series import Ways
+    from ferrule.circuit import Circuit, Resistors
     from ferrule.currents import Net
     from ferrule.motors import MotorLoad
     from ferrule.opened import Paths
     from ferrule.protection import Protection
     from ferrule.totals import SupplyTotal
-    from ferrule.view import Resistors
     from ferrule.volts import Voltages
     from ferrule.wire_details import Reach
 
@@ -348,7 +348,8 @@ class Model:
     `motors.motors()` works out, in the same way. `paths` holds the sources,
     and the paths to them, that `opened.carried_by()` reads, in the same way.
     `net` holds the poles and the loads that currents.py reads, in the same way.
-    `resistors` holds what `view.resistors()` decides, in the same way.
+    `circuit` holds the poles that `circuit.Circuit.of()` lists, in the same way, and
+    `resistors` holds what `circuit.resistors()` decides.
     `ways` holds the ways through loads that `checks.series` finds, in the same way.
     `highest_used` is the highest wire number so far, which `ferrule lock` records.
     `numbers` and `removed` are what those tables of the lock have after
@@ -399,6 +400,7 @@ class Model:
     motors: list[MotorLoad] | None = None
     paths: Paths | None = None
     net: Net | None = None
+    circuit: Circuit | None = None
     resistors: Resistors | None = None
     ways: Ways | None = None
     highest_used: int = 0

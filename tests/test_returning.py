@@ -36,9 +36,9 @@ import ferrule
 from ferrule import motors, opened
 from ferrule.built import BuiltCurrent, BuiltProject
 from ferrule.capacity import reach
+from ferrule.circuit import PoleKey
 from ferrule.model import Model
-from ferrule.opened import Carried, Pole
-from ferrule.parts import Through
+from ferrule.opened import Carried
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
@@ -423,16 +423,13 @@ def test_a_returning_motor_hides_no_finding_of_a_motor_that_the_overload_feeds()
 def plain() -> Generator[None]:
     """Build with the sums of the walk alone: no load is left out, and no returning load counts."""
 
-    def walked(model: Model, poles: Collection[Pole], seen: set[int] | None = None) -> Carried:
+    def walked(model: Model, poles: Collection[PoleKey], seen: set[int] | None = None) -> Carried:
         walk = reach(model)
         if seen is None:
             seen = set()
-            for rec, name, number in poles:
-                part = rec.parts[name]
-                assert isinstance(part, Through)
+            for pole in poles:
                 a, b = (
-                    model.point_of.get(model.collected.pin(rec, pin.name))
-                    for pin in part.poles[number]
+                    model.point_of.get(model.collected.pin(pole.rec, pin.name)) for pin in pole.pins
                 )
                 seen |= walk.walk(opened.load_side(walk, a, b))
         return Carried((), (), (), (), False, tuple(walk.fed(seen)[0]))

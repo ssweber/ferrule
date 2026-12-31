@@ -10,23 +10,22 @@ from __future__ import annotations
 
 from collections.abc import Collection, Hashable, Set
 
+from ferrule.circuit import PoleKey, poles_of
 from ferrule.model import Model
-from ferrule.parts import Through
 
 _Links = dict[Hashable, set[Hashable]]
 """The places that each place is linked to. A place is a pin, by its node, or a wire."""
 
 
 def wires_between(
-    model: Model, start: int, pins: Collection[int], opened: Set[frozenset[int]] = frozenset()
+    model: Model, start: int, pins: Collection[int], opened: Set[PoleKey] = frozenset()
 ) -> set[int]:
     """Return the index of each wire that lies between the rail *start* and any of *pins*.
 
     A wire does when a way from *start* to one of the pins goes through it and
     passes no place twice. The way goes through each pole of a Through part,
-    except the poles in *opened*, each written as its two pins. When a point
-    joins pins by something that is no wire, and the model doesn't say what,
-    every wire there can be on the way.
+    except the poles in *opened*. When a point joins pins by something that is
+    no wire, and the model doesn't say what, every wire there can be on the way.
     """
     if not pins:
         return set()
@@ -37,7 +36,7 @@ def wires_between(
     return {at[1] for at in _block(links, start, end) if isinstance(at, tuple) and at[0] == "wire"}
 
 
-def _links(model: Model, start: int, pins: Collection[int], opened: Set[frozenset[int]]) -> _Links:
+def _links(model: Model, start: int, pins: Collection[int], opened: Set[PoleKey]) -> _Links:
     """Return the links between the pins and the wires of *model*."""
     links: _Links = {}
     for index, wire in enumerate(model.wires):
@@ -55,14 +54,10 @@ def _links(model: Model, start: int, pins: Collection[int], opened: Set[frozense
     poles = [
         (x, y)
         for rec in model.project.devices
-        for part in rec.parts.values()
-        if isinstance(part, Through)
-        for a, b in (*part.poles, *part.nc)
-        for x, y in ((col.pin(rec, a.name), col.pin(rec, b.name)),)
-        if x in point_of
-        and y in point_of
-        and frozenset((x, y)) not in opened
-        and sourced.isdisjoint((point_of[x], point_of[y]))
+        for key in poles_of(rec, rec.parts, nc=True)
+        if key not in opened
+        for x, y in ([col.pin(rec, pin.name) for pin in key.pins],)
+        if x in point_of and y in point_of and sourced.isdisjoint((point_of[x], point_of[y]))
     ]
     used = {start, *pins, *links, *(pin for pole in poles for pin in pole)}
     for point in model.points:

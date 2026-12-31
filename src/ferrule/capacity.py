@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import Literal, assert_never
 
 from ferrule.built import BuiltCurrent, BuiltLimit
+from ferrule.circuit import PoleKey, poles_of
 from ferrule.model import Model
 from ferrule.parts import Group, Through
 from ferrule.project import DeviceRec
@@ -387,7 +388,7 @@ def reach(model: Model) -> Reach:
 
 def _group_currents(model: Model) -> list[GroupCurrents]:
     # opened.py imports the walk from this module.
-    from ferrule.opened import Pole, current_of, poles_of
+    from ferrule.opened import current_of
 
     col = model.collected
     downstream = reach(model)
@@ -398,7 +399,7 @@ def _group_currents(model: Model) -> list[GroupCurrents]:
                 found.append(GroupCurrents(rec, name, group, None, None, (), None))
                 continue
             currents = []
-            every: list[Pole] = []
+            every: list[PoleKey] = []
             reached: set[int] = set()
             for part in group.parts:
                 nodes = [col.pin(rec, p) for p in current_pins(rec, part)]

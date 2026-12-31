@@ -24,10 +24,11 @@ from dataclasses import dataclass, field
 
 from ferrule.another_panel import Answers, Supply
 from ferrule.between import wires_between
+from ferrule.circuit import Circuit, Pole, PoleKey, poles_of, same_pins
 from ferrule.model import Model
-from ferrule.parts import Contact, Through
+from ferrule.parts import Contact
 from ferrule.project import DeviceRec
-from ferrule.volts import hosted, pins_of, pole_links, spread
+from ferrule.volts import hosted, pins_of
 
 
 @dataclass(frozen=True)
@@ -35,12 +36,12 @@ class Outside:
     """The wires that stay live when the main switch is off.
 
     `wires` has the answer for each wire, by its index in `Model.wires`. It is None
-    when the build can't tell. `opened` has the poles of the main switches, each as its
-    two pins, and `live` has the points that a supply reaches with those poles open.
+    when the build can't tell. `opened` has the poles of the main switches, and `live`
+    has the points that a supply reaches with those poles open.
     """
 
     wires: Mapping[int, bool | None] = field(default_factory=dict)
-    opened: Set[frozenset[int]] = frozenset()
+    opened: Set[PoleKey] = frozenset()
     live: Set[int] = frozenset()
 
 
@@ -99,10 +100,11 @@ def outside(model: Model, answers: Answers) -> Outside:
     *answers* says which supplies are from another panel. It counts only when the
     drawing has no main switch with a wire.
     """
-    poles = _main_poles(model)
+    main = _main_poles(model)
+    poles = main.values()
     if not poles and all(answer is False for answer in answers.values()):
         return Outside()
-    opened = frozenset(map(frozenset, poles))
+    opened = same_pins(main)
     walk = _walk(model, opened)
     col, point_of = model.collected, model.point_of
 
@@ -158,24 +160,24 @@ def outside(model: Model, answers: Answers) -> Outside:
     return Outside(found, opened, walk.live.keys())
 
 
-def _main_poles(model: Model) -> list[tuple[int, int]]:
-    """Return the poles of each switch that says `main=True`: the line side, then the load side.
+def _main_poles(model: Model) -> dict[PoleKey, tuple[int, int]]:
+    """Return the pins of each pole of the switches that say `main=True`, by their nodes.
 
-    The part class writes the line side first (`Through`). One handle opens every
-    pole of a switch, so the poles are those of all its parts. An auxiliary contact is
-    not one of them. Neither is a pole with no wire, so a switch that no row uses yet
-    changes no color.
+    The pin on the line side comes first, because the part class writes it first
+    (`Through`). One handle opens every pole of a switch, so the poles are those of all
+    its parts. An auxiliary contact is not one of them. Neither is a pole with no wire,
+    so a switch that no row uses yet changes no color.
     """
     pin = model.collected.pin
-    poles = [
-        (pin(rec, line.name), pin(rec, load.name))
+    poles = {
+        key: (pin(rec, line.name), pin(rec, load.name))
         for rec in model.project.devices
         if rec.main
-        for part in rec.parts.values()
-        if isinstance(part, Through) and not isinstance(part, Contact)
-        for line, load in part.poles
-    ]
-    return [pole for pole in poles if not model.point_of.keys().isdisjoint(pole)]
+        for key in poles_of(rec, rec.parts)
+        if not isinstance(key.part, Contact)
+        for line, load in (key.pins,)
+    }
+    return {k: nodes for k, nodes in poles.items() if not model.point_of.keys().isdisjoint(nodes)}
 
 
 def _main_feed(walk: _Walk, poles: Collection[tuple[int, int]]) -> dict[int, set[int]]:
@@ -196,9 +198,14 @@ def _main_feed(walk: _Walk, poles: Collection[tuple[int, int]]) -> dict[int, set
     return ends
 
 
-def _walk(model: Model, opened: Set[frozenset[int]]) -> _Walk:
+def _walk(model: Model, opened: Set[PoleKey]) -> _Walk:
     """Follow the supplies of *model* with the poles in *opened* open."""
-    earth, loads, links = model.collected.earth, _loads(model), pole_links(model, opened)
+    earth, loads, circuit = model.collected.earth, _loads(model), Circuit.of(model)
+
+    def closed(pole: Pole) -> bool:
+        return pole.key not in opened
+
+    links = circuit.links(closed)
     grounded = {bond.other for bond in model.bonds}
     sources: dict[int, frozenset[int]] = {}
     new: set[tuple[int, Supply]] = set()
@@ -209,7 +216,7 @@ def _walk(model: Model, opened: Set[frozenset[int]]) -> _Walk:
         if any(rail.is_earth or rail.neutral for rail in rails):
             grounded.add(point.index)
         new |= {(point.index, rail.supply_names) for rail in rails if not rail.is_earth}
-    walk = _Walk(model, loads, grounded, spread(model, sources, opened))
+    walk = _Walk(model, loads, grounded, circuit.flood(sources, closed))
     while new:
         for point, supply in new:
             walk.live.setdefault(point, set()).add(supply)

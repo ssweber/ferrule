@@ -28,14 +28,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Set
 
-from ferrule.feeders import Side
+from ferrule.circuit import Circuit, PoleKey
 from ferrule.model import Model
 from ferrule.movers import coil_of, throw_of, trips
 from ferrule.opened import paths_in
 from ferrule.parts import Input, Load, Source
 from ferrule.project import DeviceRec
-from ferrule.view import Circuit
-from ferrule.view import Side as Key
 
 Coil = tuple[DeviceRec, str]
 """A device, and the name of its coil, or of the part or the pin that a guard names."""
@@ -48,7 +46,7 @@ class Trips:
         self.model = model
         self.circuit = Circuit.of(model)
         devices = model.project.devices
-        self.sides = {key: Side(devices[key[0]], *key[1:]) for _, _, key, _ in self.circuit.edges}
+        self.sides = {pole.key: pole.key.side for pole in self.circuit.poles}
         live = self.circuit.reached()
 
         def needs(rec: DeviceRec, names: Iterable[str]) -> set[int]:
@@ -62,7 +60,7 @@ class Trips:
         }
         shared = {point for rec in devices if rec.module for point in read[rec]}
         # The device of each contact, and the points of the coil and of the inputs that hold it.
-        self.held: dict[Key, tuple[DeviceRec, set[int], set[int]]] = {}
+        self.held: dict[PoleKey, tuple[DeviceRec, set[int], set[int]]] = {}
         for key, side in self.sides.items():
             host, coil = side.rec.named_on or side.rec, coil_of(side.rec, side.name)
             inputs = shared if host.module else read[host]
@@ -83,15 +81,15 @@ class Trips:
         pins = [self.model.collected.pin(rec, pin) for pin in rec.parts[name].pin_names]
         return {self.model.point_of.get(pin, -1) for pin in pins}
 
-    def opened(self, rec: DeviceRec, name: str, nc: bool) -> set[Key]:
+    def opened(self, rec: DeviceRec, name: str, nc: bool) -> set[PoleKey]:
         """Return each contact that is open after the guard *name* of *rec* trips.
 
         *nc* says whether the guard is the NC side.
         """
         mover = throw_of(rec, name, nc)[0]
-        own = [key for key, side in self.sides.items() if side.rec is rec]
-        moved = [key for key in own if throw_of(rec, *key[1:])[0] == mover]
-        opened = {key for key in moved if key[2] == nc}
+        own = [key for key in self.sides if key.rec is rec]
+        moved = [key for key in own if throw_of(rec, key.name, key.nc)[0] == mover]
+        opened = {key for key in moved if key.nc == nc}
         closed = {*moved} - opened
         trip = self._behind(closed)
         # The contacts of a relay that the trip turns on tell a PLC about it too.
@@ -111,20 +109,19 @@ class Trips:
             }
             if off <= opened | closed:
                 return opened
-            closed |= {key for key in off - opened if key[2]}
+            closed |= {key for key in off - opened if key.nc}
             opened |= off - closed
 
-    def _behind(self, contacts: Set[Key]) -> set[int]:
+    def _behind(self, contacts: Set[PoleKey]) -> set[int]:
         """Return the points that *contacts* can feed."""
         behind = paths_in(self.model).behind
-        poles = [frozenset((a, b)) for a, b, key, _ in self.circuit.edges if key in contacts]
+        poles = [frozenset(x.ends) for x in self.circuit.poles if x.key in contacts]
         return {point for pole in poles for point in behind.get(pole, ())}
 
-    def _of_contactor(self, key: Key) -> bool:
-        rec = self.sides[key].rec
-        return (rec.named_on or rec).contactor
+    def _of_contactor(self, key: PoleKey) -> bool:
+        return (key.rec.named_on or key.rec).contactor
 
-    def left_on(self, rec: DeviceRec, opened: Set[Key], own: Coil | None) -> set[Coil]:
+    def left_on(self, rec: DeviceRec, opened: Set[PoleKey], own: Coil | None) -> set[Coil]:
         """Return the coil of each contactor that still feeds a load through the overload *rec*.
 
         *opened* holds the contacts that the trip opens. *own* is the part that
@@ -137,7 +134,7 @@ class Trips:
         left = left or set()
         return left if own is None or own[0] in {host for host, _ in left} else {*left, own}
 
-    def coils_on(self, rec: DeviceRec, opened: Set[Key] = frozenset()) -> set[Coil] | None:
+    def coils_on(self, rec: DeviceRec, opened: Set[PoleKey] = frozenset()) -> set[Coil] | None:
         """Return the coil of each contactor on the ways through the heaters of *rec*, or None for no way.
 
         A way leads from a supply to a load, past no part in *opened*. It
@@ -149,7 +146,8 @@ class Trips:
         heaters: list[tuple[int, int]] = []
         mains: list[tuple[int, int, Coil]] = []
         on = self.circuit.reached(opened)
-        for a, b, key, _ in self.circuit.edges:
+        for pole in self.circuit.poles:
+            (a, b), key = pole.ends, pole.key
             side = self.sides[key]
             if side.rec is rec and side.carries and trips(rec, side.name):
                 heaters.append((a, b))

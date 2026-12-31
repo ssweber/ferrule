@@ -49,14 +49,15 @@ from dataclasses import dataclass
 from typing import Literal, TypeVar
 
 from ferrule.another_panel import Answers, Supply, from_another_panel
-from ferrule.colors import Circuit, Color, ShopColors
+from ferrule.circuit import Circuit
+from ferrule.colors import CircuitKind, Color, ShopColors
 from ferrule.model import Model, ModelPoint
 from ferrule.opened import paths_in
 from ferrule.outside import outside
 from ferrule.parts import Load, LoadCircuit, Source
 from ferrule.project import DeviceRec
 from ferrule.quantities import HP, Voltage
-from ferrule.volts import across, pins_of, points_of, spread, to_neutral, voltages
+from ferrule.volts import across, pins_of, points_of, to_neutral, voltages
 from ferrule.wire_details import Stated, detailed_wires, of_supplies
 
 T = TypeVar("T")
@@ -85,7 +86,7 @@ class _Named:
     circuit: str
 
 
-_Start = Stated | _Named | Circuit | Literal["ac", "dc"] | None
+_Start = Stated | _Named | CircuitKind | Literal["ac", "dc"] | None
 """What a source says of its circuit: a color, a name, a kind, or only AC or DC. None says nothing."""
 
 
@@ -213,11 +214,12 @@ def _circuits(model: Model, shop: ShopColors, answers: Answers) -> list[list[_Gi
             start = _kind(start, loads.get(index, set()))
         return (None, None) if start is None else (shop.of(start), start)
 
-    reached = spread(model, starts)
+    circuit = Circuit.of(model)
+    reached = circuit.flood(starts)
     if stays.opened:
         # Only the supplies that keep a wire live give it a color. The main switches are open for them.
         live = {index: starts[index] for index in starts.keys() & stays.live}
-        reached |= spread(model, live, stays.opened)
+        reached |= circuit.flood(live, lambda pole: pole.key not in stays.opened)
     return [
         [
             color(kind, wire.point)
@@ -250,7 +252,7 @@ def _named(model: Model, point: ModelPoint, shop: ShopColors) -> set[_Start]:
     return {start for found in named.values() for start in found or {None}}
 
 
-def _kind(current: Literal["ac", "dc"], loads: set[LoadCircuit]) -> Circuit | None:
+def _kind(current: Literal["ac", "dc"], loads: set[LoadCircuit]) -> CircuitKind | None:
     """Return the kind of circuit of an ungrounded conductor that feeds *loads*.
 
     A conductor that feeds a power load is on a power circuit, also when it

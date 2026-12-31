@@ -6,13 +6,12 @@ from collections.abc import Callable, Collection, Iterable
 from functools import partial
 from typing import assert_never
 
-from ferrule.feeders import Side
+from ferrule.circuit import Circuit, through_poles
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.model import Model
 from ferrule.parts import Capacitance, Input, Load, Part, Resistance, Source, Through
 from ferrule.project import DeviceRec, part_name, py_name
 from ferrule.quantities import Signal, UnreadSignal, Unusable, Value
-from ferrule.view import Circuit, through_poles
 from ferrule.volts import commons_of, voltages
 
 
@@ -105,9 +104,9 @@ def _shunted(model: Model, rec: DeviceRec, name: str, points: Collection[int]) -
     pins = (model.collected.pin(rec, pin) for pin in _commons(rec, name))
     commons = {at for pin in pins if (at := model.point_of.get(pin)) is not None}
     commons = {at for at in commons if line.isdisjoint(fed.get(at, ()))}
-    for _, (a, b, (index, part, _), _) in through_poles(model):
-        shunt = model.project.devices[index].parts[part]
-        if isinstance(shunt, Resistance) and not isinstance(shunt, Capacitance):
+    for pole in through_poles(model):
+        a, b = pole.ends
+        if isinstance(pole.part, Resistance) and not isinstance(pole.part, Capacitance):
             if a in points and b in commons or b in points and a in commons:
                 return True
     return False
@@ -146,8 +145,8 @@ def _in_series(model: Model) -> tuple[_Walk, _Walk]:
     circuit = Circuit.of(model)
     fuses: dict[int, list[int]] = {}
     closed: dict[int, list[int]] = {}
-    for a, b, (index, name, nc), _ in circuit.edges:
-        side = Side(model.project.devices[index], name, nc)
+    for pole in circuit.poles:
+        (a, b), side = pole.ends, pole.key.side
         passes = side.closed or side.part.resists
         for links in ([fuses] if side.carries else []) + ([closed] if passes else []):
             links.setdefault(a, []).append(b)

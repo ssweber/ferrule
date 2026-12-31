@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from typing import assert_never
 
 from ferrule.capacity import Current, LeftOut, in_order, left_out, reach
+from ferrule.circuit import PoleKey
 from ferrule.currents import Carries, pole_current
 from ferrule.data import (
     Source,
@@ -152,7 +153,7 @@ def _protections(model: Model) -> list[Protection]:
             own = [p for p in poles if p[0] is rec and p[1] == name]
             for number, (_, _, pin, pair) in enumerate(own):
                 start = set() if pair is None else {pair[1]}
-                carries = pole_current(model, (rec, name, number))
+                carries = pole_current(model, PoleKey(rec, name, number))
                 _, unseen = downstream.fed(downstream.walk(start))
                 current = _current(pin, carries, unseen)
                 if pair is None and not carries.loads:

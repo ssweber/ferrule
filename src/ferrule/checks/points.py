@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Set
-
 from ferrule.bonds import groundable
 from ferrule.checks._common import (
     bond_text,
     connection_at,
+    earthed,
     joined,
     shorted,
     source_text,
@@ -37,7 +36,6 @@ from ferrule.project import (
     labeled_code,
     name_order,
 )
-from ferrule.volts import pole_links
 
 
 def two_sources(model: Model) -> list[Finding]:
@@ -181,8 +179,7 @@ def earth_on_supply(model: Model) -> list[Finding]:
     """
     nodes = model.collected.nodes
     rail = next(iter(earth_rails(model.project)), None)
-    earthed = {p.index for p in model.points if not model.collected.earth.isdisjoint(p.nodes)}
-    past = _past_parts(model, earthed) | {
+    past = earthed(model) | {
         model.point_of.get(row.b)
         for meet in model.meets
         for row in meet.rows
@@ -190,7 +187,7 @@ def earth_on_supply(model: Model) -> list[Finding]:
     }
     found = []
     for point in model.points:
-        if point.index in earthed | past:
+        if point.index in past:
             continue
         for node in point.nodes:
             if _function(model, node) != "Earth":
@@ -253,16 +250,6 @@ def on_earth_rail(model: Model) -> list[Finding]:
             found.append(
                 finding("earth-rail-circuit", site(connection_at(first), label), hint=hint)
             )
-    return found
-
-
-def _past_parts(model: Model, starts: Set[int]) -> set[int]:
-    """Return the points that the points *starts* feed through poles, and no other source is on."""
-    links, found, queue = pole_links(model), set(), list(starts)
-    for at in queue:
-        new = links.get(at, set()) - found - starts
-        found |= new
-        queue += new
     return found
 
 

@@ -136,15 +136,14 @@ from itertools import chain, combinations, compress, permutations, product
 from operator import and_, or_
 from typing import Literal
 
-from ferrule.feeders import Side as PartSide
+from ferrule.circuit import Circuit, PoleKey
 from ferrule.model import Model
 from ferrule.movers import throw_of
-from ferrule.opened import Pole, Source, by_name, paths_in
+from ferrule.opened import Source, by_name, paths_in
 from ferrule.parts import Load
 from ferrule.parts import Source as Output
 from ferrule.phasors import Share, Sum, Way, angle, direction, largest, most, plain, rank
 from ferrule.project import DeviceRec, name_order
-from ferrule.view import Circuit
 from ferrule.volts import LoadVolts, pins_of, voltages
 
 Doubt = Literal[
@@ -163,10 +162,10 @@ Doubt = Literal[
   `STATES` states, so the build counts the whole motor.
 """
 
-Side = tuple[int, frozenset[int]]
-"""The number of a mover, and the positions of it that close a pole (movers.py)."""
+Throw = tuple[int, frozenset[int]]
+"""The number of a mover, and the positions of it that close a pole (`movers.throw_of()`)."""
 
-Sides = frozenset[Side]
+Throws = frozenset[Throw]
 """A state of some movers: each has one of the positions in its set. No mover is in it twice."""
 
 WINDING = 1 / math.sqrt(3)
@@ -283,7 +282,7 @@ class Link:
     """
 
     ends: tuple[int, int]
-    side: Side
+    throw: Throw
     closed: bool
     trips: bool
 
@@ -303,28 +302,28 @@ class Taker:
     whole: Taker | None = None
 
 
-def _closed_by(need: Sides, side: Side) -> bool:
-    """Say whether the poles of *side* are closed in every position that *need* leaves."""
-    mover, spots = side
+def _closed_by(need: Throws, throw: Throw) -> bool:
+    """Say whether the poles of *throw* are closed in every position that *need* leaves."""
+    mover, spots = throw
     return any(x == mover and left <= spots for x, left in need)
 
 
-def narrow(need: Sides, side: Side) -> Sides | None:
-    """Return *need* with the poles of *side* closed too, or None when no position closes both."""
-    mover, spots = side
+def narrow(need: Throws, throw: Throw) -> Throws | None:
+    """Return *need* with the poles of *throw* closed too, or None when no position closes both."""
+    mover, spots = throw
     for each in need:
         if each[0] == mover:
             left = each[1] & spots
             return need - {each} | {(mover, left)} if left else None
-    return need | {side}
+    return need | {throw}
 
 
-def either(a: Sides, b: Sides) -> Sides:
+def either(a: Throws, b: Throws) -> Throws:
     """Return what surely holds when *a* or *b* does."""
     if a == b:
         return a
     of = dict(a)
-    return Sides((mover, spots | of[mover]) for mover, spots in b if mover in of)
+    return Throws((mover, spots | of[mover]) for mover, spots in b if mover in of)
 
 
 def _known(a: Source, b: Source) -> bool:
@@ -414,7 +413,7 @@ class Block:
             self._in[mover] = {spot: first << i * step for i, spot in enumerate((OPEN, *each))}
             step = turn
         self._states = every
-        self._closed = {x: every if x.closed else self._closing(x.side) for x in links}
+        self._closed = {x: every if x.closed else self._closing(x.throw) for x in links}
         self._found: dict[tuple[frozenset[int], Link | None], Mapping[int, int]] = {}
         ends = {at for x in links for at in x.ends if at in net.sources}
         for source, on in net.points_on.items():
@@ -425,15 +424,15 @@ class Block:
                         every &= ~reached.get(at, 0)
         self._states = every
 
-    def _closing(self, side: Side) -> int:
-        """Return the states in which the mover of *side* is in one of its positions."""
-        mover, spots = side
+    def _closing(self, throw: Throw) -> int:
+        """Return the states in which the mover of *throw* is in one of its positions."""
+        mover, spots = throw
         if (each := self._in.get(mover)) is None:
             return self._states
         # In a position that closes no pole of the block, the poles of the mover here are open.
         return reduce(or_, (each.get(x, each[OPEN]) for x in spots))
 
-    def closing(self, state: Sides) -> int:
+    def closing(self, state: Throws) -> int:
         """Return the states of the block that agree with *state*."""
         return reduce(and_, map(self._closing, state), self._states)
 
@@ -513,20 +512,17 @@ class Net:
             if source.kind == "minus"
             or all(_is_line(model, x) for x in model.points[point].sources)
         }
-        self.links: dict[tuple[int, str, int], Link] = {}
+        self.links: dict[PoleKey, Link] = {}
         movers: dict[Hashable, int] = {}
         self.counts: dict[int, int] = {}
         # The first of two paths that a walk finds must not depend on the order of the file.
-        recs = model.project.devices
-        edges = sorted(Circuit.of(model).edges, key=lambda x: name_order(recs[x[2][0]].tag))
-        for a, b, (index, name, nc), i in edges:
-            rec, pole = recs[index], PartSide(recs[index], name, nc=False)
-            mover, spots, count = throw_of(rec, name, nc)
-            side = movers.setdefault(mover, len(movers)), spots
-            self.counts[side[0]] = count
+        for pole in sorted(Circuit.of(model).poles, key=lambda x: name_order(x.rec.tag)):
+            mover, spots, count = throw_of(pole.rec, pole.key.name, pole.key.nc)
+            throw = movers.setdefault(mover, len(movers)), spots
+            self.counts[throw[0]] = count
             trips = bool(pole.part.protects)
-            closed = trips or pole.closed or pole.part.resists
-            self.links[id(rec), name, i] = Link((a, b), side, closed, trips)
+            closed = trips or pole.key.side.closed or pole.part.resists
+            self.links[pole.key] = Link(pole.ends, throw, closed, trips)
         # Two AC lines are a short, whatever their supplies are, and so are two outputs of one
         # device. The build needs to know no voltage for that.
         windings = {id(x.rec) for x in voltages(model).pairs.values() if x.voltage.ac}
@@ -556,11 +552,11 @@ class Net:
             for a, b in (link.ends, link.ends[::-1]):
                 self.next.setdefault(a, []).append((b, link))
             if not link.closed:
-                self.open.setdefault(link.side[0], []).append(link)
+                self.open.setdefault(link.throw[0], []).append(link)
         self.changeovers = [
             mover
             for mover, links in self.open.items()
-            if {*range(self.counts[mover])} <= {spot for x in links for spot in x.side[1]}
+            if {*range(self.counts[mover])} <= {spot for x in links for spot in x.throw[1]}
         ]
         # The points of each branch with no source in it, and the next point on the way out. A walk
         # to a source can skip such a branch.
@@ -575,7 +571,7 @@ class Net:
                 if len(left) == 1 and self.out[at] not in self.sources:
                     queue.append(self.out[at])
         closed = self.start.join(x for x in self.links.values() if x.closed)
-        self._places = {Sides(): closed.packed(self.next)}
+        self._places = {Throws(): closed.packed(self.next)}
         # The only pole on the way out of each point of such a branch, and how many poles lead out.
         self._last: dict[int, Link] = {}
         self._depth: dict[int, int] = {}
@@ -615,7 +611,7 @@ class Net:
                     self._deltas[taker] = lines
                     self.windings[taker] = tuple(_winding(taker, two, WINDING) for two in ends)
         self._found_feeds: dict[Link, tuple[list[_Feed], list[_Feed]]] = {}
-        self._stars: dict[Sides, dict[Taker, Taker]] = {}
+        self._stars: dict[Throws, dict[Taker, Taker]] = {}
 
     def in_delta(self, windings: Sequence[tuple[int, int]]) -> set[frozenset[Source]] | None:
         """Return each set of three lines on which some state of the contacts puts *windings* in delta.
@@ -629,7 +625,7 @@ class Net:
         return self.on_lines([end for ends in zip(*windings, strict=True) for end in ends])
 
     def on_lines(
-        self, points: Sequence[int], state: Sides = frozenset()
+        self, points: Sequence[int], state: Throws = frozenset()
     ) -> set[frozenset[Source]] | None:
         """Return each set of three lines of one AC supply that contacts can put *points* on.
 
@@ -682,7 +678,7 @@ class Net:
             spots: dict[int, set[int]] = {}
             for link in links:
                 if not link.closed:
-                    spots.setdefault(link.side[0], set()).update(link.side[1])
+                    spots.setdefault(link.throw[0], set()).update(link.throw[1])
             size = math.prod(len(x) + 1 for x in spots.values())
             self._blocks[links] = Block(self, links, spots, size) if size <= STATES else None
         self._block_of[key] = self._blocks[links]
@@ -694,7 +690,7 @@ class Net:
             point = self.out[point]
         return point
 
-    def _outward(self, state: Sides, paths: Iterable[Path]) -> tuple[Sides, list[Path]] | None:
+    def _outward(self, state: Throws, paths: Iterable[Path]) -> tuple[Throws, list[Path]] | None:
         """Return *state* and *paths* without the poles that each path must cross in a branch.
 
         One pole alone may lead out of a point in a branch with no source. A
@@ -711,7 +707,7 @@ class Net:
                 link = self._last.get(inner)
                 if link is None or inner != at and len(starts) > 1:
                     break
-                closed = state if link.closed else narrow(state, link.side)
+                closed = state if link.closed else narrow(state, link.throw)
                 if link is cut or closed is None:
                     return None
                 state = closed
@@ -722,7 +718,7 @@ class Net:
             found.append((starts, at, cut))
         return state, found
 
-    def can(self, state: Sides, paths: Sequence[Path], *via: int) -> bool:
+    def can(self, state: Throws, paths: Sequence[Path], *via: int) -> bool:
         """Say whether the contacts can make each of *paths* at once, with *state* closed too.
 
         They must short nothing. *via* holds points on the paths. A path from
@@ -754,8 +750,8 @@ class Net:
         """Return *sources* in the order of their points."""
         return sorted(sources, key=lambda x: (min(map(self.order_of, self.points_on[x])), x.number))
 
-    def stars(self, sides: Sides) -> dict[Taker, Taker]:
-        """Return each motor whose star contactor closes *sides*, with the winding that it carries.
+    def stars(self, throws: Throws) -> dict[Taker, Taker]:
+        """Return each motor whose star contactor closes *throws*, with the winding that it carries.
 
         Closing it joins the ends of the three windings, or the starts, while
         the lines feed the other side of each winding. Other contacts must be
@@ -763,38 +759,38 @@ class Net:
         that of the current in delta, so it is wrong for a star on another
         supply.
         """
-        if sides not in self._stars:
-            self._stars[sides] = {
+        if throws not in self._stars:
+            self._stars[throws] = {
                 taker: _winding(taker, each[0].leads, STAR)
                 for taker, each in self.windings.items()
-                if self._in_star(taker, sides)
+                if self._in_star(taker, throws)
             }
-        return self._stars[sides]
+        return self._stars[throws]
 
-    def _in_star(self, taker: Taker, sides: Sides) -> bool:
-        before, after = self.places(Sides()), self.places(sides)
+    def _in_star(self, taker: Taker, throws: Throws) -> bool:
+        before, after = self.places(Throws()), self.places(throws)
         starts, ends = zip(*(x.leads for x in self.windings[taker]), strict=True)
         for star, fed in ((starts, ends), (ends, starts)):
             joined = len({after.at(x) for x in star}) == 1 < len({before.at(x) for x in star})
             if joined and not after.on(star[0]):
-                lines = self.on_lines(fed, sides)
+                lines = self.on_lines(fed, throws)
                 return bool(lines) and lines <= self._deltas[taker]
         return False
 
-    def places(self, sides: Sides) -> Places:
-        """Return the places when the poles of *sides* are closed too."""
-        if sides not in self._places:
-            self._places[sides] = self._places[Sides()].join(self.closed_by(sides))
-        return self._places[sides]
+    def places(self, throws: Throws) -> Places:
+        """Return the places when the poles of *throws* are closed too."""
+        if throws not in self._places:
+            self._places[throws] = self._places[Throws()].join(self.closed_by(throws))
+        return self._places[throws]
 
-    def closed_by(self, sides: Sides) -> Iterator[Link]:
-        """Yield each open pole that *sides* closes."""
-        for mover, left in sides:
-            yield from (x for x in self.open.get(mover, ()) if left <= x.side[1])
+    def closed_by(self, throws: Throws) -> Iterator[Link]:
+        """Yield each open pole that *throws* closes."""
+        for mover, left in throws:
+            yield from (x for x in self.open.get(mover, ()) if left <= x.throw[1])
 
     def has_source(self, point: int) -> bool:
         """Say whether *point* has a source in some state of the contacts."""
-        return any(x in self.sources for x, *_ in self.walk([point], Sides(), goals=frozenset()))
+        return any(x in self.sources for x, *_ in self.walk([point], Throws(), goals=frozenset()))
 
     def until(self, points: Collection[int | None]) -> Callable[[int, Places], bool]:
         """Return the *ends* of a walk that stops at *points* and at each source."""
@@ -803,17 +799,17 @@ class Net:
     def walk(
         self,
         starts: Iterable[int],
-        sides: Sides,
+        throws: Throws,
         source: Source | None = None,
         cut: Link | None = None,
         ends: Callable[[int, Places], bool] | None = None,
-        banned: Set[Side] = frozenset(),
+        banned: Set[Throw] = frozenset(),
         goals: Set[int] | None = None,
         ties: Sequence[Path] = (),
-    ) -> Iterator[tuple[int, Sides | None, Sides]]:
+    ) -> Iterator[tuple[int, Throws | None, Throws]]:
         """Yield each point that a path from *starts* reaches, those past the fewest contacts first.
 
-        *sides* is the state at the start. A path crosses neither *cut* nor a
+        *throws* is the state at the start. A path crosses neither *cut* nor a
         pole of *banned*. It ends at the first point for which *ends* is
         True, or else at the first one with a source. A pole that a path
         crosses puts its mover in a position that closes the pole, so the
@@ -831,14 +827,16 @@ class Net:
         path weakens the second state. The first one is None when no single
         path has shown the way.
         """
-        found: dict[int, Sides] = {}
+        found: dict[int, Throws] = {}
         starts = [*starts]
         begin = frozenset(starts)
         # A later point only adds poles to this block, so it stays None once it is None.
         tied = [x for each, at, _ in ties for x in (at, *each)]
         wide = self.block(map(self._root, [*starts, *tied])) is None
         # With each point comes the one before it on the path.
-        queue = deque[tuple[int, int, Sides | None, Sides]]((x, x, sides, sides) for x in starts)
+        queue = deque[tuple[int, int, Throws | None, Throws]](
+            (x, x, throws, throws) for x in starts
+        )
         while queue:
             at, before, path, need = queue.popleft()
             places = self.places(need)
@@ -858,14 +856,14 @@ class Net:
                 # The walk goes on past a point of the line that it is for, and `reach()` doesn't.
                 begin |= {at}
             for other, link in self.next.get(at, ()):
-                if link is cut or link.side in banned:
+                if link is cut or link.throw in banned:
                     continue
                 if goals is not None and self.out.get(other) == at and other not in goals:
                     continue
-                near = link.closed or _closed_by(need, link.side)
-                after = need if near else narrow(need, link.side)
+                near = link.closed or _closed_by(need, link.throw)
+                after = need if near else narrow(need, link.throw)
                 if after is not None:
-                    way = None if path is None else narrow(path, link.side)
+                    way = None if path is None else narrow(path, link.throw)
                     (queue.appendleft if near else queue.append)((other, at, way, after))
 
 
@@ -890,14 +888,14 @@ def _is_line(model: Model, number: int) -> bool:
     )
 
 
-def _needs(steps: Iterable[tuple[int, Sides | None, Sides]]) -> dict[int, Sides]:
+def _needs(steps: Iterable[tuple[int, Throws | None, Throws]]) -> dict[int, Throws]:
     """Return the points of a walk, nearest first, each with what holds for every path to it."""
     return {at: need for at, _, need in steps}
 
 
 def _first(
-    steps: Iterable[tuple[int, Sides | None, Sides]], ends: Callable[[int], bool]
-) -> Sides | None:
+    steps: Iterable[tuple[int, Throws | None, Throws]], ends: Callable[[int], bool]
+) -> Throws | None:
     """Return the state that the first path of a walk to a point of *ends* needs, or None."""
     return next((path for at, path, _ in steps if path is not None and ends(at)), None)
 
@@ -907,7 +905,7 @@ class _Feed:
     """A source that feeds the loads behind one pole, or behind one line of an output.
 
     `starts` holds the far side of the pole, or the points of the line. `near`
-    is the other side of the pole. The poles of `sides` are closed while
+    is the other side of the pole. The poles of `throws` are closed while
     current flows. A line has no `pole` and no `near`. `needs` holds what
     surely holds while a load is on, by its `_key()`. `_ways()` fills it, so
     it is complete only after `takers` was read.
@@ -916,27 +914,27 @@ class _Feed:
     net: Net
     source: Source
     starts: Sequence[int]
-    sides: Sides
+    throws: Throws
     pole: Link | None = None
     near: int | None = None
-    needs: dict[tuple[int, str], Sides] = field(default_factory=dict)
+    needs: dict[tuple[int, str], Throws] = field(default_factory=dict)
 
     @cached_property
-    def past(self) -> dict[int, Sides]:
+    def past(self) -> dict[int, Throws]:
         """The points that a path from `starts` reaches, as `_needs()` returns them."""
-        net, sides = self.net, self.sides
+        net, throws = self.net, self.throws
         return _needs(
-            net.walk(self.starts, sides, self.source, self.pole, self._ends, ties=self._ties)
+            net.walk(self.starts, throws, self.source, self.pole, self._ends, ties=self._ties)
         )
 
     @cached_property
     def _ties(self) -> tuple[Path, ...]:
         """The path that each state must have too: from the source to the near side of the pole.
 
-        `sides` leaves out the contacts that only some of the paths to the
+        `throws` leaves out the contacts that only some of the paths to the
         source close, such as those of two contactors that feed one bus.
         """
-        if self.near is None or not self.sides or self.source not in self.net.points_on:
+        if self.near is None or not self.throws or self.source not in self.net.points_on:
             return ()
         return ((frozenset(self.net.points_on[self.source]), self.near, self.pole),)
 
@@ -958,7 +956,7 @@ class _Feed:
         here = {x for point in behind for x in self.net.takers_at.get(point, ())}
         stars: dict[Taker, Taker] = {}
         if self.pole is not None and self.source not in self.net.points_on:
-            stars = self.net.stars(Sides({self.pole.side}))
+            stars = self.net.stars(Throws({self.pole.throw}))
         found = {}
         for taker in self.net.takers:
             if taker in here and taker in stars:
@@ -983,11 +981,11 @@ class _Feed:
         """
         found: set[int] = set()
         for lead in (x for x in leads if x in self._beside):
-            need, ties = self.sides, self._ties
+            need, ties = self.throws, self._ties
             if lead in self.past:
                 need, ties = self.past[lead], (*ties, (frozenset(self.starts), lead, self.pole))
-            for side in self.needs.get(_key(taker.load), ()):
-                need = narrow(need, side) or need
+            for throw in self.needs.get(_key(taker.load), ()):
+                need = narrow(need, throw) or need
             steps = self.net.walk([lead], need, self.source, self.pole, self._ends, ties=ties)
             found |= {x for x, *_ in steps if self._ends(x)}
         return found
@@ -1059,14 +1057,14 @@ class _Feed:
             self.needs[_key(taker.load)] = self.past[taker.leads[0]]
             return {self._on(taker, ())}
         found: set[frozenset[Source]] = set()
-        needs: list[Sides] = []
+        needs: list[Throws] = []
         for lead in (x for x in dict.fromkeys(taker.leads) if x in behind):
             need = self.past[lead]
             places = self.net.places(need)
             others = {places.at(x): x for x in taker.leads}
             own = {*others}
             del others[places.at(lead)]
-            ways, draws, back = {frozenset[Source]()}, False, list[Sides]()
+            ways, draws, back = {frozenset[Source]()}, False, list[Throws]()
             for other in others.values():
                 if (sure := self._surely(other, places)) == {self.source}:
                     continue
@@ -1144,35 +1142,35 @@ class _Feed:
                 found.add(x)
         return found
 
-    def _closing(self, taker: Taker, banned: Set[Side]) -> tuple[Sides, frozenset[Source]] | None:
+    def _closing(self, taker: Taker, banned: Set[Throw]) -> tuple[Throws, frozenset[Source]] | None:
         """Return the state that turns *taker* on past few contacts, and its other sources.
 
         The path goes from the source to the pole, on to the load, and from
         there to another source. It crosses no pole of *banned*. A load with
         three leads is on when two of them have a source.
         """
-        net, sides = self.net, Sides()
+        net, throws = self.net, Throws()
         if self.pole is not None and self.near is not None:
-            own = Sides(x for x in self.sides if x[0] == self.pole.side[0])
+            own = Throws(x for x in self.throws if x[0] == self.pole.throw[0])
             ends = net.until(self.starts)
             steps = net.walk([self.near], own, self.source, self.pole, ends, banned, self._goals)
             front = _first(steps, lambda x: self.source in net.sources.get(x, ()))
             if front is None:
                 return None
-            sides = front
+            throws = front
         ends = net.until([*self.starts, self.near])
-        steps = net.walk(taker.leads, sides, self.source, self.pole, ends, banned, self._goals)
+        steps = net.walk(taker.leads, throws, self.source, self.pole, ends, banned, self._goals)
         if (behind := _first(steps, lambda x: x in self.starts)) is None:
             return None
         places = net.places(behind)
         away = [x for x in taker.leads if self.source not in places.on(x)]
         steps = net.walk(away, behind, None, self.pole, None, banned, self._goals)
         back = _first(steps, lambda x: bool(self._on(taker, net.sources.get(x, ()))))
-        sides = behind if back is None else back
-        places = net.places(sides)
-        return sides, self._on(taker, {y for x in away for y in places.on(x)})
+        throws = behind if back is None else back
+        places = net.places(throws)
+        return throws, self._on(taker, {y for x in away for y in places.on(x)})
 
-    def _closings(self, taker: Taker) -> Iterator[tuple[Sides, frozenset[Source]]]:
+    def _closings(self, taker: Taker) -> Iterator[tuple[Throws, frozenset[Source]]]:
         """Yield the ways to turn *taker* on, as `_closing()` returns them.
 
         Each contact of a way that is found is banned in turn, to find the
@@ -1180,52 +1178,52 @@ class _Feed:
         build reaches `TRIES`. After that they decide which ways it finds, and
         an error can become a warning. The order of the file decides nothing.
         """
-        tries = [frozenset[Side]()]
+        tries = [frozenset[Throw]()]
         for banned in tries:
             if (found := self._closing(taker, banned)) is not None:
                 yield found
                 # The order is the same in each build, so that `TRIES` keeps the same sets.
-                state = sorted(found[0] - self.sides, key=lambda x: x[0])
+                state = sorted(found[0] - self.throws, key=lambda x: x[0])
                 contacts = dict.fromkeys(
-                    link.side for each in state for link in self.net.closed_by(Sides({each}))
+                    link.throw for each in state for link in self.net.closed_by(Throws({each}))
                 )
                 more = [banned | {x} for x in contacts]
                 tries += [x for x in more if x not in tries and len(tries) < TRIES]
 
     def sure(self) -> Sum:
         """Return the largest current that surely flows. No motor of `Net.unsettled` counts in it."""
-        if self.pole is not None and not self.sides:
+        if self.pole is not None and not self.throws:
             # The part of the pole shorts a supply whenever it closes.
             return Sum()
-        groups: dict[Hashable, dict[Taker, tuple[Share, Sides]]] = {}
+        groups: dict[Hashable, dict[Taker, tuple[Share, Throws]]] = {}
         for taker, ways in self.takers.items():
             if taker in self.net.unsettled or not any(ways) or taker.amps is None:
                 continue
             if self._bypassed(taker):
                 continue
-            for sides, on in self._closings(taker):
+            for throws, on in self._closings(taker):
                 if not self._whole(taker, on):
                     continue
                 # A contact of a selector switch that closes in two positions is on in each one. No
                 # sure current rests on a position that may not exist.
                 counts = self.net.counts
-                sure = ([(x, frozenset({i})) for i in left if i < counts[x]] for x, left in sides)
+                sure = ([(x, frozenset({i})) for i in left if i < counts[x]] for x, left in throws)
                 for spots in product(*sure):
                     key = (
                         frozenset(x for x in spots if x[0] in self.net.open),
                         self._phase(taker, on),
                     )
                     share = Share(taker.load, taker.amps)
-                    groups.setdefault(key, {})[taker] = share, Sides(spots)
+                    groups.setdefault(key, {})[taker] = share, Throws(spots)
         tries = [*groups.values(), *({x: y} for each in groups.values() for x, y in each.items())]
         sums = [(plain([x for x, _ in each.values()]), each) for each in tries]
         for total, each in sorted(sums, key=lambda x: rank(x[0])):
-            needs = Sides().union(*(sides for _, sides in each.values()))
+            needs = Throws().union(*(throws for _, throws in each.values()))
             if self._settles(needs, each.keys(), total.amps):
                 return total
         return Sum()
 
-    def _settles(self, needs: Sides, group: Set[Taker], amps: float) -> bool:
+    def _settles(self, needs: Throws, group: Set[Taker], amps: float) -> bool:
         """Say whether `_flows()` is true in *needs*, and with each changeover in a position too."""
         if not self._flows(needs, group, amps):
             return False
@@ -1240,7 +1238,7 @@ class _Feed:
                 needs = found
         return True
 
-    def _flows(self, needs: Sides, group: Set[Taker], amps: float) -> bool:
+    def _flows(self, needs: Throws, group: Set[Taker], amps: float) -> bool:
         """Say whether the pole carries the *amps* of *group* or more in the state *needs*.
 
         Every fuse is closed too, except the main breaker of another supply
@@ -1255,9 +1253,9 @@ class _Feed:
         if net.places(needs).short or net.places(needs).join(trips).bars(start, self.source):
             return False
         closed = [x for x in net.links.values() if x is not self.pole]
-        closed = [x for x in closed if x.closed or _closed_by(needs, x.side)]
+        closed = [x for x in closed if x.closed or _closed_by(needs, x.throw)]
         rest = net.start.join(closed)
-        few = net.start.join(x for x in closed if not x.trips or _closed_by(needs, x.side))
+        few = net.start.join(x for x in closed if not x.trips or _closed_by(needs, x.throw))
         far = rest.at(start)
         if self.near is not None and (
             self.source not in rest.on(self.near) or rest.on(far) or rest.at(self.near) == far
@@ -1288,7 +1286,7 @@ class _Feed:
 
     def _foreign(self, point: int) -> bool:
         """Say whether a source of another supply is on *point* with only closed poles between."""
-        on = self.net.places(Sides()).on(point)
+        on = self.net.places(Throws()).on(point)
         return any(x != self.source and not x.across(self.source) for x in on)
 
     def _gets(self, taker: Taker, rest: Places) -> frozenset[Source]:
@@ -1335,11 +1333,11 @@ def together(loads: Sequence[LoadVolts], feeds: Iterable[_Feed]) -> list[list[bo
     another position of one mover. So the result never leaves out a load that
     is on. With more than `POSITIONS` positions, all loads count as on.
     """
-    needs: dict[tuple[int, str], Sides] = {}
+    needs: dict[tuple[int, str], Throws] = {}
     for feed in feeds if len(loads) > 1 else ():
         for key in (_key(x.load) for x, ways in feed.takers.items() if ways):
             needs[key] = either(needs.get(key, feed.needs[key]), feed.needs[key])
-    each = [needs.get(_key(x), Sides()) for x in loads]
+    each = [needs.get(_key(x), Throws()) for x in loads]
     spots: dict[int, list[frozenset[int]]] = {}
     for mover, left in chain(*each):
         spots.setdefault(mover, []).append(left)
@@ -1351,28 +1349,27 @@ def together(loads: Sequence[LoadVolts], feeds: Iterable[_Feed]) -> list[list[bo
 
 
 def most_at_once(
-    model: Model, shares: Mapping[LoadVolts, float], poles: Iterable[Pole] = (), point: int = -1
+    model: Model, shares: Mapping[LoadVolts, float], poles: Iterable[PoleKey] = (), point: int = -1
 ) -> list[LoadVolts]:
     """Return the loads of *shares* with the largest sum in one position of the contacts.
 
     The *poles* carry the loads, or the source on *point* feeds them.
     """
     net = net_in(model)
-    links = [net.links.get((id(rec), name, number)) for rec, name, number in poles]
+    links = [net.links.get(pole) for pole in poles]
     feeds = [feed for link in links if link is not None for feed in net.feeds_of(link)[0]]
-    feeds += [_Feed(net, x, [*net.points_on[x]], Sides()) for x in net.sources.get(point, ())]
+    feeds += [_Feed(net, x, [*net.points_on[x]], Throws()) for x in net.sources.get(point, ())]
     each = ([*compress(shares, on)] for on in together([*shares], feeds))
     return max(each, key=lambda on: sum(shares[x] for x in on))
 
 
-def pole_current(model: Model, pole: Pole) -> Carries:
+def pole_current(model: Model, pole: PoleKey) -> Carries:
     """Return what *pole* may carry."""
-    rec, name, number = pole
     net = net_in(model)
-    link = net.links.get((id(rec), name, number))
+    link = net.links.get(pole)
     if link is None:
         return Carries()
-    same = [x for key, x in net.links.items() if key[:2] == (id(rec), name)]
+    same = [x for key, x in net.links.items() if key[:2] == pole[:2]]
     shared = sum({*x.ends} == {*link.ends} for x in same) > 1
     feeds, sides = net.feeds_of(link)
     fed = replace(_carries(feeds), shared=shared)
@@ -1388,13 +1385,13 @@ def pole_current(model: Model, pole: Pole) -> Carries:
     return least if not feeds or any(x is y for x in least.loads for y in motors) else fed
 
 
-def feeds_one_winding(model: Model, poles: Iterable[Pole], rec: DeviceRec, part: str) -> bool:
+def feeds_one_winding(model: Model, poles: Iterable[PoleKey], rec: DeviceRec, part: str) -> bool:
     """Say whether each of *poles* that feeds the motor *part* of *rec* feeds one winding of it in delta."""
     net = net_in(model)
     motor = next((x for x in net.windings if x.load.rec is rec and x.load.part == part), None)
     if motor is None:
         return False
-    links = [net.links.get((id(device), name, number)) for device, name, number in poles]
+    links = [net.links.get(pole) for pole in poles]
     each = [
         taker
         for link in links
@@ -1406,13 +1403,13 @@ def feeds_one_winding(model: Model, poles: Iterable[Pole], rec: DeviceRec, part:
     return bool(each) and motor not in each
 
 
-def joins_star(model: Model, poles: Iterable[Pole], rec: DeviceRec, part: str) -> bool:
+def joins_star(model: Model, poles: Iterable[PoleKey], rec: DeviceRec, part: str) -> bool:
     """Say whether *poles* are those of the star contactor of the motor *part* of *rec* (`Net.stars()`)."""
     net = net_in(model)
-    links = [net.links.get((id(device), name, number)) for device, name, number in poles]
-    sides = Sides(x.side for x in links if x is not None)
-    return len(sides) == 1 and any(
-        x.load.rec is rec and x.load.part == part for x in net.stars(sides)
+    links = [net.links.get(pole) for pole in poles]
+    throws = Throws(x.throw for x in links if x is not None)
+    return len(throws) == 1 and any(
+        x.load.rec is rec and x.load.part == part for x in net.stars(throws)
     )
 
 
@@ -1423,7 +1420,7 @@ def unsettled(model: Model, rec: DeviceRec, part: str) -> bool:
 
 def _find_feeds(net: Net, link: Link) -> tuple[list[_Feed], list[_Feed]]:
     """Return a feed for each source that may feed the pole *link*, and one with no source for each side."""
-    own = Sides() if net.places(Sides({link.side})).short else Sides({link.side})
+    own = Throws() if net.places(Throws({link.throw})).short else Throws({link.throw})
     feeds, sides = [], []
     # A feed with no source, for a pole such as a fuse in a star point.
     nothing = Source(-1, frozenset())
@@ -1456,7 +1453,7 @@ def line_currents(model: Model, rec: DeviceRec, name: str) -> Iterator[Carries]:
         nodes = {model.joined.get(n, n) for p in points for n in model.points[p].sources}
         if len(nodes) == 1 and nodes <= own:
             points.sort(key=net.order_of)
-            yield _carries([_Feed(net, line, points, Sides())])
+            yield _carries([_Feed(net, line, points, Throws())])
 
 
 def _carries(feeds: Sequence[_Feed]) -> Carries:

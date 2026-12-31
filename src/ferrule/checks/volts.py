@@ -9,13 +9,13 @@ from dataclasses import replace
 
 from ferrule.checks._common import joined
 from ferrule.checks.ratings import class_names
+from ferrule.circuit import resistors
 from ferrule.data import nameplate_volts, tolerance, unlisted, with_tolerances
 from ferrule.declare import Rail
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.hints import Code, Hint, New, Words, py_name, spread
 from ferrule.model import Model
 from ferrule.quantities import TableTolerance, Tolerance, Value, Voltage
-from ferrule.view import resistors
 from ferrule.volts import Across, Lines, has_lines, points_of, rated_for, untold, voltages
 
 EXACT = Tolerance(0, 0)

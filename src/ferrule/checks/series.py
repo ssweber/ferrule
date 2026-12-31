@@ -9,6 +9,7 @@ from itertools import combinations
 from typing import NamedTuple
 
 from ferrule.checks._common import joined
+from ferrule.circuit import Circuit, Pole, through_poles
 from ferrule.collected import Node
 from ferrule.feeders import supply_of
 from ferrule.findings import Finding, Frame, Level, finding
@@ -17,8 +18,7 @@ from ferrule.hints import Hint, Words
 from ferrule.model import Model
 from ferrule.parts import Load, Through
 from ferrule.project import DeviceRec, name_order, py_name
-from ferrule.view import through_poles
-from ferrule.volts import Feed, between, spread, voltages
+from ferrule.volts import Feed, between, voltages
 
 
 class Way(NamedTuple):
@@ -154,13 +154,14 @@ def _ways(model: Model) -> Ways:
     if model.ways is None:
         devices = model.project.devices
         sources = {p.index: frozenset({p.index}) for p in model.points if p.sources}
-        wires, resist = [], set()
-        for pins, (a, b, (index, name, _), _) in through_poles(model):
-            if devices[index].parts[name].resists:
-                resist.add(pins)
-            elif a not in sources and b not in sources:
-                # Past a source, the two contactors of a reversing starter would join L1 and L3.
-                wires.append((a, b))
+
+        def closed(pole: Pole) -> bool:
+            return not pole.part.resists
+
+        # Past a source, the two contactors of a reversing starter would join L1 and L3.
+        wires = [
+            x.ends for x in through_poles(model) if closed(x) and sources.keys().isdisjoint(x.ends)
+        ]
         near = groups(wires)
         each: dict[int, list[Way]] = {}
         for rec in devices:
@@ -176,5 +177,5 @@ def _ways(model: Model) -> Ways:
                         if x is not None and y is not None and near(x) != near(y):
                             way = Way(rec, name, resists, near(y), y)
                             each.setdefault(near(x), []).append(way)
-        model.ways = Ways(near, spread(model, sources, frozenset(resist)), each)
+        model.ways = Ways(near, Circuit.of(model).flood(sources, closed), each)
     return model.ways

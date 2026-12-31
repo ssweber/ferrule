@@ -10,14 +10,13 @@ from collections.abc import Sequence
 from difflib import get_close_matches
 
 from ferrule.another_panel import Supply, came_from, outside_kinds, rails_of, telling
-from ferrule.checks._common import joined
+from ferrule.checks._common import earthed, joined
 from ferrule.colors import CIRCUITS, NAMED_HERE, ShopColors
 from ferrule.data import nfpa_colors, rows
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.model import Model, ModelWire
 from ferrule.parts import Source
 from ferrule.project import name_order
-from ferrule.volts import spread
 from ferrule.wire_colors import WireColor, supplies_in_doubt
 from ferrule.wire_details import Stated, names_supply, wire_name
 
@@ -66,13 +65,13 @@ def green_not_earth(model: Model, shop: ShopColors, colored: Sequence[WireColor]
     if ground is None:
         # The `data-file` error reports the problem in the file.
         return []
-    earthed = _earthed(model)
+    grounds = earthed(model)
     # The wires of each place, and the keyword or the line that gives them the color.
     places: dict[Where, tuple[Stated | str, list[tuple[str, WireColor]]]] = {}
     for wire, has in zip(model.wires, colored, strict=True):
         if has.color is None or not has.color.ground or names_supply(wire):
             continue
-        if _is_ground_wire(model, wire, earthed):
+        if _is_ground_wire(model, wire, grounds):
             continue
         for by in has.by:
             at = by.where if isinstance(by, Stated) else shop.places.get(by)
@@ -96,13 +95,6 @@ def green_not_earth(model: Model, shop: ShopColors, colored: Sequence[WireColor]
             where = site(at, token="color=")
         found.append(finding("green-not-earth", where, problem=problem, hint=hint, level="warning"))
     return found
-
-
-def _earthed(model: Model) -> set[int]:
-    """Return the index of each point that an earth rail reaches, through any contacts."""
-    earth = model.collected.earth
-    rails = [point.index for point in model.points if not earth.isdisjoint(point.nodes)]
-    return set(spread(model, {index: frozenset({"earth"}) for index in rails}))
 
 
 def _is_ground_wire(model: Model, wire: ModelWire, earthed: set[int]) -> bool:

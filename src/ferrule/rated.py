@@ -27,9 +27,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from ferrule.circuit import poles_of
 from ferrule.currents import Carries, Doubt, line_currents, pole_current
 from ferrule.model import Model
-from ferrule.opened import by_name, poles_of
+from ferrule.opened import by_name
 from ferrule.parts import Source as Output
 from ferrule.parts import Through, is_output_pair
 from ferrule.phasors import Sum, largest

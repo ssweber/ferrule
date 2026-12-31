@@ -15,6 +15,7 @@ from ferrule.checks._common import (
     pair_text,
     share_note,
 )
+from ferrule.circuit import poles_of
 from ferrule.findings import Finding, finding
 from ferrule.hints import Hint, Words, spread
 from ferrule.model import Model
@@ -27,7 +28,7 @@ from ferrule.motors import (
     setting,
     share,
 )
-from ferrule.opened import Carried, by_name, carried_by, poles_of
+from ferrule.opened import Carried, by_name, carried_by
 from ferrule.parts import Through, replaces
 from ferrule.project import DeviceRec, py_name
 from ferrule.protection import FACTOR, Protection, protections, standard_rating

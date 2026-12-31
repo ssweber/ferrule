@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Literal, get_args
 if TYPE_CHECKING:
     from ferrule.findings import Where
 
-Circuit = Literal[
+CircuitKind = Literal[
     "earth",
     "neutral",
     "grounded_dc",
@@ -38,8 +38,8 @@ Circuit = Literal[
 ]
 """A kind of circuit that the build finds itself, as `ShopColors` lists them."""
 
-CIRCUITS: tuple[str, ...] = get_args(Circuit)
-"""The name of each `Circuit`."""
+CIRCUITS: tuple[str, ...] = get_args(CircuitKind)
+"""The name of each `CircuitKind`."""
 
 NAMED_HERE = ("drive_signal", "safety_signal")
 """The names for `circuit=` that ferrule documents.

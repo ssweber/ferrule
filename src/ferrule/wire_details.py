@@ -36,13 +36,13 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from ferrule.circuit import Circuit
 from ferrule.collected import Connection, SupplyLine
 from ferrule.details import DETAILS, Detail, LineValues, Value
 from ferrule.findings import Where
 from ferrule.ids import CoreId
 from ferrule.model import Model, ModelPoint, ModelWire
 from ferrule.project import DeviceRec, PinDecl, is_supply, name_order
-from ferrule.volts import spread
 
 
 @dataclass(frozen=True)
@@ -168,7 +168,7 @@ def _circuits(model: Model, stated: Mapping[int, Sequence[Stated]]) -> dict[int,
     nothing adds nothing.
     """
     starts = {index: frozenset(said) for index, said in stated.items()}
-    return spread(model, starts) if starts else {}
+    return Circuit.of(model).flood(starts)
 
 
 def _one(found: Collection[Stated]) -> Stated | None:

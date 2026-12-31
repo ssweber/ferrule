@@ -21,12 +21,12 @@ from test_resolve import reverse, shuffle
 import ferrule
 from ferrule import currents
 from ferrule.built import BuiltProject
+from ferrule.circuit import PoleKey, poles_of
 from ferrule.connect import collect
 from ferrule.findings import Finding
 from ferrule.lock import read_lock
 from ferrule.model import Model
-from ferrule.opened import Pole
-from ferrule.parts import Load, Pin, Return, Through
+from ferrule.parts import Load, Pin, Return
 from ferrule.project import RecordedProject
 from ferrule.resolve import resolve
 
@@ -705,10 +705,10 @@ def test_the_steps_of_the_build_grow_slowly_with_the_number_of_starters(
     steps = 0
     places = currents.Net.places
 
-    def counted(net: currents.Net, sides: currents.Sides) -> currents.Places:
+    def counted(net: currents.Net, throws: currents.Throws) -> currents.Places:
         nonlocal steps
         steps += 1
-        return places(net, sides)
+        return places(net, throws)
 
     monkeypatch.setattr(currents.Net, "places", counted)
     found = {}
@@ -882,22 +882,16 @@ def test_a_load_with_an_open_end_counts_beside_a_point_with_too_many_states(tmp_
     assert said(built) == ["warning: F8 may carry 9 A for H8, over its rating of 5 A"]
 
 
-def poles(project: RecordedProject) -> tuple[Model, list[Pole]]:
+def poles(project: RecordedProject) -> tuple[Model, list[PoleKey]]:
     """Return the model of *project* and each pole of its devices."""
     model = resolve(project, collect(project), read_lock(None))
-    return model, [
-        (rec, name, number)
-        for rec in model.project.devices
-        for name, part in rec.parts.items()
-        if isinstance(part, Through)
-        for number in range(len(part.poles))
-    ]
+    return model, [key for rec in model.project.devices for key in poles_of(rec, rec.parts)]
 
 
 def each_pole(project: RecordedProject) -> dict[tuple[str, str, int], currents.Carries]:
     """Return what each pole of each device in *project* may carry, by the tag of the device."""
     model, found = poles(project)
-    return {(pole[0].tag, *pole[1:]): currents.pole_current(model, pole) for pole in found}
+    return {(pole.rec.tag, *pole[1:]): currents.pole_current(model, pole) for pole in found}
 
 
 # The drawings of this file: the devices and the rows.

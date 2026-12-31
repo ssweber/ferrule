@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from ferrule.checks._common import joined
+from ferrule.circuit import Circuit
 from ferrule.declare import Rail
 from ferrule.findings import Finding, finding, site
 from ferrule.hints import Hint, Words
@@ -14,7 +15,7 @@ from ferrule.model import Model
 from ferrule.parts import Input, Load, Part, Reference, Source
 from ferrule.project import DeviceRec, name_order, part_name
 from ferrule.quantities import Voltage
-from ferrule.volts import Feed, LoadVolts, Pair, spread, voltages
+from ferrule.volts import Feed, LoadVolts, Pair, voltages
 
 
 @dataclass(frozen=True)
@@ -163,7 +164,7 @@ def source_reversed(model: Model) -> list[Finding]:
                 for pin, high in zip(part.marks, (True, False), strict=True):
                     if (at := model.point_of.get(col.pin(rec, pin))) is not None:
                         sides.setdefault(at, set()).add((rec, name, high))
-    reached = spread(model, {at: frozenset(each) for at, each in sides.items()})
+    reached = Circuit.of(model).flood({at: frozenset(each) for at, each in sides.items()})
     found = []
     for rec in model.project.devices:
         for name, part in rec.parts.items():

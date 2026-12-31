@@ -9,25 +9,22 @@ from functools import reduce
 from ferrule.checks._common import connection_at, joined, source_text
 from ferrule.checks.contactors import never_both
 from ferrule.checks.signals import signal_of
+from ferrule.circuit import PoleKey
 from ferrule.collected import Node
 from ferrule.connect import side_code, side_name
-from ferrule.currents import Link, Net, Sides, Source, either, narrow, net_in
-from ferrule.feeders import Side
+from ferrule.currents import Link, Net, Source, Throws, either, narrow, net_in
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.hints import Code, Hint, spread
 from ferrule.model import Model
 from ferrule.movers import coil_of, throw_of
 from ferrule.opened import paths_in
-from ferrule.parts import Contact, Through
+from ferrule.parts import Contact
 from ferrule.project import DeviceRec, name_order
 
 STEPS = 2000
 """How many steps the search takes from one source, at most."""
 
-Pole = tuple[DeviceRec, str, int]
-"""A device, the name of its part, and the place of the pole among the NO and then the NC poles."""
-
-Way = tuple[Source, Sides, tuple[Link, ...]]
+Way = tuple[Source, Throws, tuple[Link, ...]]
 """A source at the end of a path, the state that closes the path, and its open contacts."""
 
 Coil = tuple[DeviceRec, str, frozenset[int]]
@@ -77,23 +74,22 @@ def short_when_closed(model: Model) -> list[Finding]:
     of a large tangle. It also misses one through a source of another supply.
     """
     net, apart = net_in(model), never_both(model)
-    recs = {id(rec): rec for rec in model.project.devices}
     # A transmitter that its loop powers limits the current, so no path goes through one.
     poles = {
-        link: (recs[rec], name, i)
-        for (rec, name, i), link in net.links.items()
-        if signal_of(recs[rec], name) is None
+        link: pole for pole, link in net.links.items() if signal_of(pole.rec, pole.name) is None
     }
-    coils = {x.side[0]: coil for x, pole in poles.items() if (coil := coil_of(*pole[:2]))}
-    found: list[tuple[Sides, Finding]] = []
+    coils = {
+        x.throw[0]: coil for x, pole in poles.items() if (coil := coil_of(pole.rec, pole.name))
+    }
+    found: list[tuple[Throws, Finding]] = []
     for a in net.by_rank(net.points_on):
         if any(x.device is not None and x.device.channels for x in _nodes(model, net, a)):
             continue
         for b, need, links in _shorts(net, a, poles.keys(), paths_in(model).closed):
             way = [poles[link] for link in links]
             # The devices that must be on. A contactor that is off has its NC contacts closed.
-            on = (poles[link] for link in links if 0 not in link.side[1])
-            hosts = {id(rec.named_part(name)[0]) for rec, name, _ in on}
+            on = (poles[link] for link in links if 0 not in link.throw[1])
+            hosts = {id(pole.rec.named_part(pole.name)[0]) for pole in on}
             if (
                 not any(_asks(need, less) for less, _ in found)
                 and not any(len(hosts & each) > 1 for each in apart)
@@ -114,8 +110,8 @@ def _shorts(
     """
     starts = sorted(net.points_on[source], key=net.order_of)
     others = {x for x in net.points_on if net.start.one_supply(source, x)}
-    seen: dict[int, list[Sides]] = {}
-    queue = deque[tuple[int, Sides, tuple[Link, ...]]]((x, Sides(), ()) for x in starts)
+    seen: dict[int, list[Throws]] = {}
+    queue = deque[tuple[int, Throws, tuple[Link, ...]]]((x, Throws(), ()) for x in starts)
     for _ in range(STEPS):
         if not queue:
             return
@@ -129,36 +125,35 @@ def _shorts(
         for other, link in net.next.get(at, ()):
             if link not in links or others.isdisjoint(closed.get(other, ())):
                 continue
-            after = need if link.closed else narrow(need, link.side)
+            after = need if link.closed else narrow(need, link.throw)
             # A branch with no source in it leads nowhere.
             if after is not None and net.out.get(other) != at:
                 step = other, after, way if link.closed else (*way, link)
                 (queue.appendleft if after == need else queue.append)(step)
 
 
-def _asks(need: Sides, less: Sides) -> bool:
+def _asks(need: Throws, less: Throws) -> bool:
     """Say whether the state *need* closes all that *less* closes."""
-    return all(narrow(need, side) == need for side in less)
+    return all(narrow(need, throw) == need for throw in less)
 
 
-def _unlisted(way: list[Pole]) -> set[str]:
+def _unlisted(way: list[PoleKey]) -> set[str]:
     """Return the contacts of *way* that share a device whose type doesn't say what moves them."""
     alone: dict[int, set[str]] = {}
-    for rec, name, i in way:
-        part = rec.parts[name]
+    for pole in way:
+        rec, name, _ = pole
         own = throw_of(rec, name, nc=False)[0] == (id(rec), "part", name)
-        if isinstance(part, Contact) and own:
-            text = side_name(rec, name, nc=i >= len(part.poles))
-            alone.setdefault(id(rec), set()).add(text)
+        if isinstance(pole.part, Contact) and own:
+            alone.setdefault(id(rec), set()).add(side_name(rec, name, pole.nc))
     return {text for texts in alone.values() if len(texts) > 1 for text in texts}
 
 
-def _on(need: Sides, coils: dict[int, Coil]) -> list[int]:
+def _on(need: Throws, coils: dict[int, Coil]) -> list[int]:
     """Return the movers in *coils* whose coil has power in the state *need*."""
     return [x for x, spots in need if x in coils and spots <= coils[x][2]]
 
 
-def _can_be(model: Model, net: Net, need: Sides, coils: dict[int, Coil]) -> bool:
+def _can_be(model: Model, net: Net, need: Throws, coils: dict[int, Coil]) -> bool:
     """Say whether every coil that is on in the state *need* can have power at the same time.
 
     If every path from a coil to a source passes one contact, the coil needs
@@ -171,12 +166,12 @@ def _can_be(model: Model, net: Net, need: Sides, coils: dict[int, Coil]) -> bool
         rec, name, _ = coils[on[0]]
         for pin in rec.parts[name].pin_names:
             at = model.point_of.get(model.collected.pin(rec, pin))
-            steps = () if at is None else net.walk([at], Sides())
+            steps = () if at is None else net.walk([at], Throws())
             needs = {x: each for x, _, each in steps if x in net.sources}
             if not needs:
                 return False
-            for side in reduce(either, needs.values()):
-                if (after := narrow(need, side)) is None:
+            for throw in reduce(either, needs.values()):
+                if (after := narrow(need, throw)) is None:
                     return False
                 need = after
     return True
@@ -192,7 +187,7 @@ def _finding(
     model: Model,
     net: Net,
     ends: tuple[Source, Source],
-    way: list[Pole],
+    way: list[PoleKey],
     coils: list[tuple[DeviceRec, str]],
 ) -> Finding:
     """Return the finding that *way* shorts *ends* while *coils* are on.
@@ -207,14 +202,12 @@ def _finding(
     one, two = (min((source_text(model, x.index) for x in on), key=name_order) for on in each)
     codes: dict[str, Code] = {}
     sites: dict[Where, str] = {}
-    for rec, name, i in sorted(way, key=lambda x: (name_order(side_name(*x[:2], False)), x[2])):
-        part = rec.parts[name]
-        assert isinstance(part, Through)
-        nc = i >= len(part.poles)
-        codes[side_name(rec, name, nc)] = side_code(rec, name, nc)
-        pins = [pin.name for pin in (*part.poles, *part.nc)[i]]
+    for pole in sorted(way, key=lambda x: (name_order(side_name(x.rec, x.name, False)), x.place)):
+        rec, name, _ = pole
+        codes[side_name(rec, name, pole.nc)] = side_code(rec, name, pole.nc)
+        pins = [pin.name for pin in pole.pins]
         sites.setdefault(_written(model, rec, name, pins), " to ".join(map(rec.pin_text, pins)))
-    sides = [Side(rec, name, nc=False) for rec, name, _ in way]
+    sides = [pole.side for pole in way]
     fixed = all(side.carries or side.by_hand for side in sides)
     short = f"closed together short {one} to {two}"
     if len(codes) == 1:

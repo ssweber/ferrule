@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
-from ferrule.colors import Circuit, Color, ShopColors
+from ferrule.colors import CircuitKind, Color, ShopColors
 from ferrule.declare import Location, Rail
 from ferrule.model import Model
 
@@ -48,7 +48,7 @@ def came_from(model: Model, supply: Supply) -> Location | None:
     return next(iter(rails_of(model)[supply].values())).location
 
 
-def outside_kinds(rails: Iterable[Rail]) -> tuple[Circuit, ...]:
+def outside_kinds(rails: Iterable[Rail]) -> tuple[CircuitKind, ...]:
     """Return the kinds of outside circuit that the ungrounded lines in *rails* can be on.
 
     There are two when the supply doesn't state whether it is AC or DC.
@@ -59,7 +59,7 @@ def outside_kinds(rails: Iterable[Rail]) -> tuple[Circuit, ...]:
     return ("outside_ac",) if volts.ac else ("outside_dc",)
 
 
-def telling(shop: ShopColors, kind: Circuit) -> Color | None:
+def telling(shop: ShopColors, kind: CircuitKind) -> Color | None:
     """Return the color of the outside circuit *kind*, or None when it doesn't tell such a circuit apart.
 
     That is when *shop* gives the kind no color, or the color of an ordinary circuit.

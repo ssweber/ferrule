@@ -6,6 +6,7 @@ from collections.abc import Set
 
 from ferrule.checks._common import amps_text, at_least, joined, load_level, rating_at
 from ferrule.checks.pins import _checked
+from ferrule.circuit import PoleKey
 from ferrule.currents import pole_current
 from ferrule.findings import Finding, finding, site
 from ferrule.hints import Code, Hint, New
@@ -157,7 +158,7 @@ def _carried(
             case [Through() as part]:
                 sides = [pin in (a.name, b.name) for a, b in (*part.poles, *part.nc)]
                 if sides.count(True) == 1:
-                    carries = pole_current(model, (rec, behind[0], sides.index(True)))
+                    carries = pole_current(model, PoleKey(rec, behind[0], sides.index(True)))
                     if carries.loads and not carries.shared:
                         return carries.sure, carries.loads
             # The lines of a larger load, such as a motor with six leads, may carry less than its draw.
