@@ -59,6 +59,7 @@ DOOR = "door = Panel(609.6, 762)\n"
 SHOW = "from panel import door, panel\n"
 SVG = "{http://www.w3.org/2000/svg}"
 MM = 72 / 25.4
+LETTER = replace(STYLE, sheet_size=PAPERS["letter"])
 
 
 def record(folder: Path, text: str, layout: str = PANEL + DOOR) -> Any:
@@ -124,6 +125,74 @@ def test_a_large_photo_grows_past_layouts_at_full_size() -> None:
     first, photo, second = in_row([(90, 100, 100), (4000, 4000, 4000), (40, 50, 100)], ROOM, 20)
     assert (first.w, first.h, second.w, second.h) == pytest.approx((90, 100, 40, 50))
     assert (photo.w, photo.h) == pytest.approx((600, 600))
+
+
+# A panel whose drawing comes with larger text. Each mm of text makes it WIDER mm wider, and it has
+# room for text of up to MOST mm.
+GROWS = """
+class Grows(Panel):
+    def __init__(self, wider, most=99.0, usual=5.0):
+        super().__init__(600.0, 400.0)
+        self.wider, self.most, self.usual = wider, most, usual
+
+    def picture(self, text=None):
+        self.fields["text"] = max(self.usual, min(text or 0, self.most))
+        self.fields["width"] = 600.0 + self.wider * (self.fields["text"] - self.usual)
+        return super().picture()
+"""
+
+
+def printed(image: Image) -> tuple[float, float]:
+    """Return the scale of a layout, and the size that its text prints at, in points."""
+    assert isinstance(image.picture, Layout) and image.picture.text
+    scale = image.w / image.picture.width
+    return scale, image.picture.text * scale
+
+
+def test_a_layout_gets_text_of_11_points(tmp_path: Path) -> None:
+    (panel,) = page_of(built_of(tmp_path, "[panel]", f"{GROWS}panel = door = Grows(0)\n")).pictures
+    assert printed(panel)[1] == pytest.approx(11)
+
+
+def test_a_layout_with_little_room_gets_the_text_that_fits(tmp_path: Path) -> None:
+    layout = f"{GROWS}panel = door = Grows(0, most=8.0)\n"
+    (panel,) = page_of(built_of(tmp_path, "[panel]", layout), LETTER).pictures
+    assert isinstance(panel.picture, Layout) and panel.picture.text == 8
+    assert printed(panel)[1] < 11
+
+
+@pytest.mark.parametrize(("wider", "larger"), [(5, True), (100, False)])
+def test_larger_text_stays_only_when_it_gains_more_than_the_panel_loses(
+    tmp_path: Path, wider: int, larger: bool
+) -> None:
+    layout = f"{GROWS}panel = Grows({wider})\ndoor = Grows(0)\n"
+    built = built_of(tmp_path, layout=layout)
+    images = page_of(built, LETTER).pictures
+    before = [each for each in built.sheets[0].pictures if isinstance(each, Layout)]
+    assert [image.picture == each for image, each in zip(images, before, strict=True)] == (
+        [not larger] * 2
+    )
+    # They have one scale and one size of text, whichever it is.
+    first, second = (printed(image) for image in images)
+    assert first == pytest.approx(second)
+
+
+def test_text_that_is_large_enough_stays_as_it_is(tmp_path: Path) -> None:
+    layout = f"{GROWS}panel = door = Grows(0, usual=60.0)\n"
+    (panel,) = page_of(built_of(tmp_path, "[panel]", layout)).pictures
+    assert isinstance(panel.picture, Layout) and panel.picture.text == 60
+
+
+def test_a_layout_that_fails_with_larger_text_keeps_its_first_drawing(tmp_path: Path) -> None:
+    layout = f"""{GROWS}
+class Fails(Grows):
+    def picture(self, text=None):
+        return super().picture() if text is None else 1 / 0
+panel = door = Fails(0)
+"""
+    built = built_of(tmp_path, "[panel]", layout)
+    assert page_of(built).pictures[0].picture == built.sheets[0].pictures[0]
+    assert not built.findings
 
 
 def test_a_sheet_shows_a_layout_and_a_photo(tmp_path: Path) -> None:
@@ -269,6 +338,8 @@ FIELDS = {
     "width=100001": f"width=100001 {RANGE}",
     "height=0.99": f"height=0.99 {RANGE}",
     "height=5e-324": f"height=4.94066e-324 {RANGE}",
+    "text=-1": "text=-1 is not above 0",
+    "text='6'": "text='6' is not a number",
     "svg=b''": "svg is not text",
     r"svg='<g>\ud800</g>'": r"svg has '\ud800', which UTF-8 can't hold",
     r"pdf='\u2264'": r"pdf has '\u2264', which ASCII can't hold",

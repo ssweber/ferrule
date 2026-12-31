@@ -502,7 +502,7 @@ from panel import door, panel
 with Sheet("Panel layout", show=[panel, door]): ...
 ```
 
-Each build draws the current layout, so you don't have to export a file. The dinrail drawings of one sheet share one scale, as large as the page allows and never larger than full size. ferrule also prints the errors and warnings of dinrail. An error in the layout makes your build fail. You need dinrail 0.3.0 or later.
+Each build draws the current layout, so you don't have to export a file. The dinrail drawings of one sheet share one scale, as large as the page allows and never larger than full size. Their text prints at up to 11 points, where the drawing has room for it. If it stays small, use larger paper or fewer drawings on the sheet. ferrule also prints the errors and warnings of dinrail. An error in the layout makes your build fail. You need dinrail 0.3.0 or later.
 
 ## The names of a device
 

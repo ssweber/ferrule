@@ -55,7 +55,7 @@ for them, after the pages of its rows.
 The pictures and the layouts of a `show=` stand in one row in the middle of a page
 (`ferrule.picturerow`). That page comes after all other pages of the sheet. When
 the sheet has nothing else to draw, it is the only page. The layouts of a sheet all
-have one scale.
+have one scale. The page asks each one for text that people can read at that scale.
 
 A reference names the middle of the symbol of a part, the end of the line
 at an arrow, and the terminal of a figure. A reference by line names the
@@ -91,6 +91,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import combinations
+from typing import TYPE_CHECKING
 
 from ferrule import cableends, cablesheet, figures, fonts, principles, striptable, symbols, xref
 from ferrule.built import (
@@ -146,6 +147,15 @@ from ferrule.rows import CLEAR
 from ferrule.scene import Box, Group, Image, Item, Scene, Text
 from ferrule.shown import Shown, laid, whole_room
 from ferrule.style import STYLE, Style
+
+if TYPE_CHECKING:
+    from ferrule.pictures import Picture
+
+LAYOUT_TEXT = 11.0
+"""The size that the tags of a panel layout print at when it has room for them, in points.
+
+Drafting standards ask for letters of 2.5 to 3 mm, which are texts of about 10 to 12 points.
+"""
 
 
 @dataclass(frozen=True)
@@ -869,23 +879,62 @@ def _pictured(built: BuiltProject, pages: tuple[Page, ...], style: Style) -> tup
                 last = _empty(own[0], style)
                 grid = _nth(last.placed.grid, len(own))
                 own.append(replace(last, placed=replace(last.placed, grid=grid)))
-            layouts = [each.largest[1] for each in sheet.pictures if isinstance(each, Layout)]
-            # In one row, all layouts reach their full size at the height of the highest one.
-            boxes = in_row(
-                [
-                    (*each.largest, max(layouts) if isinstance(each, Layout) else each.largest[1])
-                    for each in sheet.pictures
-                ],
-                whole_room(style),
-                CLEAR * style.grid,
-            )
-            images = tuple(
-                Image(box.x, box.y, box.w, box.h, picture)
-                for box, picture in zip(boxes, sheet.pictures, strict=True)
-            )
-            own[-1] = replace(own[-1], pictures=images)
+            own[-1] = replace(own[-1], pictures=_readable(sheet.pictures, style))
         out += own
     return tuple(out)
+
+
+def _readable(pictures: Sequence[Picture | Layout], style: Style) -> tuple[Image, ...]:
+    """Return *pictures* in one row, with text of `LAYOUT_TEXT` on the layouts that have room for it.
+
+    The text of a layout shrinks with its drawing. Larger text also takes room
+    from a panel, which then prints smaller. So the larger text stays only when
+    the text gains more than the panel loses.
+    """
+    images = _in_row(pictures, style)
+    if not (now := _scale_and_text(images)):
+        return images
+    scale, text = now
+    if text * scale >= LAYOUT_TEXT:
+        return images
+    size = LAYOUT_TEXT / scale
+    asked = [each.with_text(size) if isinstance(each, Layout) else each for each in pictures]
+    larger = _in_row(asked, style)
+    if not (then := _scale_and_text(larger)):
+        return images
+    text_gains, panel_loses = then[0] * then[1] / (scale * text), scale / then[0]
+    return larger if text_gains > panel_loses else images
+
+
+def _scale_and_text(images: Sequence[Image]) -> tuple[float, float] | None:
+    """Return the scale of the layouts of a row in points per mm, and their smallest `Layout.text`.
+
+    Return None when none of them can have larger text. All layouts of a row have one scale.
+    """
+    found = [
+        (image.w / image.picture.width, image.picture.text)
+        for image in images
+        if isinstance(image.picture, Layout) and image.picture.text
+    ]
+    return min(found, key=lambda each: each[1]) if found else None
+
+
+def _in_row(pictures: Sequence[Picture | Layout], style: Style) -> tuple[Image, ...]:
+    """Return the place of each of *pictures*, in one row in the middle of an empty page."""
+    layouts = [each.largest[1] for each in pictures if isinstance(each, Layout)]
+    # In one row, all layouts reach their full size at the height of the highest one.
+    boxes = in_row(
+        [
+            (*each.largest, max(layouts) if isinstance(each, Layout) else each.largest[1])
+            for each in pictures
+        ],
+        whole_room(style),
+        CLEAR * style.grid,
+    )
+    return tuple(
+        Image(box.x, box.y, box.w, box.h, picture)
+        for box, picture in zip(boxes, pictures, strict=True)
+    )
 
 
 def _terminal_spots(pages: tuple[Page, ...], ends: Ends) -> dict[NodeId, list[xref.Spot]]:

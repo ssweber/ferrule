@@ -14,19 +14,24 @@ fields:
 - `pdf_resources`: the PDF dictionary that `pdf` needs, in ASCII.
 - `findings`: what the other tool reports about the drawing. Each finding has
   a `level`, a `text`, and a `where` such as "C:/panels/panel.py:12".
+- `text`: the size of the largest text in mm, at the full size of the drawing.
+  A tool that can draw larger text has this field, and `picture(text=6)` asks
+  it for text of up to 6 mm. It draws what fits. An older dinrail lacks the field.
 
 `svg` and `pdf` count in mm from the top left corner, with y down.
 
 `read_layout()` calls the method once and returns a `Layout` with the findings,
 or a `Refused` that says what is wrong. Code past this module trusts the layout.
+Only the page knows how small a drawing prints, so it asks for larger text with
+`Layout.with_text()`.
 ferrule neither parses nor changes the SVG and PDF texts. So a mistake in their
 code reaches the page.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import ClassVar, Literal, Protocol, TypeGuard
+from dataclasses import dataclass, field, replace
+from typing import ClassVar, Literal, Protocol, TypeGuard, cast
 
 from ferrule.findings import Finding, Level, Where, finding
 from ferrule.pictures import Refused
@@ -44,13 +49,20 @@ class HasPicture(Protocol):
     def picture(self) -> object: ...
 
 
+class _HasSizes(Protocol):
+    """An object whose drawing comes with larger text on request."""
+
+    def picture(self, *, text: float) -> object: ...
+
+
 @dataclass(frozen=True)
 class Layout:
     """A drawing with a real size, from another tool.
 
     `name` is what the `show=` writes for it, such as "panel", or the name of
     its class when the `show=` writes no name for it. `width` and `height` are
-    its full size in mm.
+    its full size in mm. `text` is the size of its largest text at full size, in
+    mm, or None when the tool draws its text in one size only.
     """
 
     kind: ClassVar[Literal["layout"]] = "layout"
@@ -61,11 +73,27 @@ class Layout:
     svg: str = field(repr=False)
     pdf: str = field(repr=False)
     pdf_resources: str = field(repr=False)
+    text: float | None = None
+    source: HasPicture | None = field(default=None, repr=False, compare=False)
 
     @property
     def largest(self) -> tuple[float, float]:
         """The full size in points, which is the largest width and height that the layout prints at."""
         return self.width * 72 / 25.4, self.height * 72 / 25.4
+
+    def with_text(self, size: float) -> Layout:
+        """Return the drawing with text of up to *size* mm, as large as the other tool has room for.
+
+        The findings are the ones that the build already has, so they are not read again.
+        """
+        if self.source is None or self.text is None or size <= self.text:
+            return self
+        source = cast(_HasSizes, self.source)
+        try:
+            larger, _ = _read(source.picture(text=size), self.name)
+        except (_BadField, *_RAISED):  # the drawing that the build already has is a good one
+            return self
+        return replace(larger, source=self.source)
 
     def as_dict(self) -> dict[str, str | float]:
         """Return the name, the kind and the full size in mm, without the texts of the drawing."""
@@ -102,7 +130,8 @@ def has_picture(item: object) -> TypeGuard[HasPicture]:
 def read_layout(item: HasPicture, name: str) -> tuple[Layout, list[Finding]] | Refused:
     """Return the drawing of *item*, which the messages call *name*, and the findings about it."""
     try:
-        return _read(item.picture(), name)
+        layout, found = _read(item.picture(), name)
+        return replace(layout, source=item), found
     except _BadField as err:
         fix = "correct picture(). `python -m pydoc ferrule.layouts` lists what it has to return"
         if is_from(item, "dinrail"):
@@ -133,7 +162,10 @@ def _read(given: object, name: str) -> tuple[Layout, list[Finding]]:
     if not isinstance(reported, tuple | list):
         raise _BadField("findings is not a list or a tuple")
     findings = [_finding(each, f"findings[{n}].") for n, each in enumerate(reported)]
-    return Layout(name, width, height, svg, pdf, resources), findings
+    text = None if getattr(given, "text", None) is None else number("text", _get(given, "text"))
+    if isinstance(text, Wrong):
+        raise _BadField(text.message)
+    return Layout(name, width, height, svg, pdf, resources, text), findings
 
 
 def _get(given: object, field: str, of: str = "") -> object:
