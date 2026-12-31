@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterable, Mapping
 from itertools import combinations
 
 from ferrule.checks._common import connection_at, joined, soft_starter_hint
+from ferrule.checks.supplies import NamedLoad, on_three_lines, supply_text
+from ferrule.circuit import Circuit, Pole
 from ferrule.feeders import Feeders, Side, interlocks
-from ferrule.findings import Finding, Where, finding
+from ferrule.findings import Finding, Frame, Where, finding, site
+from ferrule.hints import Hint
 from ferrule.model import Model
 from ferrule.parts import Contact, Part, Source, Transform
 from ferrule.project import DeviceRec
 from ferrule.rules import coils
-from ferrule.view import device_views
+from ferrule.view import DeviceView, device_views
 
 PinPair = tuple[int, int]
 """The line pin and the load pin of a pole."""
@@ -22,6 +26,9 @@ Way = tuple[PinPair, ...]
 
 Starter = tuple[DeviceRec, set[int]]
 """A contactor, a soft starter or a relay, and the pins that feed the point."""
+
+Ways = dict[DeviceRec, list[Pole]]
+"""The contactors and soft starters that feed a motor, each with its pole for each pin."""
 
 
 def contactors_both_on(model: Model) -> list[Finding]:
@@ -75,6 +82,120 @@ def contactors_both_on(model: Model) -> list[Finding]:
     return found
 
 
+def motor_lines(model: Model) -> list[Finding]:
+    """Warn about two mistakes in the wires of the contactors that feed one three-phase motor.
+
+    - A contactor brings one line to two pins of the motor, and another contactor brings the motor
+      that line and two more (`same-supply`). A soft starter counts as a contactor here.
+    - Two contactors with an interlock bring the same three lines in the same rotation
+      (`same-rotation`). L2 L3 L1 is the same rotation as L1 L2 L3.
+
+    The check compares the points at the line pins of the contactors, not the names of the lines.
+    So it never compares two supplies, or a contactor behind a reactor with one beside it. It
+    misses a mistake in these drawings:
+
+    - A part other than an overload, a breaker, a fuse or a disconnect is between the pair and
+      the motor.
+    - A part is ahead of only one of the two contactors.
+    - Another contactor is between the pair and the motor.
+    - Both contactors are wrong, and each brings one line to two pins.
+    - The motor has six leads, as on a star-delta starter.
+    - One of the two contactors has more than three main poles in use, and the motor doesn't
+      reverse. The motor can be a fan that turns one way on purpose, while the extra poles reverse
+      another motor.
+    """
+    circuit, col = Circuit.of(model), model.collected
+    # The poles that feed each point. None stands for a source with no contactor after it.
+    starts: dict[int, frozenset[Pole | None]] = dict.fromkeys(circuit.sources, frozenset({None}))
+    used = Counter[DeviceRec]()
+    for pole in circuit.poles:
+        if pole.key.side.starter and not pole.key.nc:
+            used[pole.rec.named_on or pole.rec] += 1
+            load = pole.ends[1]
+            starts[load] = starts.get(load, frozenset()) | {pole}
+    # A reactor or a soft starter after one contactor makes the two different on purpose. So the
+    # walk passes only parts that surely conduct as a wire does.
+    fed = circuit.flood(starts, lambda pole: pole.key.side.carries or pole.key.side.by_hand)
+
+    def brings(one: DeviceRec, poles: Iterable[Pole], what: str) -> Frame:
+        """Return the frame at the first row through *poles* of *one*, which says what *one* brings."""
+        nodes = {node for pole in poles for node in pole.nodes}
+        return site(_use(model, one, nodes), f"{one.tag} brings {what}")
+
+    found: list[Finding] = []
+    same: list[tuple[NamedLoad, Ways, DeviceRec, DeviceRec]] = []
+    motors = [
+        NamedLoad(rec, name, [col.pin(rec, pin) for pin in part.pin_names], False)
+        for rec in model.project.devices
+        for name, part in rec.parts.items()
+        if on_three_lines(part) and rec.symbol_of(name) == "motor_3ph"
+    ]
+    for motor in motors:
+        ways = _ways([fed.get(model.point_of.get(pin, -1), frozenset()) for pin in motor.pins])
+        lines = {one: [pole.ends[0] for pole in poles] for one, poles in ways.items()}
+        whole = [{*on} for on in lines.values() if len({*on}) == 3]
+        for one, on in lines.items():
+            twice = [i for i, line in enumerate(on) if on.count(line) > 1]
+            if twice and any({*on} <= three for three in whole):
+                line = on[twice[0]]
+                text = supply_text(model, line) if model.points[line].sources else "one line"
+                pins = joined([str(col.nodes[motor.pins[i]].pin) for i in twice])
+                text += f" to {'both ' if len(twice) == 2 else ''}{pins} of {motor.text}"
+                hint = Hint("change the wires of ", one.code, " so that each pin of ", motor.code)
+                hint = Hint(hint, " has a line of its own")
+                frame = brings(one, [ways[one][i] for i in twice], text)
+                found.append(finding("same-supply", frame, hint=hint, level="warning"))
+        for one, two in combinations(ways, 2):
+            both = one.contactor and two.contactor and used[one] == used[two] == 3
+            if both and {*lines[one]} in whole and _rotation(lines[one]) == _rotation(lines[two]):
+                same.append((motor, ways, one, two))
+    views = dict(zip(model.project.devices, device_views(model), strict=True)) if same else {}
+    for motor, ways, one, two in same:
+        if _interlocked(model, views, one, two):
+            text = motor.text
+            first = brings(one, ways[one], f"three lines to {text}")
+            second = brings(two, ways[two], f"the same lines to {text} in the same rotation")
+            problem = f"{text} turns the same way with {one.tag} as with {two.tag}."
+            hint = Hint("to reverse ", motor.code, ", swap two of the three lines of ", one.code)
+            hint = Hint(hint, " or of ", two.code)
+            found.append(
+                finding("same-rotation", first, second, problem=problem, hint=hint, level="warning")
+            )
+    return found
+
+
+def _ways(pins: list[frozenset[Pole | None]]) -> Ways:
+    """Return the contactors and soft starters that feed each pin of a motor through one pole.
+
+    *pins* has the poles that feed each pin. The result is empty when a source feeds a pin with
+    no contactor on the way.
+    """
+    ways: Ways = {}
+    for pole in frozenset[Pole | None]().union(*pins):
+        if pole is None:
+            return {}
+        host = pole.rec.named_on or pole.rec
+        own = [[p for p in on if p and (p.rec.named_on or p.rec) is host] for on in pins]
+        if all(len(poles) == 1 for poles in own):
+            ways[host] = [p for (p,) in own]
+    return dict(sorted(ways.items(), key=lambda way: (way[0].tag, _spot(way[0].where))))
+
+
+def _rotation(on: list[int]) -> set[tuple[int, int]]:
+    """Return each of three lines with the line on the next pin."""
+    return {*zip(on, on[1:] + on[:1], strict=True)}
+
+
+def _interlocked(
+    model: Model, views: Mapping[DeviceRec, DeviceView], one: DeviceRec, two: DeviceRec
+) -> bool:
+    """Say whether a mechanical interlock is on both, or an NC contact of each cuts the other's coil."""
+    if any({one, two} <= {*rec.hosts} for rec in interlocks(model.project, model.collected)):
+        return True
+    ways = coils(views[one], views[two]), coils(views[two], views[one])
+    return all(powered and not unbroken for powered, unbroken in ways)
+
+
 def never_both(model: Model) -> list[set[int]]:
     """Return the `id()`s of each set of devices that `contactors_both_on` or an interlock covers."""
     pairs = [{id(one[0]), id(two[0])} for one, two in _pairs(model)]
@@ -85,11 +206,11 @@ def never_both(model: Model) -> list[set[int]]:
 def _pairs(model: Model) -> list[tuple[Starter, Starter]]:
     """Return each pair of contactors, soft starters and relays that `contactors_both_on` looks at."""
     feeders = Feeders(model.project, model.collected)
+    fed = [(starter, _feeds(model, feeders, starter[1])) for starter in feeders.starters]
     pairs = [
         (one, two)
-        for one, two in combinations(feeders.starters, 2)
-        if _feeds(model, feeders, one[1]) & _feeds(model, feeders, two[1])
-        and not feeders.bypasses(id(one[0]), id(two[0]))
+        for (one, points), (two, others) in combinations(fed, 2)
+        if points & others and not feeders.bypasses(id(one[0]), id(two[0]))
     ]
     return pairs + _relays_beside(model, feeders)
 

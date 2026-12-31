@@ -19,7 +19,7 @@ from collections.abc import Callable, Sequence
 from ferrule.checks.capacity import capacity
 from ferrule.checks.channels import channels
 from ferrule.checks.connectors import cable_crowded, cable_open, connectors
-from ferrule.checks.contactors import contactors_both_on, kept_live, output_fed
+from ferrule.checks.contactors import contactors_both_on, kept_live, motor_lines, output_fed
 from ferrule.checks.contacts import contacts_unused
 from ferrule.checks.data import data_file
 from ferrule.checks.details import two_details
@@ -184,9 +184,9 @@ CHECKS: tuple[Check, ...] = (
 
 
 # The checks that advise on a drawing that is otherwise right. They run only on a build with no
-# error. With an error, a row may be missing from the build, so a total that
-# says what a part needs would be too low.
-ADVICE: tuple[Check, ...] = (not_tapped, volts_missing, rating_missing, coil_inrush)
+# error. With an error, a row may be missing from the build. A total that says what a part needs
+# would then be too low, and a line would be missing at a motor.
+ADVICE: tuple[Check, ...] = (not_tapped, volts_missing, rating_missing, coil_inrush, motor_lines)
 
 
 def run_checks(model: Model, others: Sequence[Finding] = ()) -> list[Finding]:

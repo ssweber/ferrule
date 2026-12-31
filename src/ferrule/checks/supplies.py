@@ -73,7 +73,7 @@ def same_supply(model: Model) -> list[Finding]:
             if isinstance(part, Load):
                 nodes = parts[id(rec), name]
                 loads_at.setdefault(places(nodes), set()).add(nodes)
-    groups: dict[tuple[str, frozenset[int], int, str], list[_Load]] = {}
+    groups: dict[tuple[str, frozenset[int], int, str], list[NamedLoad]] = {}
     for rec in model.project.devices:
         for name, part in rec.parts.items():
             if not isinstance(part, Load):
@@ -93,7 +93,7 @@ def same_supply(model: Model) -> list[Finding]:
                 # The loads under one tag on the same points are one mistake, such as a coil
                 # and the diode beside it, so they share a finding.
                 key = (rec.tag, places(tuple(pins)), len(pins), supply)
-                groups.setdefault(key, []).append(_Load(rec, name, pins, warned))
+                groups.setdefault(key, []).append(NamedLoad(rec, name, pins, warned))
     found = [_found(model, loads, supply) for (_, _, _, supply), loads in groups.items()]
     said = {(id(load.rec), load.name) for loads in groups.values() for load in loads}
     return found + _line_twice(model, said, unsure) + _inputs(model, parts, loose, on, unsure)
@@ -105,7 +105,8 @@ def _line_twice(model: Model, said: Set[tuple[int, str]], unsure: set[int]) -> l
     No position of the contacts gives such a load its three lines. *said*
     holds the loads that have a finding already. The check skips a load that
     a short or a node of *unsure* can reach. It misses a line that is on two
-    pins in some positions only, such as behind one of two reversing contactors.
+    pins in some positions only. `contactors.motor_lines` reports the case where only one of two
+    contactors does this.
     It is an error behind a terminal too. While the contacts on the way are
     closed, another line that arrives there from off the drawing would short
     the line that the pin has. A three-phase load that is strapped for one
@@ -137,7 +138,7 @@ def _line_twice(model: Model, said: Set[tuple[int, str]], unsure: set[int]) -> l
     )
     doubtful = Circuit.of(model).flood({p.index: frozenset({p.index}) for p in bad})
     for rec in model.project.devices:
-        for name in (n for n, x in rec.parts.items() if _on_three_lines(x)):
+        for name in (n for n, x in rec.parts.items() if on_three_lines(x)):
             pins = [model.collected.pin(rec, x) for x in rec.parts[name].pin_names]
             doubt = unsure.intersection(pins) or doubtful.keys() & {at.get(pin) for pin in pins}
             if (id(rec), name) in said or doubt:
@@ -146,12 +147,12 @@ def _line_twice(model: Model, said: Set[tuple[int, str]], unsure: set[int]) -> l
             for line in lines:
                 twice = [pin for pin, on in zip(pins, reached, strict=True) if on == {line}]
                 if len(twice) > 1:
-                    load, supply = _Load(rec, name, twice, False), _supply_text(model, line.number)
-                    found.append(_found(model, [load], supply))
+                    load = NamedLoad(rec, name, twice, False)
+                    found.append(_found(model, [load], supply_text(model, line.number)))
     return found
 
 
-def _on_three_lines(part: Part) -> bool:
+def on_three_lines(part: Part) -> bool:
     """Say whether *part* is a load whose three pins have the marks of three lines.
 
     The marks are L1 L2 L3, T1 T2 T3, and U V W with or without a number.
@@ -205,7 +206,7 @@ def _inputs(
                 point = model.points[next(iter(common))]
                 if set(point.nodes) & col.earth:
                     continue
-                supply = _supply_text(model, point.index)
+                supply = supply_text(model, point.index)
                 warned = not walked.isdisjoint(col.terminals)
                 other = _other_side(model, rec, point.index)
                 found.append(
@@ -214,7 +215,7 @@ def _inputs(
     return found
 
 
-def _supply_text(model: Model, index: int) -> str:
+def supply_text(model: Model, index: int) -> str:
     """Return the name of the supply point *index*: its rail, else its first source."""
     point = model.points[index]
     return model.collected.nodes[(point.rails or point.sources)[0]].text
@@ -236,7 +237,7 @@ def _other_side(model: Model, rec: DeviceRec, index: int) -> str | None:
         point = model.points[at]
         if point.sources and not set(point.nodes) & col.earth:
             found.add(at)
-    return _supply_text(model, found.pop()) if len(found) == 1 else None
+    return supply_text(model, found.pop()) if len(found) == 1 else None
 
 
 def _input_found(
@@ -388,7 +389,7 @@ def _supplies(
 
 
 @dataclass(frozen=True)
-class _Load:
+class NamedLoad:
     """A load that a finding names. For `supplies_apart()` it can also be an input.
 
     `pins` are the nodes of the pins that it needs, with the Return pins
@@ -421,7 +422,7 @@ class _Load:
         return loads == [self.name] and self.rec.lender is None
 
 
-def _found(model: Model, loads: Sequence[_Load], supply: str) -> Finding:
+def _found(model: Model, loads: Sequence[NamedLoad], supply: str) -> Finding:
     """Return one finding for *loads*, at the wire that puts their return on the supply.
 
     The loads share their points and their tag. A part with no Return pin
@@ -435,7 +436,7 @@ def _found(model: Model, loads: Sequence[_Load], supply: str) -> Finding:
     codes = spread(list({load.text: load.code for load in loads}.values()), last=" and ")
     many = len(loads) > 1
     pins = [str(model.collected.nodes[pin].pin) for pin in loads[0].pins]
-    if len(pins) == 2 and not _on_three_lines(loads[0].rec.parts[loads[0].name]):
+    if len(pins) == 2 and not on_three_lines(loads[0].rec.parts[loads[0].name]):
         label = f"{text} {'have' if many else 'has'} {supply} on both sides"
         are, its = ("are", "their") if many else ("is", "its")
         hint: Words = Hint(
@@ -491,7 +492,7 @@ def supplies_apart(model: Model) -> list[Finding]:
         found = {n for at in points for n in model.points[at].sources}
         return set() if any(n in col.earth or count[joint(n)] < 2 for n in found) else found
 
-    apart: dict[tuple[str, str], list[tuple[_Load, Where]]] = {}
+    apart: dict[tuple[str, str], list[tuple[NamedLoad, Where]]] = {}
     for rec in model.project.devices:
         commons = {name: g.common for g in rec.groups.values() for name in g.parts}
         for name, part in rec.parts.items():
@@ -512,13 +513,13 @@ def supplies_apart(model: Model) -> list[Finding]:
                         joined(sorted({source_text(model, n) for n in x})) for x in (side, rest)
                     )
                     where, _ = _wired_at(model, rec, {pins[0 if at else -1]})
-                    load = _Load(rec, name, pins, False)
+                    load = NamedLoad(rec, name, pins, False)
                     apart.setdefault((one, two + at), []).append((load, where))
                     break
     return [_apart_found(parts, *key) for key, parts in apart.items()]
 
 
-def _apart_found(parts: Sequence[tuple[_Load, Where]], one: str, two: str) -> Finding:
+def _apart_found(parts: Sequence[tuple[NamedLoad, Where]], one: str, two: str) -> Finding:
     """Return the finding for *parts*, with one side on *one* and the other on *two*."""
     loads = sorted((load for load, _ in parts), key=lambda load: name_order(load.text))
     by_text = {load.text: load.code for load in loads}

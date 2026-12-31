@@ -611,9 +611,10 @@ ALLOWED = {
         ("screw-full",),
     ),
     "three rows in a loop that a .pin() feeds": ("screw-full", "pin-fed-twice"),
-    "reversing contactors": ("interlock-not-in-series",),
+    # Both contactors of these drawings bring X1, X2 and X3 to the motor in that order.
+    "reversing contactors": ("interlock-not-in-series", "same-rotation"),
     "two phases swapped at the screws": ("interlock-not-in-series",),
-    "a terminal among the screws": ("interlock-not-in-series",),
+    "a terminal among the screws": ("interlock-not-in-series", "same-rotation"),
     "the load sides of a three-pole contactor": ("interlock-not-in-series",),
     # In the first, a row repeats the .pin() the other way round, and ferrule warns although the pin
     # has one feed. In the second, a row and a .pin() feed one pin from two places.
