@@ -19,7 +19,8 @@ import pytest
 import test_shapes as shapes
 from crossed import cross
 from hypothesis import given, settings
-from return_shapes import RETURNS, drawing, return_sides
+from hypothesis import strategies as st
+from return_shapes import RETURNS, THROUGH_A_MODULE, drawing, return_sides
 from test_cut import COUNTED, SMALL, cut_clean
 from test_grid import (
     PUMP,
@@ -53,6 +54,7 @@ from ferrule.grid.layers import AtSlot, layers
 from ferrule.grid.nets import check, nets
 from ferrule.grid.page import package
 from ferrule.grid.place import place
+from ferrule.grid.sheet import composed
 from ferrule.ids import PinId
 from ferrule.style import PRESETS, STYLE, Style
 
@@ -253,6 +255,162 @@ def test_a_contact_that_the_build_could_not_put_on_the_line_is_drawn_with_no_lin
     track, column = at(found, "R1")
     assert at(found, "CB1") == (track, column + 1)
     assert found.cells[track, column + 1].ports == ()
+
+
+# ── A return through a terminal module ────────────────────────────────
+
+# The number of each output of PLC1 with the pins on its line through the module ZL1: the terminal
+# of the module and the core of the cable, the two pins of PLC1, and the core and the terminal.
+THROUGH = {
+    2: ["ZL1:V1", "ZL1:P1-12", "PLC1:V1", "PLC1:Y2", "ZL1:P1-14", "ZL1:Y2"],
+    5: ["ZL1:V2", "ZL1:P1-17", "PLC1:V2", "PLC1:Y5", "ZL1:P1-18", "ZL1:Y5"],
+}
+
+
+def _pins_of(found: Grid, *tags: str) -> list[list[str]]:
+    """Return the pins of the devices *tags* on each track of *found*, in the order of the columns."""
+    lines: dict[int, list[str]] = {}
+    for (track, _), cell in sorted(found.cells.items()):
+        pins = (p.pin for p in (cell.w, cell.e) if p is not None)
+        named = [str(pin) for pin in pins if str(pin).partition(":")[0] in tags]
+        lines.setdefault(track, []).extend(named)
+    return list(lines.values())
+
+
+@pytest.mark.parametrize("way", sorted(WAYS))
+@pytest.mark.parametrize("name", THROUGH_A_MODULE)
+def test_a_return_through_a_module_draws_its_terminals_and_its_cable(name: str, way: str) -> None:
+    text = RETURNS[f"through a module: {name}"]
+    built = build(text)
+    assert [f.code for f in built.findings if f.level in ("error", "warning")] == []
+    # The pages add no finding to those of the build, so none has a `page-mismatch`.
+    assert [f for f in package(built, WAYS[way]).findings if f not in built.findings] == []
+    (sheet,) = ladders(built)
+    found = composed(built, sheet, WAYS[way])
+    lines = _pins_of(found, "ZL1", "PLC1")
+    for n in (n for n in THROUGH if f"PLC1.y[{n}]" in text):
+        assert any(THROUGH[n] == pins[i : i + 6] for pins in lines for i in range(len(pins)))
+    # Each pin of the cable stands on the sheet once, also those that no row uses.
+    held = [pin for pins in lines for pin in pins if pin.startswith("ZL1:P1-")]
+    assert sorted(held) == sorted(f"ZL1:P1-{n}" for n in range(1, 21))
+
+
+@pytest.mark.parametrize("way", sorted(WAYS))
+def test_a_return_and_a_header_draw_the_same_line_through_a_module(way: str) -> None:
+    block = "    with power(P, ret=N1):\n"
+    header = block + "        with wire(PLC1.y[2]): load(R1)\n"
+    back = block + "        load(R1)\n    R1.pin(Return, And(PLC1.y[2], N1))\n"
+    drawn = []
+    for rows in (header, back):
+        built = build(drawing(rows, module=True))
+        (sheet,) = ladders(built)
+        found = composed(built, sheet, WAYS[way])
+        track = next(t for (t, _), c in found.cells.items() if c.e and str(c.e.pin) == "PLC1:Y2")
+        glyphs = [g for g in found.glyphs if g.track <= track < g.track + g.lines]
+        glyphs = sorted((g for g in glyphs if g.device in ("ZL1", "PLC1")), key=lambda g: g.column)
+        drawn.append([(g.symbol, g.device, g.part, g.parts, g.pins, g.spares) for g in glyphs])
+    assert drawn[0] == drawn[1]
+    assert len(drawn[0]) == 5
+
+
+# Sensor PX1 plugs into a box of terminals by an extension. A wire to it lands on the box.
+FIELD_BOX = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.parts import Attach
+
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+
+class Box(Strip, connector=M12_4):
+    part = "B-1"
+    S = Terminals(["1", "3", "4"])
+    port = Attach("1", "3", "4", kind="connector", numbers=["1", "3", "4"])
+class Ext(Extension, connector=M12_4):
+    part = "E-1"
+class Prox(Sensor, connector=M12_4):
+    part = "PX-1"
+
+with Location("Main"):
+    R1 = ControlRelay("R1").spare("contact")
+    PX1 = Prox("PX1")
+    BOX1 = Box("BOX1").mount(port=[Ext(), PX1])
+with Sheet("S"):
+    with power(P, ret=N):
+"""
+
+
+@pytest.mark.parametrize("way", sorted(WAYS))
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "        with wire(PX1): load(R1)\n",
+        "        load(R1)\n    R1.pin(Return, And(PX1, N))\n    PX1.pin(Return, N)\n",
+    ],
+    ids=["a header", "a return"],
+)
+def test_a_line_through_a_sensor_on_a_field_box_draws_the_terminals_of_the_box(
+    rows: str, way: str
+) -> None:
+    built = build(FIELD_BOX + rows)
+    assert built.errors == []
+    assert [f for f in package(built, WAYS[way]).findings if f not in built.findings] == []
+    (sheet,) = ladders(built)
+    lines = _pins_of(composed(built, sheet, WAYS[way]), "PX1", "BOX1")
+    assert ["BOX1:BN", "PX1:BN", "PX1:BK", "BOX1:BK"] in lines
+
+
+def _columns_of(found: Grid) -> dict[str, set[int]]:
+    """Return the columns that each pin of *found* stands in."""
+    columns: dict[str, set[int]] = {}
+    for (_, column), cell in found.cells.items():
+        for port in (cell.w, cell.e):
+            if port is not None and port.pin is not None:
+                columns.setdefault(str(port.pin), set()).add(column)
+    return columns
+
+
+def test_the_free_pins_of_a_module_stand_under_the_line_of_the_return() -> None:
+    _, _, found = one(RETURNS["through a module: the drawing of issue 641"])
+    columns = _columns_of(found)
+    # C1 is on no row. Each of its three places stands under the place of the same kind for V1.
+    assert columns["ZL1:C1"] == columns["ZL1:V1"]
+    assert columns["ZL1:P1-1"] == columns["ZL1:P1-12"]
+    assert columns["PLC1:C1"] == columns["PLC1:V1"]
+
+
+# The Return pin of the load is on the cable of the module, and its other pin is not.
+CARD_LOAD = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.automationdirect import ZL_C0_CBL20, ZL_RTB20
+from ferrule.parts import Attach, Load
+
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+PINS = [f"T{n}" for n in range(1, 21)]
+
+class Card(Device):
+    part = "CARD"
+    terminals = ("A1", *PINS)
+    coil = Load("A1", Return("T2"), symbol="coil", default=True)
+    io = Attach(*PINS, kind="click-20", plug=True, numbers=[str(n) for n in range(1, 21)])
+
+with Location("Main"):
+    K1 = Card("K1").spare("T1", *PINS[2:])
+    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), K1])
+with Sheet("S"):
+    with power(P, ret=N): load(K1)
+"""
+
+
+@pytest.mark.parametrize("way", sorted(WAYS))
+def test_the_free_pins_of_a_module_stand_under_the_return_pin_of_a_load(way: str) -> None:
+    built = build(CARD_LOAD)
+    assert built.errors == []
+    assert [f for f in package(built, WAYS[way]).findings if f not in built.findings] == []
+    (sheet,) = ladders(built)
+    columns = _columns_of(composed(built, sheet, WAYS[way]))
+    assert columns["ZL1:T3"] == columns["ZL1:T2"]
+    assert columns["K1:T3"] == columns["K1:T2"]
 
 
 # ── What the check asks for ───────────────────────────────────────────
@@ -490,6 +648,6 @@ def test_a_fixed_set_of_composed_drawings_holds_every_rule_of_the_grid() -> None
 
 @pytest.mark.parametrize("shard", range(SHARDS))
 @settings(max_examples=MANY // SHARDS, deadline=None, suppress_health_check=shapes.SLOW)
-@given(text=return_sides())
+@given(text=st.one_of(return_sides(), return_sides(module=True)))
 def test_every_composed_drawing_holds_every_rule_of_the_grid(shard: int, text: str) -> None:
     holds(build(text), sample=SAMPLE)

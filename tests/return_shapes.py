@@ -40,10 +40,34 @@ DECLARATIONS = {
     "PX": 'Sensor("{tag}")',
 }
 STRIP = 'TB = Strip("TB", T=Terminals(40, wires=4), N=Bank(8))'
+# The pins of PLC1, a C0-10DD2E-D that a pre-made cable joins to the terminal module ZL1, and the
+# pin on the other side of each output.
+CARD = "C1 X1 X2 X3 X4 C2 X5 X6 X7 X8 V1 Y1 Y2 Y3 Y4 V2 Y5 Y6 C0 24vdc 0V ETH".split()
+FEEDS = {f"Y{n}": "V1" if n < 5 else "V2" for n in range(1, 7)}
 
 
-def drawing(rows: str) -> str:
-    """Return a drawing file whose sheet holds *rows*, with the devices that the rows name."""
+def _card(rows: str) -> str:
+    """Return the lines that declare PLC1 and ZL1, with each pin that *rows* leave out as a spare."""
+    used = {pin for pin in FEEDS if f"PLC1.y[{pin[1]}]" in rows}
+    used |= {FEEDS[pin] for pin in used} | {"C0"}
+    if "PLC1.x[1]" in rows:
+        used |= {"X1", "C1"}
+    commons = "".join(
+        f'.pin("{pin}", {to})' for pin, to in (("C0", "P"), ("C1", "N1")) if pin in used
+    )
+    spares = ", ".join(f'"{pin}"' for pin in CARD if pin not in used)
+    return (
+        f'    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE){commons}\n'
+        f"    PLC1.spare({spares})\n"
+        '    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])\n'
+    )
+
+
+def drawing(rows: str, module: bool = False) -> str:
+    """Return a drawing file whose sheet holds *rows*, with the devices that the rows name.
+
+    With *module*, the file declares PLC1 and its terminal module too.
+    """
     tags = []
     for kind in DECLARATIONS:
         for n in range(1, 40):
@@ -53,6 +77,8 @@ def drawing(rows: str) -> str:
     text += "".join(f"    {tag} = {DECLARATIONS[kind].format(tag=tag)}\n" for kind, tag in tags)
     if "TB" in _words(rows):
         text += f"    {STRIP}\n"
+    if module:
+        text = "from ferrule.hardware.automationdirect import *\n" + text + _card(rows)
     return text + 'with Sheet("S"):\n' + rows
 
 
@@ -64,6 +90,56 @@ def _words(text: str) -> set[str]:
 
 _BLOCK = "    with power(P, ret=N1):\n"
 _BANK = "    with power(N1): feed(TB.N)\n    with power(P, ret=TB.N):\n"
+_OUTPUT = "    R1.pin(Return, And(PLC1.y[2], N1))\n"
+
+# Drawings with a return through an output of a PLC that is wired through a terminal module.
+THROUGH_A_MODULE = {
+    "the drawing of issue 641": (
+        "    with power(P):\n        with wire(LS1.no): load(R1)\n" + _OUTPUT
+    ),
+    "to the right rail, beside a load with no contact": _BLOCK
+    + "        load(R2)\n        load(R1)\n"
+    + _OUTPUT,
+    "after another contact": _BLOCK
+    + "        load(R1)\n    R1.pin(Return, And(LS1.no, PLC1.y[2], N1))\n",
+    "before another contact": _BLOCK
+    + "        load(R1)\n    R1.pin(Return, And(PLC1.y[2], LS1.no, N1))\n",
+    "between two terminals": _BLOCK
+    + "        load(R1)\n    R1.pin(Return, And(TB[1], PLC1.y[2], TB[2], N1))\n",
+    "two outputs in series": _BLOCK
+    + "        load(R1)\n    R1.pin(Return, And(PLC1.y[2], PLC1.y[5], N1))\n",
+    "two loads, each through an output": _BLOCK
+    + "        load(R1)\n        load(R2)\n"
+    + _OUTPUT
+    + "    R2.pin(Return, And(PLC1.y[5], N1))\n",
+    "two loads, one with another contact first": _BLOCK
+    + "        load(R1)\n        load(R2)\n"
+    + _OUTPUT
+    + "    R2.pin(Return, And(LS1.no, PLC1.y[5], N1))\n",
+    "a second load on the Return pin of the first": (
+        "    with power(P):\n        load(R1)\n        load(R2)\n"
+        + _OUTPUT
+        + "    R2.pin(Return, R1['A2'])\n"
+    ),
+    "a second load on the pin that the return enters": (
+        "    with power(P):\n        load(R1)\n        load(R2)\n"
+        + _OUTPUT
+        + "    R2.pin(Return, PLC1['V1'])\n"
+    ),
+    "a load with one Return pin on two lines": (
+        "    with power(P, Q):\n        load(LR1)\n    LR1.pin(Return, And(PLC1.y[2], N1))\n"
+    ),
+    "to the bank of ret=": _BANK
+    + "        load(R2)\n        load(R1)\n    R1.pin(Return, And(PLC1.y[2], TB.N))\n",
+    "to a terminal": (
+        "    with power(N1): feed(TB[3])\n    with power(P):\n        load(R1)\n"
+        "    R1.pin(Return, And(PLC1.y[2], TB[3]))\n"
+    ),
+    "under a row to an input and a row through an output": _BLOCK
+    + "        with wire(LS1.no): sense(PLC1.x[1])\n        with wire(PLC1.y[5]): load(R2)\n"
+    + "        load(R1)\n"
+    + _OUTPUT,
+}
 
 RETURNS = {
     name: drawing(rows)
@@ -338,11 +414,14 @@ RETURNS = {
         + "".join(f"        load(R{n})\n" for n in range(1, 31))
         + "".join(f"    R{n}.pin(Return, And(LS{n}.no, N1))\n" for n in range(1, 31, 2)),
     }.items()
+} | {
+    f"through a module: {name}": drawing(rows, module=True)
+    for name, rows in THROUGH_A_MODULE.items()
 }
 
 
 @st.composite
-def return_sides(draw: st.DrawFn) -> str:
+def return_sides(draw: st.DrawFn, module: bool = False) -> str:
     """Return a drawing of one to three blocks whose loads return through contacts.
 
     A block starts from P. It has no `ret=`, a rail or a bank. A child is a
@@ -350,6 +429,9 @@ def return_sides(draw: st.DrawFn) -> str:
     have an odd return of one to three contacts. A contact is a limit
     switch, a normally closed temperature switch or a terminal. One in
     eight is a switch that a header of the sheet names, which is an error.
+    With *module*, at most two contacts of the drawing are outputs of a PLC
+    on a terminal module. The free pins of the module take about 18 tracks,
+    so such a drawing takes longer to check.
     The line ends at the rail of the block, another rail, the bank, a
     terminal, the Return pin of an earlier load or a named point.
     """
@@ -358,12 +440,15 @@ def return_sides(draw: st.DrawFn) -> str:
     loads: list[str] = []
     headed: list[str] = []
     names: list[str] = []
+    outputs = [5, 2] if module else []
 
     def new(kind: str) -> str:
         count[kind] += 1
         return f"{kind}{count[kind]}"
 
     def contact() -> str:
+        if outputs and draw(st.booleans()):
+            return f"PLC1.y[{outputs.pop()}]"
         kind = draw(st.sampled_from(("LS", "LS", "TS", "TB", "again")))
         if kind == "again" and headed:
             return draw(st.sampled_from(headed))
@@ -420,4 +505,4 @@ def return_sides(draw: st.DrawFn) -> str:
             rows += "    with power(N1): feed(TB.N)\n"
         body = [line for _ in range(draw(st.integers(1, 6))) for line in child(1, ret)]
         rows += f"    with power(P{ret}):\n" + "".join(f"        {line}\n" for line in body)
-    return drawing(rows + "".join(pins))
+    return drawing(rows + "".join(pins), module=module and len(outputs) < 2)

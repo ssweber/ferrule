@@ -99,7 +99,7 @@ class Spans:
     heads: Collection[int]
     # The cores of the pre-made cables that stand after the pin of their card.
     after: Collection[NodeId]
-    # The number of columns from one symbol column to the next.
+    # The number of columns from one symbol column to the next, up to the column of the loads.
     group: int
     # The stubs that each symbol has a pin for, or None when every part can have every stub.
     carries: Carries | None
@@ -390,9 +390,11 @@ class Spans:
         _, track, column, like = min(held, key=lambda each: each[1:])
         port = found.cells[track, column].w
         left = port is not None and port.pin in self.after
+        # The pieces of a return stand in columns side by side, right of the loads.
+        step = 1 if column > found.end else self.group
         # The columns that the rows take: the card's, the core's, the terminal's and the name's.
-        far = self.group + (1 if any(p.wires for p in positions) else 0)
-        reach = (column - self.group, column + far) if left else (column - far, column + self.group)
+        far = step + (1 if any(p.wires for p in positions) else 0)
+        reach = (column - step, column + far) if left else (column - far, column + step)
 
         def free(track: int) -> bool:
             return _ends_rows(found, track) and _lane_room(found, track, *reach)
@@ -415,26 +417,27 @@ class Spans:
         kinds = (Track("row"), *(Track("close"),) * (len(rows) - 1))
         tracks = (*found.tracks[: rows.start], *kinds, *found.tracks[rows.stop :])
         found = replace(found, tracks=tracks)
-        return self._joined(found, rows, column, index, positions, left)
+        return self._joined(found, rows, column, step, index, positions, left)
 
     def _joined(
         self,
         found: Grid,
         rows: range,
         column: int,
+        step: int,
         index: int,
         positions: tuple[BuiltFreePin, ...],
         left: bool,
     ) -> Grid:
         """Return *found* with the spare cores of capsule *index* on *rows* as *positions*, each joined.
 
-        The card stands left of the core when *left* is True, and the
-        module terminal right of it. A terminal that a wire of the build
-        ends at, such as the one that `PLC1.pin("C1", N1)` asks for, has a
-        short line on the side away from the cable, to the name that
-        `_pinned` gives. A core with no terminal is the module's own pin
-        (`BuiltFreePin.terminal`), so the name stands where the terminal
-        would.
+        The card stands *step* columns left of the core when *left* is
+        True, and the module terminal *step* columns right of it. A terminal
+        that a wire of the build ends at, such as the one that
+        `PLC1.pin("C1", N1)` asks for, has a short line on the side away from
+        the cable, to the name that `_pinned` gives. A core with no terminal
+        is the module's own pin (`BuiltFreePin.terminal`), so the name stands
+        where the terminal would.
         """
         cells = dict(found.cells)
         glyphs = list(found.glyphs)
@@ -450,7 +453,7 @@ class Spans:
         card = next((p.card.tag for p in positions if p.card is not None), None)
         runs = dict(found.runs)
         way = 1 if left else -1
-        terminal_at, card_at = column + way * self.group, column - way * self.group
+        terminal_at, card_at = column + way * step, column - way * step
         for k, (track, p) in enumerate(zip(rows, positions, strict=True)):
             ends = [column]
             port = None
