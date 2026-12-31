@@ -30,17 +30,63 @@ contactor or on a pushbutton have the mover of that device.
 
 from __future__ import annotations
 
-from collections.abc import Hashable
+from collections.abc import Hashable, Mapping, Set
+from dataclasses import dataclass, field
 from itertools import combinations
 
 from ferrule.parts import Contact, Load, Through
 from ferrule.project import DeviceRec
+from ferrule.quantities import Delay
 
 Throw = tuple[Hashable, frozenset[int], int]
 """The mover of a pole, the positions that close the pole, and the number of positions that surely exist.
 
 Positions count from 0, and the ones that surely exist come first.
 """
+
+
+@dataclass(frozen=True)
+class Steps:
+    """The positions of a mover, and the next one when its coil turns on or off.
+
+    `states` lists, for each position, the groups of contacts that stand as they do with the coil
+    on. A group is one timer in `delays`, or None for the contacts with no delay.
+    """
+
+    states: tuple[frozenset[int | None], ...] = (frozenset(), frozenset({None}))
+    delays: Mapping[int, Delay] = field(default_factory=dict)
+
+    def follow(self, place: int, on: bool) -> int:
+        """Return the position after *place* once the coil is on, or off, and no time has passed."""
+        late = {x for x, delay in self.delays.items() if delay.way == ("on" if on else "off")}
+        return self._moved(place, {None, *self.delays} - late, on)
+
+    def timing(self, place: int) -> dict[int, Delay]:
+        """Return the timers that have started and not finished in *place*, with their delays."""
+        state = self.states[place]
+        return {x: y for x, y in self.delays.items() if (x in state) != (None in state)}
+
+    def finish(self, place: int, timers: Set[int]) -> int:
+        """Return the position after *place* once *timers*, which are timing there, have finished."""
+        return self._moved(place, timers, None in self.states[place])
+
+    def _moved(self, place: int, groups: Set[int | None], on: bool) -> int:
+        state = self.states[place]
+        return self.states.index(state | groups if on else state - groups)
+
+
+def steps_of(rec: DeviceRec, name: str) -> Steps:
+    """Return the positions of the contacts that move together with part *name* of *rec*."""
+    host, movers = rec.named_part(name)[0], _movers(rec, name)
+    timed = [(x, x.delay) for x in host.contacts_in(None) if x.delay is not None]
+    delays = {id(x.owner): delay for x, delay in timed if _movers(x.owner, x.part) == movers}
+    each = [None, *delays]
+    counts = (0, len(each), *range(1, len(each)))
+    states = [frozenset(x) for n in counts for x in combinations(each, n)]
+    if len(delays) == 1:
+        ((timer, delay),) = delays.items()
+        states.remove(frozenset({timer if delay.way == "on" else None}))
+    return Steps(tuple(states), delays)
 
 
 def throw_of(rec: DeviceRec, name: str, nc: bool) -> Throw:
@@ -55,19 +101,9 @@ def throw_of(rec: DeviceRec, name: str, nc: bool) -> Throw:
     )
     if not movers and not family:
         return (id(rec), "part", name), frozenset({0 if nc else 1}), 2
-    timed = [(x, x.delay.way) for x in host.contacts_in(None) if x.delay is not None]
-    timers = {id(x.owner): way for x, way in timed if _movers(x.owner, x.part) == movers}
-    # Each state lists the groups of contacts that stand as they do with the coil on. A group is
-    # one timer's contacts, or None for the contacts with no delay.
-    each = [None, *timers]
-    counts = (0, len(each), *range(1, len(each)))
-    states = [frozenset(x) for n in counts for x in combinations(each, n)]
-    if len(timers) == 1:
-        ((timer, way),) = timers.items()
-        states.remove(frozenset({timer if way == "on" else None}))
-    own = None if part.delay is None else id(rec)
-    spots = frozenset(i for i, on in enumerate(states) if (own in on) != nc)
-    return (id(host), *movers), spots, 3 if len(timers) == 1 else 2
+    steps, own = steps_of(rec, name), None if part.delay is None else id(rec)
+    spots = frozenset(i for i, on in enumerate(steps.states) if (own in on) != nc)
+    return (id(host), *movers), spots, 3 if len(steps.delays) == 1 else 2
 
 
 def moved_in_panel(rec: DeviceRec, name: str) -> bool:
@@ -82,15 +118,18 @@ def moved_in_panel(rec: DeviceRec, name: str) -> bool:
     return bool(movers or host.channels) and set(host.motors).isdisjoint(movers)
 
 
-def coil_of(rec: DeviceRec, name: str) -> tuple[DeviceRec, str, frozenset[int]] | None:
+def coil_of(
+    rec: DeviceRec, name: str, motors: bool = False
+) -> tuple[DeviceRec, str, frozenset[int]] | None:
     """Return the coil that moves part *name* of *rec*, and the positions in which it surely has power.
 
     The coil comes as its device and the name of its part. The result is None
-    when something else moves the part, or more than one coil does.
+    when something else moves the part, or more than one coil does. With *motors*, the
+    windings of a motor count as the coil of its speed switch.
     """
     host, _ = rec.named_part(name)
     movers = _movers(rec, name)
-    if len(movers) != 1 or not moved_in_panel(rec, name):
+    if len(movers) != 1 or not (motors or moved_in_panel(rec, name)):
         return None
     # The coils of a relay module are parts of the relays that it holds.
     owner, coil = host.names.get(movers[0], (host, movers[0]))

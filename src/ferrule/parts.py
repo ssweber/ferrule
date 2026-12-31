@@ -928,6 +928,11 @@ class Load(_Ends):
         return out
 
     @property
+    def pairs(self) -> tuple[tuple[Pin, ...], ...]:
+        """The two pins of each winding, or of the whole load when it has two pins."""
+        return self.windings or (self.pins,) * (len(self.pins) == 2)
+
+    @property
     def ins(self) -> tuple[str, ...]:
         """The pins a row lands on."""
         return tuple(p.name for p in self.pins if p.function != "Return")

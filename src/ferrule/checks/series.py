@@ -168,7 +168,7 @@ def _ways(model: Model) -> Ways:
             for name, part in rec.parts.items():
                 poles, resists = [], isinstance(part, Through)
                 if isinstance(part, Load):
-                    poles = part.windings or [part.pins] * (len(part.pins) == 2)
+                    poles = part.pairs
                 elif isinstance(part, Through) and part.resists:
                     poles = [*part.poles, *part.nc]
                 for pole in poles:

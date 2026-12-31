@@ -504,6 +504,11 @@ class Delay(Quantity):
     high: Decimal
     unit: TimeUnit
 
+    @property
+    def seconds(self) -> Decimal:
+        """The time in seconds, or the longest one of a range."""
+        return self.high * {"ms": Decimal("0.001"), "s": 1, "min": 60, "h": 3600}[self.unit]
+
     def __str__(self) -> str:
         """Return the delay as a message writes it: "off delay 30 s" or "on delay 0-30 s"."""
         time = f"{self.high:f}" if self.low == self.high else f"{self.low:f}-{self.high:f}"
