@@ -106,6 +106,7 @@ from ferrule.scene import (
     Rect,
     Shape,
     Side,
+    Stroke,
     Text,
     inked,
 )
@@ -1931,32 +1932,75 @@ def capsule(
     """Return the capsule around the texts of *cores*, with its middle at x = *cx*.
 
     *ys* holds the line of each core in it, from core *start* on. There is
-    `capsule_room` between the capsule and the texts, and between the
-    capsule and an outer line that has no text on that side. The corners
-    are round. They meet at the ends of a small capsule, which then is an
-    oval. A dashed capsule is a shielded cable. It draws in the role
-    "link", and a solid one in the role "detail". A core keeps the role of
-    a symbol, because the line of its wire runs through it.
+    `capsule_room` between each side and the texts. Each end is a half
+    circle as wide as the capsule, and it reaches so far over the texts
+    that their corners stay clear of it. A capsule that is too low for two
+    half circles, such as one around one core, is an oval. An end reaches
+    at most `capsule_rise` over the texts. So a capsule over a wide text
+    has a rounded corner at each side, and a straight piece between them.
+    A dashed capsule is a shielded cable. It draws in the role "link", and
+    a solid one in the role "detail". A core keeps the role of a symbol,
+    because the line of its wire runs through it.
     """
-    room, role = style.sizes.capsule_room, "link" if dashed else "detail"
-    left, right = cx - cores.half - room, cx + cores.half + room
-    top = min(y - before for y, before in zip(ys, cores.before[start:], strict=False)) - room
-    foot = max(y + after for y, after in zip(ys, cores.after[start:], strict=False)) + room
-    # A rounder corner would come nearer than `pin_gap` to the corner of a text. The curve cuts
-    # (1 - 1/sqrt(2)) of its radius off each side of a square corner.
-    most = max(0.0, room - style.pin_gap) / (1 - math.sqrt(0.5))
-    r = min(style.sizes.capsule_corner, (right - left) / 2, (foot - top) / 2, most)
-    a, b, c, d = left + r, right - r, top + r, foot - r
-    sides = [Line(left, c, left, d, role), Line(right, c, right, d, role)]
-    ends = [Line(a, top, b, top, role), Line(a, foot, b, foot, role)]
-    corners = [
-        Arc(a, c, r, 180, 270, role),
-        Arc(b, c, r, 270, 360, role),
-        Arc(b, d, r, 0, 90, role),
-        Arc(a, d, r, 90, 180, role),
-    ]
-    straight = [each for each in (*sides, *ends) if each.x2 - each.x1 + each.y2 - each.y1 > 1e-6]
-    return [*straight, *corners]
+    role = "link" if dashed else "detail"
+    clear, half = style.pin_gap, cores.half + style.sizes.capsule_room
+    # The corner of a text stays `clear` of the curve to the side, and `above` it up. So the curve
+    # goes through a point that is `aside` from the side and `down` from the top. `curve` is the
+    # radius of the circle that touches the side and the top and goes through that point. A very
+    # wide text gap gets a higher end.
+    above = 1.2 * clear
+    aside = max(0.0, style.sizes.capsule_room - clear)
+    down = max(style.sizes.capsule_rise, 1.5 * clear) - above
+    curve = min(half, aside + down + math.sqrt(2 * aside * down))
+    # How high the curve still is over the corner of the text, as a part of the height of the end.
+    share = math.sqrt(max(0.0, 1 - ((curve - aside) / curve) ** 2))
+    top = min(y - before for y, before in zip(ys, cores.before[start:], strict=False)) - above
+    foot = max(y + after for y, after in zip(ys, cores.after[start:], strict=False)) + above
+    middle, tall = (top + foot) / 2, (foot - top) / 2
+    # When the two ends make one oval, it is this high to each side of its middle. Its arcs run a
+    # little inside a true ellipse, so it gets a twentieth more.
+    oval = max(0.75 * curve, 1.05 * tall / share if share else curve)
+    end = min(curve, oval)
+    reach = max(end, tall + end * (1 - share))
+    c, d = middle - reach + end, middle + reach - end
+    sides = [Line(x, c, x, d, role) for x in (cx - half, cx + half) if d - c > 1e-6]
+    flat = half - curve
+    ends = [*_arch(cx, c, curve, flat, end, 180, role), *_arch(cx, d, curve, flat, end, 0, role)]
+    return [*sides, *ends]
+
+
+def _arch(
+    cx: float, y: float, curve: float, flat: float, high: float, start: float, role: Stroke
+) -> list[Shape]:
+    """Return the end of a capsule on the line at *y*, *high* over it: a half oval, *curve* wide to each side.
+
+    A half oval has a wide arc in the middle and a tight one at each side,
+    which meet with no corner. It is a half circle when *high* is *curve*.
+    With *flat*, it is parted in the middle by a straight piece that
+    reaches *flat* to each side. The end goes clockwise from the angle
+    *start*: 180 for a top and 0 for a foot.
+    """
+    way = -1 if start == 180 else 1
+    small, wide, turn = 0.0, curve, 0.0
+    if curve - high > 1e-6:
+        small = 0.75 * high
+        wide = ((curve - small) ** 2 + high**2 - small**2) / (2 * (high - small))
+        turn = math.degrees(math.atan2(wide - high, curve - small))
+    middle, stop = y - way * (wide - high), start + 180
+    first, last = cx + way * flat, cx - way * flat
+    found: list[Shape] = [Arc(cx, middle, wide, start + turn, stop - turn, role)]
+    if flat > 1e-6:
+        peak = y + way * high
+        found = [
+            Arc(first, middle, wide, start + turn, start + 90, role),
+            Line(cx - flat, peak, cx + flat, peak, role),
+            Arc(last, middle, wide, start + 90, stop - turn, role),
+        ]
+    if turn:
+        one = Arc(first + way * (curve - small), y, small, start, start + turn, role)
+        two = Arc(last - way * (curve - small), y, small, stop - turn, stop, role)
+        found = [one, *found, two]
+    return found
 
 
 # What each core prints in a capsule whose drawing gives no text, as on the page of all symbols.

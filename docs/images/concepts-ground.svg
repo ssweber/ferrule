@@ -550,20 +550,20 @@ text.xref{font-size:7px}
    <line class="symbol" x1="223.2" y1="115.2" x2="252" y2="115.2" />
    <line class="symbol" x1="223.2" y1="129.6" x2="252" y2="129.6" />
    <line class="symbol" x1="223.2" y1="158.4" x2="252" y2="158.4" />
-   <line class="detail" x1="225.59" y1="97.94" x2="225.59" y2="154.71" />
-   <line class="detail" x1="249.61" y1="97.94" x2="249.61" y2="154.71" />
-   <line class="detail" x1="232.79" y1="90.74" x2="242.41" y2="90.74" />
-   <line class="detail" x1="232.79" y1="161.91" x2="242.41" y2="161.91" />
-   <path class="detail" d="M 225.59 97.94 A 7.2 7.2 0 0 1 232.79 90.74" />
-   <path class="detail" d="M 242.41 90.74 A 7.2 7.2 0 0 1 249.61 97.94" />
-   <path class="detail" d="M 249.61 154.71 A 7.2 7.2 0 0 1 242.41 161.91" />
-   <path class="detail" d="M 232.79 161.91 A 7.2 7.2 0 0 1 225.59 154.71" />
+   <line class="detail" x1="225.59" y1="100.15" x2="225.59" y2="152.5" />
+   <line class="detail" x1="249.61" y1="100.15" x2="249.61" y2="152.5" />
+   <path class="detail" d="M 225.59 100.15 A 11.3 11.3 0 0 1 236.89 88.85" />
+   <line class="detail" x1="236.89" y1="88.85" x2="238.31" y2="88.85" />
+   <path class="detail" d="M 238.31 88.85 A 11.3 11.3 0 0 1 249.61 100.15" />
+   <path class="detail" d="M 249.61 152.5 A 11.3 11.3 0 0 1 238.31 163.8" />
+   <line class="detail" x1="236.89" y1="163.8" x2="238.31" y2="163.8" />
+   <path class="detail" d="M 236.89 163.8 A 11.3 11.3 0 0 1 225.59 152.5" />
   </g>
   <g class="layer labels" data-glyph="7" data-device="W1">
-   <text class="cable" x="237.6" y="78.74" text-anchor="middle">W1</text>
+   <text class="cable" x="237.6" y="76.85" text-anchor="middle">W1</text>
   </g>
   <g class="layer labels" data-glyph="7" data-device="W1">
-   <text class="description" x="237.6" y="87.74" text-anchor="middle">Belt motor</text>
+   <text class="description" x="237.6" y="85.85" text-anchor="middle">Belt motor</text>
   </g>
   <g class="layer pins" data-glyph="7" data-device="W1">
    <text class="pin" x="237.6" y="98.56" text-anchor="middle">BN</text>

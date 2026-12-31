@@ -237,15 +237,16 @@ class SymbolSizes:
     # A terminal: a circle, with a slash when the style has no look.
     terminal_radius: float = _units(3)
 
-    # A cable: a capsule across its cores, `capsule_room` clear of the text of each core and
-    # of the outer lines, with corners of the radius `capsule_corner`. With more room, the oval
-    # around an upright "BK" in bold small letters would break principle 2 of `docs/symbols.md`.
+    # A cable: a capsule across its cores, its sides `capsule_room` clear of the text of each
+    # core. Each end is a half circle, or as round as it can be when it reaches `capsule_rise`
+    # over the text (`ferrule.symbols.capsule`). With a higher end, the oval around one core
+    # would break principle 2 of `docs/symbols.md`.
     # Its symbol is `capsule_width` long, and longer when a text needs it. A spare core is a stub
     # that reaches `spare_tail` past the capsule at each end. The slash of a core with no capsule,
     # and of the mark of a wire, reaches `core_slash_half` along the row to each side and
     # `core_slash_rise` across it.
     capsule_room: float = _units(3.51)
-    capsule_corner: float = _units(7.2)
+    capsule_rise: float = _units(5.4)
     capsule_width: float = _units(28.8)
     core_slash_half: float = _units(1.8)
     core_slash_rise: float = _units(3.6)
@@ -668,7 +669,7 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "loop_radius": (1 / 2, "M"),
     "terminal_radius": (1 / 2, "O"),
     "capsule_room": (0.65, "M"),
-    "capsule_corner": (4 / 3, "M"),
+    "capsule_rise": (1, "M"),
     "capsule_width": (4, "U"),
     "core_slash_half": (1 / 3, "M"),
     "core_slash_rise": (2 / 3, "M"),

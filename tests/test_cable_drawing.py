@@ -274,8 +274,8 @@ def test_a_shielded_cable_has_a_dashed_capsule_and_no_drain_that_no_row_states(
         (page,) = package(each).pages
         assert page.placed.grid.glyphs[index].device == "W2"
         links = [s for s in page.placed.glyphs[index].shapes if s.role == "link"]
-        # The dashed capsule: four sides and four round corners.
-        assert Counter(type(s) for s in links) == ({Line: 4, Arc: 4} if dashed else {})
+        # The dashed capsule: two sides and a half circle at each end.
+        assert Counter(type(s) for s in links) == ({Line: 2, Arc: 2} if dashed else {})
         assert all(s.x1 == s.x2 or s.y1 == s.y2 for s in links if isinstance(s, Line))
 
 

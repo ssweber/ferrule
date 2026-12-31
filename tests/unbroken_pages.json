@@ -4,9 +4,9 @@
    "6809d0e12a3eeec4"
   ],
   "a ZIPLink with rows on three sheets": [
-   "f962e696462c549e",
-   "55c032116f41f052",
-   "d9e25cf0e9648b98",
+   "effae160b168642a",
+   "a35bf2fea1fa1854",
+   "cd705c97cd8afa02",
    "8258d1a088b667b7"
   ],
   "a bank and a row through a window": [
@@ -23,7 +23,7 @@
   ],
   "a block from a core of a field cable, a sheet before the cable's rows": [
    "c6e76134660cb5a8",
-   "a7bb716629ec6a0e"
+   "c0eeeb6f0aa6388d"
   ],
   "a block from a name of three lines inside a row of one line, from a review": [
    "726f6006f0fb49fe"
@@ -94,11 +94,11 @@
    "223507b9f389a15c"
   ],
   "a block in the row of an output of a CPU on a ZIPLink": [
-   "98896eb99b76e7f1",
+   "885df456d0f7304e",
    "73d5785a7fe3a107"
   ],
   "a block in the row of an output of a card on a ZIPLink": [
-   "584fb300b0039cca",
+   "16f8ec9978e131cc",
    "eed74d29cad622f3"
   ],
   "a block named Z1 in the body of a row of one line beside a three-pole breaker, Hypothesis": [
@@ -413,19 +413,19 @@
    "dab5c2765a04673c"
   ],
   "a column of parts, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "af413df755e2b217",
+   "ce841a36e530dc0d",
    "0eb5b1c8c376c976"
   ],
   "a column of parts, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "aea89a9949d5cd38",
+   "33a73210cdbd6728",
    "2fbeb5ff6d4b1a18"
   ],
   "a column of parts, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "dbedc4b1087da56d",
+   "de2b5bdfefe19684",
    "9c4196605fdecdf9"
   ],
   "a column of parts, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "e3a58c7150c75735",
+   "09826ad335dd41d8",
    "c219fbb0cb2357d7"
   ],
   "a column of parts, both outputs of a prox on a cordset, first, 1 lines": [
@@ -441,12 +441,12 @@
    "7e22e60defa73597"
   ],
   "a cordset to a ZIPLink's terminal, a sheet after the free pins": [
-   "6fd87bfc2d94b599",
+   "ef773b1cae5f123a",
    "eb9d3e100cebaad5",
    "4269a1bfbe123162"
   ],
   "a cordset to a pinned input, a sheet after the free pins": [
-   "dd2b25367e84816b",
+   "c1f3f8603bc771b6",
    "3447eb1bdc699d2f",
    "236402856d6eadee"
   ],
@@ -455,13 +455,13 @@
    "1754c28874b2fe3c"
   ],
   "a field cable to a ZIPLink's terminal, a sheet after the free pins": [
-   "acef0e6d9ddc3004",
-   "bd1ed35363d04cfa",
+   "2fe16db94f138921",
+   "be0377fb2ce276f3",
    "56ec01e030a664a4"
   ],
   "a field cable to a pinned input, a sheet after the free pins": [
-   "f17418987ed76f14",
-   "ff0d9e01b94f2b7f",
+   "d2d53cdf031a508e",
+   "1f2f1cf6453aeb8e",
    "17ec33d170115d15"
   ],
   "a ground row and a .pin() at one earth pin": [
@@ -475,21 +475,21 @@
    "f2f5db845938bee8"
   ],
   "a ground row straight to a motor, under the capsule of its cable": [
-   "155fbec497ac5ab2",
+   "c08cabeba315fe2d",
    "7087116af4b42159"
   ],
   "a ground row that goes on from the earth pin of a motor to the next": [
    "16cad7c9683a6176"
   ],
   "a ground row through a bank, whose tag stands under the number of a phase": [
-   "6392c6262efbe051"
+   "22ed5de117313c13"
   ],
   "a ground row through a terminal, under a contactor with no description": [
-   "30028d0365c9174c",
+   "a16d302e5fcb2956",
    "8886164b3e2b1ffc"
   ],
   "a ground row through a terminal, under the capsule of the cable of its motor": [
-   "88121f1bcad6c73a",
+   "7e51f729a56b495b",
    "7087116af4b42159"
   ],
   "a ground row through a terminal, under the output of a drive": [
@@ -498,11 +498,11 @@
    "a649be3e8517c67b"
   ],
   "a ground row through a terminal, under the reference of a contactor": [
-   "b4fbf60bf49f043d",
+   "6e218c8547466633",
    "7087116af4b42159"
   ],
   "a ground row through the terminals and the cable of the phases": [
-   "e82afb61ce3fc527"
+   "522a242ad809b148"
   ],
   "a ground row to each of two earth rails": [
    "924e866bf0d09f56"
@@ -520,7 +520,7 @@
    "92622dd309b908d7"
   ],
   "a limit switch to a ZIPLink's terminal, a sheet after the free pins": [
-   "acef0e6d9ddc3004",
+   "2fe16db94f138921",
    "7ab3d9db13546a31",
    "56ec01e030a664a4"
   ],
@@ -529,7 +529,7 @@
   ],
   "a load's return on a field cable, a sheet before the cable's rows": [
    "362b057189a8c075",
-   "cc14c13545392ac1"
+   "893fdf72ab3c58ba"
   ],
   "a name inside a header, seed 13": [
    "127880d61829a166",
@@ -845,19 +845,19 @@
    "3e1682b525a8ee13"
   ],
   "a name of several points, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "d4c4344a0af2197a",
+   "727c19332c196099",
    "0eb5b1c8c376c976"
   ],
   "a name of several points, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "7fa06f388ed8c194",
+   "5f8479409c659e47",
    "2fbeb5ff6d4b1a18"
   ],
   "a name of several points, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "e7af05433e121211",
+   "6a6306c6eb11f37a",
    "1318cfaeba133c30"
   ],
   "a name of several points, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "416d02f6fb3bfa74",
+   "ea004b4ff5ca07ab",
    "c219fbb0cb2357d7"
   ],
   "a name of several points, both outputs of a prox on a cordset, first, 1 lines": [
@@ -934,7 +934,7 @@
    "d290ee6ad05b9216"
   ],
   "a pair with the terminals and the cores of a cable in each row": [
-   "f95583f31acee002"
+   "4d543207808c23e3"
   ],
   "a pair with the terminals in each row": [
    "b6392235d89e6b10"
@@ -992,7 +992,7 @@
    "467cfaeae07faec9"
   ],
   "a row from a limit switch to a ZIPLink's terminal beside the free pins": [
-   "479a3a454fcb0a1b",
+   "55b9ede51efee3e0",
    "ff0f537639ebe5e0"
   ],
   "a row from the rail after a terminal, and a block in it": [
@@ -1009,7 +1009,7 @@
   ],
   "a row of twelve limit switches into an input on a ZIPLink": [
    "bbee5e61c98e808b",
-   "05d656a0b50714de",
+   "23cd1174559cf0de",
    "ac66b217b06a517f"
   ],
   "a row past the frame that moved the end column of a short row, from a review": [
@@ -1050,12 +1050,12 @@
    "02ab49930251ee32"
   ],
   "a row that only names its point, a sheet after the free pin of a ZIPLink": [
-   "c13780c89e6b16c5",
+   "b511fc7e4efdb0dd",
    "0d0cf0d1cfb97ecd",
    "17ec33d170115d15"
   ],
   "a row that only names its point, for a free pin of a ZIPLink": [
-   "ef76ad10b37161de",
+   "040c96604528d4cc",
    "e3ac4d94f22564ec"
   ],
   "a row that only names its point, for the return of a block": [
@@ -1089,7 +1089,7 @@
    "e40aecc73cc2b54d"
   ],
   "a sensor on each line": [
-   "0ec1c482447c569b"
+   "da5a97e8c4cc4490"
   ],
   "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": [
    "73e9e8fd8272dc77",
@@ -1680,19 +1680,19 @@
    "c960b634004e02a7"
   ],
   "a supply output, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "04f7263062939f4e",
+   "c470b19c30c28ea1",
    "60897723a1d7a88c"
   ],
   "a supply output, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "1ddbde5b47d60db8",
+   "a7c64380dbe64bdf",
    "28106f696529d0af"
   ],
   "a supply output, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "3d5785d4904333d7",
+   "d66a459d1d7d2937",
    "84ac8482d2f47760"
   ],
   "a supply output, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "b32bd1bacc2ba76b",
+   "fed185d7b9446db1",
    "431a23e4feab46d7"
   ],
   "a supply output, both outputs of a prox on a cordset, first, 1 lines": [
@@ -2003,19 +2003,19 @@
    "1eac68cf69c64d44"
   ],
   "a terminal group, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "af413df755e2b217",
+   "ce841a36e530dc0d",
    "0eb5b1c8c376c976"
   ],
   "a terminal group, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "aea89a9949d5cd38",
+   "33a73210cdbd6728",
    "2fbeb5ff6d4b1a18"
   ],
   "a terminal group, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "dbedc4b1087da56d",
+   "de2b5bdfefe19684",
    "9c4196605fdecdf9"
   ],
   "a terminal group, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "e3a58c7150c75735",
+   "09826ad335dd41d8",
    "c219fbb0cb2357d7"
   ],
   "a terminal group, both outputs of a prox on a cordset, first, 1 lines": [
@@ -2134,11 +2134,11 @@
    "33ad26545e6b42f5"
   ],
   "an input on a ZIPLink from the name of a terminal, after a second one": [
-   "1d49163e11cd044c",
+   "46a62071653cc01e",
    "58be95f130357462"
   ],
   "an input on a ZIPLink from the rail after a terminal": [
-   "6bba1356c1bf360e",
+   "24d5790382c7b18c",
    "da7d2311e7a682e5"
   ],
   "an interlock after an Or in each row": [
@@ -2249,7 +2249,7 @@
    "b4d03e1c65968aec"
   ],
   "an output on a ZIPLink and a row from its module terminal": [
-   "58b012163581eb8b",
+   "de7da242ade753dc",
    "81e2f9574ff43bc9"
   ],
   "arrows that a cut asks for, two of them in one zone": [
@@ -2274,14 +2274,14 @@
    "9e943cb3ca46c68f"
   ],
   "drive, its ground row through a terminal and a core": [
-   "c70d30f4c4ebcb5a",
+   "56815368734ce326",
    "ef9d8855fd699e27"
   ],
   "first body item an or with a named branch, and rows": [
    "eb53654a3dde1bdf"
   ],
   "four cores of a field cable on rows that follow each other": [
-   "75e05c80f169f50b"
+   "a668d516dcd63546"
   ],
   "ground rows on two pages": [
    "ab7f621e40ecca90",
@@ -2291,11 +2291,11 @@
    "3f545e364a817ff2"
   ],
   "inputs and outputs of a CPU on a ZIPLink, the outputs from one V1": [
-   "e3ff14a2b3b9c72d",
+   "d946d0bbb11747bf",
    "a807ed99e9a62d03"
   ],
   "motor, its ground row through a terminal and a core": [
-   "b0bf38aeb23e3f3b"
+   "ef032fb56eb23b0a"
   ],
   "multi-line or from screws": [
    "156101cf5b8935ff"
@@ -2320,7 +2320,7 @@
    "21d9e4387af7f589"
   ],
   "neutral, its ground row through a terminal and a core": [
-   "4bc4d4f5bfc0910c"
+   "26a41158a5a809e1"
   ],
   "odd return to a terminal": [
    "4fb56f67da1a25fc"
@@ -2398,11 +2398,11 @@
    "1168767cbf4d52b5"
   ],
   "outputs of a card on a ZIPLink from one V1": [
-   "c1d7bd71c2a74a0b",
+   "44ad0699d9574e38",
    "a21a9dd03a04c0d8"
   ],
   "panel, its ground row through a terminal and a core": [
-   "785cddb28ab0a0a6",
+   "dc13a1d4617e4c63",
    "71e7134f844082a6"
   ],
   "prox on a cordset": [
@@ -2415,7 +2415,7 @@
    "3df6bffd662e0353"
   ],
   "prox on a cordset with a tag into a CPU on a ZIPLink": [
-   "75dfbae0e6d2c591",
+   "a272dfd7ab95577c",
    "53eaab754146874d"
   ],
   "prox on a cordset with a tag into two loads and a second sheet": [
@@ -2732,19 +2732,19 @@
    "80cbe25a27f8c08e"
   ],
   "rails, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "63bdd387fc1ee01a",
+   "bac40e4a7af80697",
    "ef090ef7750e08b0"
   ],
   "rails, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "9d1b36d5e676687e",
+   "eceab0e6675230e7",
    "ddda8cbd517e6476"
   ],
   "rails, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "2d6f98ee4439b306",
+   "aec4b60362c7a300",
    "59d840e7d0a14615"
   ],
   "rails, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "f7bb8e01afd76cc6",
+   "a03bbafc14574907",
    "cf05f433014edb05"
   ],
   "rails, both outputs of a prox on a cordset, first, 1 lines": [
@@ -3085,19 +3085,19 @@
    "3ddfe016d68697a1"
   ],
   "screws, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "8f50a36f1b4a8bd3",
+   "01231f1e04a8bfe5",
    "0eb5b1c8c376c976"
   ],
   "screws, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "b601abcc93748d97",
+   "e76e69c029d9f9ee",
    "2fbeb5ff6d4b1a18"
   ],
   "screws, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "e02fdf4e79b22334",
+   "b19dd159bdb9b635",
    "9c4196605fdecdf9"
   ],
   "screws, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "75b986bc428f0b75",
+   "097d022bba57d91a",
    "c219fbb0cb2357d7"
   ],
   "screws, both outputs of a prox on a cordset, first, 1 lines": [
@@ -3113,7 +3113,7 @@
    "8f275705e48e382b"
   ],
   "supply, its ground row through a terminal and a core": [
-   "2929b6dca36bd881",
+   "64e80f986d304c13",
    "a7e7553d6165a71a"
   ],
   "terminal column, first body item a nested block": [
@@ -3123,7 +3123,7 @@
    "d4b15335e2ea254f"
   ],
   "terminals and a cable": [
-   "2c067997975f4013"
+   "03ba272b274df474"
   ],
   "terminals and a supply, rows of three lines": [
    "0de79f82ab3dbe08",
@@ -3173,22 +3173,22 @@
    "1d58652c3be208ce"
   ],
   "transformer case, its ground row through a terminal and a core": [
-   "b3e9eae5a3ea9e93"
+   "79489c3b9318a803"
   ],
   "transformer, its ground row through a terminal and a core": [
-   "0e120d36c99a710f"
+   "a95c2de02d78caf2"
   ],
   "tumbler": [
    "65ef55d2ad2e8d61",
    "af9a16146fa6441b",
    "1bd42aa5dd7a50f7",
-   "b495c2760c20bc25",
-   "8bdd9ffa39b500ee",
+   "43bc8d092962aa06",
+   "2810a425a1e6e742",
    "796ec8ed5faabb80",
    "62c6fdecfa1dbec1",
-   "c3ca6ca8d91daf4f",
-   "4fa78a2d90ab5a7c",
-   "1b341a449781e27f",
+   "ff0abc805bc63ba3",
+   "7c19cef744285216",
+   "0c399f911e9f5c40",
    "e4826b8d3d94500f"
   ],
   "two contactors that meet at a motor": [
@@ -3207,7 +3207,7 @@
    "08fd258665fc42f4"
   ],
   "two outputs of a prox on a cordset into inputs on a ZIPLink": [
-   "3ae9c7a15536f0d2",
+   "03da3552f8983c86",
    "b7cc50eeb493e267"
   ],
   "two rows of an or, each with a ret= block": [
@@ -3220,7 +3220,7 @@
    "0f38275044c744ec"
   ],
   "valve, its ground row through a terminal and a core": [
-   "0288f9a702b0a12e"
+   "031df79af76d53e4"
   ],
   "wide part then narrow part then or": [
    "d58ad1d01a35718d"
@@ -3234,9 +3234,9 @@
    "3c275d475d1d4a49"
   ],
   "a ZIPLink with rows on three sheets": [
-   "4566210fc72956e0",
-   "ec5fa2c8ad3d6cfb",
-   "09256902265bac5c",
+   "5460a5b43361eb80",
+   "38010a33650cda92",
+   "fd096ab8825e73a4",
    "5a1b8ee417c7788c"
   ],
   "a bank and a row through a window": [
@@ -3253,7 +3253,7 @@
   ],
   "a block from a core of a field cable, a sheet before the cable's rows": [
    "6654ab574e96631e",
-   "f10abce9b5e3384e"
+   "5c73b1dfa94a183a"
   ],
   "a block from a name of three lines inside a row of one line, from a review": [
    "c7cdc9ebfe17661a"
@@ -3324,11 +3324,11 @@
    "4322e460bcb7a04f"
   ],
   "a block in the row of an output of a CPU on a ZIPLink": [
-   "6c9e21b6b132b3ce",
+   "dda4f022e33873bd",
    "94839ec848318920"
   ],
   "a block in the row of an output of a card on a ZIPLink": [
-   "78ea658d46294fcf",
+   "0f36a473d0ee9944",
    "53e2597e9657d631"
   ],
   "a block named Z1 in the body of a row of one line beside a three-pole breaker, Hypothesis": [
@@ -3639,19 +3639,19 @@
    "c7675d7881bafce0"
   ],
   "a column of parts, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "70ee54fcaaeb5830",
+   "96ba2211d0db799e",
    "fb7f1bf36ed1484f"
   ],
   "a column of parts, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "9a64fc9abb234cb1",
+   "b9b7d32f128e45d3",
    "844524cc5484619c"
   ],
   "a column of parts, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "5261a312690e9c97",
+   "c705cdbbde420968",
    "ed54dd0ce33c7c6e"
   ],
   "a column of parts, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "a70166ecda26372d",
+   "fc1d87219e7348b9",
    "65d199ea72370708"
   ],
   "a column of parts, both outputs of a prox on a cordset, first, 1 lines": [
@@ -3667,23 +3667,23 @@
    "73178dfac203e79d"
   ],
   "a cordset to a ZIPLink's terminal, a sheet after the free pins": [
-   "0b88cda868bc8662",
+   "7b9f4a5c5483eb17",
    "1229c82c6b88e43c",
    "b9ce5732dc67c689"
   ],
   "a cordset to a pinned input, a sheet after the free pins": [
-   "d136f147a51c798d",
+   "bf95ab6cf9df5b46",
    "19307acf569da26a",
    "b9ce5732dc67c689"
   ],
   "a field cable to a ZIPLink's terminal, a sheet after the free pins": [
-   "5d9b55b38bad3faf",
-   "bf9eeb9358eb532e",
+   "fb26e35d4a7ab8ed",
+   "381224fa6ef0cd3b",
    "5c9e2fa555d32893"
   ],
   "a field cable to a pinned input, a sheet after the free pins": [
-   "5c0d4f8aceef7d71",
-   "5543060b272488b2",
+   "f3525fc1713a9393",
+   "f53c22cd8ac4d275",
    "5c9e2fa555d32893"
   ],
   "a ground row and a .pin() at one earth pin": [
@@ -3697,21 +3697,21 @@
    "6d35f24a733b80c5"
   ],
   "a ground row straight to a motor, under the capsule of its cable": [
-   "cca02dbedd12ef27",
+   "7e2c74e6789dc123",
    "414a232d7d6464a1"
   ],
   "a ground row that goes on from the earth pin of a motor to the next": [
    "17e5ea536e87a27d"
   ],
   "a ground row through a bank, whose tag stands under the number of a phase": [
-   "834c0b932feda4bb"
+   "8fd1733da4723612"
   ],
   "a ground row through a terminal, under a contactor with no description": [
-   "4e86d8cd7557485d",
+   "65baf97ff371c85e",
    "943662027459e843"
   ],
   "a ground row through a terminal, under the capsule of the cable of its motor": [
-   "74cbef475bd78da9",
+   "fbd6dc96498960fb",
    "414a232d7d6464a1"
   ],
   "a ground row through a terminal, under the output of a drive": [
@@ -3720,11 +3720,11 @@
    "8038024a8cafcb04"
   ],
   "a ground row through a terminal, under the reference of a contactor": [
-   "081dffd49fb2c86e",
+   "bd049cebd6cec2d2",
    "414a232d7d6464a1"
   ],
   "a ground row through the terminals and the cable of the phases": [
-   "127e139d33c350d9"
+   "c76471c6813878c5"
   ],
   "a ground row to each of two earth rails": [
    "2ea5d406db76686b"
@@ -3742,7 +3742,7 @@
    "ae9859f101bc67b3"
   ],
   "a limit switch to a ZIPLink's terminal, a sheet after the free pins": [
-   "5d9b55b38bad3faf",
+   "fb26e35d4a7ab8ed",
    "069907496896c726",
    "5c9e2fa555d32893"
   ],
@@ -3751,7 +3751,7 @@
   ],
   "a load's return on a field cable, a sheet before the cable's rows": [
    "87294880065f68bb",
-   "0c09c34686c84e8b"
+   "5f2f4f593f2ea76a"
   ],
   "a name of several points as a nested source": [
    "71bb8715821d1a2a"
@@ -4048,19 +4048,19 @@
    "d253f487a4239e97"
   ],
   "a name of several points, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "4052c174c6c1c8de",
+   "fe1b1fae2d23d3e8",
    "fb7f1bf36ed1484f"
   ],
   "a name of several points, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "9dccb022fff328aa",
+   "fc64eaefe42ee0c3",
    "844524cc5484619c"
   ],
   "a name of several points, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "fad838d43ea04c60",
+   "18b1a0b36e84228e",
    "e3de8739ec27b1fb"
   ],
   "a name of several points, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "ede04009ac5a8bd3",
+   "737b6f2291707422",
    "65d199ea72370708"
   ],
   "a name of several points, both outputs of a prox on a cordset, first, 1 lines": [
@@ -4124,7 +4124,7 @@
    "180dcfe81baee65f"
   ],
   "a pair with the terminals and the cores of a cable in each row": [
-   "1c4a1221022710a7"
+   "a18eb7299bd571c9"
   ],
   "a pair with the terminals in each row": [
    "315e6ba74fc94749"
@@ -4143,7 +4143,7 @@
    "2bc8f9b049b97168"
   ],
   "a row from a limit switch to a ZIPLink's terminal beside the free pins": [
-   "c59ccd256673800d",
+   "427d9620634aaed7",
    "4f7518780a492eca"
   ],
   "a row from the rail after a terminal, and a block in it": [
@@ -4159,7 +4159,7 @@
    "cef5d00086ce8ec1"
   ],
   "a row of twelve limit switches into an input on a ZIPLink": [
-   "ed3e657ab0f31589",
+   "3f46dfbe80aeca66",
    "c81be511c7ea427f"
   ],
   "a row that ends on a terminal": [
@@ -4172,12 +4172,12 @@
    "92fadea6c86a2e21"
   ],
   "a row that only names its point, a sheet after the free pin of a ZIPLink": [
-   "050d1f311f9b6234",
+   "8e83f432a8ec881a",
    "ba1623f39e6f3437",
    "5c9e2fa555d32893"
   ],
   "a row that only names its point, for a free pin of a ZIPLink": [
-   "ffaf779aa93a69d3",
+   "543135492075e789",
    "4f7518780a492eca"
   ],
   "a row that only names its point, for the return of a block": [
@@ -4187,7 +4187,7 @@
    "9cbf79346b79b775"
   ],
   "a sensor on each line": [
-   "f4b7bfb233beeeb3"
+   "3f8bc7c565d52fc8"
   ],
   "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": [
    "48abd7b4cd076183",
@@ -4778,19 +4778,19 @@
    "e4f7ee9fcf2ba8ae"
   ],
   "a supply output, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "6def21a8fd0d07a0",
+   "6016cdccf79b2941",
    "25bce3d7f84612cb"
   ],
   "a supply output, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "ac3d11e1360f27bc",
+   "533e79cc59ddedc9",
    "5ad0d73dcf319d0d"
   ],
   "a supply output, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "7874e81086486d3b",
+   "a4f66d6910104f7d",
    "5d20b23ff8ace7be"
   ],
   "a supply output, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "4dfe0e4aa8f2d1c5",
+   "940283b9c556d84f",
    "975f0d9173c53a16"
   ],
   "a supply output, both outputs of a prox on a cordset, first, 1 lines": [
@@ -5101,19 +5101,19 @@
    "57652f7fd0a7b4db"
   ],
   "a terminal group, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "70ee54fcaaeb5830",
+   "96ba2211d0db799e",
    "fb7f1bf36ed1484f"
   ],
   "a terminal group, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "9a64fc9abb234cb1",
+   "b9b7d32f128e45d3",
    "844524cc5484619c"
   ],
   "a terminal group, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "5261a312690e9c97",
+   "c705cdbbde420968",
    "ed54dd0ce33c7c6e"
   ],
   "a terminal group, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "a70166ecda26372d",
+   "fc1d87219e7348b9",
    "65d199ea72370708"
   ],
   "a terminal group, both outputs of a prox on a cordset, first, 1 lines": [
@@ -5204,11 +5204,11 @@
    "24ca3260a5a985ce"
   ],
   "an input on a ZIPLink from the name of a terminal, after a second one": [
-   "f21783900f969dc3",
+   "a04e4c4b2375d992",
    "0c258b80abc61ad0"
   ],
   "an input on a ZIPLink from the rail after a terminal": [
-   "8c1890f446cfb878",
+   "1f6b2f1647f9eaf2",
    "300fe24e60dd92b4"
   ],
   "an interlock after an Or in each row": [
@@ -5319,7 +5319,7 @@
    "17bb9210409fb3d3"
   ],
   "an output on a ZIPLink and a row from its module terminal": [
-   "ad1d4a7d2758c4df",
+   "db89639c6cc57d66",
    "ea6af1135137544d"
   ],
   "before an Or": [
@@ -5340,24 +5340,24 @@
    "15b567ff2be5bfe3"
   ],
   "drive, its ground row through a terminal and a core": [
-   "2245386c8101d6a2",
+   "86bba500a8c5944b",
    "41eb4b6c5779f56f"
   ],
   "first body item an or with a named branch, and rows": [
    "92bdaab567f9ea96"
   ],
   "four cores of a field cable on rows that follow each other": [
-   "d195f0729cf86cec"
+   "5553b063cf721d55"
   ],
   "inner or with a named branch": [
    "9d9af133440abed9"
   ],
   "inputs and outputs of a CPU on a ZIPLink, the outputs from one V1": [
-   "eeb2c200c8b50c22",
+   "0518be4b1bfb1974",
    "517d755f5618cdb0"
   ],
   "motor, its ground row through a terminal and a core": [
-   "3fccb832dd769ae4"
+   "fcb4d9b8d7b409ac"
   ],
   "multi-line or from screws": [
    "ba572a3310e598a7"
@@ -5378,7 +5378,7 @@
    "79110183b28936e6"
   ],
   "neutral, its ground row through a terminal and a core": [
-   "571818ffd3aa1a0a"
+   "b6a8ba4fb25ad27c"
   ],
   "odd return to a terminal": [
    "c7a9090999f3780e"
@@ -5456,11 +5456,11 @@
    "1f0cdbea1cdc00a6"
   ],
   "outputs of a card on a ZIPLink from one V1": [
-   "491caa22d7fbdab6",
+   "fd9fb5d3e301c311",
    "66e658d18afc058f"
   ],
   "panel, its ground row through a terminal and a core": [
-   "0bd17d09c51f4751",
+   "1ac4aa599de84cc2",
    "7e2e4976556d046a"
   ],
   "prox on a cordset": [
@@ -5473,7 +5473,7 @@
    "8bb688b862e063fa"
   ],
   "prox on a cordset with a tag into a CPU on a ZIPLink": [
-   "ac242ac1561bbfbf",
+   "d1a8f1e55a5c0d25",
    "af18325b36949d11"
   ],
   "prox on a cordset with a tag into two loads and a second sheet": [
@@ -5790,19 +5790,19 @@
    "92852449bb94bc4c"
   ],
   "rails, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "f38173ee4b3f4148",
+   "a45b01c67eaf1f0f",
    "c8e90366385c4548"
   ],
   "rails, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "ad82fff9a6ab6bc2",
+   "bacc15139929127b",
    "f00f1cfdaa218a18"
   ],
   "rails, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "0dba2feb85db6fee",
+   "53bb7089da8771af",
    "a6ca19e956f09f05"
   ],
   "rails, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "c647a4c92f552a06",
+   "e0ae1bd9de450301",
    "3835131967fef34b"
   ],
   "rails, both outputs of a prox on a cordset, first, 1 lines": [
@@ -6118,19 +6118,19 @@
    "cd5cfa3e0fe1f22e"
   ],
   "screws, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "49baf3e2b0141ddb",
+   "3edfe28515d8417a",
    "fb7f1bf36ed1484f"
   ],
   "screws, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "07705311c127d832",
+   "0fac51cf6999622a",
    "844524cc5484619c"
   ],
   "screws, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "db7041fe65378fc0",
+   "8364f177194b1fc4",
    "ed54dd0ce33c7c6e"
   ],
   "screws, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "1ea9cf3a70019ab9",
+   "b3d2fdccf923e930",
    "65d199ea72370708"
   ],
   "screws, both outputs of a prox on a cordset, first, 1 lines": [
@@ -6146,7 +6146,7 @@
    "f2567be7c195f783"
   ],
   "supply, its ground row through a terminal and a core": [
-   "e2aaf0cfd1110809",
+   "59abfb5d6c0b3ca5",
    "b2417ef217e7192d"
   ],
   "terminal column, first body item a nested block": [
@@ -6156,7 +6156,7 @@
    "b6717c3baf673b68"
   ],
   "terminals and a cable": [
-   "a3a3cf636e3d09ef"
+   "c390bf221ef08992"
   ],
   "terminals and a supply, rows of three lines": [
    "b5040d4affa7f7d6",
@@ -6202,22 +6202,22 @@
    "656ac6b3c7a3667c"
   ],
   "transformer case, its ground row through a terminal and a core": [
-   "913c3fc0ea1f85a8"
+   "8333cc3c54c6ecc5"
   ],
   "transformer, its ground row through a terminal and a core": [
-   "c8190dcfa792560b"
+   "e1f423c504c0717b"
   ],
   "tumbler": [
    "0e5d87cf7387cd25",
    "d6bde3061fa0f1af",
    "0e91b9f47fda1162",
-   "fcab3f5217ee213a",
-   "b28819ae77b4f408",
+   "8020155fc350bf1d",
+   "2c4c43a7b8447730",
    "497e4f1732fccba3",
    "973e7a3c79531857",
-   "344e2ba6d5c2c2ca",
-   "cfd35d1fde207b0a",
-   "e7e90e3df06e686e",
+   "cf191cd3434cf302",
+   "79a67ce2564223f5",
+   "8cc55670d548476a",
    "7922fdc4af61c02d"
   ],
   "two contactors that meet at a motor": [
@@ -6236,7 +6236,7 @@
    "2848cbb6d29c836f"
   ],
   "two outputs of a prox on a cordset into inputs on a ZIPLink": [
-   "2cc04ba5296fa61f",
+   "320391a04863f8e5",
    "17de39b2a596412f"
   ],
   "two rows of an or, each with a ret= block": [
@@ -6249,7 +6249,7 @@
    "d8658b40b2c5877a"
   ],
   "valve, its ground row through a terminal and a core": [
-   "44302063b6b0003d"
+   "68b075c2bcab4edc"
   ],
   "wide part then narrow part then or": [
    "99b8ffce68d08230"
@@ -6263,9 +6263,9 @@
    "51abcbd7e8bbccd5"
   ],
   "a ZIPLink with rows on three sheets": [
-   "1b844d4284348ee2",
-   "e89fb8fd4845323a",
-   "a15e223ae9071780",
+   "61a4d83a1afd9b41",
+   "b44e3be194248dad",
+   "c3bc2c98bcb4fa65",
    "be70112be715486c"
   ],
   "a bank and a row through a window": [
@@ -6282,7 +6282,7 @@
   ],
   "a block from a core of a field cable, a sheet before the cable's rows": [
    "f315deb200b43ba4",
-   "c7263b721b4823ca"
+   "993e447aa439a2e6"
   ],
   "a block from a name of three lines inside a row of one line, from a review": [
    "55e34cf6fe381d6c"
@@ -6353,11 +6353,11 @@
    "6a6bf3959e6c8ebc"
   ],
   "a block in the row of an output of a CPU on a ZIPLink": [
-   "d6c9b12e51fb1a5c",
+   "d47c067eedfcde71",
    "c7143999475e26b7"
   ],
   "a block in the row of an output of a card on a ZIPLink": [
-   "65bb81e535213df7",
+   "1f24d53f4fe8fe85",
    "d093c511cfd2280d"
   ],
   "a block named Z1 in the body of a row of one line beside a three-pole breaker, Hypothesis": [
@@ -6668,19 +6668,19 @@
    "1c2661dfd5ee72f4"
   ],
   "a column of parts, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "a9d909b49772a16e",
+   "85d87cea9a04b304",
    "ba90ae8cdac5ce50"
   ],
   "a column of parts, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "40bd3c45470c8caa",
+   "39f70f2eb3d0c3c1",
    "932f095039beb8fe"
   ],
   "a column of parts, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "40fe81d51310bbd4",
+   "f097ce672163bebd",
    "a9239abb45d36874"
   ],
   "a column of parts, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "a1a20d6f72f45861",
+   "933d6bd3cbbae4d1",
    "783cdd187801199f"
   ],
   "a column of parts, both outputs of a prox on a cordset, first, 1 lines": [
@@ -6696,23 +6696,23 @@
    "1be207b6ee5ef01f"
   ],
   "a cordset to a ZIPLink's terminal, a sheet after the free pins": [
-   "196badbd57080f98",
+   "1d2f3a7ec93767f7",
    "7bb6e8c17e3e1c6f",
    "2a378ffd467c1460"
   ],
   "a cordset to a pinned input, a sheet after the free pins": [
-   "ad7f60a5d5b50664",
+   "a11106bac055f4dc",
    "fde500e37cba9cc0",
    "f347c437696748b0"
   ],
   "a field cable to a ZIPLink's terminal, a sheet after the free pins": [
-   "1211b750379e8552",
-   "ea0e865e99dd6ad9",
+   "954d37ae71856dbe",
+   "14da04f5435bcd88",
    "278072de2f53bd99"
   ],
   "a field cable to a pinned input, a sheet after the free pins": [
-   "f09184403f5c594a",
-   "62def9773e726c56",
+   "010488b31f2f0500",
+   "774faa478b03f3fc",
    "278072de2f53bd99"
   ],
   "a ground row and a .pin() at one earth pin": [
@@ -6726,21 +6726,21 @@
    "4bde4ea3fe4a7f5b"
   ],
   "a ground row straight to a motor, under the capsule of its cable": [
-   "73ed8ee4cd553e88",
+   "f0c92710e28e5c4e",
    "596703c3abb61c4c"
   ],
   "a ground row that goes on from the earth pin of a motor to the next": [
    "1ea16f068fc60cc7"
   ],
   "a ground row through a bank, whose tag stands under the number of a phase": [
-   "494d4b4b86c85317"
+   "85087b1f289955d0"
   ],
   "a ground row through a terminal, under a contactor with no description": [
-   "faa4fe3151da73d9",
+   "6ee67c6011a139e2",
    "8c9a4cfeec0f1682"
   ],
   "a ground row through a terminal, under the capsule of the cable of its motor": [
-   "d0117507bfa57151",
+   "015067de40acf3e0",
    "596703c3abb61c4c"
   ],
   "a ground row through a terminal, under the output of a drive": [
@@ -6749,11 +6749,11 @@
    "3cc6b31ad429a7be"
   ],
   "a ground row through a terminal, under the reference of a contactor": [
-   "471d6e2072952b61",
+   "4b26dfdddef96b94",
    "596703c3abb61c4c"
   ],
   "a ground row through the terminals and the cable of the phases": [
-   "2ebf01554bfe8a03"
+   "cfd81689a2f9b2e0"
   ],
   "a ground row to each of two earth rails": [
    "744febe564d56672"
@@ -6771,7 +6771,7 @@
    "7a9cdeeeac515f50"
   ],
   "a limit switch to a ZIPLink's terminal, a sheet after the free pins": [
-   "1211b750379e8552",
+   "954d37ae71856dbe",
    "3219be2e00d87590",
    "278072de2f53bd99"
   ],
@@ -6780,7 +6780,7 @@
   ],
   "a load's return on a field cable, a sheet before the cable's rows": [
    "38da8bb7e7837a38",
-   "b4013d9b8b32dac7"
+   "35375e394c24d471"
   ],
   "a name of several points as a nested source": [
    "8e413904167ed690"
@@ -7077,19 +7077,19 @@
    "782dbebb983a577b"
   ],
   "a name of several points, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "2bd8360b6809e65f",
+   "c4a2dc45c0c93743",
    "85791f5334b97169"
   ],
   "a name of several points, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "52f3ce0ce3e00043",
+   "ec56d00c8a0adf3a",
    "eda77bb422521fd8"
   ],
   "a name of several points, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "7050430e74f528c9",
+   "e7e7028c66a3aa2e",
    "98d08d51167d95b4"
   ],
   "a name of several points, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "db05086d523f45ad",
+   "cb35009b870a84f3",
    "9c0b5ec7ab09adda"
   ],
   "a name of several points, both outputs of a prox on a cordset, first, 1 lines": [
@@ -7153,7 +7153,7 @@
    "d529a538d6009882"
   ],
   "a pair with the terminals and the cores of a cable in each row": [
-   "6d9b71ffccebed0e"
+   "6ba423146522a68b"
   ],
   "a pair with the terminals in each row": [
    "752d7107f961ae5c"
@@ -7172,7 +7172,7 @@
    "4eec3f8ac6078c84"
   ],
   "a row from a limit switch to a ZIPLink's terminal beside the free pins": [
-   "4a11f18a6dec66d8",
+   "5dad8738b6045999",
    "237a7584d72401ed"
   ],
   "a row from the rail after a terminal, and a block in it": [
@@ -7188,7 +7188,7 @@
    "2060675e120f3e39"
   ],
   "a row of twelve limit switches into an input on a ZIPLink": [
-   "2e723bd6c5ea734a",
+   "69bd4615467e2b5b",
    "3d6bcaae5486d3d3"
   ],
   "a row that ends on a terminal": [
@@ -7201,12 +7201,12 @@
    "dab8ef6d97325992"
   ],
   "a row that only names its point, a sheet after the free pin of a ZIPLink": [
-   "5a22d731185c6787",
+   "0b6ed92e0ddd3256",
    "4b9a4af2c86188cb",
    "0d47d7d09a105fee"
   ],
   "a row that only names its point, for a free pin of a ZIPLink": [
-   "fea890b611376156",
+   "56a0b331ca0f4377",
    "237a7584d72401ed"
   ],
   "a row that only names its point, for the return of a block": [
@@ -7216,7 +7216,7 @@
    "bbad26a71292a751"
   ],
   "a sensor on each line": [
-   "cea97c3ea2d27e92"
+   "316493197ebd6823"
   ],
   "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": [
    "06bde6b156196a0f",
@@ -7807,19 +7807,19 @@
    "8c2107fb924b2d21"
   ],
   "a supply output, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "f23a2fbb24518209",
+   "07ab7d533084b27e",
    "16c64dcbb7d1c2c5"
   ],
   "a supply output, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "436d90a4e61af3c6",
+   "1b47563a928736e1",
    "ab283a4256cf0ba9"
   ],
   "a supply output, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "eccafe6d58e8ff4d",
+   "c02b250803500ada",
    "0c7351d424d19b84"
   ],
   "a supply output, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "a7d46259939766bc",
+   "49a2f5309b6a50f6",
    "9b8fc0e27615e040"
   ],
   "a supply output, both outputs of a prox on a cordset, first, 1 lines": [
@@ -8130,19 +8130,19 @@
    "2342cace8a1bda0b"
   ],
   "a terminal group, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "a9d909b49772a16e",
+   "85d87cea9a04b304",
    "ba90ae8cdac5ce50"
   ],
   "a terminal group, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "40bd3c45470c8caa",
+   "39f70f2eb3d0c3c1",
    "932f095039beb8fe"
   ],
   "a terminal group, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "40fe81d51310bbd4",
+   "f097ce672163bebd",
    "a9239abb45d36874"
   ],
   "a terminal group, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "a1a20d6f72f45861",
+   "933d6bd3cbbae4d1",
    "783cdd187801199f"
   ],
   "a terminal group, both outputs of a prox on a cordset, first, 1 lines": [
@@ -8233,11 +8233,11 @@
    "f80a87713c442f19"
   ],
   "an input on a ZIPLink from the name of a terminal, after a second one": [
-   "6049919d0af1c259",
+   "19cec9f71d943836",
    "2be32daa59313c65"
   ],
   "an input on a ZIPLink from the rail after a terminal": [
-   "0373fdbf68833588",
+   "ed3efff240ce92fd",
    "796365e650da3752"
   ],
   "an interlock after an Or in each row": [
@@ -8348,7 +8348,7 @@
    "ada9c3bf95ab9006"
   ],
   "an output on a ZIPLink and a row from its module terminal": [
-   "149120a5480cbbf9",
+   "fe59977ee92b92bd",
    "4d1ecaed95c55554"
   ],
   "before an Or": [
@@ -8369,24 +8369,24 @@
    "66aac34dbff29caf"
   ],
   "drive, its ground row through a terminal and a core": [
-   "e470eaa7637f3bbf",
+   "1733279fc1b89129",
    "735ec4c6629f2ff0"
   ],
   "first body item an or with a named branch, and rows": [
    "bfb8fc18c386f105"
   ],
   "four cores of a field cable on rows that follow each other": [
-   "08002d8cc6c2dd5f"
+   "d3c0479abe847a68"
   ],
   "inner or with a named branch": [
    "699e39a7aa19c9a1"
   ],
   "inputs and outputs of a CPU on a ZIPLink, the outputs from one V1": [
-   "8fb1244c913f7914",
+   "6ea7ba4f4358b6e2",
    "467d215ee511e8c7"
   ],
   "motor, its ground row through a terminal and a core": [
-   "abd6a368c9655c23"
+   "be26b07b192580f7"
   ],
   "multi-line or from screws": [
    "6f0c860808a388ec"
@@ -8407,7 +8407,7 @@
    "0ed175c31cb83320"
   ],
   "neutral, its ground row through a terminal and a core": [
-   "75b86aa89c6cb8d5"
+   "b2dbb5bb03d4a312"
   ],
   "odd return to a terminal": [
    "e589849fceee3096"
@@ -8485,11 +8485,11 @@
    "4b8d48c1cb1275c1"
   ],
   "outputs of a card on a ZIPLink from one V1": [
-   "959972b39e706109",
+   "2f21d2f574fb9e88",
    "0f0bbc6bda79e610"
   ],
   "panel, its ground row through a terminal and a core": [
-   "fa9ccfa0a2d7c0da",
+   "2fef2a61f7a13537",
    "1c5ac36ea37f3a6a"
   ],
   "prox on a cordset": [
@@ -8502,7 +8502,7 @@
    "37d340c09611d0ce"
   ],
   "prox on a cordset with a tag into a CPU on a ZIPLink": [
-   "b5c814272fd37dc4",
+   "b81b98d2cc4e19e9",
    "1ca9ad2a1430ee7f"
   ],
   "prox on a cordset with a tag into two loads and a second sheet": [
@@ -8819,19 +8819,19 @@
    "310cc3b07bb54d8e"
   ],
   "rails, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "687a0ed14a380bc8",
+   "7ef5e8b909e78082",
    "d6290c32268fee98"
   ],
   "rails, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "7a44bbd5b45d287b",
+   "7e9ed56d3ac0fd66",
    "279f55a32b288548"
   ],
   "rails, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "f159c659fc34cda1",
+   "782e4ffe53b82fe7",
    "2ba93b0c93c0820f"
   ],
   "rails, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "17e11a8ce82021a6",
+   "a197d6d9e988f554",
    "706673bb753459fd"
   ],
   "rails, both outputs of a prox on a cordset, first, 1 lines": [
@@ -9147,19 +9147,19 @@
    "d7d8adc09d38f6bc"
   ],
   "screws, an output of a CPU on a ZIPLink, first, 1 lines": [
-   "d4a19db27128cc21",
+   "bb3c479097b223b8",
    "ba90ae8cdac5ce50"
   ],
   "screws, an output of a CPU on a ZIPLink, later, 1 lines": [
-   "534d4e1c2e228196",
+   "cbda44b37bb4906e",
    "932f095039beb8fe"
   ],
   "screws, an output of a CPU on a ZIPLink, on the block, 1 lines": [
-   "f91ff3fd5aba4e62",
+   "d68c872ddd9aa8cb",
    "a9239abb45d36874"
   ],
   "screws, an output of a CPU on a ZIPLink, only, 1 lines": [
-   "f188d0b918862db2",
+   "c8aa812f23e6ea5e",
    "783cdd187801199f"
   ],
   "screws, both outputs of a prox on a cordset, first, 1 lines": [
@@ -9175,7 +9175,7 @@
    "2454906f20acda47"
   ],
   "supply, its ground row through a terminal and a core": [
-   "425af1258f6aa17c",
+   "0c07901e4d907892",
    "7ce75bc3ab2957e7"
   ],
   "terminal column, first body item a nested block": [
@@ -9185,7 +9185,7 @@
    "4765aa33c77d2737"
   ],
   "terminals and a cable": [
-   "57dbf90f11a7572f"
+   "9a07f76fcb960671"
   ],
   "terminals and a supply, rows of three lines": [
    "ff8bafe9a4cc7746",
@@ -9231,23 +9231,23 @@
    "78207d30c58f9728"
   ],
   "transformer case, its ground row through a terminal and a core": [
-   "69442d969e574093"
+   "daa88d1612ddd74c"
   ],
   "transformer, its ground row through a terminal and a core": [
-   "b2efd0f3b62bded4"
+   "7e7e9515e1c09c33"
   ],
   "tumbler": [
    "a582cad44d6b859d",
    "2f8e2cc15e469362",
    "24c5266ced9f0c49",
-   "df14295b014ea050",
-   "82c876ec2b555c16",
+   "571dd0c057784fcf",
+   "9fa5316ad30e5a9f",
    "429ab3659c737a03",
    "c1ac11b0ae6836d1",
-   "9276ed6a50011231",
-   "3841c9a1ad059957",
-   "38bee7d9013e1a0b",
-   "8e4c40f25ded523f"
+   "268c5d1bd498ea77",
+   "5444460b5f43ecdd",
+   "b25ee33c0c162f42",
+   "1ce4bdf2499d4ecf"
   ],
   "two contactors that meet at a motor": [
    "57f00dd9beedd643"
@@ -9265,7 +9265,7 @@
    "0190746460c52a53"
   ],
   "two outputs of a prox on a cordset into inputs on a ZIPLink": [
-   "757694280046ccdd",
+   "2a1592267c6b4ce2",
    "1809e28d5a352f86"
   ],
   "two rows of an or, each with a ret= block": [
@@ -9278,7 +9278,7 @@
    "118460ddbe095a5c"
   ],
   "valve, its ground row through a terminal and a core": [
-   "971f57eb763f0b4a"
+   "d6ca91ad845b3646"
   ],
   "wide part then narrow part then or": [
    "6b072e212ac79010"
@@ -9298,13 +9298,13 @@
    "b4a73a4694d29f14",
    "eecf4fbff2dd2bc4",
    "4799dad0eaf031f0",
-   "58a13bc4537dd4b5",
-   "97579666d94b5162",
+   "19045c42c049196b",
+   "53f6fb2582e1e8a6",
    "796ec8ed5faabb80",
    "e524c70e32c0fb25",
-   "8ae02e00404f9e97",
-   "602945faa9432ba6",
-   "1b341a449781e27f",
+   "7e7bb1760a57fc50",
+   "f6e82af4a1b27870",
+   "0c399f911e9f5c40",
    "f0efc9c3a51cabfa"
   ]
  }

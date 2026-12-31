@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
+from math import cos, radians, sin
 from pathlib import Path
 
 import pytest
@@ -281,7 +282,7 @@ def test_a_long_cable_breaks_between_two_cores(tmp_path: Path) -> None:
     for page in found.pages:
         for group in page.tables:
             if group.data == (("cable", "W5"),):
-                assert len([s for s in oval_of(group) if isinstance(s, Arc)]) == 4
+                assert len([s for s in oval_of(group) if isinstance(s, Arc)]) == 2
 
 
 @pytest.mark.parametrize("preset", STYLES)
@@ -611,6 +612,7 @@ MARKINGS: dict[str, list[tuple[str, ...]]] = {
     "numbers and colors": [("1", "BK"), ("2", "WH"), ("12", "BK/WH")],
     "a color alone among pairs": [("1", "BK"), ("2", "BK"), ("GNYE",)],
     "a long marking": [("X12-PIN-4", "BK/WH/RD")] * 2,
+    "one long name": [("SIGNAL_FROM_TANK_LEVEL",)],
     # On an upright page, only the first text stands at the first end of the oval.
     "a motor cable": [("1",), ("2",), ("3",), ("GNYE",)],
     "a long last color": [("1", "BK"), ("2", "BK"), ("3", "BK"), ("4", "BK/WH")],
@@ -645,16 +647,19 @@ def test_the_texts_of_the_cores_stand_in_the_middle_of_the_oval_clear_of_it(
     oval = capsule(0, lines, cores, False, style)
     room = style.sizes.capsule_room
     arcs = [s for s in oval if isinstance(s, Arc)]
-    left, right = min(a.cx - a.r for a in arcs), max(a.cx + a.r for a in arcs)
-    top, foot = min(a.cy - a.r for a in arcs), max(a.cy + a.r for a in arcs)
-    # The same room at each side, before the first text and past the last line.
+    xs = [x for arc in arcs for x, _ in turns(arc)]
+    left, right = min(xs), max(xs)
+    whole = symbols.ink(oval, style)
+    top, foot = whole.y, whole.y + whole.h
+    # The same room at each side, and the same before the first text and past the last line.
     assert min(i.x for i in inks) - left == pytest.approx(room)
     assert right - max(i.x + i.w for i in inks) == pytest.approx(room)
-    assert min(i.y for i in inks) - top == pytest.approx(room)
-    assert foot - lines[-1] == pytest.approx(room)
+    assert min(i.y for i in inks) - top == pytest.approx(foot - lines[-1])
+    # A long marking makes the oval no higher. One that is all ends is up to a twentieth higher.
+    assert foot - lines[-1] <= 1.1 * style.sizes.capsule_rise
     # No text comes near the curve, and each stands over its own line and clear of the one before.
-    # The curve is nearest to the corner of a text, and comes no nearer than 1.4 of the text gap.
-    near = 1.4 * style.pin_gap
+    # The curve is nearest to the corner of a text, and comes no nearer than the text gap.
+    near = style.pin_gap - 1e-6
     for n, ink in enumerate(inks):
         assert not struck(oval, Box(ink.x - near, ink.y - near, ink.w + 2 * near, ink.h + near))
         assert ink.y + ink.h <= lines[n] - style.pin_gap
@@ -663,8 +668,8 @@ def test_the_texts_of_the_cores_stand_in_the_middle_of_the_oval_clear_of_it(
     sides = [s for s in oval if isinstance(s, Line)]
     places = [p for s in sides for p in ((s.x1, s.y1), (s.x2, s.y2))]
     places += [p for arc in arcs for p in turns(arc)]
-    ends = sorted((round(x, 6), round(y, 6)) for x, y in places)
-    assert all(a == b for a, b in zip(ends[::2], ends[1::2], strict=True))
+    places = sorted((round(x, 6) + 0.0, round(y, 6) + 0.0) for x, y in places)
+    assert all(a == b for a, b in zip(places[::2], places[1::2], strict=True))
 
 
 @pytest.mark.parametrize("preset", WAY_STYLES)
@@ -672,10 +677,11 @@ def test_the_texts_of_the_cores_stand_in_the_middle_of_the_oval_clear_of_it(
 def test_the_oval_stays_clear_of_its_texts_in_a_style_with_a_wide_gap(
     name: str, preset: str
 ) -> None:
-    """The ends of an oval around one digit are half circles, unless the gap needs a tighter corner."""
+    """The gap leaves less room at the sides, so the ends are less round. They reach about as far."""
     style = restyled(WAY_STYLES[preset], gap=3 * WAY_STYLES[preset].text.gap)
     lines, inks, cores = laid_out(MARKINGS[name], style)
     oval = capsule(0, lines, cores, False, style)
+    assert symbols.ink(oval, style).y >= inks[0].y - 1.5 * style.sizes.capsule_rise
     near = style.pin_gap - 1e-6
     for ink in inks:
         assert not struck(oval, Box(ink.x - near, ink.y - near, ink.w + 2 * near, ink.h + near))
@@ -700,15 +706,22 @@ def test_the_oval_on_a_page_of_rows_has_the_same_room_on_every_side(name: str, p
     room = pytest.approx(style.sizes.capsule_room, abs=1e-6)
     assert min(i[0] for i in inks) - x0 == room
     assert x1 - max(i[1] for i in inks) == room
-    assert min(i[2] for i in inks) - y0 == room
-    assert y1 - lines[-1] == room
+    assert min(i[2] for i in inks) - y0 == pytest.approx(y1 - lines[-1], abs=1e-6)
 
 
 def turns(arc: Arc) -> list[tuple[float, float]]:
-    """Return the two ends of *arc*, which is a quarter of a circle."""
-    ways = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}
-    return [(arc.cx + dx * arc.r, arc.cy + dy * arc.r)
-            for dx, dy in (ways[int(a) % 360] for a in (arc.start, arc.end))]  # fmt: skip
+    """Return the two ends of *arc*."""
+    ways = (radians(arc.start), radians(arc.end))
+    return [(arc.cx + arc.r * cos(a), arc.cy + arc.r * sin(a)) for a in ways]
+
+
+@pytest.mark.parametrize("preset", WAY_STYLES)
+def test_the_ends_of_an_oval_over_several_cores_are_half_circles(preset: str) -> None:
+    style = WAY_STYLES[preset]
+    lines, _, cores = laid_out([("BN",), ("BU",), ("BK",)], style)
+    arcs = [s for s in capsule(0, lines, cores, False, style) if isinstance(s, Arc)]
+    half = cores.half + style.sizes.capsule_room
+    assert {round(arc.r, 6) for arc in arcs if arc.cx == 0} == {round(half, 6)}
 
 
 def test_a_number_and_a_color_read_as_two_columns() -> None:
