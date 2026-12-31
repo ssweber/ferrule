@@ -955,8 +955,19 @@ class _Feed:
         behind = {x for x in self.past if not self._ends(x)}
         here = {x for point in behind for x in self.net.takers_at.get(point, ())}
         stars: dict[Taker, Taker] = {}
-        if self.pole is not None and self.source not in self.net.points_on:
-            stars = self.net.stars(Throws({self.pole.throw}))
+        if self.pole is not None:
+            # A pole may feed a star contactor only in some contact states.
+            # In that case the pole itself still has a source in another state,
+            # so checking only its own throw misses the star share. Look for a
+            # star contactor on the reached branch and count its motor winding.
+            star_links = [self.pole]
+            star_links += [
+                link
+                for link in self.net.links.values()
+                if link is not self.pole and set(link.ends) <= set(self.past)
+            ]
+            for link in star_links:
+                stars.update(self.net.stars(Throws({link.throw})))
         found = {}
         for taker in self.net.takers:
             if taker in here and taker in stars:
@@ -1382,7 +1393,11 @@ def pole_current(model: Model, pole: PoleKey) -> Carries:
     # contactor may be a short, and the contactor then carries a current that no source feeds. A pole
     # with nothing on one side that states a current is no such contactor.
     motors = [x.load for x in net.unsettled] if all(x.most.amps for x in each) else []
-    return least if not feeds or any(x is y for x in least.loads for y in motors) else fed
+    # A source can reach a pole in the delta state while the pole carries a
+    # winding in the star state. Keep the star winding share instead of
+    # discarding it merely because the source feed exists in another state.
+    star = any(x.winding for x in least.loads)
+    return least if not feeds or star or any(x is y for x in least.loads for y in motors) else fed
 
 
 def feeds_one_winding(model: Model, poles: Iterable[PoleKey], rec: DeviceRec, part: str) -> bool:
