@@ -15,7 +15,7 @@ from ferrule.hints import Hint
 from ferrule.model import Model
 from ferrule.parts import Contact, Part, Source, Transform
 from ferrule.project import DeviceRec
-from ferrule.rules import coils, trip_note
+from ferrule.rules import coils, moved_note
 from ferrule.view import DeviceView, device_views
 
 PinPair = tuple[int, int]
@@ -75,7 +75,7 @@ def contactors_both_on(model: Model) -> list[Finding]:
                 *sorted(uses, key=_spot),
                 problem=f"{one.tag} and {two.tag} feed the same point. "
                 "Make sure that they cannot be on at the same time.",
-                hint=f"put {joined([*missing])}{trip_note(*missing.values())}",
+                hint=f"put {joined([*missing])}{moved_note(*missing.values())}",
                 level="warning",
             )
         )

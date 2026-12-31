@@ -55,10 +55,10 @@ def coils(host: DeviceView, other: DeviceView) -> tuple[list[str], list[str]]:
     return powered, [name for name in powered if host.powered(name, opened)]
 
 
-def trip_note(*others: DeviceView) -> str:
+def moved_note(*others: DeviceView) -> str:
     """Return the end of a hint for a missing NC contact of *others*, when one that they have doesn't count."""
     counts = [device.opens_with_coil(name) for other in others for device, name in _ncs(other)]
-    return "" if all(counts) else ". A trip contact doesn't count"
+    return "" if all(counts) else ". Only a contact that the coil moves counts"
 
 
 def _unbroken(host: DeviceView, name: str, other: DeviceView) -> Finding:
@@ -69,7 +69,7 @@ def _unbroken(host: DeviceView, name: str, other: DeviceView) -> Finding:
         "interlock-not-in-series",
         site(where, f"no NC contact of {other.tag} is in series with {coil}"),
         hint=f"put an NC contact of {other.tag} in series with the coil of {host.tag}"
-        f"{trip_note(other)}",
+        f"{moved_note(other)}",
         level="warning",
     )
 

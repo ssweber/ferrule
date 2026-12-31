@@ -576,7 +576,7 @@ def test_only_a_contact_that_the_coil_moves_is_an_interlock(
     text = crossed_by(kind, contact, "L3, L2, L1")
     coil = "control supply" if kind == "SoftWithThree" else "coil"
     hint = f"put {LACKS.format('KR', coil, 'KF')} and {LACKS.format('KF', coil, 'KR')}"
-    hint += ". A trip contact doesn't count"
+    hint += ". Only a contact that the coil moves counts"
     warned = [] if keeps_apart else [("contactors-both-on", BOTH_ON, hint)]
     assert about_both(tmp_path, text) == warned
 
@@ -596,7 +596,7 @@ def test_a_mechanical_interlock_needs_more_than_the_trip_contacts(tmp_path: Path
         (
             "interlock-not-in-series",
             f"no NC contact of {y} is in series with {x}.coil",
-            f"put {LACKS.format(y, 'coil', x)}. A trip contact doesn't count",
+            f"put {LACKS.format(y, 'coil', x)}. Only a contact that the coil moves counts",
         )
         for x, y in (("KF", "KR"), ("KR", "KF"))
     ]
