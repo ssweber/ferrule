@@ -2493,8 +2493,8 @@ class _Composer:
 
         That is the core of each pre-made cable under the pin, from the
         outermost in. When the wire lands on a terminal, such as a ZIPLink
-        module's terminal, and the line *at* feeds the pin and does not
-        leave that terminal, the terminal stands first. Only the line that
+        module's terminal, that terminal stands first, unless the line *at*
+        leaves it already. Only the line that
         draws the wire into the pin has them (`_brings`), so a pin that
         several lines reach, such as the shared V1 of a PLC's outputs, has
         its cables once.
@@ -2511,8 +2511,7 @@ class _Composer:
             return []
         pieces = self._chain(line[0].pin)
         lands = self._landing(line[0].pin)
-        fed = at is not None and _same(at.point, line[0].point)
-        if lands is not None and not (fed and at is not None and lands not in at.pins):
+        if lands is not None and at is not None and lands in at.pins:
             pieces.pop()
         return list(reversed(pieces))
 

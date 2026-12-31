@@ -378,8 +378,17 @@ def test_the_check_asks_for_the_terminal_where_a_core_ends(rows: str) -> None:
         k for k, g in enumerate(found.glyphs) if g.device == "ZL1" and g.pins == (("Y5", None),)
     )
     assert [f.text for f in check(without(found, last), built, sheet)] == [
-        "ZL1:Y5, where the core for PLC1:Y5 ends"
+        "ZL1:Y5, the end of the core for PLC1:Y5"
     ]
+
+
+def test_an_input_that_two_points_reach_keeps_the_terminal_of_its_module() -> None:
+    rows = "".join(f"    with power({p}, ret=N1): sense(PLC1.x[1])\n" for p in "PQ")
+    text = drawing(rows, module=True).replace('"X1", ', "", 1)
+    built, sheet, found = one(text)
+    assert "rows-joined" in [f.code for f in built.findings]
+    assert check(found, built, sheet) == []
+    assert ["ZL1:X1", "ZL1:P1-2", "PLC1:X1"] in _pins_of(found, "ZL1", "PLC1")
 
 
 def _columns_of(found: Grid) -> dict[str, set[int]]:
