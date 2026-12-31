@@ -31,6 +31,13 @@ after joined rows and name the pins that they end at, in the order of the
 first row. Its rows then go on from those pins. A third row is one more
 branch.
 
+A row that joins no other row can name the same terminals or cores up to
+its end as an earlier row of the sheet. It then ends at the first of them,
+as a `feed` does, and the earlier row draws the rest. A row doesn't join
+the rows above it when it shares more of these places with another earlier
+row. So the page draws each wire after shared terminals once, in any order
+of the rows. The list below names the rows that draw the place again.
+
 The lines keep the order that each row gives them, on both sides of a
 branch (`Meeting.into`, `Meeting.onto`). So a row that swaps two lines at
 its start crosses them at its start, and a row that swaps them at its end
@@ -41,14 +48,17 @@ of joined rows stand by the branch of the row (`Meeting.rows`), and so does
 the comment of its load or feed. The comment of a block that goes on from
 the terminals stands by the first row, because the first row draws them.
 
-The other rows stay as the drawing file has them, and the page draws the
-place once for each row:
+The other rows don't join. Each of them draws the place again, unless it
+ends early at terminals or cores that an earlier row names:
 
 - rows on two sheets, or with another row or block between them
 - rows from two sources, such as a feeder and a generator
-- rows of one line, as in a control circuit
+- rows of one line, as in a control circuit. They end early only when they
+  end at a pin on a pre-made cable
 - rows that end at different pins of a motor, as in a star-delta starter
-- a row whose header ends in `as` names
+- a row whose header ends in `as` names. It stays whole when a block, a
+  header or a `ret=` uses a name, or when a name has an arrow to another
+  sheet. Names that stand before the terminals don't keep it whole
 - a load with a `Return` pin, and a block with its own `ret=`
 - a way to the motor that a `.pin()` states
 - a first row that turns the lines at its start, because it stands in a
@@ -58,17 +68,16 @@ Joined rows are one row to the cut, so no page ends between them. The sheet
 can then need one page more than with its rows apart, and the rows still
 join. When a cut would go through joined rows, or a row fits on no page,
 `ferrule.grid.page` composes the whole sheet with its rows apart
-(`Grid.apart`). Each later row then ends at the first terminals or cores
-after which an earlier row names the same places, as a `feed` does. So the
-page draws each wire to the motor once, in any order of these rows. A row
-that shares only the motor with the earlier rows draws the motor again. So
-does a row that doesn't join, because a row of another motor stands between.
+(`Grid.apart`). Each later row then ends at the terminals that it shares
+with an earlier one. A row that shares only the motor with the earlier rows
+draws the motor again.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import cached_property
 from itertools import pairwise, takewhile
 from typing import NamedTuple, TypeAlias
 
@@ -90,9 +99,12 @@ from ferrule.built import (
     BuiltSheet,
     BuiltWire,
     cutting,
+    drawn_cords,
     part_refs,
+    point_refs,
 )
 from ferrule.grid.cells import Grid
+from ferrule.grid.uses import Uses
 from ferrule.ids import CoreId, NodeId, TerminalId, WireId
 
 _Body: TypeAlias = "BuiltPower | BuiltRow | BuiltEnd"
@@ -125,9 +137,9 @@ def branch_line(found: Box, k: int, line: int) -> int:
 def rows_joined(built: BuiltProject, number: int, apart: bool = False) -> BuiltProject:
     """Return *built* with the rows of sheet *number* that end at one place as one row.
 
-    The value is *built* itself when no rows join. With *apart*, each of
-    these rows stays a row of its own, and the page draws the end that
-    several of them share once (`_cut_short`).
+    The value is *built* itself when no rows join and none is cut. With
+    *apart*, each row stays a row of its own. In both cases a row can end
+    at the terminals that an earlier row goes on from (`_cut_short`).
 
     The build can chain the screws of two contactors, so that one set of
     wires goes out to the motor. `BuiltWire.drawn` then holds the ends of
@@ -137,17 +149,10 @@ def rows_joined(built: BuiltProject, number: int, apart: bool = False) -> BuiltP
     """
     (sheet,) = (each for each in built.sheets if each.number == number)
     wires = {wire.id: wire for wire in built.wires}
-    blocks = _folded(None, sheet.blocks, wires)
-    rows = [row for row in rows_in(blocks) if any(_joints(_line(row)))]
-    if not rows:
+    blocks = _folded(None, sheet.blocks, _Sheet(built, sheet, wires, drawn_cords(built), apart, []))
+    if blocks == sheet.blocks:
         return built
-    if apart:
-        blocks = sheet.blocks
-        for row in rows:
-            held = (row.body, *(each for met, _ in _joints(_line(row)) for each in met.rows))
-            blocks = _cut_short(blocks, {id(item) for each in held for item in each}, [])
-        rows = []
-    for row in rows:
+    for row in rows_in(blocks):
         refs = [ref for item in _line(row) for ref in part_refs(item)]
         pins = {pin.pin for ref in refs for line in ref.pins for pin in line}
         for meeting, after in _joints(_line(row)):
@@ -205,6 +210,17 @@ def rows_in(body: Sequence[_Body]) -> Iterator[BuiltRow]:
             yield from rows_in(item.body)
 
 
+def _names(body: Sequence[_Body]) -> Iterator[BuiltPointRef]:
+    """Yield each `as` name that a block, a `ret=` or a header in *body* names, at any depth."""
+    for item in body:
+        if isinstance(item, BuiltEnd):
+            continue
+        for head in (*item.sources, item.ret) if isinstance(item, BuiltPower) else item.items:
+            if head is not None:
+                yield from point_refs(head)
+        yield from _names(item.body)
+
+
 def _line(row: BuiltRow) -> tuple[BuiltItem, ...]:
     """Return the items of *row*, and what stands at its ends."""
     return (*row.items, *(each.item for each in row.body if isinstance(each, BuiltEnd)))
@@ -221,51 +237,98 @@ def _joints(items: Sequence[BuiltItem]) -> Iterator[tuple[Meeting, BuiltItem]]:
                 yield from _joints(branch)
 
 
+@dataclass(frozen=True)
+class _Sheet:
+    """What `_folded` needs to read the rows of one sheet.
+
+    `cords` holds the pins on a pre-made cable. With `apart`, no rows
+    join. `drawn` holds the places of each row read so far.
+    """
+
+    built: BuiltProject
+    sheet: BuiltSheet
+    wires: _Wires
+    cords: Container[NodeId]
+    apart: bool
+    drawn: list[_Places]
+
+    def shares(self, places: _Places) -> int:
+        """Return how many terminals and cores before its end the row of *places* shares with an earlier row."""
+        return max((_shared(places, each) for each in self.drawn), default=0)
+
+    @cached_property
+    def used(self) -> set[BuiltPointRef]:
+        """The `as` names that have an arrow to another sheet, and those that a block, a header or a `ret=` uses."""
+        named = (_names(sheet.blocks) for sheet in self.built.sheets)
+        return set(Uses(self.built).arrows).union(*named)
+
+
 def _folded(
-    around: BuiltPower | BuiltRow | None, body: Sequence[_Body], wires: _Wires
+    around: BuiltPower | BuiltRow | None, body: Sequence[_Body], sheet: _Sheet
 ) -> tuple[_Body, ...]:
-    """Return *body*, which stands in *around*, with one row for the rows that meet."""
-    found: list[_Body] = []
-    for item in body:
-        if not isinstance(item, BuiltEnd):
-            item = replace(item, body=_folded(item, item.body, wires))
-        one = _met(around, found[-1], item, wires) if found else None
-        if one is None:
-            found.append(item)
-        else:
-            found[-1] = one
-    return tuple(found)
+    """Return *body*, which stands in *around*, with one row for the rows that meet.
 
-
-def _cut_short(body: Sequence[_Body], group: set[int], drawn: list[_Places]) -> tuple[_Body, ...]:
-    """Return *body* with each row of *group* cut where an earlier row names the same places up to its end.
-
-    *group* holds the `id()` of each load and feed of the rows, and *drawn*
-    the places of each earlier row. The row ends at the first terminals or
-    cores that both name, as a `feed` does. A row inside it stays, with no
-    header, for its comment.
+    A row that joins no other row ends where an earlier row draws the same
+    way (`_cut_short`).
     """
     found: list[_Body] = []
     for item in body:
         way = _way(item)
-        if way is None or id(way.end) not in group:
-            inside = () if isinstance(item, BuiltEnd) else _cut_short(item.body, group, drawn)
-            found.append(replace(item, body=inside) if inside else item)
-            continue
-        places = (*way.items, way.end.item)
-        same = max((_shared(places, each) for each in drawn), default=0)
-        # A block can go on from the terminals where the rows end.
-        sources = item.sources if isinstance(item, BuiltPower) else ()
-        starts = BuiltLines(tuple(each for each in sources if isinstance(each, BuiltPartRef)))
-        drawn.append((starts, *places))
-        if same:
-            kept = {id(each) for each in way.items[:-same]}
-            item = replace(way.end, kind="feed", item=way.items[-same])
-            for each in reversed(way.rows[:-1]):
-                if isinstance(each, BuiltRow):
-                    each = replace(each, items=tuple(i for i in each.items if id(i) in kept))
-                item = replace(each, body=(item,))
-        found.append(item)
+        if way is None and not isinstance(item, BuiltEnd):
+            item = replace(item, body=_folded(item, item.body, sheet))
+        one = _met(around, found[-1], item, sheet) if found and not sheet.apart else None
+        if one is not None:
+            found[-1] = one
+        else:
+            found.append(_cut_short(way, sheet) if way is not None else item)
+        if way is not None:
+            sheet.drawn.append(_places(way.rows))
+    return tuple(found)
+
+
+def _cut_short(way: _Way, sheet: _Sheet) -> _Body:
+    """Return the row *way*, cut where an earlier row names the same places up to its end.
+
+    The row ends at the first terminals or cores that both name, as a
+    `feed` does. A row inside it stays, with no header, for its comment.
+    Rows of one line that end at one coil or input stay whole, because the
+    build tells the user to write an `Or`. A row to a pin on a pre-made
+    cable is cut, because the cable has one core there.
+
+    A row also stays whole when the cut would part it from a name in
+    `_Sheet.used`. The name stands where the row ends, so it would then
+    stand before the terminals and not after them.
+    """
+    lines = _lines(way.end.item)
+    if len(lines) < 2 and not any(line[0].pin in sheet.cords for line in lines):
+        return way.rows[0]
+    same = sheet.shares((*way.items, way.end.item))
+    if not same:
+        return way.rows[0]
+    kept = {id(each) for each in way.items[:-same]}
+    item: _Body = replace(way.end, kind="feed", item=way.items[-same])
+    for each in reversed(way.rows[:-1]):
+        if isinstance(each, BuiltRow):
+            items = tuple(i for i in each.items if id(i) in kept)
+            if items != each.items and not sheet.used.isdisjoint(each.points):
+                return way.rows[0]
+            each = replace(each, items=items)
+        assert not isinstance(each, BuiltEnd)
+        item = replace(each, body=(item,))
+    return item
+
+
+def _places(rows: Iterable[_Body]) -> _Places:
+    """Return what *rows*, the outermost first, name from the start of a line to its end."""
+    found: list[BuiltItem] = []
+    for each in rows:
+        if isinstance(each, BuiltEnd):
+            return (*found, each.item)
+        if isinstance(each, BuiltPower):
+            # A block can go on from the terminals where the rows end.
+            found.append(BuiltLines(tuple(s for s in each.sources if isinstance(s, BuiltPartRef))))
+        else:
+            found += each.items
     return tuple(found)
 
 
@@ -278,14 +341,14 @@ def _shared(one: _Places, two: _Places) -> int:
 
 
 def _met(
-    around: BuiltPower | BuiltRow | None, last: _Body, item: _Body, wires: _Wires
+    around: BuiltPower | BuiltRow | None, last: _Body, item: _Body, sheet: _Sheet
 ) -> _Body | None:
     """Return *last*, an item in *around*, with the rows of *item* in it, or None when they stay apart.
 
     *item* follows *last*. A block can also join the last row inside *last*,
     or go on from the end of that row.
     """
-    if around is not None and (one := _both(around, last, item, wires)) is not None:
+    if around is not None and (one := _both(around, last, item, sheet)) is not None:
         return one
     if not isinstance(item, BuiltPower) or isinstance(last, BuiltEnd) or not last.body:
         return None
@@ -293,12 +356,12 @@ def _met(
         return one
     if isinstance(last, BuiltPower) and last.ret is not None:
         return None
-    one = _met(last, last.body[-1], item, wires)
+    one = _met(last, last.body[-1], item, sheet)
     return None if one is None else replace(last, body=(*last.body[:-1], one))
 
 
 class _Way(NamedTuple):
-    """A row that can join another one: its header, its end, and each block, row and end in it.
+    """A row with one end, which can join another row or end early: its header, its end, and each block, row and end in it.
 
     `starts` says what each line starts from when the row has a `power()` of its own.
     """
@@ -310,7 +373,7 @@ class _Way(NamedTuple):
 
 
 def _way(item: _Body) -> _Way | None:
-    """Return *item* as a row that can join another one, or None."""
+    """Return *item* as a row with one end, or None."""
     starts: tuple[object, ...] | None = None
     items: tuple[BuiltItem, ...] = ()
     rows: list[_Body] = []
@@ -318,8 +381,6 @@ def _way(item: _Body) -> _Way | None:
         if len(item.body) != 1:
             return None
         if isinstance(item, BuiltRow):
-            if item.points:
-                return None
             items += item.items
         elif item.ret is not None or items or starts is not None:
             return None
@@ -328,17 +389,19 @@ def _way(item: _Body) -> _Way | None:
         rows.append(item)
         item = item.body[0]
     lines = _lines(item.item)
-    if item.kind == "sense" or (item.kind == "load" and any(len(line) > 1 for line in lines)):
+    if item.kind == "load" and any(len(line) > 1 for line in lines):
         return None
     return _Way(starts, items, item, (*rows, item))
 
 
 def _both(
-    around: BuiltPower | BuiltRow, first: _Body, second: _Body, wires: _Wires
+    around: BuiltPower | BuiltRow, first: _Body, second: _Body, sheet: _Sheet
 ) -> BuiltRow | None:
     """Return the row that stands for *first* and *second*, two items in *around*, or None when they stay apart."""
     one, two = _way(first), _way(second)
-    if one is None or two is None or one.end.kind != two.end.kind:
+    if one is None or two is None or one.end.kind != two.end.kind or one.end.kind == "sense":
+        return None
+    if any(isinstance(row, BuiltRow) and row.points for row in (*one.rows, *two.rows)):
         return None
     lines = _starts(around.sources if isinstance(around, BuiltPower) else around.points)
     onto = _turned(two.end.item, one.end.item)
@@ -349,6 +412,9 @@ def _both(
         return None
     # The terminals and the cores that both rows name before their end.
     k = _shared((*two.items, two.end.item), (*one.items, one.end.item))
+    if sheet.shares((*two.items, two.end.item)) > k:
+        # An earlier row draws the way from more of these terminals, so this row ends at them.
+        return None
     heads = [way.items[: len(way.items) - k] for way in (one, two)]
     tails = [way.items[len(way.items) - k :] for way in (one, two)]
     if not all(_wide(head, n) for head in heads):
@@ -365,8 +431,8 @@ def _both(
         if (
             pin.wire
             and other
-            and pin.pin not in _own(wires[pin.wire])
-            and pin.pin in _own(wires[other])
+            and pin.pin not in _own(sheet.wires[pin.wire])
+            and pin.pin in _own(sheet.wires[other])
         ):
             pins[i], brings[i] = replace(pin, wire=other), pin.wire
     after = _with_pins(after, pins)

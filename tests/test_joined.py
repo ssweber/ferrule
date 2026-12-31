@@ -6,6 +6,7 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 from itertools import permutations
+from operator import le
 
 import pytest
 import test_comments as comments
@@ -27,7 +28,8 @@ from once import undrawn
 from ways import WAYS
 
 import ferrule
-from ferrule.built import BuiltProject
+from ferrule.built import BuiltProject, BuiltSheet
+from ferrule.grid import joined
 from ferrule.grid.cells import Grid
 from ferrule.grid.cut import _breaks
 from ferrule.grid.joined import rows_joined
@@ -206,17 +208,19 @@ def sharing(rows: Sequence[str]) -> str:
     return drawing(f"{FROM}:\n" + "".join(f"    with wire({each}): load(MTR1)\n" for each in heads))
 
 
+@pytest.mark.parametrize("apart", [False, True], ids=["joined", "apart"])
 @pytest.mark.parametrize("way", ["us", "iec"])
 @pytest.mark.parametrize("name", SHARED)
-def test_the_order_of_rows_that_stand_apart_changes_no_count(name: str, way: str) -> None:
-    """Each wire is drawn once, and each comment prints, in every order of the rows."""
+def test_every_order_of_the_rows_draws_each_wire_once(name: str, way: str, apart: bool) -> None:
+    """Each comment prints too. Rows that join draw a place no more often than rows that stand apart."""
     rows, counts = SHARED[name]
     for order in permutations(rows):
         built = comments.commented(built_of(sharing(order)), comments.TEXTS["short"])
         (sheet,) = (each for each in built.sheets if each.blocks)
-        found = whole(built, WAYS[way], apart=True)
+        found = whole(built, WAYS[way], apart=apart)
         count = places(found)
-        assert (count["MTR1:T1"], count["TB:1"], count["TB:4"]) == counts, order
+        drawn = (count["MTR1:T1"], count["TB:1"], count["TB:4"])
+        assert drawn == counts if apart else all(map(le, drawn, counts)), order
         assert check(found, built, sheet) == [], order
         assert undrawn([found], built, sheet) == [], order
         said = {text for cell in found.cells.values() for text in cell.comments}
@@ -224,13 +228,79 @@ def test_the_order_of_rows_that_stand_apart_changes_no_count(name: str, way: str
 
 
 @pytest.mark.parametrize("way", WAYS)
-def test_the_check_reports_a_joined_row_that_leaves_one_terminal_by_two_branches(way: str) -> None:
-    """The page draws the wire from TB:1 to the motor twice, because the row between has no terminal."""
+def test_the_check_reports_a_joined_row_that_leaves_one_terminal_by_two_branches(
+    way: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no row cut at the terminals, the page draws the wire from TB:1 to the motor twice."""
+    monkeypatch.setattr(joined._Sheet, "shares", lambda *_: 0)
     built = built_of(sharing([ENDS, "", ENDS]))
     (sheet,) = (each for each in built.sheets if each.blocks)
     faults = check(whole(built, WAYS[way]), built, sheet)
     assert {(f.kind, f.text) for f in faults} == {
         ("repeated", f"the line that leaves TB:{n}") for n in (1, 2, 3)
+    }
+
+
+NEXT = f"with power(A, B, C), wire(M3): feed({FAR})\n"
+NAMES = {
+    "after the terminals": (f"with wire(M2, {ENDS}) as (A, B, C): load(MTR1)", "TB:1"),
+    "before the terminals": (f"with wire(M2) as (A, B, C): feed({ENDS})", "M2:2T1"),
+    "before a header": (f"with wire(M2) as (A, B, C), wire({ENDS}): load(MTR1)", "M2:2T1"),
+}
+"""A second row to the motor whose names the next sheet starts at, and the pin that A stands for."""
+
+
+def named(row: str) -> tuple[BuiltProject, BuiltSheet]:
+    """Return the build of two rows to one motor, where *row* is the second, and the sheet of the two."""
+    text = drawing(f"{FROM}:\n    with wire(M1, {ENDS}): load(MTR1)\n    {row}\n{NEXT}")
+    built = built_of(text.replace(f"    {NEXT}", f'with Sheet("On"):\n    {NEXT}'))
+    return built, next(sheet for sheet in built.sheets if sheet.blocks)
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("name", NAMES)
+def test_a_name_stands_where_the_wire_of_the_next_sheet_leaves(name: str, way: str) -> None:
+    row, pin = NAMES[name]
+    built, sheet = named(row)
+    assert f"{pin}>M3:1L1" in {str(wire.id) for wire in built.wires}
+    found = composed(built, sheet, WAYS[way])
+    assert [str(at) for g in found.glyphs if g.text == "A" for at in g.cites] == [pin]
+    # A row that goes on after the terminals is not cut there, so it draws the motor again.
+    again = {("repeated", f"TB:{n}>MTR1:T{n} into MTR1:T{n}") for n in (1, 2, 3)}
+    faults = {(f.kind, f.text) for f in check(found, built, sheet)}
+    assert faults == (again if pin == "TB:1" else set())
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize(
+    "use",
+    [
+        f"with power(A, B, C), wire(M3): feed({FAR})",
+        f"with power(A, B, C):\n    with wire(M3): feed({FAR})",
+        "with power(P, ret=B): load(R1)",
+    ],
+    ids=["a block", "a header", "a return"],
+)
+def test_a_row_stays_whole_when_its_own_sheet_uses_its_names(use: str, way: str) -> None:
+    """The wire leaves after the terminals, and no check sees a name that stands before them."""
+    row = NAMES["after the terminals"][0]
+    text = drawing(f"{FROM}:\n    with wire(M1, {ENDS}): load(MTR1)\n    {row}\n{use}\n")
+    built = built_of(text.replace(".pin(Return, N)", ""))
+    (sheet,) = (each for each in built.sheets if each.blocks)
+    faults = {(f.kind, f.text) for f in check(composed(built, sheet, WAYS[way]), built, sheet)}
+    assert {("repeated", f"TB:{n}>MTR1:T{n} into MTR1:T{n}") for n in (1, 2, 3)} <= faults
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_the_check_reports_a_name_on_the_wrong_side_of_the_terminals(
+    way: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With each row cut, the page takes A off the line before TB:1, and the wire leaves after it."""
+    monkeypatch.setattr(joined._Sheet, "used", frozenset())
+    built, sheet = named(NAMES["after the terminals"][0])
+    faults = check(composed(built, sheet, WAYS[way]), built, sheet)
+    assert {(f.kind, f.text) for f in faults} == {
+        ("undrawn", f"the arrow of TB:{n}") for n in (1, 2, 3)
     }
 
 

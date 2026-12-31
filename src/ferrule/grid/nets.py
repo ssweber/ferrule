@@ -163,7 +163,9 @@ sheet asks its pages for each of these:
   `feed(PE)`. The check reads the wire into the rail on the point of the
   row's line, as the composer does (`ferrule.grid.grounds`).
 - An arrow for each pin of the sheet that a text of another sheet stands for
-  (`ferrule.grid.uses`).
+  (`ferrule.grid.uses`). The page can end a row early (`rows_joined`). The
+  arrow of its `as` name still stands for the pins where the drawing file
+  ends the row.
 - For each output that a load's symbol draws and a wire lands on, such as X1
   of a transformer (`ferrule.grid.outlets`), a cell of the pin at the load,
   on a net with a name of its point. The name is an arrow that cites the
@@ -446,10 +448,10 @@ from ferrule.grid.cells import (
     refers,
 )
 from ferrule.grid.grounds import on_their_lines
-from ferrule.grid.joined import rows_joined
+from ferrule.grid.joined import rows_in, rows_joined
 from ferrule.grid.screws import Screws
 from ferrule.grid.started import started
-from ferrule.grid.uses import Crossed
+from ferrule.grid.uses import Crossed, Uses
 from ferrule.ids import BankId, CoreId, PinId, RailId, SupplyId, TerminalId, tag_of
 
 if TYPE_CHECKING:
@@ -767,6 +769,7 @@ def check_pages(
     crossed: Crossed = frozenset().union(*(page.crossed for page in pages))
     built = with_crossed(built, sheet.number, crossed)
     built = started(on_their_lines(built))
+    arrows = Uses(built).arrows
     built = rows_joined(built, sheet.number, any(page.apart for page in pages))
     (sheet,) = (each for each in built.sheets if each.number == sheet.number)
     found = [
@@ -794,6 +797,12 @@ def check_pages(
     screws = Screws(built)
     used = users(sheet, screws)
     asked = asks(built, sheet, used)
+    asked.cites |= {
+        (pin, True)
+        for row in rows_in(sheet.blocks)
+        for name in row.points
+        for pin in arrows.get(name, ())
+    }
     # The symbol that a block starts at stands for no part of a header or an end.
     in_rows = {
         p.pin

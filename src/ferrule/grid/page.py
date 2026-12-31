@@ -350,8 +350,9 @@ def _composed_again(
 def _parted(
     built: BuiltProject, grids: Mapping[int, Grid], cuts: Mapping[int, Cut]
 ) -> frozenset[int]:
-    """Return the sheets of *cuts* with joined rows (`ferrule.grid.joined`) that have to stand apart.
+    """Return the sheets of *cuts* whose joined rows (`ferrule.grid.joined`) have to stand apart.
 
+    A sheet where rows only end early is composed again too, to the same page.
     Joined rows are one row. A cut between two columns goes through it, and
     a sheet with an error has a row or a block that is too long for a page.
     """
