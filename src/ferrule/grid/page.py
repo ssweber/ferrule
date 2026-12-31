@@ -890,8 +890,8 @@ def _readable(pictures: Sequence[Picture | Layout], style: Style) -> tuple[Image
     The text of a layout shrinks with its drawing. Larger text also takes room
     from a panel, which then prints smaller. So the larger text stays only when
     the text gains more than the panel loses. The smallest text of the row
-    decides, so that no layout gets worse for the sake of another one. A
-    layout whose tool says no size of text has no say.
+    decides, because it is the hardest to read. A layout with larger text can
+    print a little smaller, and so can one whose tool says no size of text.
     """
     images = _in_row(pictures, style)
     if not (now := _scale_and_text(images)):
