@@ -190,13 +190,15 @@ PASSED = {
         "with power(P, ret=N), wire(<<CT1, >>Or(K1.contact[1], And(TB3.P, K1.contact[2]))):"
         " load(LT1)" + COIL
     ),
-    # Jumpers or a chain() move the wires of these. The current through the window is the same.
-    "two contactors that meet at a motor": (
-        "with power(L1, L2, L3), wire(CB3) as (A, B, C):\n    with wire(FWD<<, CT2>>): load(M1)\n"
-        "with power(C, B, A):\n    with wire(REV<<, CT2>>): load(M1)\n"
+    "two contactors that meet at an overload": (
+        "with power(L1, L2, L3), wire(CB3) as (A, B, C):\n"
+        "    with wire(FWD<<, CT2>>): feed(OL1.poles)\n"
+        "with power(C, B, A):\n    with wire(REV<<, CT2>>): feed(OL1.poles)\n"
+        "with power(OL1.poles): load(M1)\n"
         "with power(P, ret=N):\n"
         "    with wire(REV.aux.nc): load(FWD)\n    with wire(FWD.aux.nc): load(REV)"
     ),
+    # A chain() moves the wires of these. The current through the window is the same.
     "three loads in a chain": (
         "with power(P, ret=N), wire(CB1<<, CT1>>), chain():\n    load(LT1)\n    load(LT2)\n    load(LT3)"
     ),
