@@ -320,7 +320,7 @@ A test moves a device and then looks at what has power. Write it for pytest in a
 
 `check`, `build` and `lock` accept `--strict` (warnings count as errors) and `--concise` (one line for each finding). `build` and `lock` also accept `--out` with a folder. `--help` lists the rest.
 
-`build` writes `panel.package.pdf`, a file `panel.page-2.svg` for each page, and the lists `panel.wires.csv`, `panel.field.csv`, `panel.terminals.csv`, `panel.io.csv` and `panel.bom.csv`. Keep `panel.ferrule.lock` with the drawing. Rename an older `ferrule.lock` to that name if it belongs to this drawing.
+`build` writes `panel.package.pdf`, a file `panel.page-2.svg` for each page, and the lists `panel.wires.csv`, `panel.field.csv`, `panel.terminals.csv`, `panel.io.csv` and `panel.bom.csv`. Keep `panel.ferrule.lock` with the drawing.
 
 ## ferrule.toml
 

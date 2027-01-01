@@ -708,7 +708,7 @@ def test_build_with_an_error_writes_the_lists_marked_not_clean(
     assert "[unconnected-pin] error\n" in out
     assert "LS4:BU (Return) is unconnected\n" in out
     assert "tumbler.package.pdf, marked not clean.\n" in out
-    assert "tumbler.ferrule.lock" not in out
+    assert "ferrule.lock" not in out
     for name in LISTS:
         assert f"tumbler.{name}.csv, marked not clean.\n" in out
         lines = (tmp_path / f"tumbler.{name}.csv").read_text(encoding="utf-8").splitlines()

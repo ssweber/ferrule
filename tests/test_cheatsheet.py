@@ -173,7 +173,7 @@ PIECES = {
 }
 # What the sections "Commands" and "ferrule.toml" name in their sentences, beside the commands,
 # the options, the files, the keys and the values that a test below compares with the code.
-NAMED_THERE = {"ferrule.toml", "ferrule.lock", "check", "build", "lock", "uv run", "TB1:2"}
+NAMED_THERE = {"ferrule.toml", "check", "build", "lock", "uv run", "TB1:2"}
 NAMED_THERE |= {COLORS, 'border = "zones"'}
 # What the build says about a drawing that connects only a few of its pins.
 UNFINISHED = {"unconnected-pin", "device-unused", "contacts-unused", "not-started", "not-fed"}

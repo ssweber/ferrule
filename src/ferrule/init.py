@@ -20,7 +20,7 @@ from keyword import kwlist
 from pathlib import Path
 
 from ferrule.config import preset
-from ferrule.lock import LOCK_NAME, LOCK_SUFFIX, uv_run
+from ferrule.lock import lock_path, uv_run
 from ferrule.style import PAPERS, STYLE
 
 # The key is the text that the list prints. The value has the lines for ferrule.toml and the usual
@@ -114,11 +114,11 @@ def start() -> int:
 
 
 def _refused(drawing: str) -> bool:
-    """Say whether this folder has the file *drawing* or the lock of a project, and print which."""
-    for name in (drawing, LOCK_NAME, *(str(p) for p in sorted(Path(".").glob(f"*{LOCK_SUFFIX}")))):
-        if Path(name).exists():
-            print(f"This folder already has a file {name}, so ferrule init wrote nothing.")
-            print("Run it in an empty folder.")
+    """Say whether this folder has the file *drawing* or its lock, and print which."""
+    for path in (Path(drawing), lock_path(drawing)):
+        if path.exists():
+            print(f"This folder already has a file {path.name}, so ferrule init wrote nothing.")
+            print("Give the package another name, or run it in another folder.")
             return True
     return False
 
