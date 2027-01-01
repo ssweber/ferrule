@@ -145,6 +145,12 @@ class Placed:
         found = [(self.side(track, column, s), middle) for s in SIDES if s in sides]
         if cell.slant:
             mid, at, reach = self.columns[column].mid, self.tracks[track].at, self.style.slant
+            after = self.grid.cells.get((track, column + 1))
+            if after is not None and after.glyph is not None:
+                # The slant goes on over the lead of the symbol, and ends at its ink.
+                sym, line = self.glyphs[after.glyph], after.line or 0
+                if pin := sym.pin("in", line):
+                    reach = min(reach, self.flow.along(pin.x, pin.y) - mid + sym.lead(line))
             turn = self.xy(mid, at + reach / 2)
             found += [(self.side(track, column, "S"), turn), (turn, self.xy(mid + reach, at))]
         return found

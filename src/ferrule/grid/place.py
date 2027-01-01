@@ -760,6 +760,13 @@ class _Placer:
         self.looks = [style] * len(grid.glyphs)
         # The glyphs whose earth pin a ground row runs up to, by their indices.
         self.joined = {glyph.joins for glyph in grid.glyphs}
+        # The first of the lanes that hold the links of a `chain()`, side by side, by the column of
+        # the symbols after them.
+        links = {column for (_, column), cell in grid.cells.items() if cell.slant}
+        self.outer: dict[int, int] = {}
+        for column in {glyph.column for glyph in grid.glyphs if glyph.column - 1 in links}:
+            before = range(column - 1, -2, -1)
+            self.outer[column] = 1 + next(lane for lane in before if lane not in links)
         self.syms = [self._symbol(index) for index in range(len(grid.glyphs))]
         for entry in entries:
             if entry.layer == "stubs" and isinstance(entry.at, AtPort):
@@ -1145,6 +1152,8 @@ class _Placer:
             if glyph.parts:
                 return spread(glyph, self._ys(index), self.looks[index])
             found = symbol(glyph, self.looks[index])
+            if glyph.column in self.outer:
+                found = found.chained(st)
             return found.grounded(st) if index in self.joined else found
         if offsets is None:
             if glyph.across:
@@ -1288,7 +1297,10 @@ class _Placer:
         column = glyph.column - 1
         while column >= 0:
             cell = self.grid.cells.get((glyph.track + line, column))
-            if cell is None or cell.glyph is not None or set(cell.sides) != {"E", "W"}:
+            if cell is None or cell.glyph is not None or not {"E", "W"} <= {*cell.sides}:
+                break
+            # The line goes on past the links of a `chain()` that leave it or cross it there.
+            if len(cell.sides) > 2 and column < self.outer.get(glyph.column, glyph.column):
                 break
             column -= 1
         return column
@@ -1654,6 +1666,11 @@ class _Placer:
         self._raise_arrows(laid)
         self._fit_columns(laid)
         self._part(columns=True)
+        for column, outer in self.outer.items():
+            near = self._near(column, laid)
+            rest = self.after[column - 1] + self.before[column] - near
+            self.before[outer] += max(rest, 0.0)
+            self.after[column - 1], self.before[column] = 0.0, near
         self._fit_numbers(laid)
         self._wrap_comments()
         self._stretch()
@@ -1663,6 +1680,39 @@ class _Placer:
         for box in self.boxes:
             start, end = self.along[box.entry]
             self.along[box.entry] = start, min(end, self._last_along(box, laid, start))
+
+    def _near(self, column: int, laid: dict[int, list[_Laid]]) -> float:
+        """Return how far before the body of *column* the nearest lane of its `chain()` stands.
+
+        The slant ends at the ink of the symbol. The lane stands further back when the lead is
+        short, and where an arrow, a text, a wire mark or a hop is in its way.
+        """
+        st, cells = self.st, self.grid.cells
+        arrows = (-self.off[i] for i, each in enumerate(self.grid.glyphs) if each.column == column)
+        near = max(0.0, *arrows)
+        beside: list[tuple[float, float]] = []
+        for (track, lane), cell in cells.items():
+            to = cells.get((track, column))
+            if not self.outer[column] <= lane < column or not {"N", "S"} & {*cell.sides}:
+                continue
+            if to is None or to.glyph is None:
+                continue
+            index, line = to.glyph, to.line or 0
+            lead = 0 if cell.token == "crossing" else self.off[index] + self.syms[index].lead(line)
+            near = max(near, st.grid * round((st.slant - lead) / st.grid))
+            past, own = (column - 1 - lane) * st.lane + self.off[index], self._across(index, line)
+            for entry, box in ((e.entry, box) for e in laid.get(index, ()) for box in e.boxes):
+                a0, a1, c0, c1 = self.flow.spans(box)
+                slanted = "S" in cell.sides and c1 > own
+                if isinstance(at := self.entries[entry].at, AtWire) and at.pin == "in":
+                    if at.line == line and "W" not in cell.sides:
+                        near = max(near, self._snap(2 * (a1 - a0 + st.lead)))
+                elif slanted or ("N" in cell.sides and c0 < own):
+                    beside.append((-a1 - past, -a0 - past + slanted * st.slant))
+        for first, last in sorted(beside):
+            if first - st.clear_gap + TOUCH < near < last + st.clear_gap:
+                near = self._snap(last + st.clear_gap)
+        return near
 
     def _size_tracks(self, laid: dict[int, list[_Laid]]) -> None:
         """Grow the tracks until everything that stands in them fits."""
@@ -1924,12 +1974,16 @@ class _Placer:
         (`_shared`), so the second is the most that any of the lines needs.
         """
         glyph = self.grid.glyphs[index]
-        if not self.along or glyph.across:
-            return 0.0, 0.0
         into = out = 0.0
+        outer = self.outer.get(glyph.column, 0)
+        if self._run_start(index, line) < outer:
+            # A number stands before the links of a `chain()`.
+            into = self.off[index] + self._between(outer, glyph.column)
+        if not self.along or glyph.across:
+            return into, 0.0
         box = self.box_of.get(index)
         if box is not None and not self._numbered(index, box):
-            into = self.off[index] - self.along[box.entry][0]
+            into = max(into, self.off[index] - self.along[box.entry][0])
         for each in (line,) if glyph.parts else range(glyph.lines):
             cell = self.grid.cells.get((glyph.track + each, self._run_start(index, each)))
             if cell is None or cell.glyph is None or "E" not in cell.sides:
@@ -2040,7 +2094,7 @@ class _Placer:
             short = max(need - self._shared(index, line) for index, line, need in lacks[column])
             short = max(short, self._short(column, laid))
             if short > 0:
-                self.before[column] += self._snap(short)
+                self.before[self.outer.get(column, column)] += self._snap(short)
 
     def _short(self, column: int, laid: dict[int, list[_Laid]]) -> float:
         """Return how much longer the lead of *column* must be for the texts of other lines beside its wire numbers.
@@ -2541,7 +2595,7 @@ class _Placer:
             if tail and longer > free + 1e-9:
                 # A list need not end on the grid, so the room before it can end off the grid.
                 longer = math.floor(free / st.grid + 1e-9) * st.grid
-            self.before[end] += longer
+            self.before[self.outer.get(end, end)] += longer
 
     def _fit_rooms(self) -> None:
         """Give each track the room that the notes of its `AtRoom` anchor need, after its own.

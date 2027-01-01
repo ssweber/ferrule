@@ -259,6 +259,25 @@ class Symbol:
         earth = replace(self.earth, description=moved.get("description"), refs=moved["refs"])
         return self.reslotted(self.slots, earth, self.ret)
 
+    def chained(self, style: Style) -> Symbol:
+        """Return the symbol with room on an upright page for the links of a `chain()` at its first pins.
+
+        The names of those pins stand over the links, and the stack stands under them, beside the symbol.
+        """
+        if self.names != "outside" or not labels_of(style).stack_before:
+            return self
+        stack = dict.fromkeys(("tag", "description", "refs"), style.types["tag"].size)
+        down = [-style.text_gap if s.pin == "in" else stack.get(s.name, 0) for s in self.slots]
+        slots = tuple(s.moved(0, dy) for s, dy in zip(self.slots, down, strict=True))
+        return self.reslotted(slots, self.earth, self.ret)
+
+    def lead(self, line: int) -> float:
+        """Return how long the straight lead at pin "in" of line *line* is, or 0 without one."""
+        pin = self.pin("in", line)
+        lines = [s for s in self.shapes if isinstance(s, Line) and (s.x1 == s.x2 or s.y1 == s.y2)]
+        at = [s for s in lines if pin and (s.x1, s.y1) == (pin.x, pin.y)]
+        return max((math.dist((s.x1, s.y1), (s.x2, s.y2)) for s in at), default=0.0)
+
     def reslotted(self, slots: tuple[Slot, ...], earth: Stub | None, ret: Stub | None) -> Symbol:
         """Return the symbol with *slots*, and with *earth* and *ret* as its stubs.
 
