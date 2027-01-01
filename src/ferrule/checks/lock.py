@@ -30,16 +30,16 @@ def lock_layout(model: Model) -> list[Finding]:
 
 
 def lock_old(model: Model) -> list[Finding]:
-    """Report a lock that ferrule 0.1.0 wrote, with the numbers that the next lock leaves out."""
+    """Report a lock that ferrule 0.1.0 wrote, with its numbers that are on no wire."""
     lock, old = model.lock, model.lock.old
     if old is None or not lock.ok:
         return []
     gone = {*old.numbers, *old.removed} - {model.points[w.point].name for w in model.wires}
     hint = "run `ferrule lock` to write it in the new format, where every number stays"
     if gone:
-        left = "is on no wire and is" if len(gone) == 1 else "are on no wire and are"
+        left = "is" if len(gone) == 1 else "are"
         hint += (
-            f". {and_list(sorted(gone, key=name_order))} {left} not carried over. If such a wire "
+            f". {and_list(sorted(gone, key=name_order))} {left} on no wire. If such a wire "
             "comes back, write its number in the row"
         )
     where = Where(lock.where("", "").file, 1)

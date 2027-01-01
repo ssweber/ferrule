@@ -166,7 +166,7 @@ def test_a_number_that_is_on_no_wire_is_not_carried_over(tmp_path: Path) -> None
         "info",
         "ferrule 0.1 wrote this lock",
         "run `ferrule lock` to write it in the new format, where every number stays. 3 is on no "
-        "wire and is not carried over. If such a wire comes back, write its number in the row",
+        "wire. If such a wire comes back, write its number in the row",
     )
     ferrule.write_lock(built)
     text = path.read_text(encoding="utf-8")
