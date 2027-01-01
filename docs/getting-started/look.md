@@ -126,6 +126,28 @@ border = "hundreds"
 
 When sheet 2 needs a second page, that page is 2.1, and its line 9 is 2.109.
 
+## The wire numbers
+
+`wire_numbers` says how `ferrule` numbers a wire that has no number yet. Choose it before you [lock the wire numbers](concepts.md#lock-the-wire-numbers), because a locked wire keeps its number.
+
+### `"sequential"`
+
+1, 2, 3 and so on. This is the default, as in the pictures above.
+
+### `"line"`
+
+The number starts with the line where the pages first print it. 2091 is the first wire on line 209, which is line 9 of sheet 2. 2092 is the second one. Use it with [`border = "hundreds"`](#hundreds), so that the margin prints the line in the same way.
+
+```toml
+style = "us"
+border = "hundreds"
+wire_numbers = "line"
+```
+
+![The circuits with the line numbers from 205 in the margin, and wire numbers that start with the number of their line](../images/look-wire-numbers.svg)
+
+The tenth wire on line 209 is 209-10. A number that you write in a row stays as it is. Pages without line numbers, such as those with [vertical circuits](#vertical), still count 1, 2, 3, and an info says so.
+
 ## Where comments print
 
 `comments` says which end of the row the text of a `comment()` stands at.

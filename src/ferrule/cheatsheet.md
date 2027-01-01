@@ -332,6 +332,7 @@ The file stands beside the drawing. [The look of the pages](https://pyrung.com/f
 | `style` | the symbols, and the usual page with them | `"us"`, `"iec"` |
 | `circuits` | which way the circuits run | `"horizontal"`, `"vertical"` |
 | `border` | zones, line numbers or both. In `"hundreds"`, line 9 of sheet 2 is 209 | `"both"`, `"zones"`, `"lines"`, `"hundreds"` |
+| `wire_numbers` | how new wires are numbered. With `"line"`, 2091 is the first wire on line 9 of sheet 2 | `"sequential"`, `"line"` |
 | `comments` | the end of the row where a comment prints | `"end"`, `"start"` |
 | `sheet_size` | the paper | `"11x17"`, `"letter"`, `"legal"`, `"A3"`, `"A4"` |
 | `sheet_layout` | which way the paper lies | `"landscape"`, `"portrait"` |

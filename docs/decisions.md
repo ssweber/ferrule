@@ -68,6 +68,8 @@ To change a ruling, ask Sam, and change the line here in the same pull request.
 - **A wire that is still in the drawing keeps the number and the terminals that it was locked with, whatever an edit changes around it.** The wire and its markers are in the panel. So the lock lists each wire by its two ends, and `git diff` of the lock is the list of work in the panel. The rows and their `chain()` say which two screws a wire joins, and the lock never changes that. When an edit splits a wire, the part with the first of its lines keeps the number. When an edit joins two wires, the number that comes first in the lock stays. A finding names the markers that are then wrong.
 - **If it's in the lock, it wins** (Sam). A number that a row wrote stays when the row drops it. Only another number in a row wins over the lock, with a warning about the markers.
 - **A number never comes back on another wire** once it is in the lock, or once a row had it when a person ran `ferrule lock`. A wire that `ferrule lock` dropped gets a new number when its row comes back (Sam).
+- **A new wire number names its line only on pages that print line numbers.** With `wire_numbers = "line"`, 2091 is sheet 2, line 09, wire 1. Pages without line numbers count up, and an info says so. There is no form for an IEC page (Sam, 2027-01-01).
+- **A form of wire number has a name, and no setting takes a pattern for the numbers** (Sam, 2027-01-01). A pattern would be a small language that ferrule could never change again.
 - **A pin that is jumpered from another one gets only the jumper** (Sam, 2026-12-30). Say a `.pin()` jumpers K2:13 from K1:13, and TB1 feeds K1:13. K2's row may start at `power(TB1.P)` or at the rail, and the wire list still has only the jumper. A pin that a `.pin()` feeds from a strip also gets one wire when its row starts at the rail. Any other row into such a pin adds a second wire. So does each row into K2:13 when another one starts at `power(K1["13"])`, because that one draws the jumper. The warning `pin-fed-twice` then says how to be left with one.
 - **A line that feeds power loads and control loads has the power color.** The control color starts at the first point that feeds only control loads.
 - **The page prints only the exceptions, and the wire list prints every color.** The page draws an exception with a slash across the wire and the color beside it. The wire number stands alone in its usual place.
@@ -109,7 +111,7 @@ Some of these look like a missing check. They are not one.
 
 ## Drawings
 
-- **The docs list only eight keys of `ferrule.toml`**: `style`, `sheet_size`, `sheet_layout`, `circuits`, `border`, `comments`, `draw_spares` and the table `wire_colors`. Every other key of the style works too, but it can change in any release.
+- **The docs list only nine keys of `ferrule.toml`**: `style`, `sheet_size`, `sheet_layout`, `circuits`, `border`, `wire_numbers`, `comments`, `draw_spares` and the table `wire_colors`. Every other key of the style works too, but it can change in any release.
 - **The layout comes from the rows.** No place on a page is in a drawing file or in the lock. No setting is for one sheet or one wire.
 - **Use the conventions that readers know.** ferrule invents no mark of its own. Its readers are small shops, integrators and maintenance engineers, and they trust a complete and plain package.
 - **A page draws only what the build states.** It adds no earth to a shield.

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 import test_shapes as shapes
-from crossed import HYPOTHESIS, cross
+from crossed import HYPOTHESIS, Case, cross
 from oracle import line_y
 from page_drawings import motors
 
@@ -129,10 +129,12 @@ def test_the_pump_has_the_numbers_of_its_lines(panel: Panel) -> None:
     assert ">208</text>" in page and ">2081</text>" in page
 
 
-def _drawings() -> list[object]:
+def _drawings() -> list[Case]:
     """Return the drawings of `tests/test_shapes.py`. The usual run takes its generated ones only."""
     rows = {name: shapes.drawing(text) for name, text in shapes.SHAPES.items()}
-    found = [pytest.param(text, id=name, marks=HYPOTHESIS) for name, text in rows.items()]
+    found: list[Case] = [
+        pytest.param(text, id=name, marks=HYPOTHESIS) for name, text in rows.items()
+    ]
     for name, text in shapes.generated().items():
         marks = [] if shapes.usual(name) else [HYPOTHESIS]
         found.append(pytest.param(text, id=name, marks=marks))
@@ -142,7 +144,7 @@ def _drawings() -> list[object]:
 BORDERS: dict[str, Border] = {"both": "both", "lines": "lines", "hundreds": "hundreds"}
 
 
-@pytest.mark.parametrize(("text", "border"), cross(_drawings(), BORDERS))  # ty: ignore[invalid-argument-type]
+@pytest.mark.parametrize(("text", "border"), cross(_drawings(), BORDERS))
 def test_each_new_number_names_the_line_where_the_final_page_first_prints_it(
     tmp_path: Path, text: str, border: Border
 ) -> None:
@@ -238,7 +240,10 @@ def test_a_number_that_leaves_the_lock_never_comes_back(panel: Panel, command: s
     assert found == {"LS2:14": f"{gone[:-1]}2", "LS1:14": old["LS1:14"]}
     assert panel.retired() == [gone]
     lock = panel.lock.read_text("utf-8")
-    assert f'highest_used = "{max(map(int, [*old.values(), *found.values()]))}"\nretired = ["{gone}"]\n' in lock
+    assert (
+        f'highest_used = "{max(map(int, [*old.values(), *found.values()]))}"\nretired = ["{gone}"]\n'
+        in lock
+    )
     # A person can write the number in a row again.
     panel.run("lock", drawing(f"2={gone}", "1"))
     assert panel.retired() == [f"{gone[:-1]}2"]
@@ -277,15 +282,11 @@ def test_pages_without_line_numbers_count_up_and_an_info_says_so(
     (info,) = found.findings
     line = settings.count("\n") + 1
     assert (info.code, info.level, info.where.line) == ("wire-numbers-sequential", "info", line)
-    assert info.message == (
-        "the pages have no line numbers, so the wires are numbered in sequence"
-    )
+    assert info.message == ("the pages have no line numbers, so the wires are numbered in sequence")
     assert 'border = "hundreds"' in info.hint and 'circuits = "horizontal"' in info.hint
     # The hint works when it is typed in.
     name = settings.splitlines()[0]
-    panel.settings(
-        f'{name}\nborder = "hundreds"\ncircuits = "horizontal"\nwire_numbers = "line"\n'
-    )
+    panel.settings(f'{name}\nborder = "hundreds"\ncircuits = "horizontal"\nwire_numbers = "line"\n')
     fixed = preset(panel.folder / "panel.py")
     assert fixed.findings == () and form_of(fixed.style) is not None
 

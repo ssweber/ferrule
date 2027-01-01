@@ -584,6 +584,10 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     *built* read it. The build chose its new numbers and terminals from the
     older text, so the changed file may already use them. A second call with
     the same *built* finds its own lines in the file, and returns False.
+
+    It writes the numbers that *built* has. `ferrule.build()` numbers new wires in sequence,
+    whatever `wire_numbers` in the project's ferrule.toml says. To lock numbers by line,
+    run `ferrule lock`.
     """
     if built.errors or path is None and built.file is None:
         return False
@@ -660,7 +664,9 @@ def updated(
         body += [] if i in gone else [rows[i]]
         body += new.pop(after.get(i, ""), [])
     rows[start + 1 : end] = [*body, *(row for each in new.values() for row in each)]
-    top = max((at[key] for key in (("", "version"), ("", _HIGHEST)) if key in at), default=start - 1)
+    top = max(
+        (at[key] for key in (("", "version"), ("", _HIGHEST)) if key in at), default=start - 1
+    )
     for key, value in stated.items():
         if (row := at.get(("", key))) is not None:
             rows[row] = f"{key} = {value}{_comment(rows[row])}"

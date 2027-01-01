@@ -634,6 +634,8 @@ The name can be a wire number, a pin such as `CR1:A1`, or a terminal such as `TB
 
 ferrule never gives a number of the lock to another wire, because the marker may still be in the panel. The line `highest_used` in the lock holds the highest number so far, and the next new number is higher. So a wire that you delete and put back after `ferrule lock` gets a new number. If you locked 5000 for 50 by mistake, correct the number and run `ferrule lock`. Then change `highest_used` to the highest number that was right.
 
+With [`wire_numbers = "line"`](look.md#the-wire-numbers), a new number follows its line, and not the highest number. The lock then also has a line `retired`, with the numbers that were in the lock and that no wire has any more. No new wire gets one of them.
+
 ## The cover
 
 `Project("Conveyor")` gives the package a cover, as sheet 1. It prints the name of the package and a table with the number and the title of each page. A drawing without `Project(...)` has no cover.
