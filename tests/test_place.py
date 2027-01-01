@@ -153,17 +153,19 @@ def reached(found: Placed, track: int, column: int) -> list[tuple[float, float]]
 
     The symbol of the cell's glyph is left out, because the symbol of a
     glyph of several lines is drawn whole in the cell of its first line.
-    The slant of a link of a `chain()` is left out too (`Cell.slant`). It
-    runs on over the lead of the symbol in the next cell.
+    The slant of a link of a `chain()` is left out too, with both of its ends
+    (`Cell.slant`). It runs on over the lead of the symbol in the next cell.
     """
     held = found.grid.cells[track, column]
     own = () if held.glyph is None else found.glyphs[held.glyph].shapes
     box = found.box(track, column)
     ends: list[tuple[float, float]] = []
+    bends: list[tuple[float, float]] = []
     for shape in cell(found, track, column):
         if not isinstance(shape, Line) or shape in own:
             continue
         if held.slant and shape.x1 != shape.x2 and shape.y1 != shape.y2:
+            bends += [(shape.x1, shape.y1), (shape.x2, shape.y2)]
             continue
         assert shape.role == "line"
         ends += [(shape.x1, shape.y1), (shape.x2, shape.y2)]
@@ -174,7 +176,9 @@ def reached(found: Placed, track: int, column: int) -> list[tuple[float, float]]
     return [
         (x, y)
         for x, y in ends
-        if min(abs(x - box.x), abs(x - box.x - box.w), abs(y - box.y), abs(y - box.y - box.h)) < eps
+        if (x, y) not in bends
+        and min(abs(x - box.x), abs(x - box.x - box.w), abs(y - box.y), abs(y - box.y - box.h))
+        < eps
     ]
 
 
