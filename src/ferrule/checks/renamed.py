@@ -64,8 +64,8 @@ def renamed_finding(model: Model, old: str, now: dict[str, list[str]]) -> Findin
     sites = [site(rec.where, token=f'"{rec.tag}"') for rec in recs if rec.tag in now[old]]
     sites.append(site(at, token=wires[0]))
     problem = f"The drawing has no {old}, which has {count(len(wires), 'wire')} in the lock. "
-    have = "has" if len(now[old]) == 1 else "each have"
-    problem += f"{and_list(now[old])} {have} the same wire numbers."
+    be = "is" if len(now[old]) == 1 else "are"
+    problem += f"{and_list(now[old])} {be} wired the same way."
     return finding("lock-renamed", *sites, problem=problem, hint=hint, level="warning")
 
 

@@ -130,7 +130,7 @@ def test_the_warning(tmp_path: Path) -> None:
     assert (warning.code, warning.level, warning.problem, warning.hint) == (
         "lock-renamed",
         "warning",
-        "The drawing has no R1, which has 4 wires in the lock. CR1 has the same wire numbers.",
+        "The drawing has no R1, which has 4 wires in the lock. CR1 is wired the same way.",
         f"if R1 is CR1 now, replace `R1:` with `CR1:` in {LOCK}. Do that before you run "
         "`ferrule lock`, and the wires keep their numbers and terminals. If R1 is gone, leave the "
         "lock as it is",
@@ -237,7 +237,8 @@ def test_every_changed_wire_is_still_listed(tmp_path: Path) -> None:
 
 
 def test_both_ends_of_a_wire_with_only_rails_beside_them(tmp_path: Path) -> None:
-    # All that the lock shares with the drawing is the rails, as after any new row.
+    # The lock and the drawing share only the numbers of the rails. A row that was replaced by
+    # another one looks the same.
     row = "with wire(LS1.no): load(R1)"
     built = edited(tmp_path, drawing(row), drawing(row, LS1="S1", R1="K1"))
     assert renames(built) == {}
@@ -251,7 +252,7 @@ def test_two_new_tags_that_fit_one_old_tag(tmp_path: Path) -> None:
     built = edited(tmp_path, drawing(*TWO_COILS[:2]), drawing(*TWO_COILS, R1="K1", R2="K2"))
     (warning,) = warned(built)
     assert warning.problem == (
-        "The drawing has no R1, which has 2 wires in the lock. K1 and K2 each have the same wire numbers."
+        "The drawing has no R1, which has 2 wires in the lock. K1 and K2 are wired the same way."
     )
     assert warning.hint.startswith(
         f"if R1 is K1 now, replace `R1:` with `K1:` in {LOCK}. Or, if R1 is K2 now, replace "
