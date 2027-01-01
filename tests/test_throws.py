@@ -8,6 +8,7 @@ in these drawings is made up.
 from __future__ import annotations
 
 import itertools
+import math
 import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -225,23 +226,23 @@ def test_relays_that_share_no_load_each_turn_on_one_of_their_loads(relays: int) 
     assert currents(build(text), "fuse") == [pytest.approx(relays)] * 2
 
 
-def horns(rows: str, relays: int = 7, off: int = 1000) -> BuiltProject:
-    """Return a drawing with a fuse F1 and *relays* relays on a wye. Each relay has two horns, H of
-    1 A and G of *off* mA.
+def horns(rows: str, relays: int = 7, off: int = 1000, more: str = "") -> BuiltProject:
+    """Return a drawing with a 5 A fuse F1 and *relays* relays on a wye. Each relay has two horns, H
+    of 1 A and G of *off* mA.
 
-    *rows* is the text of the sheet after the fuse, which it names X.
+    *more* is the text of more devices, and *rows* that of the sheet.
     """
     text = f"""from ferrule import *
 from ferrule.hardware.generic import *
 L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="208Y/120vac")
 with Location("Panel"):
-    F1 = Fuse("F1", amps=100)
-    R = ControlRelay("R", contacts="NO NC").spare("coil")
+    F1 = Fuse("F1", amps=5)
+    R = ControlRelay("R", contacts="NO NC NC").spare("coil")
     A = [ControlRelay(f"A{{n}}", contacts="NO NC").spare("coil") for n in range({relays})]
     H = [Horn(f"H{{n}}", ma=1000) for n in range({relays})]
     G = [Horn(f"G{{n}}", ma={off}) for n in range({relays})]
     HX = Horn("HX", ma=100)
-with Sheet("Horns"):
+{more}with Sheet("Horns"):
 {rows}"""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "panel.py"
@@ -249,34 +250,52 @@ with Sheet("Horns"):
         return ferrule.build(ferrule.record(path))
 
 
-IN_LINE = """    with power(L1), wire(F1) as X: ...
+def test_a_small_load_out_of_phase_brings_no_load_back_into_the_sum() -> None:
+    rows = """    with power(L1), wire(F1) as X: ...
     for a, h, g in zip(A, H, G):
         with power(X, ret=N):
             with wire(a.contact[1]): load(h)
             with wire(a.contact[2].nc): load(g)
+    with power(X, ret=L2): load(HX)
 """
-IN_NEUTRAL = IN_LINE.replace("power(L1)", "power(N)").replace("power(X, ret=N)", "power(L1, ret=X)")
+    (pole,) = horns(rows).protections[0].poles
+    # Seven horns of 1 A, and 0.1 A that is 30 degrees ahead of them.
+    assert pole.amps == pytest.approx(math.hypot(7 + 0.1 * math.cos(math.pi / 6), 0.05), abs=1e-5)
 
 
-def test_a_small_load_out_of_phase_brings_no_load_back_into_the_sum() -> None:
-    (pole,) = horns(IN_LINE + "    with power(X, ret=L2): load(HX)\n").protections[0].poles
-    # Seven horns of 1 A, and 0.1 A at another angle.
-    assert 7.08 < pole.amps <= 7.1 + 1e-6
+def test_a_position_with_less_amps_gives_the_most_when_its_loads_are_in_phase() -> None:
+    more = """    BIG, Q2, Q3 = Horn("BIG", ma=6000), Horn("Q2", ma=4000), Horn("Q3", ma=4000)
+"""
+    rows = """    with power(N), wire(F1) as X: ...
+    with power(L1, ret=X), wire(R.contact[1]): load(BIG)
+    with power(L2, ret=X), wire(R.contact[2].nc): load(Q2)
+    with power(L3, ret=X), wire(R.contact[3].nc): load(Q3)
+    for a, h, g in zip(A, H, G):
+        with power(L1, ret=X):
+            with wire(a.contact[1]): load(h)
+            with wire(a.contact[2].nc): load(g)
+"""
+    built = horns(rows, more=more)
+    (pole,) = built.protections[0].poles
+    # Q2 and Q3 have 8 A together, and out of phase they draw 4 A. So R turns on BIG.
+    assert pole.amps == 6 + 7
+    assert [f.level for f in built.findings if f.code == "protection-current"] == ["error"]
 
 
-def test_loads_on_other_lines_are_not_left_out_for_a_larger_plain_sum() -> None:
+@pytest.mark.parametrize("always", [False, True])
+def test_many_relays_that_switch_loads_out_of_phase_count_all_their_loads(always: bool) -> None:
     rows = """    with power(N), wire(F1) as X: ...
     for n, (a, h, g) in enumerate(zip(A, H, G)):
         with power(L1, ret=X), wire(a.contact[1]): load(h)
-        with power(L2 if n % 2 else L3, ret=X), wire(a.contact[2].nc): load(g)
+        with power(L1 if n > 6 else L2 if n % 2 else L3, ret=X), wire(a.contact[2].nc): load(g)
 """
-    (pole,) = horns(rows, off=1100).protections[0].poles
-    assert pole.amps >= 7
-
-
-def test_a_load_with_no_contact_is_not_kept_out_by_contacts() -> None:
-    (pole,) = horns(IN_NEUTRAL + "    with power(L2, ret=X): load(HX)\n").protections[0].poles
-    assert not [why for why in pole.uncounted if "HX" in why and "position" in why]
+    rows += "    with power(L2, ret=X): load(HX)\n" if always else ""
+    (pole,) = horns(rows, relays=11, off=1100).protections[0].poles
+    # All loads on L1 count. The most is 11.4 A, in the position that turns on H of the first seven.
+    assert pole.amps == pytest.approx(7 * 1 + 4 * 2.1)
+    # No contact turns HX off, so no contact is the reason that the sum leaves it out.
+    about = [why for why in pole.uncounted if why.startswith("HX")]
+    assert len(about) == always and not any("position of the contacts" in why for why in about)
 
 
 def test_a_group_with_too_many_positions_counts_all_its_loads() -> None:

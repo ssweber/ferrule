@@ -47,8 +47,10 @@ count when only the contacts of two devices together keep them apart, such as
 a lamp behind K1 or K2 and a lamp behind the NC contacts of both. The build
 puts loads in one group when a mover can keep them apart, and adds up each
 group by itself (`positions()`). When the movers of a group have more than
-`POSITIONS` positions, all loads of the group count. When all groups together
-have more, loads that are not in phase can count as if they were.
+`POSITIONS` positions, all loads of the group count. In a group whose loads are
+all in phase, only the position with the most amps counts. When the other groups
+together have more than `POSITIONS` positions, all loads count. That takes more
+than six relays that each switch between two loads out of phase with each other.
 A motor that two contactors can put on one line may count as in phase with a
 load on two lines. The sum of the two is then up to 3.6% too high.
 
@@ -206,9 +208,10 @@ counts two of them, the star and the delta contactor.
 """
 
 POSITIONS = 2**6
-"""The most positions of its contacts that the build tries for one group of loads (`positions()`).
+"""The most positions of the contacts that the build tries, for a group of loads and for all groups.
 
-The time doubles with each relay of a group.
+The time doubles with each relay of a group (`positions()`), and with each relay that switches
+between two loads out of phase (`_Feed.most()`).
 """
 
 OPEN = -1
@@ -1128,14 +1131,16 @@ class _Feed:
                 known = frozenset(x for x in ways if x and None not in ways)
                 shares.append(Share(taker.load, taker.amps, known))
         groups = positions([x.load for x in shares], [self])
-        if math.prod(map(len, groups)) <= POSITIONS:
-            return largest(most([shares[x] for x in chain(*on)]) for on in product(*groups))
-        # A sum with angles is never above the plain sum, so both are upper limits.
-        every, on = most(shares), heaviest(shares, groups)
-        if every.amps <= plain(on).amps:
-            return every
-        exact = most(on)
-        return exact if exact.angles == "same" else replace(plain(on), angles="unknown")
+        # A sum reads only the amps and these ways of a share. So when all loads of a group have the
+        # same ways, its position with the most amps gives the most, whatever the other groups do.
+        ways = [frozenset((angle(at), supply) for at, supply in x.ways) for x in shares]
+        groups = [
+            each if len({ways[x] for x in chain(*each)}) > 1 else [heaviest(shares, each)]
+            for each in groups
+        ]
+        if math.prod(map(len, groups)) > POSITIONS:
+            return most(shares)
+        return largest(most([shares[x] for x in chain(*on)]) for on in product(*groups))
 
     def _phase(self, taker: Taker, on: frozenset[Source]) -> Hashable:
         """Return a key that is equal for loads whose currents are in phase."""
@@ -1389,10 +1394,9 @@ def positions(loads: Sequence[LoadVolts], feeds: Iterable[_Feed]) -> list[list[l
     return found
 
 
-def heaviest(shares: Sequence[Share], groups: Iterable[list[list[int]]]) -> list[Share]:
-    """Return the *shares* that add up to the most amps, with each of *groups* in one of its positions."""
-    each = ([[shares[x] for x in on] for on in group] for group in groups)
-    return [x for group in each for x in min(group, key=lambda on: rank(plain(on)))]
+def heaviest(shares: Sequence[Share], group: Iterable[list[int]]) -> list[int]:
+    """Return the position of *group* whose *shares* add up to the most amps, as a plain sum."""
+    return min(group, key=lambda on: rank(plain([shares[x] for x in on])))
 
 
 def most_at_once(
@@ -1407,8 +1411,8 @@ def most_at_once(
     feeds = [feed for link in links if link is not None for feed in net.feeds_of(link)[0]]
     feeds += [_Feed(net, x, [*net.points_on[x]], Throws()) for x in net.sources.get(point, ())]
     each = [Share(load, amps) for load, amps in shares.items()]
-    on = heaviest(each, positions([*shares], feeds))
-    return [x.load for x in each if any(x is y for y in on)]
+    on = {x for group in positions([*shares], feeds) for x in heaviest(each, group)}
+    return [x.load for n, x in enumerate(each) if n in on]
 
 
 def pole_current(model: Model, pole: PoleKey) -> Carries:
