@@ -68,7 +68,7 @@ from ferrule.carets import place, reader
 from ferrule.colors import ShopColors
 from ferrule.data import nfpa_colors
 from ferrule.findings import Finding, Where, finding, site
-from ferrule.numberforms import form_of
+from ferrule.numberforms import not_printed
 from ferrule.settings import COLORS_KEY, Fault, applied
 from ferrule.style import INSTEAD, STYLE, Style
 from ferrule.tomlkeys import Key, KeyPath, keys
@@ -175,8 +175,7 @@ def _read(file: Path, table: str | None) -> Preset | None:
     faults = [(_at(file, places, (*above, *each.path)), each) for each in settings.faults]
     faults.sort(key=lambda each: (each[0].line, each[0].col))
     found += [_fault(fault, where) for where, fault in faults]
-    form = form_of(settings.style)
-    if form is not None and not form.printed(settings.style):
+    if (form := not_printed(settings.style)) is not None:
         found.append(
             finding(
                 "wire-numbers-sequential",

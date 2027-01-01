@@ -82,7 +82,7 @@ def name_points(
     model.highest_used = highest = max(model.lock.highest_used, highest)
     new = [point for point in model.points if point.wired and point.name is None]
     if starts is not None:
-        used |= taken
+        used |= taken.union(model.lock.retired)
         order = {point: n for n, point in enumerate(starts)}
         for point in sorted(new, key=lambda point: order.get(point.id, len(order))):
             write = starts.get(point.id, str)

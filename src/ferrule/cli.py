@@ -107,6 +107,7 @@ from ferrule.lock import (
     uv_run,
     write_lock,
 )
+from ferrule.numberforms import form_of
 from ferrule.pdf import missing, pdf
 from ferrule.project import RecordedProject
 from ferrule.record import record
@@ -209,7 +210,7 @@ def _unlock(file: Path, name: str) -> int:
         _print_findings(place(lock.findings, reader({str(path): lock.text})), "full")
         print(f"Did not change {lock_name}. Correct it first.")
         return 1
-    message, after = unlock(lock, name)
+    message, after = unlock(lock, name, form_of(preset(file).style) is not None)
     print(message.replace("`ferrule ", f"`{uv_run()}ferrule "))
     if after is None:
         return 1

@@ -6,7 +6,7 @@ terminal, a cable core or a rail.
 
 The command reads only the lock. So it also works while the drawing has mistakes. It
 never frees a number for another wire, because a marker with it may still be in the
-panel (`highest_used`).
+panel (`highest_used` and `retired`).
 """
 
 from __future__ import annotations
@@ -14,15 +14,16 @@ from __future__ import annotations
 from difflib import get_close_matches
 
 from ferrule.findings import count
-from ferrule.lock import Lock, counted, ends_of, updated
+from ferrule.lock import Lock, counted, ends_of, retired, updated
 
 _NEAREST = 3
 
 
-def unlock(lock: Lock, name: str) -> tuple[str, str | None]:
+def unlock(lock: Lock, name: str, retire: bool = False) -> tuple[str, str | None]:
     """Return what to tell the user, and the text of *lock* without the lines that have *name*.
 
-    The text is None when the file stays as it is.
+    The text is None when the file stays as it is. With *retire*, the file lists each number
+    that no line has any more, as `lock.settle()` does.
     """
     if lock.old is not None:
         return "ferrule 0.1 wrote this lock. Run `ferrule lock` first, and then this command.", None
@@ -34,7 +35,8 @@ def unlock(lock: Lock, name: str) -> tuple[str, str | None]:
     kept = {wire: number for wire, number in lock.wires.items() if wire not in gone}
     # The number of a rail is its name, and is no number that a wire could get.
     freed = [counted(number) for wire, number in gone.items() if number not in ends_of(wire)]
-    after = updated(lock.text, kept, max([lock.highest_used, *freed]))
+    left = retired(lock, kept) if retire else None
+    after = updated(lock.text, kept, max([lock.highest_used, *freed]), left)
     if after is None:
         return (
             "ferrule can't delete the lines without changing the rest of the lock, so nothing "

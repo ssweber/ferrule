@@ -5,10 +5,9 @@ drawing twice when `Style.wire_numbers` names a form (`ferrule.numberforms`). `s
 out the pages of the first build, and the second build numbers the wires from the places.
 
 The layout makes room for each number. So the first layout has a stand-in for each number
-that is not known yet, with the page of its sheet and two digits for the line. All digits are
-equally wide. So the final number stands where the stand-in stood, when it has as many
-characters. It has more of them on a page such as 2.1 and from the tenth wire on a line. There
-the last layout can move a wire, and its number then names a place near it.
+that is not known yet, as wide as a number on the first page of its sheet. A number on a page
+such as 2.1 is wider, and so is the tenth one on a line. The last layout can then move a wire
+to another line, and its number names the line where it was.
 """
 
 from __future__ import annotations
@@ -38,21 +37,19 @@ def starts(built: BuiltProject, style: Style) -> dict[NodeId, Callable[[int], st
     what the number would name.
     """
     form = form_of(style)
-    if form is None or not form.printed(style):
+    if form is None:
         return None
     new = {point.id for point in built.points if point.origin == "derived"}
     if not new:
         return {}
-    sheets = dict.fromkeys(new, 1)
-    for wire in sorted(built.wires, key=lambda wire: wire.sheets, reverse=True):
-        if wire.point in new and wire.sheets:
-            sheets[wire.point] = wire.sheets[0]
-    stood_in = [
-        replace(p, name=form.write(_place(str(sheets[p.id]), 0.0, line_y(10, style), style), 1))
-        if p.id in new
-        else p
-        for p in built.points
-    ]
+    wires = sorted(built.wires, key=lambda wire: wire.sheets, reverse=True)
+    # The lowest sheet of each point is the last one that this sets.
+    sheets = {wire.point: wire.sheets[0] for wire in wires if wire.sheets}
+
+    def stand_in(point: NodeId) -> str:
+        return form.write(_place(str(sheets.get(point, 1)), 0.0, line_y(10, style), style), 1)
+
+    stood_in = [replace(p, name=stand_in(p.id)) if p.id in new else p for p in built.points]
     found: dict[NodeId, Callable[[int], str]] = {}
     for page in package(replace(built, points=stood_in), style).pages:
         put, printed = page.placed, []

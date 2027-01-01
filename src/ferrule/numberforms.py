@@ -1,12 +1,8 @@
 """The forms of a wire number that names a place on the pages.
 
-`Style.wire_numbers` has the name of a form. `_FORMS` has the form of each name, and only
-this module knows what a form writes. The name "sequential" has no form, because such a
-number names no place.
-
-A new form is one entry in `_FORMS`, and its name in `ferrule.style.WireNumbers`. It writes
-a number from the `Place` where the wire starts, and from a count: 1 for the first wire
-there, 2 for the next. Two places or two counts must never make one text.
+`_FORMS` has a form for each name in `ferrule.style.WireNumbers` except "sequential", whose
+numbers name no place. Only this module knows what a form writes. To add one, add its entry
+here and its name there. Two places, or two counts at one place, must never make the same text.
 """
 
 from __future__ import annotations
@@ -20,9 +16,8 @@ from ferrule.style import Style
 class Place(NamedTuple):
     """The place where the pages first print the number of a wire.
 
-    `page` is the number of the page as it prints, such as "2" or "2.1". `line` is the number
-    of the line with its page, such as "209" (`ferrule.xref.line_number`). `zone` is the row
-    and the column of the border, such as ("B", 7).
+    `page` is the page as it prints, such as "2.1", and `line` the line with its page, such as
+    "209" (`ferrule.xref.line_number`). `zone` is the row and the column of the border.
     """
 
     page: str
@@ -33,9 +28,9 @@ class Place(NamedTuple):
 class Form(NamedTuple):
     """A form of a wire number.
 
-    `write` returns the number from the place and the count there. `printed` says whether the
-    pages of a style print what the number names. When they don't, the wires are numbered in
-    sequence. `lacking` and `hint` then say why, and what to change.
+    `write` returns the number from the place and a count: 1 for the first wire there, 2 for
+    the next. `printed` says whether the pages of a style print what the number names. When
+    they don't, `lacking` says so, and `hint` says what to change.
     """
 
     write: Callable[[Place, int], str]
@@ -61,5 +56,11 @@ _FORMS: dict[str, Form] = {
 
 
 def form_of(style: Style) -> Form | None:
-    """Return the form that *style* names, or None for numbers in sequence."""
-    return _FORMS.get(style.wire_numbers)
+    """Return the form of the new numbers in *style*, or None when they are in sequence."""
+    form = _FORMS.get(style.wire_numbers)
+    return form if form is not None and form.printed(style) else None
+
+
+def not_printed(style: Style) -> Form | None:
+    """Return the form that *style* names, when its pages don't print what the number names."""
+    return None if form_of(style) is not None else _FORMS.get(style.wire_numbers)

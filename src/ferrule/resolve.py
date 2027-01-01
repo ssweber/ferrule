@@ -267,7 +267,7 @@ class _Resolver:
         name_points(model, entries, starts)
         model.spares = _spares(model, idle | self.idle_leads | open_sides)
         pick(model, wires)
-        settle(model)
+        settle(model, retire=starts is not None)
         model.places = wire_places(model)
         return model
 
