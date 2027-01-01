@@ -6,8 +6,11 @@ out the pages of the first build, and the second build numbers the wires from th
 
 The layout makes room for each number. So the first layout has a stand-in for each number
 that is not known yet, as wide as a number on the first page of its sheet. A number on a page
-such as 2.1 is wider, and so is the tenth one on a line. The last layout can then move a wire
-to another line, and its number names the line where it was.
+such as 2.1 is wider, and can move other wires to other lines. So when a wire gets such a
+number, `starts()` lays out the pages once more, with the numbers that it found.
+
+A number can still name the wrong line when the numbers of the second layout are wider or
+narrower than those of the first. There is no third layout.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ from ferrule.grid.layers import AtLead
 from ferrule.grid.page import package
 from ferrule.ids import NodeId
 from ferrule.numberforms import Place, form_of
+from ferrule.numbering import first_unused
 from ferrule.style import Style
 from ferrule.xref import line, line_number, line_y, zone
 
@@ -49,22 +53,37 @@ def starts(built: BuiltProject, style: Style) -> dict[NodeId, Callable[[int], st
     def stand_in(point: NodeId) -> str:
         return form.write(_place(str(sheets.get(point, 1)), 0.0, line_y(10, style), style), 1)
 
-    stood_in = [replace(p, name=stand_in(p.id)) if p.id in new else p for p in built.points]
-    found: dict[NodeId, Callable[[int], str]] = {}
-    for page in package(replace(built, points=stood_in), style).pages:
+    names = {point: stand_in(point) for point in new}
+    places = _places(built, names, style)
+    if any("." in place.page for place in places.values()):
+        used = {point.name for point in built.points if point.id not in new}
+        for point, place in places.items():
+            names[point] = first_unused(partial(form.write, place), used)
+            used.add(names[point])
+        places = _places(built, names, style)
+    return {point: partial(form.write, place) for point, place in places.items()}
+
+
+def _places(built: BuiltProject, names: dict[NodeId, str], style: Style) -> dict[NodeId, Place]:
+    """Lay out the pages of *built*, and return where they first print the number of each point of *names*.
+
+    *names* has the numbers that the layout makes room for.
+    """
+    points = [replace(p, name=names.get(p.id, p.name)) for p in built.points]
+    found: dict[NodeId, Place] = {}
+    for page in package(replace(built, points=points), style).pages:
         put, printed = page.placed, []
         for entry in put.entries:
             if entry.layer == "numbers" and isinstance(at := entry.at, AtLead):
                 track, column = cells_of(put.grid.glyphs[at.glyph])[at.line]
                 port = put.grid.cells[track, column].w
-                if port is not None and port.point in new:
+                if port is not None and port.point in names:
                     # The number stands over its line, so the place across the lines is the track.
                     along = put.flow.along(*put.at(at))
                     printed.append((track, along, port.point))
         for track, along, point in sorted(printed, key=lambda each: each[:2]):
             x, y = put.xy(along, put.tracks[track].at)
-            place = _place(put.grid.label, x, y, style)
-            found.setdefault(point, partial(form.write, place))
+            found.setdefault(point, _place(put.grid.label, x, y, style))
     return found
 
 

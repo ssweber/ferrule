@@ -23,7 +23,7 @@ or in the lock, goes to no other point. This module reports nothing.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from itertools import count
 from typing import TYPE_CHECKING, TypeAlias
 
@@ -85,8 +85,7 @@ def name_points(
         used |= taken.union(model.lock.retired)
         order = {point: n for n, point in enumerate(starts)}
         for point in sorted(new, key=lambda point: order.get(point.id, len(order))):
-            write = starts.get(point.id, str)
-            point.name = next(text for n in count(1) if (text := write(n)) not in used)
+            point.name = first_unused(starts.get(point.id, str), used)
             point.origin = "derived"
             used.add(point.name)
         return
@@ -95,6 +94,11 @@ def name_points(
         while str(highest) in names:
             highest += 1
         point.name, point.origin = str(highest), "derived"
+
+
+def first_unused(write: Callable[[int], str], used: Container[str | None]) -> str:
+    """Return the first number that *write* makes from 1, 2, 3 and so on, and that is not in *used*."""
+    return next(text for n in count(1) if (text := write(n)) not in used)
 
 
 def _points_at(model: Model) -> dict[str, ModelPoint]:

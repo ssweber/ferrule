@@ -129,11 +129,20 @@ def test_the_pump_has_the_numbers_of_its_lines(panel: Panel) -> None:
     assert ">208</text>" in page and ">2081</text>" in page
 
 
+# These sheets have extra pages. A number such as 2.3191 is wider than the stand-in of the first
+# layout, and that moves a wire to another line. So they need the second layout.
+MOVED = (
+    "a wire that the build names at two places, seed 529",
+    "a down arrow toward a page that sets the rest of its block aside, Hypothesis",
+)
+
+
 def _drawings() -> list[Case]:
-    """Return the drawings of `tests/test_shapes.py`. The usual run takes its generated ones only."""
-    rows = {name: shapes.drawing(text) for name, text in shapes.SHAPES.items()}
+    """Return the drawings of `tests/test_shapes.py`. The usual run takes `MOVED` and generated ones."""
+    rows = {name: shapes.drawing(text) for name, text in shapes.SHAPES.items()} | shapes.PINNED
     found: list[Case] = [
-        pytest.param(text, id=name, marks=HYPOTHESIS) for name, text in rows.items()
+        pytest.param(text, id=name, marks=[] if name in MOVED else [HYPOTHESIS])
+        for name, text in rows.items()
     ]
     for name, text in shapes.generated().items():
         marks = [] if shapes.usual(name) else [HYPOTHESIS]
@@ -155,10 +164,10 @@ def test_each_new_number_names_the_line_where_the_final_page_first_prints_it(
     assert len(set(new)) == len(new)
     places = first_places(built, style)
     for name in new:
-        named = re.fullmatch(r"(\d+)(\d\d)(?:\d|-\d\d+)", name)
-        if named is None or "." in places[name][0]:
-            # The number is on no row, or on an extra page of a sheet (`ferrule.wirestarts`).
-            assert name.isdecimal() == (name not in places) or "." in name
+        # The page can be an extra one of its sheet, such as 2.1 in the number 2.1091.
+        named = re.fullmatch(r"(\d+(?:\.\d+)?)(\d\d)(?:\d|-\d\d+)", name)
+        if named is None:
+            assert name.isdecimal() and name not in places, name
             continue
         page, y = places[name]
         assert page == named[1], name
