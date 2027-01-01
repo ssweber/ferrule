@@ -731,7 +731,8 @@ class _Collector:
                 for el in elements(item):
                     self._unresolved([self.out.pin(el.device, name) for name in el.device.earths])
             self.out.begins[id(item)] = begins
-            starts = [line for lines in begins for line in lines]
+            # A block with no starting point has a finding already, so its rows get a dead line.
+            starts = [line for lines in begins for line in lines] or [None]
             if item.ret_at is not None and len(starts) > 1:
                 fix = "remove ret=, and connect each return with .pin(Return, point)"
                 if len(starts) == 2:

@@ -1129,8 +1129,6 @@ ALSO = {
     "bare cable in .pin()": ["unconnected-pin"],
     "~ on a bare cable": ["bad-item"],
     "number on a bare cable": ["bad-item"],
-    # A power() whose only item is wrong starts no line.
-    "group, a list in power": ["line-count"],
 }
 MISTAKE_DRAWINGS = {name: drawing(*case[:2]) for name, case in MISTAKES.items()}
 

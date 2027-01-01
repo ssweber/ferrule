@@ -170,6 +170,9 @@ def mistakes(text: str) -> Iterator[tuple[str, str]]:
             if name == "power" and len(args) > 1:
                 short = ", ".join(map(ast.unparse, args[:-1]))
                 yield f"{code} with a line too few", change(call, f"power({short})")
+            if name == "power":
+                kept = ", ".join(f"{x.arg}={ast.unparse(x.value)}" for x in call.keywords)
+                yield f"{code} with no start", change(call, f"power({kept})")
             for keyword in call.keywords:
                 if keyword.arg == "ret":
                     yield f"{code} with ret=5", change(keyword.value, "5")
@@ -290,6 +293,38 @@ DOUBLED: dict[tuple[str, str], str] = {
         "a star-delta starter",
         "KD.nc in wire(F3, KD)",
     ): "contactor-hp no-nc overload-range protection-current",
+    (
+        "a part that power() starts from",
+        "power(CB1, ret=N) with no start",
+    ): "not-started power-empty",
+    ("a relay in a socket", "power(P, ret=N) with no start"): "power-empty unconnected-pin",
+    ("a named point", "power(X, ret=N) with no start"): "power-empty unconnected-pin unused-point",
+    (
+        "a terminal with a return",
+        "power(TB[1], ret=TB[2]) with no start",
+    ): "not-started not-started power-empty",
+    ("a current sensor", "power(CT1) with no start"): "power-empty unconnected-pin unconnected-pin",
+    (
+        "a motor that two contactors turn",
+        "power(L1, L2, L3) with no start",
+    ): "contact-twice power-empty",
+    (
+        "a motor that two contactors turn",
+        "power(P, ret=N) with no start",
+    ): "contactors-both-on power-empty",
+    (
+        "a motor that two contactors turn",
+        "power(C, B, A) with no start",
+    ): "contact-twice power-empty",
+    (
+        "a motor that two contactors turn",
+        "power(OL1.poles) with no start",
+    ): "not-started power-empty",
+    ("a star-delta starter", "power(a, b, c) with no start"): "contactor-hp power-empty",
+    (
+        "a star-delta starter",
+        "power(b, c, a) with no start",
+    ): "contactor-hp overload-range power-empty protection-current",
 }
 
 
