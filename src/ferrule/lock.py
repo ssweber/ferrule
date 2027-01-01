@@ -430,15 +430,19 @@ def retired(lock: Lock, wires: Mapping[str, str], begin: bool = False) -> list[s
 
     Return None when *lock* has no line `retired`, unless *begin* says to add one.
 
-    The name of a rail is no number. A number that is on a wire again is not retired.
+    The name of a rail is no number, also when it looks like one. A number that is on a wire
+    again is not retired.
     """
     if lock.retired is None and not begin:
         return None
-    rails = {number for wire, number in lock.wires.items() if number in ends_of(wire)}
-    had = [number for number in lock.wires.values() if number not in rails]
+
+    def numbers(lines: Mapping[str, str]) -> list[str]:
+        return [number for wire, number in lines.items() if number not in ends_of(wire)]
+
+    had = numbers(lock.wires)
     if lock.old is not None:
         had += filter(number_of, [*lock.old.numbers, *lock.old.removed])
-    used = set(wires.values())
+    used = set(numbers(wires))
     return [n for n in dict.fromkeys([*(lock.retired or ()), *had]) if n not in used]
 
 
@@ -510,8 +514,10 @@ def draft_note(built: BuiltProject, command: str | None = None) -> str:
             why.append("the lock has the format of ferrule 0.1" if old else lacks)
         elif built.highest_used > counted(str(read.get(_HIGHEST, ""))):
             why.append(f"the lock does not say yet that number {built.highest_used} is used")
+        elif _RETIRED in read:
+            why.append(f"the line `{_RETIRED}` of the lock is out of date")
         else:
-            why.append(f"the line `{_RETIRED}` of the lock is missing or out of date")
+            why.append("the lock has no list of retired numbers yet")
     said = [f"{and_list(why)}. Run `{command}` before you print markers."] if why else []
     wires = [wire for wire in built.wires if wire.kind != "bar"]
     if n := sum(line_of(built.lock_wires, str(w.start), str(w.end)) is None for w in wires):

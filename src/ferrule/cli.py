@@ -421,7 +421,7 @@ def _lock_is_ready(
             "removed wire": found.taken_out,
             "renumbered wire": found.renumbered,
         }
-        # With none of these, only the format or highest_used changed.
+        # With none of these, only the format, highest_used or retired changed.
         added = ", ".join(count(len(each), noun) for noun, each in counts.items() if each)
         print(f"Wrote {name}{added and f': {added}'}.", file=stream)
     else:

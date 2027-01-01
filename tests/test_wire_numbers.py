@@ -361,7 +361,7 @@ def test_the_first_lock_by_line_adds_the_list_to_a_lock_in_sequence(panel: Panel
     assert panel.retired() is None and "The next new number is above highest_used." in before
     panel.settings(BY_LINE)
     out = panel.run("build")
-    assert "DRAFT: the line `retired` of the lock is missing or out of date. Run" in out
+    assert "DRAFT: the lock has no list of retired numbers yet. Run" in out
     assert "DRAFT" not in panel.run("lock")
     after = before.replace(
         "The next new number is above highest_used.", "A number under retired is not used again."
@@ -385,6 +385,16 @@ def test_a_rail_that_leaves_the_lock_is_no_retired_number(panel: Panel) -> None:
     panel.run("lock", drawing("0"))
     panel.run("unlock", None, "P")
     assert panel.retired() == []
+
+
+def test_a_rail_with_the_name_of_a_number_does_not_free_the_number(panel: Panel) -> None:
+    gone = panel.numbers("lock", drawing("0", "1"))["LS0:14"]
+    named = drawing("0", "1").replace('"P"', f'"{gone}"')
+    assert named != drawing("0", "1")
+    assert panel.numbers("lock", named)["LS0:14"] != gone
+    assert panel.retired() == [gone]
+    panel.run("lock", drawing("0", "1"))
+    assert gone not in panel.numbers("lock", drawing("3", "0", "1")).values()
 
 
 @pytest.mark.parametrize(
