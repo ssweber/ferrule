@@ -358,7 +358,7 @@ OLD_LOCK = """\
 def test_a_lock_with_jumpers_that_no_row_writes_lists_each_wire_to_move(
     tmp_path: Path, lock: str, jumper: str
 ) -> None:
-    (tmp_path / "ferrule.lock").write_text(lock, encoding="utf-8")
+    (tmp_path / "panel.ferrule.lock").write_text(lock, encoding="utf-8")
     built = built_of(tmp_path, MEET["two contactors"][0])
     said = [f.message for f in built.findings if f.code == "lock-changed"]
     for n, (pin, lead) in enumerate(zip(OUT, LEADS, strict=True), start=1):
