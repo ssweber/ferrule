@@ -501,8 +501,16 @@ def test_after_the_lock_no_order_of_the_rows_changes_a_pick(
     built = build(first)
     assert not built.errors
     ferrule.write_lock(built)
+    lock = tmp_path / "panel.ferrule.lock"
+    held = lock.read_text(encoding="utf-8")
     built = build(second)
-    assert not built.errors
+    if built.errors:
+        # The edit gives a wire of the lock a name that the lock can't hold. No lock is written, so
+        # the number that is on the markers stays.
+        assert {f.code for f in built.errors} == {"lock-name"}
+        assert not ferrule.write_lock(built)
+        assert lock.read_text(encoding="utf-8") == held
+        return
     draft = picked(path)
     ferrule.write_lock(built)
     # The lock holds what the build before it showed.
