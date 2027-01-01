@@ -477,6 +477,20 @@ BANKS_LOCKED = {
     "two wires with one key": colliding(2),
     "another relay on a bank": BANK.replace('"R3"', '"R7"'),
 }
+TWO_WITH_ONE_KEY = BANKS_LOCKED["two wires with one key"]
+"""A drawing with two wires of one name. The lock can't hold them."""
+HOLD_ONE_OF_THE_TWO = {
+    BANKS_LOCKED[name]
+    for name in (
+        "a bank",
+        "a comb",
+        "a wire between banks",
+        "two banks",
+        "a bank with no room",
+        "another relay on a bank",
+    )
+}
+"""The drawings whose lock has the number of one of these two wires."""
 
 
 def edits() -> list[object]:
@@ -491,7 +505,10 @@ def edits() -> list[object]:
 def test_after_the_lock_no_order_of_the_rows_changes_a_pick(
     tmp_path: Path, first: str, second: str
 ) -> None:
-    """Lock a drawing, edit it, and lock it again. Then the lock holds each pick, or the note says which not."""
+    """Lock a drawing, edit it, and lock it again. Then the lock holds each pick, or the note says which not.
+
+    An edit that would drop a number of the lock is an error, and the lock stays as it was.
+    """
     path = tmp_path / "panel.py"
 
     def build(text: str) -> BuiltProject:
@@ -501,8 +518,16 @@ def test_after_the_lock_no_order_of_the_rows_changes_a_pick(
     built = build(first)
     assert not built.errors
     ferrule.write_lock(built)
+    lock = tmp_path / "panel.ferrule.lock"
+    held = lock.read_text(encoding="utf-8")
     built = build(second)
-    assert not built.errors
+    drops = second == TWO_WITH_ONE_KEY and first in HOLD_ONE_OF_THE_TWO
+    assert bool(built.errors) == drops
+    if drops:
+        assert {f.code for f in built.errors} == {"lock-name"}
+        assert not ferrule.write_lock(built)
+        assert lock.read_text(encoding="utf-8") == held
+        return
     draft = picked(path)
     ferrule.write_lock(built)
     # The lock holds what the build before it showed.
