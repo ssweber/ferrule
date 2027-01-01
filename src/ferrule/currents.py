@@ -45,9 +45,10 @@ lower for four reasons only:
 Some sums are still too high, and their finding is a warning. Two loads both
 count when only the contacts of two devices together keep them apart, such as
 a lamp behind K1 or K2 and a lamp behind the NC contacts of both. The build
-adds up the loads of relays that share no load on their own (`positions()`).
-All loads of such a group count when its movers have more than `POSITIONS`
-positions. When loads are not in phase, that limit is for all groups together.
+puts loads in one group when a mover can keep them apart, and adds up each
+group by itself (`positions()`). When the movers of a group have more than
+`POSITIONS` positions, all loads of the group count. When all groups together
+have more, loads that are not in phase can count as if they were.
 A motor that two contactors can put on one line may count as in phase with a
 load on two lines. The sum of the two is then up to 3.6% too high.
 
@@ -205,7 +206,7 @@ counts two of them, the star and the delta contactor.
 """
 
 POSITIONS = 2**6
-"""In how many positions of the contacts the build adds up the loads of one group, at most (`positions()`).
+"""The most positions of its contacts that the build tries for one group of loads (`positions()`).
 
 The time doubles with each relay of a group.
 """
@@ -262,7 +263,9 @@ class Carries:
         """Say whether *load* is never on together with all the loads of `most`, by the contacts."""
         feeds = [] if self.top is None else [self.top]
         groups = positions([load, *self.most.loads], feeds)
-        return not all(any(len(on) == len({*chain(*each)}) for on in each) for each in groups)
+        # Only the contacts of its own group can keep the load apart. It has index 0.
+        own = next(x for x in groups if 0 in chain(*x))
+        return not any(len(on) == len({*chain(*own)}) for on in own)
 
     @cached_property
     def alone(self) -> tuple[LoadVolts, ...]:
@@ -1127,10 +1130,12 @@ class _Feed:
         groups = positions([x.load for x in shares], [self])
         if math.prod(map(len, groups)) <= POSITIONS:
             return largest(most([shares[x] for x in chain(*on)]) for on in product(*groups))
-        every = most(shares)
-        # Loads in phase add up to a plain sum, so each group can take its own best position.
-        in_phase = math.isclose(every.amps, math.fsum(x.amps for x in shares), abs_tol=1e-6)
-        return most(heaviest(shares, groups)) if in_phase else every
+        # A sum with angles is never above the plain sum, so both are upper limits.
+        every, on = most(shares), heaviest(shares, groups)
+        if every.amps <= plain(on).amps:
+            return every
+        exact = most(on)
+        return exact if exact.angles == "same" else replace(plain(on), angles="unknown")
 
     def _phase(self, taker: Taker, on: frozenset[Source]) -> Hashable:
         """Return a key that is equal for loads whose currents are in phase."""
@@ -1347,9 +1352,9 @@ def _key(load: LoadVolts) -> tuple[int, str]:
 def positions(loads: Sequence[LoadVolts], feeds: Iterable[_Feed]) -> list[list[list[int]]]:
     """Return which of *loads* are on in each position of the contacts when *feeds* feed them.
 
-    Each load is its index. The loads come in groups, and no contact keeps a load apart from a
-    load of another group. So the position of one group says nothing about the others, and many
-    relays that have nothing to do with each other take no more time than one of them.
+    The result names each load by its index in *loads*. The loads come in groups, and no mover
+    keeps a load apart from a load of another group. So the time grows with the number of groups
+    and does not double with each relay.
 
     A load is off in a position only when each way to turn it on needs
     another position of one mover. So the result never leaves out a load that
