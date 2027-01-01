@@ -210,8 +210,8 @@ def test_the_project_says_that_a_contact_keeps_a_load_out_of_the_sum(site: str) 
     assert sums == [(why,)] * 2
 
 
-@pytest.mark.parametrize(("relays", "amps"), [(6, 6), (7, 14)])
-def test_with_too_many_positions_all_loads_add_up(relays: int, amps: float) -> None:
+@pytest.mark.parametrize("relays", [6, 7, 30])
+def test_relays_that_share_no_load_each_turn_on_one_of_their_loads(relays: int) -> None:
     text = "".join(
         f'    A{n} = ControlRelay("A{n}", contacts="SPDT").spare("coil")\n'
         f'    H{n}, G{n} = Horn("H{n}", ma=1000), Horn("G{n}", ma=1000)\n'
@@ -222,4 +222,4 @@ def test_with_too_many_positions_all_loads_add_up(relays: int, amps: float) -> N
         f"        with wire(A{n}.contact.no): load(H{n})\n        with wire(A{n}.contact.nc): load(G{n})\n"
         for n in range(1, relays + 1)
     )
-    assert currents(build(text), "fuse") == [pytest.approx(amps)] * 2
+    assert currents(build(text), "fuse") == [pytest.approx(relays)] * 2

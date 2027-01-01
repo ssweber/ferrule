@@ -691,8 +691,8 @@ def wide(count: int, reversing: bool) -> Panel:
 @pytest.mark.parametrize("count", [9, 14])
 def test_a_wide_panel_counts_each_load_once(count: int, reversing: bool) -> None:
     drawn = wide(count, reversing)
-    # All motors run at once, each in one direction, so the sum is the current. One throw of each
-    # contact is closed, so the sum is twice the current there.
-    every = sum(amps for _, amps in drawn.loads)
+    # All motors run at once, each in one direction. One throw of each contact is closed, so half
+    # of the loads are on there.
+    every = sum(amps for _, amps in drawn.loads) / (1 if reversing else 2)
     for pole in build(drawn.text()).protections[0].poles:
         assert pole.amps == pytest.approx(every)

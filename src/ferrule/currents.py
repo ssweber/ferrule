@@ -40,14 +40,16 @@ lower for four reasons only:
 - Loads that are not in phase add up as phasors (phasors.py). A load that
   contacts can put on several lines takes the way that gives the most.
 - Loads that need two positions of one mover never add up. The sum is the
-  largest that one position gives (`together()`).
+  largest that one position gives (`positions()`).
 
 Some sums are still too high, and their finding is a warning. Two loads both
 count when only the contacts of two devices together keep them apart, such as
-a lamp behind K1 or K2 and a lamp behind the NC contacts of both. All loads
-count when the movers have more than `POSITIONS` positions. A motor that two
-contactors can put on one line may count as in phase with a load on two
-lines. The sum of the two is then up to 3.6% too high.
+a lamp behind K1 or K2 and a lamp behind the NC contacts of both. The build
+adds up the loads of relays that share no load on their own (`positions()`).
+All loads of such a group count when its movers have more than `POSITIONS`
+positions. When loads are not in phase, that limit is for all groups together.
+A motor that two contactors can put on one line may count as in phase with a
+load on two lines. The sum of the two is then up to 3.6% too high.
 
 The draw of a motor is the current of a line. In delta, two windings share
 each line, so a winding carries 1/√3 of it. A pole that feeds one winding
@@ -137,7 +139,7 @@ from collections.abc import (
 from copy import copy
 from dataclasses import dataclass, field, replace
 from functools import cached_property, reduce
-from itertools import chain, combinations, compress, permutations, product
+from itertools import chain, combinations, permutations, product
 from operator import and_, or_
 from typing import Literal
 
@@ -203,9 +205,9 @@ counts two of them, the star and the delta contactor.
 """
 
 POSITIONS = 2**6
-"""In how many positions of the contacts the build adds up the loads, at most (`together()`).
+"""In how many positions of the contacts the build adds up the loads of one group, at most (`positions()`).
 
-The time doubles with each relay. Six relays with loads on both throws take about 0.3 s.
+The time doubles with each relay of a group.
 """
 
 OPEN = -1
@@ -259,7 +261,8 @@ class Carries:
     def apart(self, load: LoadVolts) -> bool:
         """Say whether *load* is never on together with all the loads of `most`, by the contacts."""
         feeds = [] if self.top is None else [self.top]
-        return not any(map(all, together([load, *self.most.loads], feeds)))
+        groups = positions([load, *self.most.loads], feeds)
+        return not all(any(len(on) == len({*chain(*each)}) for on in each) for each in groups)
 
     @cached_property
     def alone(self) -> tuple[LoadVolts, ...]:
@@ -1121,8 +1124,13 @@ class _Feed:
                 ways = {self._way(taker, on) for on in each if on}
                 known = frozenset(x for x in ways if x and None not in ways)
                 shares.append(Share(taker.load, taker.amps, known))
-        groups = together([x.load for x in shares], [self])
-        return largest(most([*compress(shares, on)]) for on in groups)
+        groups = positions([x.load for x in shares], [self])
+        if math.prod(map(len, groups)) <= POSITIONS:
+            return largest(most([shares[x] for x in chain(*on)]) for on in product(*groups))
+        every = most(shares)
+        # Loads in phase add up to a plain sum, so each group can take its own best position.
+        in_phase = math.isclose(every.amps, math.fsum(x.amps for x in shares), abs_tol=1e-6)
+        return most(heaviest(shares, groups)) if in_phase else every
 
     def _phase(self, taker: Taker, on: frozenset[Source]) -> Hashable:
         """Return a key that is equal for loads whose currents are in phase."""
@@ -1336,12 +1344,16 @@ def _key(load: LoadVolts) -> tuple[int, str]:
     return id(load.rec), load.part
 
 
-def together(loads: Sequence[LoadVolts], feeds: Iterable[_Feed]) -> list[list[bool]]:
-    """Return, for each position of the contacts, which of *loads* are on when *feeds* feed them.
+def positions(loads: Sequence[LoadVolts], feeds: Iterable[_Feed]) -> list[list[list[int]]]:
+    """Return which of *loads* are on in each position of the contacts when *feeds* feed them.
+
+    Each load is its index. The loads come in groups, and no contact keeps a load apart from a
+    load of another group. So the position of one group says nothing about the others, and many
+    relays that have nothing to do with each other take no more time than one of them.
 
     A load is off in a position only when each way to turn it on needs
     another position of one mover. So the result never leaves out a load that
-    is on. With more than `POSITIONS` positions, all loads count as on.
+    is on. A group with more than `POSITIONS` positions has one, with all its loads on.
     """
     needs: dict[tuple[int, str], Throws] = {}
     for feed in feeds if len(loads) > 1 else ():
@@ -1351,11 +1363,31 @@ def together(loads: Sequence[LoadVolts], feeds: Iterable[_Feed]) -> list[list[bo
     spots: dict[int, list[frozenset[int]]] = {}
     for mover, left in chain(*each):
         spots.setdefault(mover, []).append(left)
-    apart = {x: {*chain(*spots[x])} for x in sorted(spots) if not frozenset.intersection(*spots[x])}
-    if math.prod(map(len, apart.values())) > POSITIONS:
-        return [[True] * len(loads)]
-    states = [dict(zip(apart, x, strict=True)) for x in product(*map(sorted, apart.values()))]
-    return [[all(at.get(x, min(y)) in y for x, y in need) for need in each] for at in states]
+    apart = {x: {*chain(*spots[x])} for x in spots if not frozenset.intersection(*spots[x])}
+    groups: list[tuple[set[int], list[int]]] = []
+    for load, need in enumerate(each):
+        movers, here = {x for x, _ in need if x in apart}, [load]
+        for group in [x for x in groups if movers & x[0]]:
+            groups.remove(group)
+            movers, here = movers | group[0], [*group[1], *here]
+        groups.append((movers, here))
+    found = []
+    for movers, here in groups:
+        each_of = [sorted(apart[x]) for x in sorted(movers)]
+        if math.prod(map(len, each_of)) > POSITIONS:
+            found.append([here])
+            continue
+        states = [dict(zip(sorted(movers), x, strict=True)) for x in product(*each_of)]
+        found.append(
+            [[x for x in here if all(at.get(m, min(y)) in y for m, y in each[x])] for at in states]
+        )
+    return found
+
+
+def heaviest(shares: Sequence[Share], groups: Iterable[list[list[int]]]) -> list[Share]:
+    """Return the *shares* that add up to the most amps, with each of *groups* in one of its positions."""
+    each = ([[shares[x] for x in on] for on in group] for group in groups)
+    return [x for group in each for x in min(group, key=lambda on: rank(plain(on)))]
 
 
 def most_at_once(
@@ -1369,8 +1401,9 @@ def most_at_once(
     links = [net.links.get(pole) for pole in poles]
     feeds = [feed for link in links if link is not None for feed in net.feeds_of(link)[0]]
     feeds += [_Feed(net, x, [*net.points_on[x]], Throws()) for x in net.sources.get(point, ())]
-    each = ([*compress(shares, on)] for on in together([*shares], feeds))
-    return max(each, key=lambda on: sum(shares[x] for x in on))
+    each = [Share(load, amps) for load, amps in shares.items()]
+    on = heaviest(each, positions([*shares], feeds))
+    return [x.load for x in each if any(x is y for y in on)]
 
 
 def pole_current(model: Model, pole: PoleKey) -> Carries:
