@@ -49,8 +49,9 @@ puts loads in one group when a mover can keep them apart, and adds up each
 group by itself (`positions()`). When the movers of a group have more than
 `POSITIONS` positions, all loads of the group count. In a group whose loads are
 all in phase, only the position with the most amps counts. When the other groups
-together have more than `POSITIONS` positions, all loads count. That takes more
-than six relays that each switch between two loads out of phase with each other.
+together have more than `POSITIONS` positions, all loads count. Seven relays
+that each switch between two loads out of phase with each other are enough, and
+so are four selectors with three positions.
 A motor that two contactors can put on one line may count as in phase with a
 load on two lines. The sum of the two is then up to 3.6% too high.
 
@@ -208,7 +209,7 @@ counts two of them, the star and the delta contactor.
 """
 
 POSITIONS = 2**6
-"""The most positions of the contacts that the build tries, for a group of loads and for all groups.
+"""The most positions of the contacts that the build tries, for one group of loads and for all groups together.
 
 The time doubles with each relay of a group (`positions()`), and with each relay that switches
 between two loads out of phase (`_Feed.most()`).
@@ -266,7 +267,7 @@ class Carries:
         """Say whether *load* is never on together with all the loads of `most`, by the contacts."""
         feeds = [] if self.top is None else [self.top]
         groups = positions([load, *self.most.loads], feeds)
-        # Only the contacts of its own group can keep the load apart. It has index 0.
+        # Only the contacts of its own group can keep *load* apart. In `groups`, *load* has index 0.
         own = next(x for x in groups if 0 in chain(*x))
         return not any(len(on) == len({*chain(*own)}) for on in own)
 

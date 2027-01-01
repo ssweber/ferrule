@@ -233,7 +233,12 @@ def horns(rows: str, relays: int = 7, off: int = 1000, more: str = "") -> BuiltP
     *more* is the text of more devices, and *rows* that of the sheet.
     """
     text = f"""from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Load
+from ferrule.quantities import Amps
+class Heater(Device):
+    coil = Load("1", "2", "3", draw=Amps(1))
 L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="208Y/120vac")
 with Location("Panel"):
     F1 = Fuse("F1", amps=5)
@@ -296,6 +301,54 @@ def test_many_relays_that_switch_loads_out_of_phase_count_all_their_loads(always
     # No contact turns HX off, so no contact is the reason that the sum leaves it out.
     about = [why for why in pole.uncounted if why.startswith("HX")]
     assert len(about) == always and not any("position of the contacts" in why for why in about)
+
+
+MIXED = {
+    # T draws from L1 or from L2, and G only from L1. So G gives more than T alone, and T gives more
+    # beside HX.
+    "a load on one of two lines": (
+        """    HY, T, K = Horn("HY", ma=5000), Horn("T", ma=1000), Horn("K", ma=1100)
+    S = ControlRelay("S", contacts="NO NC").spare("coil")
+    TC = Strip("TC", T=Terminals(1))
+""",
+        """    with power(N), wire(F1) as X: ...
+    with power(L1), wire(S.contact[1]): feed(TC[1])
+    with power(L2), wire(S.contact[2].nc): feed(TC[1])
+    with power(L2, ret=X): load(HY)
+    with power(TC[1], ret=X), wire(R.contact[1]): load(T)
+    with power(L1, ret=X), wire(R.contact[2].nc): load(K)
+""",
+    ),
+    # The build can't tell the direction of the current of U, so U counts in full.
+    "a load of unknown direction": (
+        """    HY, K = Horn("HY", ma=5000), Horn("K", ma=1100)
+    TC = Strip("TC", T=Terminals(1))
+    U = Heater("U").pin({"1": TC[1], "2": L2, "3": N})
+""",
+        """    with power(L1), wire(F1) as X: ...
+    with power(X, ret=L2): load(HY)
+    with power(X, ret=L3), wire(R.contact[2].nc): load(K)
+    with power(X), wire(R.contact[1]): feed(TC[1])
+""",
+    ),
+    # Z needs both relays, and each of the others is on without one of them.
+    "a load behind the relays of two others": (
+        """    D, E, Z = Horn("D", ma=3000), Horn("E", ma=3000), Horn("Z", ma=4000)
+    S = ControlRelay("S", contacts="NO NC").spare("coil")
+""",
+        """    with power(L1), wire(F1) as X: ...
+    with power(X, ret=N), wire(R.contact[2].nc): load(D)
+    with power(X, ret=N), wire(S.contact[2].nc): load(E)
+    with power(X, ret=N), wire(R.contact[1], S.contact[1]): load(Z)
+""",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", MIXED)
+def test_the_heaviest_position_alone_does_not_decide(name: str) -> None:
+    (pole,) = horns(MIXED[name][1], more=MIXED[name][0]).protections[0].poles
+    assert pole.amps == pytest.approx(6)
 
 
 def test_a_group_with_too_many_positions_counts_all_its_loads() -> None:
