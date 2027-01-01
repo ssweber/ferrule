@@ -46,7 +46,7 @@ HEAD = """
 from ferrule import *
 from ferrule.device import Device
 from ferrule.hardware.generic import *
-from ferrule.parts import Contact, Group, Input, Load, Return, Source, Through
+from ferrule.parts import Attach, Contact, Group, Input, Load, Return, Source, Through
 from ferrule.quantities import Amps
 
 class Lamp(Device):
@@ -349,6 +349,67 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
         "I1.pin({'1': P, '2': And(F1, X)})",
         [],
     ),
+    "a load on a fuse": (
+        'F1 = Fuse("F1", amps=0.5)\nV1 = Lamp("V1", fla=0.6)',
+        "with power(P):\n    with wire(F1) as X: ...\nwith power(X, ret=M): load(V1)",
+        [("error", "F1 carries 0.6 A for V1, over its rating of 0.5 A")],
+    ),
+    "two loads side by side on a fuse": (
+        TWO,
+        "with power(P):\n    with wire(F1) as X: ...\n"
+        "with power(X, ret=M):\n    load(V1)\n    load(V2)",
+        OVER,
+    ),
+    "a fuse behind a contact": (
+        TWO,
+        "with power(P):\n    with wire(LS1.no, F1) as X: ...\n"
+        "with power(X, ret=M):\n    load(V1)\n    load(V2)",
+        OVER,
+    ),
+    "two fuses on two lines of a transformer": (
+        'F1 = Fuse("F1", amps=0.5)\nF2 = Fuse("F2", amps=0.5)\nV1 = Lamp("V1", fla=0.6)',
+        "with power(T1.y1):\n    with wire(F1) as X: ...\n"
+        "with power(T1.y2):\n    with wire(F2) as Y: ...\nwith power(X, ret=Y): load(V1)",
+        [
+            ("error", "F1 carries 0.6 A for V1, over its rating of 0.5 A"),
+            ("error", "F2 carries 0.6 A for V1, over its rating of 0.5 A"),
+        ],
+    ),
+    "a load on a selector that turns its current around": (
+        # In REV, one lead is on P past F1. F1 then feeds the other lead, and V1 is off.
+        FUSED + 'SS1 = Selector("SS1", positions="FWD OFF REV", contacts="FWD FWD REV REV")\n'
+        'V1 = Lamp("V1", fla=0.7)',
+        "with power(P):\n    with wire(F1) as X: ...\nSS1.pin({'13': X, '14': TB[1], '23': TB[2], "
+        "'24': M, '33': P, '34': TB[1], '43': X, '44': TB[2]})\n"
+        "with power(TB[1], ret=TB[2]): load(V1)",
+        [("error", "F1 carries 0.7 A for V1, over its rating of 0.5 A")],
+    ),
+    "two loads in series beside a third one, while a timer runs": (
+        # K1 is on, and neither delay is over. TB1 then has no source, so F1 carries V3, and V1 and
+        # V2 in series.
+        'F1 = Fuse("F1", amps=0.5)\nclass Wide(Contactor): front2 = Attach(kind="aux-front")\n'
+        'K1 = Wide("K1", aux="NO NC").mount(\n    TimerBlock(on_delay="5 s"), '
+        'TimerBlock(on_delay="9 s", timed="NO NC")\n)\n'
+        'V1, V2, V3 = [Lamp(f"V{n}", fla=0.4) for n in (1, 2, 3)]',
+        "with power(P):\n    with wire(F1) as X: ...\n"
+        "K1.pin({'21': TB[1], '22': P, '67': M, '68': TB[1]})\n"
+        "K1.pin({'13': X, '14': TB[2], '55': TB[2], '56': TB[3]})\n"
+        "with power(X, ret=TB[1]): load(V1)\nwith power(TB[1], ret=M): load(V2)\n"
+        "with power(TB[3], ret=M): load(V3)",
+        [("warning", "F1 may carry 0.8 A for V1 and V3, over its rating of 0.5 A")],
+    ),
+    "two loads in series to a supply of 12 V, beside a third one": (
+        # With K1 off, F1 carries V3, and the current from 24 V to 12 V through V1 and V2.
+        'PWS3 = PowerSupply("PWS3", volts_out="12vdc", phases=3).pin({Earth: PE, "-": M})\n'
+        'PWS3.spare("L1", "L2", "L3")\nF1 = Fuse("F1", amps=0.5)\n'
+        'K1 = ControlRelay("K1", contacts="NO NC").spare("coil")\n'
+        'V1, V2, V3 = [Lamp(f"V{n}", fla=0.4) for n in (1, 2, 3)]',
+        "with power(P):\n    with wire(F1) as X: ...\n"
+        "K1.pin({'13': M, '14': TB[1], '21': X, '22': TB[3]})\n"
+        "with power(X, ret=TB[1]): load(V1)\nwith power(TB[1], ret=PWS3.pos('W')): load(V2)\n"
+        "with power(TB[3], ret=M): load(V3)",
+        [("warning", "F1 may carry 0.8 A for V1 and V3, over its rating of 0.5 A")],
+    ),
     "a sinking card": (
         SINKING,
         "with power(M):\n    with wire(CD1.a) as A: ...\n    with wire(CD1.b) as B: ...\n"
@@ -642,13 +703,10 @@ class Trial:
     that it carries, in groups whose currents add up. `flow` is the largest
     current through the part, without the states in which the trial can't
     tell the current of a load. `fed` holds each source that feeds a load
-    through the part in some state. `back` holds the other sources that
-    the other ends of the load reach while the part feeds one end, also when
-    the load is off. `split` holds the sources of `fed` that
+    through the part in some state. `split` holds the sources of `fed` that
     feed a load through the part in a state in which it has a second path:
     a source also reaches the same end without the part, or the same source
-    reaches another end. `held` is True for a fuse that shorts nothing when
-    every fuse is closed.
+    reaches another end.
     """
 
     ever: set[str] = field(default_factory=set)
@@ -657,8 +715,6 @@ class Trial:
     flow: float = 0.0
     fed: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
     split: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
-    back: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
-    held: bool = False
 
     @property
     def sure(self) -> set[str]:
@@ -743,20 +799,19 @@ def trial(built: BuiltProject, circuit: Circuit, fused: bool = False) -> dict[st
         return amps[load] * away / abs(away)
 
     def feeds(found: Trial, pole: tuple[int, int], closed: set[str], running: list[str]) -> None:
-        """Fill `fed`, `back` and `split` of *found* for one state, in which the loads *running* are on.
+        """Fill `fed` and `split` of *found* for one state, in which the loads *running* are on.
 
         *closed* leaves out the pole.
         """
         top, on = join(closed)
         for near, far in (pole, pole[::-1]):
             sources = on[top(near)]
-            for load, own in ends.items():
+            for load in running:
+                own = ends[load]
                 if any(top(end) == top(far) for end in own):
                     beside = {x for end in own if top(end) != top(far) for x in on[top(end)]}
-                    found.back[load] |= beside - sources
-                    if load in running:
-                        found.fed[load] |= sources
-                        found.split[load] |= sources if on[top(far)] else sources & beside
+                    found.fed[load] |= sources
+                    found.split[load] |= sources if on[top(far)] else sources & beside
 
     fuses = {x for x in poles if x[0] == "F"}
     top, on = join(fuses)
@@ -771,7 +826,7 @@ def trial(built: BuiltProject, circuit: Circuit, fused: bool = False) -> dict[st
                 states.append(({*some}, reached))
     # A load is on when it has as many lines as in the best state, and never on one line alone.
     need = {x: max([2, *(len(lines(reached, x)) for _, reached in states)]) for x in ends}
-    found = {tag: Trial(held=tag in held) for tag in cuts}
+    found = {tag: Trial() for tag in cuts}
     for closed, reached in states:
         running = [x for x in ends if len(lines(reached, x)) == need[x]]
         for tag, cut in cuts.items():
@@ -813,11 +868,10 @@ def agrees(circuit: Circuit) -> None:
     """Ask that the build changes a sum of the walk only by what `trial()` finds.
 
     Ask too that the current of a fuse is never below the one that `trial()`
-    finds. An error on a fuse may name only loads that no second path leads
-    to, from the same source or from another supply. On DC, a fuse gets an
-    error for each load that alone is over its rating and that has no second
-    path. The build promises that only while the fuses alone short nothing,
-    and for a load with one way back.
+    finds. A fuse that `trial()` overloads in some state gets a finding. An
+    error is right only when the overload is sure: it may name only loads that
+    no second path leads to, from the same source or from another supply. A
+    warning is always allowed, also where the overload is sure.
     """
     text = circuit.text()
     built = build(text)
@@ -849,10 +903,13 @@ def agrees(circuit: Circuit) -> None:
         note = f"{pole}\n{one}\n{text.removeprefix(HEAD.rstrip())}"
         # The build rounds a current to a microampere.
         assert one.flow <= pole.amps + 1e-6, note
-        errors = 0
-        for each in built.findings:
-            if each.code != "protection-current" or guard.device not in each.message.split():
-                continue
+        found = [
+            x
+            for x in built.findings
+            if x.code == "protection-current" and guard.device in x.message.split()
+        ]
+        assert found or not over(one.flow, RATED), note
+        for each in found:
             # The loads of the sure current may differ from those that `pole` counts.
             told = re.search(r"carries (\S+) A for (.*) alone", each.hint) or re.search(
                 r"carr(?:y|ies) (\S+) A for (.*), ", each.message
@@ -860,12 +917,6 @@ def agrees(circuit: Circuit) -> None:
             assert told is not None, note
             current, sure = float(told[1]), {*re.findall(r"V\d", told[2])}
             assert each.level == "warning" or one.one_path(sure) and over(current, RATED), note
-            errors += each.level == "error"
-        if all(tried_closed[x.device].held for x in built.protections):
-            for load in one.ever:
-                dc = one.fed[load] <= {"P", "Q", "M"} and len(one.back[load]) == 1
-                if dc and one.one_path({load}):
-                    assert errors or not over(amps[load], RATED), note
     for tag in (x for x, *_ in circuit.parts if x[0] == "C"):
         one = tried[tag]
         now, was = ({x for x in said(y) if x[1].startswith(f"{tag} ")} for y in (built, walked))
@@ -912,6 +963,53 @@ def test_a_load_whose_way_back_moves_to_another_supply_gets_a_warning() -> None:
     agrees(circuit)
     found = [x for x in said(build(circuit.text())) if x[1].startswith("F")]
     assert found == [("warning", "F1 may carry 0.7 A for V1, over its rating of 0.5 A")]
+
+
+def test_a_fuse_gets_a_warning_when_a_contact_leads_past_it_to_another_lead() -> None:
+    # With LS1 on TB2, F1 carries the current of both leads. With LS1 on X2, the third lead has a
+    # path from X2 past the fuse while the fuse feeds the second lead.
+    circuit = Circuit(
+        parts=(("F1", "X2", "TB[1]", "row"),),
+        card=None,
+        loads=((("X1", "TB[1]", "TB[2]"), 0.6, 1),),
+        throw=("TB[2]", "X2", "TB[1]"),
+    )
+    agrees(circuit)
+    found = [x for x in said(build(circuit.text())) if x[1].startswith("F")]
+    assert found == [("warning", "F1 may carry 0.6 A for V1, over its rating of 0.5 A")]
+
+
+def test_a_sure_overload_beside_a_load_to_the_same_contact_gets_a_warning() -> None:
+    # F1 surely carries V2 while LS1 is on M. The build counts V1 as another way back from TB1,
+    # where LS1 always has a source, so it warns.
+    circuit = Circuit(
+        parts=(("F1", "P", "TB[3]", "row"),),
+        card=None,
+        loads=((("TB[1]", "M"), 0.2, 1), (("TB[1]", "TB[3]"), 0.7, 1)),
+        throw=("TB[1]", "P", "M"),
+    )
+    agrees(circuit)
+    found = [x for x in said(build(circuit.text())) if x[1].startswith("F")]
+    assert found == [("warning", "F1 may carry 0.7 A for V2, over its rating of 0.5 A")]
+
+
+def test_a_load_with_two_leads_is_off_when_both_are_on_the_source_of_its_fuse() -> None:
+    # LS1 on P and C1 closed put both leads of V1 on P, one of them past F1. V1 is off there, so
+    # that is no second path.
+    circuit = Circuit(
+        parts=(
+            ("F1", "P", "TB[3]", "row"),
+            ("C1", "TB[2]", "TB[3]", "row"),
+            ("C2", "TB[2]", "M", "row"),
+            ("C3", "TB[1]", "M", "row"),
+        ),
+        card=None,
+        loads=((("TB[1]", "TB[2]"), 0.7, 1),),
+        throw=("TB[1]", "TB[3]", "P"),
+    )
+    agrees(circuit)
+    found = [x for x in said(build(circuit.text())) if x[1].startswith("F")]
+    assert found == [("error", "F1 carries 0.7 A for V1, over its rating of 0.5 A")]
 
 
 def test_a_fixed_set_of_circuits_agrees_with_a_trial_of_every_state() -> None:

@@ -32,8 +32,8 @@ from ferrule.built import BuiltProject
 from ferrule.flow import UPRIGHT
 from ferrule.grid.cells import CUT_KINDS, Grid, fixed_tracks
 from ferrule.grid.compose import _Composer
-from ferrule.grid.layers import AtSlot
-from ferrule.grid.overlaps import overlaps
+from ferrule.grid.layers import AtLead, AtSlot
+from ferrule.grid.overlaps import Overlap, overlaps
 from ferrule.grid.page import Package, package
 from ferrule.grid.place import _Placer
 from ferrule.grid.placed import Placed
@@ -430,6 +430,64 @@ def test_no_two_poles_stand_further_apart_than_twice_the_plain_gap(
     assert "page-crowded" not in {f.code for f in pages.findings}
     assert [each for placed in ladders(pages) for each in beside_one_part(placed.grid)] == []
     assert wide_poles(pages) == []
+
+
+def test_a_description_breaks_into_narrower_lines_beside_the_number_of_an_arrow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The number of the third line to the arrow T2 reaches into the bands of DS1 (#658)."""
+    built = feeder(["rows of a PLC"], "a breaker and two names", 6)
+    pages = package(built, WAYS["us-upright"])
+    assert faults(built, pages) == []
+    (placed,) = ladders(pages)
+    said = [
+        [text.text for text in put.texts]
+        for put in placed.puts
+        for at in [placed.entries[put.entry].at]
+        if isinstance(at, AtSlot)
+        and at.name == "description"
+        and placed.grid.glyphs[at.glyph].device == "DS1"
+    ]
+    assert said == [["Main circulation", "fan, east wall", "of"]]
+    monkeypatch.setattr(_Placer, "_narrower", lambda self, met: {})
+    found = faults(built, package(built, WAYS["us-upright"]))
+    assert "'fan, east wall of' has no room on page 2" in found
+
+
+def test_a_description_that_stays_beside_a_number_stops_at_one_word_to_a_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first word is as wide as the two others on one line, and it can't break."""
+    words = ["abmdefghijklm", "abmde", "ghijklm"]
+    monkeypatch.setitem(globals(), "WORDS", words)
+    built = feeder(["rows of a PLC"], "a breaker and two names", 3)
+    rounds: list[list[str]] = []
+
+    def stuck(placed: Placed, own_ink: bool = True) -> list[Overlap]:
+        """Return an overlap of each line of DS1's description with each number of the arrow T2."""
+        glyphs = placed.grid.glyphs
+        puts = [(put, placed.entries[put.entry].at) for put in placed.puts if put.texts]
+        said = [
+            put
+            for put, at in puts
+            if isinstance(at, AtSlot)
+            and (at.name, glyphs[at.glyph].device) == ("description", "DS1")
+        ]
+        numbers = [
+            put for put, at in puts if isinstance(at, AtLead) and glyphs[at.glyph].text == "T2"
+        ]
+        rounds.extend([text.text for text in put.texts] for put in said if numbers)
+        assert len(rounds) < 50, "the placement doesn't end"
+        return [
+            Overlap(text, number.texts[0], None, put.entry, number.entry)
+            for put in said
+            for number in numbers
+            for text in put.texts
+        ]
+
+    monkeypatch.setattr("ferrule.grid.place.overlaps", stuck)
+    package(built, WAYS["us-upright"])
+    assert rounds[-1] == words
 
 
 @settings(max_examples=60, deadline=None, suppress_health_check=shapes.SLOW)

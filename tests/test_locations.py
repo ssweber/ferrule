@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from itertools import accumulate, cycle
+from itertools import accumulate, cycle, product
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +35,7 @@ from ferrule.grid.layers import (
     AtLead,
     AtList,
     AtRoom,
+    AtSlot,
     AtWire,
     Entry,
     OnGlyph,
@@ -42,7 +43,7 @@ from ferrule.grid.layers import (
 from ferrule.grid.locations import areas
 from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, Page, draw, package
-from ferrule.grid.place import _Placer, place
+from ferrule.grid.place import _fitting, _Placer, _spaced, place
 from ferrule.grid.placed import Placed, Put
 from ferrule.scene import Box, Polyline, Scene, Text
 from ferrule.strokes import dashes
@@ -264,11 +265,25 @@ def narrowed(call: PlaceCall) -> list[str]:
     leave, and a box is part of a column. *call* is the call that placed the
     page. Its references are stand-ins, which can be wider than the texts that
     the page prints in the end.
+
+    The boxes can make a page too long for the paper. Its lanes are then
+    closer, or the texts under its arrows stand beside the loads
+    (`ferrule.grid.place._fitting`). Each of the two leaves the texts less
+    room. So the page without the boxes is placed in the same way, also when
+    it would fit the paper without that.
     """
     grid, given, style, room = call
-    placed = place(grid, given, style, room)
+    _, placed = _fitting(grid, given, style, room)
+    assert placed is not None
+    beside, close = next(
+        way
+        for way in product((False, True), repeat=2)
+        if _spaced(grid, given, style, room, False, *way)[1] == placed
+    )
     entries = tuple(entry for entry in given if not isinstance(entry.at, AtBox))
-    bare = wraps(place(grid, entries, style, room))
+    _, without = _spaced(grid, entries, style, room, False, beside, close)
+    assert without is not None
+    bare = wraps(without)
     return [
         f"{text!r} prints {lines} with the boxes, and {bare[at, text]} without them"
         for (at, text), lines in wraps(placed).items()
@@ -444,6 +459,59 @@ with Sheet("One"):
         "and ['Tank level is high'] without them"
     ]
     assert overlaps(page.placed) == []
+
+
+def test_a_text_wraps_when_the_boxes_bring_the_lanes_of_a_page_closer(
+    calls: list[PlaceCall],
+) -> None:
+    """The page is too long with its boxes and short enough without them (#657).
+
+    So only the page with the boxes has closer lanes, and LS2 has less room
+    beside one of them. No box takes that room.
+    """
+    built = build("""
+from ferrule import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", "N")
+with Location("Main"):
+    LS = [LimitSwitch(f"LS{n}") for n in range(18)]
+    R1 = ControlRelay("R1").spare("contact")
+with Sheet("One"):
+    with power(P, ret=N):
+        with wire(
+            Or(
+                LS[1].no,
+                And(LS[2].no, LS[3].no),
+                And(Or(LS[4].no, LS[5].no, LS[6].no), LS[7].no),
+            ),
+            LS[8].no,
+            LS[9].no,
+            Or(LS[10].no, LS[11].no, And(LS[12].no, LS[13].no)),
+            LS[16].no,
+            LS[17].no,
+        ): load(R1)
+""")
+    package(scattered(built, "all outside"))
+    ((grid, given, style, room),) = calls
+    assert room is not None
+    _, wide = _spaced(grid, given, style, room, False)
+    assert wide is not None
+    # The room is one point shorter than this page.
+    room = replace(room, w=wide.width - style.margin - style.zone_band - room.x - 1)
+
+    def printed(entries: tuple[Entry, ...]) -> list[str]:
+        (glyph,) = [i for i, each in enumerate(grid.glyphs) if each.text == "LS2"]
+        placed = place(grid, entries, style, room)
+        found = wraps(placed).items()
+        (lines,) = [
+            lines for (at, _), lines in found if isinstance(at, AtSlot) and at.glyph == glyph
+        ]
+        return lines
+
+    assert printed(given) == ["Infeed belt runs in", "the reverse", "direction"]
+    bare = tuple(entry for entry in given if not isinstance(entry.at, AtBox))
+    assert printed(bare) == ["Infeed belt runs in", "the reverse direction"]
+    assert narrowed((grid, given, style, room)) == []
 
 
 @pytest.mark.parametrize("way", STYLES)

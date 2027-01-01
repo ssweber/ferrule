@@ -256,7 +256,7 @@ from ferrule.grid.layers import (
 from ferrule.grid.links import linked
 from ferrule.grid.lists import Listed, Row, column_widths, lay_list
 from ferrule.grid.numbers import lined_up
-from ferrule.grid.overlaps import crowded, overlaps
+from ferrule.grid.overlaps import Overlap, crowded, overlaps
 from ferrule.grid.placed import (
     Band,
     Placed,
@@ -682,8 +682,9 @@ class _Placer:
         # The width of each text that keeps a width or gets free room, by the index of its entry
         # (`_settled`).
         self.wide: dict[int, float] = {}
-        # The page without its boxes, and the width that each text which may wrap takes there.
-        # A page has both before the sides of its boxes get their places (`sized`).
+        # The page without its boxes, and the most width that a text which may wrap takes. That is
+        # its width on that page. A page has both before the sides of its boxes get their places
+        # (`sized`). A text beside the number of an arrow can have less (`_narrower`).
         self.bare: Placed | None = None
         self.kept: dict[int, float] = {}
         # The box around each glyph that has one. `along` and `across` hold where the two
@@ -2591,9 +2592,10 @@ class _Placer:
         then the free room. When it stands on something at that width, such as a
         wire number, a mark or a comment, it loses the width, and the page is
         placed again. The free room goes first. A text with no width left has
-        the room in the bands of its glyph, where nothing else stands. The free
-        room is worked out twice, because a text that takes fewer lines with it
-        leaves more room to the texts beside it.
+        the room in the bands of its glyph. Only a wire number or a mark of an
+        arrow can stand there too, and the text then breaks into narrower lines
+        (`_narrower`). The free room is worked out twice, because a text that
+        takes fewer lines with it leaves more room to the texts beside it.
         """
         # Each text wraps to the bands that stand side by side, so their sizes come first.
         beside, _ = self.flow.xy(self._size_columns, self._size_tracks)
@@ -2607,20 +2609,51 @@ class _Placer:
             if len(rooms) < 3 and (free := self._free(found)):
                 rooms.append(free)
                 continue
+            met = overlaps(found) if self.wide or self.raised else []
             # A list of references keeps its room when a wider gap between the two lines would
             # clear the overlap (`_spaced`).
             bad = {
                 entry
-                for each in (overlaps(found) if self.wide else [])
+                for each in met
                 for entry in (each.entry, each.other)
                 if entry in self.wide
                 and not (each.lacks and self.entries[entry].layer == "references")
             }
             last = next((held for held in reversed(rooms) if held.keys() & bad), None)
-            if last is None:
+            if last is not None:
+                for entry in last.keys() & bad:
+                    del last[entry]
+            elif narrower := self._narrower(met):
+                self.kept |= narrower
+            else:
                 return found
-            for entry in last.keys() & bad:
-                del last[entry]
+
+    def _narrower(self, met: list[Overlap]) -> dict[int, float]:
+        """Return a width for each text of *met* that stands by the number or the mark of an arrow, by the index of its entry.
+
+        The arrow is one that stands over its text. `_fit_tracks` leaves no room
+        for its numbers and marks in the bands beside it, so one of them can
+        reach into the bands of the next glyph. Each width is a little less than
+        the line that stands by the number. It is also less than the width that
+        the text had before, so a word that can't break ends the search. The
+        result leaves out a text that a wider gap between two lines would clear
+        (`_spaced`).
+        """
+        narrower = dict[int, float]()
+        for each in met:
+            if each.over is None or each.other is None or each.lacks:
+                continue
+            for entry, line, other in (
+                (each.entry, each.text, each.other),
+                (each.other, each.over, each.entry),
+            ):
+                at = self.entries[other].at
+                if not (self._on_run(at) and isinstance(at, OnGlyph) and at.glyph in self.raised):
+                    continue
+                width = fonts.text_width(line.text, line.role, self.st) - _SLACK
+                if self.entries[entry].wrap and width < self.kept.get(entry, math.inf):
+                    narrower[entry] = min(width, narrower.get(entry, width))
+        return narrower
 
     def _rest(self) -> Placed:
         """Wrap each text, size the stacked bands from the lines of text, and return the page."""

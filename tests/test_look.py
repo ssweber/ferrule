@@ -387,6 +387,21 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
 
 
 @pytest.mark.parametrize("name", STYLES)
+@pytest.mark.parametrize("row", [key for key, (_, level) in ROWS.items() if level.size != "title"])
+def test_no_row_of_the_table_with_a_size_of_the_drawing_breaks_a_principle(
+    row: str, name: str
+) -> None:
+    """A symbol that grows with a text, such as the loop of a cable, still fits its line (#656).
+
+    The test above asks the same of whole pages, and the usual run takes only a sample of its cases.
+    """
+    role, level = ROWS[row]
+    before = STYLES[name]
+    style = looked(replace(before, text=replace(before.text, **{role: level})))
+    assert principles.broken(style) == []
+
+
+@pytest.mark.parametrize("name", STYLES)
 @pytest.mark.parametrize("size", [9, 9.5, 10, 11])
 def test_every_text_has_room_when_the_look_has_larger_texts(size: float, name: str) -> None:
     """`Look.texts` can hold any size, and no page that draws at that size has a text with no room."""

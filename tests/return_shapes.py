@@ -214,6 +214,16 @@ RETURNS = {
         "a last contact that another return runs through": _BLOCK
         + "        with wire(Or(LS3.no, LS5.no)): load(R1)\n        load(R2)\n"
         + "    R1.pin(Return, And(LS3.no, LS4.no, N2))\n    R2.pin(Return, And(LS2.no, LS3.no, TB.N))\n",
+        # Hypothesis found the next two. LS1 is in the returns of two loads, and each return goes on
+        # to N1 by a terminal of its own. The page had a line of no wire. The rows name no side of
+        # the contacts, as the drawings that Hypothesis found did.
+        "one contact in two returns to a terminal each, issue 235": _BLOCK
+        + "        load(R1)\n        load(R2)\n        load(R3)\n"
+        + "    R1.pin(Return, And(LS1, TB[1], N1))\n    R3.pin(Return, And(LS1, TB[2], TB.N))\n",
+        "one contact in a row and in two returns, issue 235": _BLOCK
+        + "        with wire(LS1): load(R1)\n        load(R2)\n        load(R3)\n"
+        + "    R2.pin(Return, And(LS1, TB[1], TB.N))\n"
+        + "    R3.pin(Return, And(LS2, LS1, TB[2], N1))\n",
         # Hypothesis found this one. The odd return of R3, which no row draws, puts both
         # sides of R2 on the point of the bank. The line into R2 starts at LS3.
         "a load with the point of the bank on both sides": (
