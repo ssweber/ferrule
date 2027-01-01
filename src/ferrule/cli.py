@@ -31,8 +31,8 @@ Windows, Excel does this with a list that it shows, and Acrobat with a PDF.
 could not write or remove.
 
 `build` never writes the drawing's lock. `lock` does what `build` does, and it
-also makes that lock fit the drawing, unless an orphaned lock may belong to it. Until then, the numbers and
-terminals that the build picked can change with each edit. Each page then says DRAFT
+also makes that lock fit the drawing. Until then, the numbers and terminals that the
+build picked can change with each edit. Each page then says DRAFT
 above its border and in its title band. `build` prints a line that says how many
 wires are not locked, and which command locks them
 (`ferrule.lock.draft_note`). The same line starts each list that has rows, except
@@ -92,14 +92,13 @@ from ferrule.init import start
 from ferrule.iolist import io_list_csv
 from ferrule.lock import (
     LockChanged,
-    LockOrphaned,
     as_locked,
     draft_note,
     lock_changes,
     lock_command,
     lock_path,
-    orphan_findings,
     read_lock,
+    replace_lock,
     reread,
     uv_run,
     write_lock,
@@ -132,9 +131,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "unlock":
         return _unlock(file, args.name)
-    if args.command == "lock" and (orphans := orphan_findings(file)):
-        _print_findings(orphans, args.form)
-        return 1
     style = preset(file)
     built = build(_record(file), nicknames=args.nicknames, colors=style.colors)
     drawn, command = built, ""
@@ -197,9 +193,6 @@ def _unlock(file: Path, name: str) -> int:
     """Delete the lines of *name* from the lock beside *file*, and return the exit code."""
     path = lock_path(file)
     lock_name = shown(str(path))
-    if orphans := orphan_findings(file):
-        _print_findings(orphans, "full")
-        return 1
     if not path.is_file():
         print(f"There is no {lock_name}, so there is nothing to free.")
         return 1
@@ -218,7 +211,7 @@ def _unlock(file: Path, name: str) -> int:
                 f"Did not write {lock_name}, because it changed meanwhile. Run the command again."
             )
             return 1
-        path.write_bytes(after.encode())
+        replace_lock(path, after)
     except PermissionError:
         print(
             f"Could not write {lock_name}, so nothing changed. "
@@ -381,17 +374,12 @@ def _lock_is_ready(
     lock = lock_path(file)
     name = shown(str(lock))
     try:
-        if command == "lock" and (orphans := orphan_findings(file)):
-            raise LockOrphaned("\n".join(f.message for f in orphans))
         # A build with an error could lock numbers on points that the error left wrong.
         if command == "build" or built.errors:
             reread(built, lock)
             changed = False
         else:
             changed = write_lock(built)
-    except LockOrphaned as err:
-        print(f"{err} Ferrule wrote no file. Run the command again.", file=stream)
-        return False
     except LockChanged:
         print(
             f"{name} changed while ferrule read the drawing, so ferrule wrote no file. "

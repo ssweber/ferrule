@@ -93,9 +93,9 @@ from ferrule.connect import collect
 from ferrule.cords import Mounted, chain, land
 from ferrule.data import nfpa_colors, with_tolerances
 from ferrule.feeders import interlocks
-from ferrule.findings import Where
+from ferrule.findings import Finding, Where
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
-from ferrule.lock import draft_note, lock_path, orphan_findings, read_lock
+from ferrule.lock import draft_note, lock_path, other_locks, read_lock
 from ferrule.model import Model, ModelWire
 from ferrule.motors import motors
 from ferrule.nicknames import Joined, join_nicknames, read_nicknames
@@ -128,9 +128,9 @@ def build(
     """Return the built project for *project*, keeping the wires in *lock*.
 
     *lock* defaults to the lock named after the drawing file, such as
-    `pump.ferrule.lock`. A missing lock is an empty one; a warning names
-    any orphaned lock that may belong to the drawing. The build writes nothing: `write_lock()` makes the lock
-    fit the drawing.
+    `pump.ferrule.lock`. A missing lock is an empty one. Then an info names
+    each other lock in the folder that has no drawing. The build writes nothing:
+    `write_lock()` makes the lock fit the drawing.
 
     *nicknames* is the path of a CLICK nickname file, or None for none
     (`ferrule.nicknames`). The build keeps the nickname of each channel
@@ -145,10 +145,10 @@ def build(
     drawing doesn't say which supply stays live when the main switch is off,
     the build adds an info that asks.
     """
-    orphans = []
+    others: list[Finding] = []
     if lock is None and project.file is not None:
         lock = lock_path(project.file)
-        orphans = orphan_findings(project.file)
+        others = other_locks(project.file)
     read = read_lock(lock)
     collected = collect(project)
     model = resolve(project, collected, read)
@@ -180,7 +180,7 @@ def build(
         project.names,
     )
     # A source used in several rows can repeat a finding word for word.
-    unique = list(dict.fromkeys([*findings, *orphans]))
+    unique = list(dict.fromkeys([*findings, *others]))
     built.findings = sorted(unique, key=lambda f: (f.where.file, f.where.line))
     return built
 

@@ -594,7 +594,7 @@ This writes the same files as `ferrule build`, without DRAFT, and it writes the 
 "TB1:11 > TR1:A1" = "101"
 ```
 
-Keep the lock with its drawing file. From then on, a wire that stays in the drawing keeps its number and its terminals. If you have an older `ferrule.lock`, rename it to `conveyor.ferrule.lock` if it belongs to this drawing. When you rename a drawing, rename its lock too. If the drawing has no lock and another lock in the folder has no drawing, `ferrule lock` writes nothing, and `ferrule build` and `ferrule check` warn.
+Keep the lock with its drawing file. From then on, a wire that stays in the drawing keeps its number and its terminals. When you rename the drawing, rename its lock too.
 
 Say you delete the relay `CR1`, and output `Y1` switches the valve itself:
 

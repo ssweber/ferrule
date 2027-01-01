@@ -191,7 +191,6 @@ def test_input_that_python_cannot_decode_writes_nothing(
     [
         ("bottling_line_2.py", "mine", (), "This folder already has a file bottling_line_2.py,"),
         ("pump.py", "mine", ("Pump",), "This folder already has a file pump.py,"),
-        ("ferrule.lock", "mine", (), "This folder already has a file ferrule.lock,"),
         (
             "bottling_line_2.ferrule.lock",
             "mine",
@@ -213,10 +212,27 @@ def test_a_file_that_is_there_stops_the_command(
     assert init(monkeypatch, *answers) == 1
     printed = capsys.readouterr().out
     assert said in printed
-    assert printed.endswith("so ferrule init wrote nothing.\nRun it in an empty folder.\n")
+    last = "Give the package another name, or run it in another folder.\n"
+    assert printed.endswith(f"so ferrule init wrote nothing.\n{last}")
     assert printed.count("]: ") == len(answers)
     assert names(folder) == {there}
     assert (folder / there).read_text("utf-8") == text
+
+
+def test_a_second_drawing_beside_a_locked_one(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A lock without a drawing stops nothing either. The build of the new drawing names it."""
+    for name in ("ferrule.toml", "pump.py", "pump.ferrule.lock", "ferrule.lock"):
+        (folder / name).write_text("", encoding="utf-8")
+    assert init(monkeypatch, "Fan", *[""] * 3) == 0
+    (folder / "pump.py").unlink()
+    assert init(monkeypatch, "Motor", *[""] * 3) == 0
+    capsys.readouterr()
+    assert main(["check", "--concise", "motor.py"]) == 0
+    assert "info[lock-orphan]: pump.ferrule.lock has no drawing." in capsys.readouterr().out
+    assert init(monkeypatch, "Pump") == 1
+    assert "This folder already has a file pump.ferrule.lock," in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
