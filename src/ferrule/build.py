@@ -99,6 +99,7 @@ from ferrule.lock import draft_note, lock_path, other_locks, read_lock
 from ferrule.model import Model, ModelWire
 from ferrule.motors import motors
 from ferrule.nicknames import Joined, join_nicknames, read_nicknames
+from ferrule.numbering import Starts
 from ferrule.parts import Contact, Part, Through, is_contact_set, lone_returns
 from ferrule.project import BusPower, DeviceRec, RecordedProject, name_order
 from ferrule.protection import (
@@ -124,6 +125,7 @@ def build(
     lock: str | Path | None = None,
     nicknames: str | Path | None = None,
     colors: ShopColors | None = None,
+    starts: Starts | None = None,
 ) -> BuiltProject:
     """Return the built project for *project*, keeping the wires in *lock*.
 
@@ -144,6 +146,10 @@ def build(
     for each line that makes a wire green that is not a ground wire. When the
     drawing doesn't say which supply stays live when the main switch is off,
     the build adds an info that asks.
+
+    The build numbers the new wires in sequence, and it doesn't read `wire_numbers` of the
+    project's ferrule.toml. Only the `ferrule` command does, because a number that names a
+    line needs the pages. It passes *starts*, which `ferrule.wirestarts.starts()` returns.
     """
     others: list[Finding] = []
     if lock is None and project.file is not None:
@@ -151,7 +157,7 @@ def build(
         others = other_locks(project.file)
     read = read_lock(lock)
     collected = collect(project)
-    model = resolve(project, collected, read)
+    model = resolve(project, collected, read, starts)
     recorded = [*project.findings, *read.findings, *collected.findings]
     checked = run_checks(model, recorded)
     shop = colors or nfpa_colors()

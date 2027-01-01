@@ -379,6 +379,15 @@ class Pitch:
     comment: int = 24
 
 
+WireNumbers = Literal["sequential", "line"]
+"""What the number of a new wire says.
+
+- "sequential": nothing. The wires are numbered 1, 2, 3 and so on.
+- "line": the line where the pages first print the number. 2091 is the first wire on line 209.
+
+`ferrule.numberforms` has the form of each number that names a place.
+"""
+
 Border = Literal["both", "zones", "lines", "hundreds"]
 """What the border prints, and what a reference names.
 
@@ -823,6 +832,8 @@ class Style:
     zone_columns: int = 14
     # What the border's bands print, and what a reference names.
     border: Border = "both"
+    # How the `ferrule` command numbers a wire that has no number in the lock or in a row.
+    wire_numbers: WireNumbers = "sequential"
     # The title band, its columns and the inset of its text.
     title_height: float = 54
     title_split: float = 0.45

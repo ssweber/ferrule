@@ -63,8 +63,8 @@ the wires back on their screws. The steps:
    second one is a repeat. A later row of a `chain()` asks for a wire
    from the screw where the row before it lands.
 8. Names: a rail or supply name, else the first number written in the rows,
-   else the lock's number, else the next free number in source order
-   (numbering.py).
+   else the lock's number, else the next free number in source order, or one that
+   names a place on the pages (numbering.py).
 9. Terminals: a terminal for each wire on a bank that names no terminal of
    the bank. It is the lock's or a new one (terminals.py).
 10. Lock: the lines that the lock has when it fits these wires (`lock.settle()`).
@@ -99,7 +99,7 @@ from ferrule.model import (
     ModelWire,
     RetApart,
 )
-from ferrule.numbering import name_points
+from ferrule.numbering import Starts, name_points
 from ferrule.parts import is_contact_set
 from ferrule.places import wire_places
 from ferrule.project import DeviceRec, Element, PinDecl, Point, RecordedProject, Switched
@@ -136,9 +136,14 @@ class _Group:
     joins: tuple[Connection, ...]
 
 
-def resolve(project: RecordedProject, collected: Collected, lock: Lock) -> Model:
-    """Return the resolved model of *collected*, naming points from *lock*."""
-    return _Resolver(project, without_screws(collected), lock).run()
+def resolve(
+    project: RecordedProject, collected: Collected, lock: Lock, starts: Starts | None = None
+) -> Model:
+    """Return the resolved model of *collected*, naming points from *lock*.
+
+    *starts* says how to number the other points (`numbering.name_points`).
+    """
+    return _Resolver(project, without_screws(collected), lock).run(starts)
 
 
 class _Resolver:
@@ -181,7 +186,7 @@ class _Resolver:
         self.closed = UnionFind(self.joined, [c for c in collected.connections if c.kind in _TIES])
         self.groups = _closed(collected, self.closed)
 
-    def run(self) -> Model:
+    def run(self, starts: Starts | None) -> Model:
         col = self.col
         self._meet()
         # A join decides nothing about where a pin goes, so it is no claim and no evidence.
@@ -259,7 +264,7 @@ class _Resolver:
         model.chained_past = self.chained_past
         model.lead_of, model.crowded = self.landed, self.crowded
         entries, wires = locked_wires(model)
-        name_points(model, entries)
+        name_points(model, entries, starts)
         model.spares = _spares(model, idle | self.idle_leads | open_sides)
         pick(model, wires)
         settle(model)

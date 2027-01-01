@@ -11,7 +11,11 @@ nothing, and 2 when the file does not exist.
 The other three commands record the drawing file, run the full build and draw every
 page of the package (`ferrule.grid.page`). They draw in the style preset
 that ferrule.toml or pyproject.toml names (`ferrule.config`), or in `us`
-with an info that says so. Drawing the pages adds their findings, such as
+with an info that says so. When `wire_numbers` in that file is "line", they
+lay out the pages once to learn where each new wire starts. Then they build again,
+with numbers that name these lines (`ferrule.wirestarts`).
+
+Drawing the pages adds their findings, such as
 a text with no room of its own. One of them is `pdf-character`, a warning
 for a page with a character that the fonts of the PDF lack.
 
@@ -112,6 +116,7 @@ from ferrule.svg import svg
 from ferrule.terminallist import terminal_list_csv
 from ferrule.unlock import unlock
 from ferrule.wirelist import wire_list_csv
+from ferrule.wirestarts import starts
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -132,7 +137,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "unlock":
         return _unlock(file, args.name)
     style = preset(file)
-    built = build(_record(file), nicknames=args.nicknames, colors=style.colors)
+    project = _record(file)
+    built = build(project, nicknames=args.nicknames, colors=style.colors)
+    if (placed := starts(built, style.style)) is not None:
+        built = build(project, nicknames=args.nicknames, colors=style.colors, starts=placed)
     drawn, command = built, ""
     if args.command != "check":
         command = lock_command(str(file), args.out, args.nicknames, uv_run())
