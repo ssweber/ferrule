@@ -156,6 +156,7 @@ PIECES = {
     'x.pin("A1", DC_24V, color="VIO")': "x = starter\n{}",
     'Rail.supply("L", neutral="N", volts="120vac", color="ORG", gauge="14 AWG")': "with panel: {}",
     'Breaker("CB1", poles=3, main=True)': "with panel: {}",
+    r'PressureSwitch("PS2", "Lube pressure\ncloses at 40 psi")': "with panel: {}",
     'class MySwitch(LimitSwitch): labels = {"13": "1", "14": "2"}': (
         '{}\nwith panel: my = MySwitch("LS2")\n' + ROW + "    with wire(my.no): load(lamp)"
     ),

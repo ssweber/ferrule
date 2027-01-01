@@ -44,6 +44,7 @@ with Sheet("Control"):
 ```
 
 - Declare each device once, with its tag and a description, in the location where it is mounted.
+- Put a setting on a second line of the description: `PressureSwitch("PS2", "Lube pressure\ncloses at 40 psi")`.
 - Read a row from left to right, like the schematic.
 - Every pin needs an answer: a row, `.pin()` or `.spare()`. ferrule never guesses a connection, and reports what is missing. A contact that no row uses needs no answer. The build still warns when a relay or an overload switches nothing in any row.
 - Ratings are optional: `amps=`, `volts=`, `hp=`, `watts=` and more. The build checks those that you state.
