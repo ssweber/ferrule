@@ -57,23 +57,21 @@ class Ends:
         self.strips: dict[str, BuiltStrip] = {s.tag: s for s in built.strips}
         self.cables: dict[str, BuiltCable] = {c.tag: c for c in built.cables}
         self._at: dict[NodeId, list[BuiltWire]] = {}
-        # Each wire with the end that it runs to from a node, by that node, as the rows draw it.
-        self._asked: dict[NodeId, list[tuple[NodeId, BuiltWire]]] = {}
+        # Each wire with the two ends that the rows draw.
+        drawn: list[tuple[NodeId, NodeId, BuiltWire]] = []
         for wire in built.wires:
             for node in {wire.start, wire.end}:
                 self._at.setdefault(node, []).append(wire)
             if not wire.chain:
                 start, end = (wire.drawn if wire.joined else None) or (wire.start, wire.end)
-                self._asked.setdefault(start, []).append((end, wire))
-                self._asked.setdefault(end, []).append((start, wire))
+                drawn.append((start, end, wire))
         # Several rows can ask for one wire of a `chain()`, so each row says where its line starts.
         # The loop above lists the wire of a `.pin()` that feeds the first row.
         wires = {wire.id: wire for wire in built.wires}
         for sheet in built.sheets:
             for at in (at for ref, _ in row_refs(sheet, {}) for line in ref.pins for at in line):
                 if at.start is not None and at.wire is not None and wires[at.wire].chain:
-                    self._asked.setdefault(at.start, []).append((at.pin, wires[at.wire]))
-                    self._asked.setdefault(at.pin, []).append((at.start, wires[at.wire]))
+                    drawn.append((at.start, at.pin, wires[at.wire]))
         sources = {
             PinId(d.tag, pin)
             for d in built.devices
@@ -110,6 +108,20 @@ class Ends:
         for a, b in built.ties:
             self.ties.setdefault(a, []).append(b)
             self.ties.setdefault(b, []).append(a)
+        # Each wire of `drawn` with the end that it runs to from a node, by that node.
+        self._asked: dict[NodeId, list[tuple[NodeId, BuiltWire]]] = {}
+        for a, b, wire in drawn:
+            start, end = self._landing(a), self._landing(b)
+            self._asked.setdefault(start, []).append((end, wire))
+            self._asked.setdefault(end, []).append((start, wire))
+
+    def _landing(self, node: NodeId) -> NodeId:
+        """Return the end where the wires of *node* land.
+
+        A row of a `chain()` names the card's pin PLC1:X1. When the card is on a
+        ZIPLink module, the wire lands on the module's terminal ZL1:12.
+        """
+        return node if node in self._at else next(filter(self._at.get, self.tied(node)), node)
 
     def end(self, node: NodeId) -> End:
         """Return what the end *node* is."""
@@ -216,7 +228,7 @@ class Ends:
         """Return the Source pins that the name *name* stands for, sorted by name."""
         return self._sources.get(name, [])
 
-    def beyond(self, node: NodeId, wire: BuiltWire | None) -> list[PinId]:
+    def beyond(self, node: NodeId, wire: BuiltWire | None, *, by_rows: bool = False) -> list[PinId]:
         """Return the device pins that the end *node* of *wire* reaches, sorted by name.
 
         A pin reaches itself. A terminal or a core passes a wire on. So it
@@ -227,6 +239,12 @@ class Ends:
         stands for, such as PWS1:+ for 24vdc, and a rail with none reaches
         no pin. With no *wire*, the walk starts at *node* and may leave it
         on any wire.
+
+        With *by_rows*, the walk follows the lines that the rows draw
+        (`asked()`), not the wires. From a terminal ahead of a `chain()`, it
+        reaches the device of each row. From a terminal in a later row, it
+        reaches the place where the chain starts, and not the device of the
+        row before.
         """
         found: set[PinId] = set()
         seen: set[NodeId] = set()
@@ -240,9 +258,9 @@ class Ends:
                 case PinId():
                     found.add(here)
                 case TerminalId() | BankId() | CoreId():
-                    todo += [
-                        (other_end(w, here), w.id) for w in self.wires_at(here) if w.id != came
-                    ]
+                    wired = [(other_end(w, here), w) for w in self.wires_at(here)]
+                    lines = self._asked.get(here, []) if by_rows else wired
+                    todo += [(far, w.id) for far, w in lines if w.id != came]
                     todo += [(far, None) for far in self.tied(here)]
                 case RailId() | SupplyId():
                     found.update(self.sources(here))

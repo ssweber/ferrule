@@ -365,6 +365,80 @@ def test_the_io_list_names_each_switch_that_feeds_a_chain(tmp_path: Path) -> Non
     assert (found["x[1]"], found["x[2]"]) == ("LS1, LS2", "LS1, LS2")
 
 
+# Rows with a terminal, a core or a ZIPLink module between a channel of the PLC and a chain, and
+# what the I/O list names for the channel.
+BETWEEN = {
+    "an output through a terminal": (
+        "with power(P), wire(PLC1.y[1], TB1[1]), chain():\n"
+        "    load(R1)\n    load(R2)\n    load(R3)",
+        "y[1]",
+        "R1, R2, R3",
+    ),
+    "an output through a core": (
+        "with power(P), wire(PLC1.y[1], W1.BN), chain():\n    load(R1)\n    load(R2)",
+        "y[1]",
+        "R1, R2",
+    ),
+    "an output that feeds a bank": (
+        "with power(P), wire(PLC1.y[1]): feed(TB1.G)\n"
+        "with power(TB1.G), chain():\n    load(R1)\n    load(R2)",
+        "y[1]",
+        "R1, R2",
+    ),
+    "an input after a terminal in a later row": (
+        "with power(P), wire(LS1.no), chain():\n    load(R1)\n"
+        "    with wire(TB1[1]): sense(PLC1.x[1])",
+        "x[1]",
+        "LS1",
+    ),
+    "an input after a core in a later row": (
+        "with power(P), wire(LS1.no), chain():\n    load(R1)\n"
+        "    with wire(W1.BN): sense(PLC1.x[1])",
+        "x[1]",
+        "LS1",
+    ),
+    # PLC2 is on a ZIPLink module, so the wire of its input lands on ZL2:X1.
+    "a chain from a switch to a module, and on": (
+        "with power(P), wire(LS1.no), chain():\n    sense(PLC2.x[1])\n    load(R1)\n"
+        'with power(PLC2["X1"]), wire(TB1[1]): sense(PLC1.x[1])',
+        "x[1]",
+        "LS1, PLC2",
+    ),
+    "a chain that ends at a module, and on": (
+        "with power(P), wire(PLC1.y[1], TB1[1]), chain():\n    load(R1)\n    sense(PLC2.x[1])\n"
+        'with power(PLC2["X1"]): load(R2)',
+        "y[1]",
+        "PLC2, R1, R2",
+    ),
+    "a chain that ends at a module, with no terminal": (
+        "with power(P), wire(LS1.no), chain():\n    load(R1)\n    sense(PLC2.x[1])\n"
+        'with power(PLC2["X1"]): sense(PLC1.x[1])',
+        "x[1]",
+        "LS1, PLC2",
+    ),
+}
+
+
+@pytest.mark.parametrize("rows, channel, devices", BETWEEN.values(), ids=BETWEEN)
+def test_the_io_list_follows_the_rows_past_a_terminal_and_a_core(
+    tmp_path: Path, rows: str, channel: str, devices: str
+) -> None:
+    """The list names the same devices with the `chain()` and without it."""
+    declared = [*COILS.splitlines()[:3], SWITCHES.splitlines()[0], 'PLC1 = C0_10DD2E_D("PLC1")']
+    declared += ['TB1 = Strip("TB1", T=Terminals(3), G=Bank(4))']
+    declared += ['FIELD = Location("Field")', 'W1 = Cable("W1", cores=["BN"], ends=(MAIN, FIELD))']
+    if "PLC2" in rows:
+        declared += ['PLC2 = C0_10DD2E_D("PLC2")']
+        declared += ['ZL2 = ZL_RTB20("ZL2").mount([ZL_C0_CBL20(), PLC2])']
+    for n, text in enumerate((rows, rows.replace(", chain()", ""))):
+        source = panel("\n".join(declared), text)
+        folder = tmp_path / str(n)
+        folder.mkdir()
+        built = build_any(folder, f"from ferrule.hardware.automationdirect import *\n{source}")[1]
+        found = {row[:2]: row[6] for row in io_list(built)}
+        assert found["PLC1", channel] == devices
+
+
 # ── hints ───────────────────────────────────────────────────────────────
 
 SWITCHED = "with power(P), wire(LS1.no):\n"

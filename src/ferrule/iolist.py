@@ -156,7 +156,8 @@ def io_list(built: BuiltProject) -> list[Row]:
     A row holds the module's tag, the channel's name, its address, its
     name, its terminals, the wire number on each terminal, the devices
     that the wires reach through terminals and cores (`Ends.beyond()`) and
-    their descriptions. A wire on the terminal that a ZIPLink cable ties
+    their descriptions. In a `chain()` the list follows the rows, so an
+    output names the device of each row. A wire on the terminal that a ZIPLink cable ties
     to a channel's pin counts as a wire on the pin (`Ends.asked()`). Several
     terminals, wires or devices have ", "
     between them. A channel whose terminals are all spares has "spare" for
@@ -184,7 +185,7 @@ def io_list(built: BuiltProject) -> list[Row]:
                 far
                 for pin in channel.ids
                 for end, wire in ends.asked(pin)
-                for far in ends.beyond(end, wire)
+                for far in ends.beyond(end, wire, by_rows=True)
                 if far not in own
             },
             key=end_order,
