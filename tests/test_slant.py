@@ -260,3 +260,30 @@ def test_rows_without_a_chain_have_no_slant(tmp_path: Path, way: str) -> None:
     (page,) = sheet(build(tmp_path, STAR), WAYS[way])
     assert slants(page) == []
     assert dots(page)
+
+
+@STYLES
+@pytest.mark.parametrize(
+    ("rows", "pins"),
+    [
+        (
+            "    with wire(TB1[7]): load(R1)\n    with wire(TB1[7]): load(R2)\n    load(R3)",
+            "",
+        ),
+        (
+            "    sense(PLC2.x[1])\n    sense(PLC2.x[1])\n    load(R1)",
+            CARD.replace('"X6"', '"X2", "X5", "X6"'),
+        ),
+    ],
+    ids=["a terminal", "an input"],
+)
+def test_a_row_whose_first_pin_another_row_draws_keeps_the_dot(
+    tmp_path: Path, rows: str, pins: str, way: str
+) -> None:
+    """No line runs to the pin a second time, so there is no link to slant."""
+    built = build(tmp_path, LOADS + rows, pins)
+    (page,) = sheet(built, WAYS[way])
+    assert len(slants(page)) == 1
+    assert dots(page)
+    assert overlaps(page) == []
+    assert page_faults(built) == []
