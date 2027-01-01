@@ -42,6 +42,8 @@ with machine:
 
 A device has a tag and a description, which the drawing prints. The Python name is for you: make it say what the device does, and the rows read well.
 
+The drawing prints the description at each contact of the device. So it is the place for a setting, or for what opens and closes the contact. `\n` starts a new line, as in `PressureSwitch("PS2", "Lube pressure\ncloses at 40 psi")`. If one switch has two settings, declare it as two devices, such as `PS2A` and `PS2B`, each with its own description. The parts list then counts two switches, although you buy only one.
+
 `main=True` says that `breaker` is the main switch of the panel. ferrule uses it for the [wire colors](#power-that-stays-live).
 
 A power supply makes new points. `power_supply.pos("24vdc")` is its positive output, and `"24vdc"` is the name that the drawing prints on it.
