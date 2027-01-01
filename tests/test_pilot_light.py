@@ -126,6 +126,16 @@ def test_an_iec_page_prints_the_color_of_a_lamp_under_its_description(
     assert under_lamp(built, us, "PB1") == ["Start"]
 
 
+@pytest.mark.parametrize("flow", FLOWS, ids=["level", "upright"])
+def test_a_line_break_in_a_description_starts_a_new_line(tmp_path: Path, flow: Flow) -> None:
+    """Both lines are short, so only the line break can part them."""
+    text = drawing('    PL1 = PilotLight("PL1", "Oil\\nat 40")\n', "        load(PL1)\n")
+    _, built = build_all(tmp_path, text)
+    style = replace(PRESETS["us"], circuits=flow, border="zones")
+    puts = [put for page in package(built, style).pages for put in page.placed.puts]
+    assert ["Oil", "at 40"] in [[text.text for text in put.texts] for put in puts]
+
+
 def test_a_lamp_with_no_description_prints_its_color_alone(tmp_path: Path) -> None:
     text = drawing('    PL1 = PilotLight("PL1", color="green")\n', "        load(PL1)\n")
     _, built = build_all(tmp_path, text)

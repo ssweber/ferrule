@@ -183,9 +183,12 @@ def narrowest(refs: str, style: Style = STYLE) -> float:
 def wrapped(text: str, role: Font, width: float, style: Style = STYLE) -> tuple[str, ...]:
     """Return *text* as lines no wider than *width*. A word that is wider has a line of its own.
 
+    A line break in *text* starts a new line too, as in "Lube pressure\\ncloses at 40 psi".
     A text in the role "xref" breaks only after a reference or after the comma behind one. So
     "(not drawn)" stays on one line, and so do a name and the reference that follows it.
     """
+    if role != "xref" and len(written := [line for line in text.splitlines() if line.strip()]) > 1:
+        return tuple(line for each in written for line in wrapped(each, role, width, style))
     lines: list[str] = []
     line = ""
     words = references(text) if role == "xref" else text.split()
