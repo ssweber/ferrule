@@ -11,7 +11,11 @@ nothing, and 2 when the file does not exist.
 The other three commands record the drawing file, run the full build and draw every
 page of the package (`ferrule.grid.page`). They draw in the style preset
 that ferrule.toml or pyproject.toml names (`ferrule.config`), or in `us`
-with an info that says so. Drawing the pages adds their findings, such as
+with an info that says so. When `wire_numbers` in that file is "line", they
+lay out the pages first, to learn where each new wire starts. Then they build again,
+with numbers that name these lines (`ferrule.wirestarts`).
+
+Drawing the pages adds their findings, such as
 a text with no room of its own. One of them is `pdf-character`, a warning
 for a page with a character that the fonts of the PDF lack.
 
@@ -48,7 +52,9 @@ counts the errors, in place of the line about a draft. Each page prints such a l
 above its border. An
 error that drawing a page finds, such as `row-not-drawn`, marks every
 page, because a row can be missing from them. It does not keep `lock` from
-writing the lock, and it does not mark the lists.
+writing the lock, and it does not mark the lists. An error in ferrule.toml or
+pyproject.toml marks nothing. It does keep `lock` from writing the lock, because it can
+hide how `wire_numbers` says to number the wires.
 
 If the lock changed after the build read it, `build` and `lock` write no file and
 say to run the command again. The lists and pages would print numbers that the
@@ -112,6 +118,7 @@ from ferrule.svg import svg
 from ferrule.terminallist import terminal_list_csv
 from ferrule.unlock import unlock
 from ferrule.wirelist import wire_list_csv
+from ferrule.wirestarts import starts
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -132,12 +139,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "unlock":
         return _unlock(file, args.name)
     style = preset(file)
-    built = build(_record(file), nicknames=args.nicknames, colors=style.colors)
+    project = _record(file)
+    built = build(project, nicknames=args.nicknames, colors=style.colors)
+    if (placed := starts(built, style.style)) is not None:
+        built = build(project, nicknames=args.nicknames, colors=style.colors, starts=placed)
     drawn, command = built, ""
+    # A mistake in ferrule.toml can hide how to number the wires, and a lock keeps the numbers.
+    wrong = bool(built.errors) or any(f.level == "error" for f in style.findings)
     if args.command != "check":
         command = lock_command(str(file), args.out, args.nicknames, uv_run())
         # The files of `ferrule lock` are those of a build that reads the lock that it writes.
-        if args.command == "lock" and not built.errors:
+        if args.command == "lock" and not wrong:
             drawn = as_locked(built)
     pages = package(drawn, style.style)
     fronts = covers(drawn, pages, style.style)
@@ -154,12 +166,12 @@ def main(argv: list[str] | None = None) -> int:
         # The findings go to stdout as JSON, and nothing else may.
         stream = sys.stderr if args.form == "json" else sys.stdout
         written = False
-        if _lock_is_ready(built, file, args.command, command, stream):
+        if _lock_is_ready(built, wrong, file, args.command, command, stream):
             written = _write_outputs(
                 drawn, pages, scenes, fronts, style.style, file, args.out, stream
             )
             # `ferrule lock` would lock nothing while there is an error.
-            if drawn.draft and not built.errors:
+            if drawn.draft and not wrong:
                 print(draft_note(drawn, command), file=stream)
     errors = any(f.level == "error" for f in findings)
     warnings = any(f.level == "warning" for f in findings)
@@ -363,19 +375,20 @@ def _print_findings(findings: list[Finding], form: str) -> None:
 
 
 def _lock_is_ready(
-    built: BuiltProject, file: Path, command: str, again: str, stream: TextIO
+    built: BuiltProject, wrong: bool, file: Path, command: str, again: str, stream: TextIO
 ) -> bool:
     """Say whether the lock beside *file* fits the pages and lists of *built*, so that they may be written.
 
     `ferrule lock` writes the lock here. `ferrule build` only reads it again,
-    because the lock may have changed after the build read it. *again* is the
+    because the lock may have changed after the build read it. *wrong* says that the
+    drawing or its settings have an error, and then it writes no lock. *again* is the
     command that locks the drawing.
     """
     lock = lock_path(file)
     name = shown(str(lock))
     try:
         # A build with an error could lock numbers on points that the error left wrong.
-        if command == "build" or built.errors:
+        if command == "build" or wrong:
             reread(built, lock)
             changed = False
         else:
@@ -396,7 +409,7 @@ def _lock_is_ready(
         return False
     if command == "build":
         return True
-    if built.errors:
+    if wrong:
         print(
             f"Did not write {name}. Fix the errors, and run `{again}` again.",
             file=stream,
@@ -408,7 +421,7 @@ def _lock_is_ready(
             "removed wire": found.taken_out,
             "renumbered wire": found.renumbered,
         }
-        # With none of these, only the format or highest_used changed.
+        # With none of these, only the format, highest_used or retired changed.
         added = ", ".join(count(len(each), noun) for noun, each in counts.items() if each)
         print(f"Wrote {name}{added and f': {added}'}.", file=stream)
     else:

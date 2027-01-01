@@ -45,7 +45,16 @@ SITE = "https://pyrung.com/ferrule/"
 GENERATED = ("devices/", "devices/symbols/", "reference/")
 
 # The keys of ferrule.toml for users, as docs/decisions.md lists them under "Drawings".
-KEYS = {"style", "sheet_size", "sheet_layout", "circuits", "border", "comments", "draw_spares"}
+KEYS = {
+    "style",
+    "sheet_size",
+    "sheet_layout",
+    "circuits",
+    "border",
+    "wire_numbers",
+    "comments",
+    "draw_spares",
+}
 COLORS = "wire_colors"
 # What the command that lists the types starts with.
 LIST = 'python -c "'

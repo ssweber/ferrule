@@ -136,11 +136,14 @@ def test_every_field_of_the_style_can_be_set_from_the_file(folder: Path, name: s
         for value in others(kind, old):
             text = f'style = "{name}"\n'
             # An upright page has no line numbers, so a level page takes every border, and the
-            # border "zones" takes both directions.
+            # border "zones" takes both directions. Only a page with line numbers has wire
+            # numbers by line.
             if path == ("circuits",):
                 text += "border = 'zones'\n"
             elif path == ("border",):
                 text += "circuits = 'horizontal'\n"
+            elif path == ("wire_numbers",):
+                text += "circuits = 'horizontal'\nborder = 'hundreds'\n"
             found = read(folder, f"{text}{'.'.join(path)} = {written(value)}\n")
             assert found.findings == (), path
             held: Any = found.style

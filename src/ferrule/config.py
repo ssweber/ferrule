@@ -49,6 +49,9 @@ ferrule has:
   that the style refuses, such as line numbers on an upright page.
 - `config-key`, a warning: a key names no field. The build reports one too, for a
   line of `wire_colors` whose circuit no part names.
+- `wire-numbers-sequential`, an info: `wire_numbers` asks for numbers that name
+  something that the pages don't print, such as the line on an upright page. So
+  the wires are numbered in sequence.
 - `config-unreadable`, an error: ferrule can't read the file, the file
   is not valid TOML, or `tool.ferrule` is not a table.
 """
@@ -65,6 +68,7 @@ from ferrule.carets import place, reader
 from ferrule.colors import ShopColors
 from ferrule.data import nfpa_colors
 from ferrule.findings import Finding, Where, finding, site
+from ferrule.numberforms import not_printed
 from ferrule.settings import COLORS_KEY, Fault, applied
 from ferrule.style import INSTEAD, STYLE, Style
 from ferrule.tomlkeys import Key, KeyPath, keys
@@ -171,6 +175,18 @@ def _read(file: Path, table: str | None) -> Preset | None:
     faults = [(_at(file, places, (*above, *each.path)), each) for each in settings.faults]
     faults.sort(key=lambda each: (each[0].line, each[0].col))
     found += [_fault(fault, where) for where, fault in faults]
+    if (form := not_printed(settings.style)) is not None:
+        found.append(
+            finding(
+                "wire-numbers-sequential",
+                site(
+                    _at(file, places, (*above, "wire_numbers")),
+                    f"{form.lacking}, so the wires are numbered in sequence",
+                ),
+                hint=form.hint,
+                level="info",
+            )
+        )
     if "style" not in data:
         found.append(_unset(file, file))
     placed = tuple(place(found, reader({str(file): text})))

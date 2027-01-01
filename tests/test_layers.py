@@ -174,7 +174,18 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     },
     "tomlkeys": set(),
     "settings": {"colors", "data", "style", "tomlkeys"},
-    "config": {"carets", "colors", "data", "findings", "settings", "style", "tomlkeys"},
+    "numberforms": {"style"},
+    "wirestarts": {"built", "fonts", "grid", "numberforms", "numbering", "style", "xref"},
+    "config": {
+        "carets",
+        "colors",
+        "data",
+        "findings",
+        "numberforms",
+        "settings",
+        "style",
+        "tomlkeys",
+    },
     "figures": {
         "board",
         "built",
@@ -348,6 +359,11 @@ def test_a_layered_module_imports_only_what_its_layer_allows(name: str) -> None:
     assert not beyond, (
         f"{name} may import only {sorted(LAYERS[name])}, but imports {sorted(beyond)}"
     )
+
+
+def test_only_the_command_lays_out_pages_to_number_the_wires() -> None:
+    """The build gets the numbers from its caller, so it needs no page."""
+    assert [module_name(p) for p in FILES if "wirestarts" in ferrule_imports(p)] == ["cli"]
 
 
 def test_every_module_of_the_grid_package_is_layered() -> None:

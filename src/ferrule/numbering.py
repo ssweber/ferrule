@@ -11,7 +11,9 @@ The names come in this order:
    splits a wire, the part with its first line keeps the number.
 3. The build goes through the lines once more. One end on a point is enough now. So
    a wire keeps its number when one of its devices is replaced.
-4. Every other point with a wire gets the next number, in source order.
+4. Every other point with a wire gets the next number, in source order. When the caller
+   says where the pages print the numbers, the point gets a number that names its place
+   (`ferrule.wirestarts`).
 
 Two points never get one number from the lock. The name of a rail, in the drawing
 or in the lock, goes to no other point. This module reports nothing.
@@ -21,21 +23,32 @@ or in the lock, goes to no other point. This module reports nothing.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Container, Mapping, Sequence
+from itertools import count
+from typing import TYPE_CHECKING, TypeAlias
 
+from ferrule.ids import NodeId
 from ferrule.lock import counted
 from ferrule.terminals import bank_terminals
 
 if TYPE_CHECKING:
     from ferrule.model import Model, ModelPoint
 
+Starts: TypeAlias = Mapping[NodeId, Callable[[int], str]]
+"""How to number the wires of a point, by the id of the point: the number from a count."""
 
-def name_points(model: Model, entries: Sequence[tuple[str, tuple[str, ...]]]) -> None:
+
+def name_points(
+    model: Model, entries: Sequence[tuple[str, tuple[str, ...]]], starts: Starts | None = None
+) -> None:
     """Name each point of *model*, and set `highest_used` of *model*.
 
     *entries* has each number of the lock with ends of its wires (`lock.locked_wires`). A
     number that the build derives does not count for `highest_used` until the lock can hold it.
+
+    With *starts*, a new number is the first one that its entry makes from 1, 2, 3 and so on,
+    and that neither the drawing nor the lock has. The points are numbered in the order of
+    *starts*. Then each point without an entry gets the lowest plain number that neither has.
     """
     nodes = model.collected.nodes
     for point in model.points:
@@ -67,12 +80,26 @@ def name_points(model: Model, entries: Sequence[tuple[str, tuple[str, ...]]]) ->
     used = {label.text for label in model.collected.labels}.union(old, (n for n, _ in entries))
     highest = max(map(counted, used - names), default=0)
     model.highest_used = highest = max(model.lock.highest_used, highest)
-    for point in model.points:
-        if point.wired and point.name is None:
+    new = [point for point in model.points if point.wired and point.name is None]
+    retired = set(model.lock.retired or ())
+    if starts is not None:
+        used |= taken | retired
+        order = {point: n for n, point in enumerate(starts)}
+        for point in sorted(new, key=lambda point: order.get(point.id, len(order))):
+            point.name = first_unused(starts.get(point.id, str), used)
+            point.origin = "derived"
+            used.add(point.name)
+        return
+    for point in new:
+        highest += 1
+        while str(highest) in names | retired:
             highest += 1
-            while str(highest) in names:
-                highest += 1
-            point.name, point.origin = str(highest), "derived"
+        point.name, point.origin = str(highest), "derived"
+
+
+def first_unused(write: Callable[[int], str], used: Container[str | None]) -> str:
+    """Return the first number that *write* makes from 1, 2, 3 and so on, and that is not in *used*."""
+    return next(text for n in count(1) if (text := write(n)) not in used)
 
 
 def _points_at(model: Model) -> dict[str, ModelPoint]:
