@@ -1215,9 +1215,10 @@ class _Placer:
         a track of the lane. Those symbols have room of their own around them.
 
         A lane with a crossing keeps its room, because the hop of one line over
-        the other needs `Style.hop` on each side.
+        the other needs `Style.hop` on each side. So does a lane with a slant (`Cell.slant`).
         """
-        crossed = {at for (_, at), cell in self.grid.cells.items() if cell.token == "crossing"}
+        cells = self.grid.cells.items()
+        crossed = {at for (_, at), cell in cells if cell.token == "crossing" or cell.slant}
         lanes: dict[int, set[int]] = {}
         held: dict[int, set[int]] = {}
         names: set[int] = set()

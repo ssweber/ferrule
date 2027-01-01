@@ -9,7 +9,8 @@ role "line" runs from the middle of each open side to what the cell
 holds:
 
 - A wire: the lines meet in the middle of the cell. Three lines that meet
-  have a dot.
+  have a dot. In a cell with `Cell.slant`, one of them joins with a slant
+  and there is no dot.
 - A crossing: the line along the row arcs over the line across it, or
   crosses it straight when the style says so.
 - A part or a screw: the line of the W side ends at pin "in" of the
@@ -326,13 +327,9 @@ def _line(a: tuple[float, float], b: tuple[float, float]) -> list[Shape]:
 
 
 def _wire(placed: Placed, track: int, column: int, found: Cell) -> list[Shape]:
-    middle = placed.middle(track, column)
-    shapes: list[Shape] = []
-    for side in SIDES:
-        if side in found.sides:
-            shapes += _line(placed.side(track, column, side), middle)
-    if len(found.sides) > 2:
-        shapes.append(Circle(*middle, placed.style.dot, "line", fill=True))
+    shapes = [line for a, b in placed.arms(track, column) for line in _line(a, b)]
+    if len(found.sides) > 2 and not found.slant:
+        shapes.append(Circle(*placed.middle(track, column), placed.style.dot, "line", fill=True))
     return shapes
 
 

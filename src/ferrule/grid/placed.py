@@ -132,6 +132,23 @@ class Placed:
             case "E":
                 return self.xy(col.end, row.at)
 
+    def arms(
+        self, track: int, column: int
+    ) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+        """Return the two ends of each line in a cell of bare wire.
+
+        Each line runs from an open side to the middle. In a cell with `Cell.slant`, the line from
+        the S side turns to the line of the row with a slant.
+        """
+        cell, middle = self.grid.cells[track, column], self.middle(track, column)
+        sides = cell.sides.replace("S", "") if cell.slant else cell.sides
+        found = [(self.side(track, column, s), middle) for s in SIDES if s in sides]
+        if cell.slant:
+            mid, at, reach = self.columns[column].mid, self.tracks[track].at, self.style.slant
+            turn = self.xy(mid, at + reach / 2)
+            found += [(self.side(track, column, "S"), turn), (turn, self.xy(mid + reach, at))]
+        return found
+
     def box(self, track: int, column: int) -> Box:
         """Return the box of a cell on the page."""
         col, row = self.columns[column], self.tracks[track]
@@ -217,7 +234,7 @@ def wires(placed: Placed) -> list[tuple[Box, int | None, tuple[int, int]]]:
     None for a cell of bare wire, and with the track and the column of
     the cell. A line of a glyph runs from the side of its cell to a pin
     of the symbol. `ferrule.grid.draw` draws the same lines. The arc of a
-    hop is left out.
+    hop is left out. The slant of a link of a `chain()` has the box around it.
     """
     found: list[tuple[Box, int | None, tuple[int, int]]] = []
     for at, cell in sorted(placed.grid.cells.items()):
@@ -226,9 +243,7 @@ def wires(placed: Placed) -> list[tuple[Box, int | None, tuple[int, int]]]:
             ends.append((placed.side(*at, "N"), placed.side(*at, "S")))
             ends.append((placed.side(*at, "W"), placed.side(*at, "E")))
         elif cell.glyph is None:
-            ends += [
-                (placed.side(*at, side), placed.middle(*at)) for side in SIDES if side in cell.sides
-            ]
+            ends += placed.arms(*at)
         else:
             glyph = placed.grid.glyphs[cell.glyph]
             sym = placed.glyphs[cell.glyph]

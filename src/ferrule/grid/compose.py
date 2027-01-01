@@ -18,6 +18,9 @@ The composer reads a row's header as series-parallel boxes
   branches of an `Or` (`ferrule.grid.joined`). Such a branch can take the
   lines in another order, and join them in another order. The lines then
   cross in the lanes.
+- The wire to a later row of a `chain()` leaves the line of the row before, in a
+  lane right before the first symbol of the chain's rows (`_Composer._enter`).
+  The cell where it leaves has a slant (`Cell.slant`).
 - The first item of a row's body goes on the row's own tracks. Each later
   item goes below, and its lines drop from lanes right of the header.
   Rows of a body that use different terminals of a jumper bar split before
@@ -237,7 +240,7 @@ from ferrule.grid.claims import Claims, claims
 from ferrule.grid.grounds import on_their_lines
 from ferrule.grid.joined import Meeting, branch_line, meeting_wires, rows_joined
 from ferrule.grid.outlets import Outlet, Outlets
-from ferrule.grid.pen import Column, Finished, Pen, Tap, before
+from ferrule.grid.pen import END, Column, Finished, Pen, Tap, before
 from ferrule.grid.screws import Screws, StripEnd, pin_name, pins
 from ferrule.grid.spans import ANY, Carries, Prints, Spans, Spreads, can_spread, is_card, pin_box
 from ferrule.grid.stamp import stamp
@@ -479,6 +482,7 @@ class _At:
     that the line leaves, when the line starts at one. `tap` names the tap
     that the line is, when it leaves the cell of a pin that another item
     draws. `name` is the name of a block that the line starts at.
+    `link` is True on the line from one row of a `chain()` to the next.
     """
 
     point: NodeId | None
@@ -492,6 +496,7 @@ class _At:
     root: tuple[int, Column] | None = None
     tap: Tap | None = None
     name: _Head | None = None
+    link: bool = False
     ink: tuple[_Ink, ...] = ()
 
     @property
@@ -741,6 +746,12 @@ class _Composer:
     after: set[NodeId] = field(default_factory=set)
     # The devices whose outputs a load of this walk has drawn (`_led`).
     led: set[str] = field(default_factory=set)
+    # The line to the next row of a `chain()`, by where the chain starts and the screw that the
+    # line leaves. `slants` holds the cell where each such line leaves its row. `last` holds the
+    # `id()` of each row of a chain whose rows all stand in the column where the rows end.
+    links: dict[tuple[NodeId | None, NodeId | None], _At] = field(default_factory=dict)
+    slants: set[tuple[int, Column]] = field(default_factory=set)
+    last: set[int] = field(default_factory=set)
     # The line of each output: its track, the column of the load and the column of the name (`_lead`).
     leads: list[tuple[int, int, int, Outlet]] = field(default_factory=list)
 
@@ -1024,6 +1035,10 @@ class _Composer:
             self.uses.elsewhere(self.sheet.number),
         )
         self._leave(done, cells, runs)
+        for track, lane in self.slants:
+            at = track, done.column(self.pen.key(lane))
+            if {*cells[at].sides} in ({*"NES"}, {*"ESW"}):
+                cells[at] = replace(cells[at], slant=True)
         cells = self._commented(cells)
         tracks = tuple(Track(self.kinds.get(t, "line")) for t in range(top))
         found = Grid(
@@ -1724,8 +1739,12 @@ class _Composer:
         draws (`_drawn_above`). A line to a terminal that another item draws
         stays where it is, because the item only goes on from there
         (`_past`).
+
+        The line to a later row of a `chain()` is in `links`. It comes down a lane right
+        before the column that the first row may stand in, and every row keeps that lane.
         """
         fed: list[_At | None] = []
+        first: dict[int, BuiltPinAt] = {}
         for i in range(found.lines):
             at = ats[i] if i < len(ats) else None
             entry = _entry(found, i)
@@ -1742,6 +1761,10 @@ class _Composer:
                 # or in the one that `_parallel` gives it.
                 fed.append(at if at.open else self._drop(at, top + i))
                 continue
+            if entry is not None and entry[1] and entry[1][0].start is not None:
+                first[i] = pin = entry[1][0]
+                far = self.screws.far(pin.wire, self._wire_end(pin).pin)
+                at = self.links.get((pin.start, far), at)
             screw = self._starts_at(found, at)
             if screw is not None:
                 to = next((id(ref) for ref in self._entered(found)), id(found.item))
@@ -1755,7 +1778,17 @@ class _Composer:
                     self.replaced.add(id(entry[0]))
                     self._use(at)
             fed.append(self._drop(at, top + i))
-        return fed, self._right(column, fed)
+        column = self._right(column, (at for at in fed if at is not None and not at.link))
+        for i, pin in first.items():
+            if (at := fed[i]) is not None:
+                g = END if self.item in self.last else self._symbol_column(column)
+                # The lane of line 1 stands nearest the symbol, so that the lines nest.
+                lane = at.column if at.link else (g, -1, END - i)
+                if isinstance(lane, tuple) and lane[0] != END:
+                    column = max(column, lane[0])
+                line = replace(at, lane=lane, straight=False, pins=at.pins | {pin.pin}, link=True)
+                self.links[pin.start, self._wire_end(pin).pin] = line
+        return fed, column
 
     def _begun(self, pin: BuiltPinAt) -> set[NodeId]:
         """Return where the wires into *pin* start."""
@@ -1983,6 +2016,13 @@ class _Composer:
             named = tuple(name for name in row.points if self._goes_on(name, row))
             if named:
                 items.append(_Arrows(named))
+        rows = [each for each in body if any(pin.start for pin in _firsts((each,), (), 0))]
+        if all(
+            isinstance(each, BuiltEnd)
+            and self.chains.keys().isdisjoint(pin.pin for pin in _entries(each.item))
+            for each in rows
+        ):
+            self.last |= {*map(id, rows)}
         first = items[0] if items else None
         below = top + tall
         self.headers.append((column, below))
@@ -2922,6 +2962,8 @@ class _Composer:
         def draw() -> None:
             self.pen.along(old.track, old.column, lane, old.point, old.pins, old.tap)
             self.pen.across(lane, old.track, track, old.point, old.pins, old.tap)
+            if old.link:
+                self.slants.add((old.track, lane))
 
         ink = (*at.ink, _Ink(draw))
         return replace(at, track=track, column=lane, lane=None, straight=False, bank=None, ink=ink)
@@ -2941,6 +2983,9 @@ class _Composer:
             self._use(found)
             self.joins.append((found.pins, (track, column)))
             cell = self.pen.glyphs.get((track, column))
+            if cell and found.link:
+                # The line to the first row prints the number, and a link has no room for it.
+                self.pen.glyphs[track, column] = replace(cell, number=None)
             ends = (
                 {cell.w.pin} if cell and cell.token == "part" and cell.w and cell.w.pin else set()
             )
@@ -2959,6 +3004,7 @@ class _Composer:
         rails that stand side by side. A line lands in that column, and
         the right rails stand right of it.
         """
+        self.pen.end = end
         loads = [w for w in self.pending if isinstance(w, _Ending) and w.load]
         runs = [
             len(self._pieces_out(line)) + sum(map(self._columns, self._contacts(line)))

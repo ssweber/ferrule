@@ -190,6 +190,10 @@ class Cell:
     side and its S side, or None where the side is closed. `comments` holds
     the text of each `comment()` whose block, row or end draws its first
     symbol here, the outermost first.
+
+    `slant` is True on a wire cell where the wire to a later row of a `chain()` leaves the
+    line of the row before by the S side. The sides join as in any tee, and the page draws a
+    slant there in place of a dot (`ferrule.grid.placed.Placed.arms`).
     """
 
     token: Token
@@ -202,6 +206,7 @@ class Cell:
     east: Link | None = None
     south: Link | None = None
     comments: tuple[str, ...] = ()
+    slant: bool = False
 
     @property
     def ports(self) -> tuple[Port, ...]:

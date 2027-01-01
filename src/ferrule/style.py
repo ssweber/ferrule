@@ -374,6 +374,8 @@ class Pitch:
     # The grid of `ferrule.grid.place`: the width of a column that an upright line runs in,
     # and the least room for the labels that stand beside a symbol on an upright path.
     lane: int = 2
+    # How far along the line the slant of a link of a `chain()` reaches from its lane.
+    slant: int = 1
     label_room: int = 8
     # The most width that the text of a `comment()` takes on a page.
     comment: int = 24
@@ -1039,6 +1041,11 @@ class Style:
     def lane(self) -> float:
         """The width of a column of the grid that an upright line runs in."""
         return self.pitch.lane * self.pitch.unit
+
+    @property
+    def slant(self) -> float:
+        """How far along the line the slant of a link of a `chain()` reaches. It goes half as far across."""
+        return self.pitch.slant * self.pitch.unit
 
     @property
     def label_room(self) -> float:
