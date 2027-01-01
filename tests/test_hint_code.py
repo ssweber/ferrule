@@ -37,7 +37,6 @@ CHOICES = {
     ("ends-meet", "two switches"): "the code replaces two headers, and the reader moves their rows",
     ("guard-not-in-series", "overload"): BLOCK,
     ("guard-not-in-series", "two contactors"): "the reader picks the place in the rows",
-    ("jumpered", "two contactors and a motor"): "the reader starts the row of one contactor again",
     ("line-count", "too few terminals"): "the reader picks the terminal to add",
     ("mount-misfit", "socket"): "the code is one line of a class that the reader writes",
     ("not-a-block", "wire"): BLOCK,

@@ -176,8 +176,8 @@ def or_jumpers(model: Model) -> Iterator[tuple[Or, object, list[int], dict[int, 
 
     No location says that it is a panel. So a jumper in a location with a
     strip of its own does not count, and neither does one between contacts
-    that something in a panel moves, as in `ferrule.jumpers`. The lead of a
-    cordset has no screw for a jumper.
+    that something in a panel moves (`movers.moved_in_panel()`). The lead of
+    a cordset has no screw for a jumper.
     """
     nodes = model.collected.nodes
     strips = {strip._rec.tag: strip.location.name for strip in model.project.strips}

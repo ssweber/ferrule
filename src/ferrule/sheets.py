@@ -142,8 +142,8 @@ class Drawing:
                 for name in col.effective[id(decl)]:
                     self.pinned[id(decl.target)].add(model.pin_id(col.pin(decl.device, name)))
         # The wires that end on each whole bank, by the id of the element that names it,
-        # with the bank's node and the wire's index, in the order of `model.wires`. A wire that
-        # the build moved is read as the rows draw it too.
+        # with the bank's node and the wire's index, in the order of `model.wires`. A wire whose
+        # ends the rows draw at other screws is read as they draw it too.
         self.on_bank: dict[int, list[tuple[ModelWire, int, int]]] = defaultdict(list)
         for index, wire in enumerate(model.wires):
             ends = dict.fromkeys(

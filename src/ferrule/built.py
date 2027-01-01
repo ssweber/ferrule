@@ -135,11 +135,12 @@ class BuiltWire:
     It is None when only a declaration asks for the wire.
 
     `chain` is True on each wire that a row in a `chain()` of two or more rows
-    asks for. `joined` is True on each wire of devices in one location that the build
-    joined with jumpers, such as two contactors that feed one motor. `drawn` is then
-    the start and the end of the wire as the rows draw it. The rows join each branch
-    of an `Or` to the first one. When the build joins it to the branch before it
-    instead, `drawn` has the ends that the rows draw.
+    asks for.
+
+    `drawn` holds the start and the end of the wire as the rows draw it, when they
+    are not its own. The rows join each branch of an `Or` to the first one. When the
+    build joins it to the branch before it instead, `drawn` has the ends that the
+    rows draw.
 
     A mounted plug pin carries no wire. A wire that a row draws to one ends at the
     socket pin that holds it, and `drawn` holds the ends as the row draws them. A pin whose
@@ -226,7 +227,6 @@ class BuiltWire:
     line: int
     point: NodeId | None
     chain: bool = False
-    joined: bool = False
     drawn: tuple[NodeId, NodeId] | None = None
     id: WireId = field(kw_only=True)
     places: tuple[tuple[BuiltPlace, ...], tuple[BuiltPlace, ...]] = ((), ())

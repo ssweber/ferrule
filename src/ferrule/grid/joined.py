@@ -75,7 +75,7 @@ draws the motor again.
 
 from __future__ import annotations
 
-from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Container, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 from itertools import pairwise, takewhile
@@ -94,10 +94,8 @@ from ferrule.built import (
     BuiltPower,
     BuiltProject,
     BuiltRailRef,
-    BuiltRef,
     BuiltRow,
     BuiltSheet,
-    BuiltWire,
     cutting,
     drawn_cords,
     part_refs,
@@ -110,7 +108,6 @@ from ferrule.ids import CoreId, NodeId, TerminalId, WireId
 _Body: TypeAlias = "BuiltPower | BuiltRow | BuiltEnd"
 _Places: TypeAlias = tuple[BuiltItem, ...]
 _Order: TypeAlias = tuple[int, ...]
-_Wires: TypeAlias = Mapping[WireId, BuiltWire]
 
 
 @dataclass(frozen=True)
@@ -141,15 +138,14 @@ def rows_joined(built: BuiltProject, number: int, apart: bool = False) -> BuiltP
     *apart*, each row stays a row of its own. In both cases a row can end
     at the terminals that an earlier row goes on from (`_cut_short`).
 
-    The build can join the screws of two contactors with jumpers. One set of
-    wires then goes out to the motor, and `BuiltWire.drawn` holds the ends of
-    each wire as two rows draw it. A joined row draws the jumpers
-    themselves, so there the wire has its own ends. The pin after the joint
-    names the wire that ends at it, whichever row that wire comes from.
+    Say an overload is mounted on the first of two contactors. The wire from the
+    second one then ends at the first contactor, and `BuiltWire.drawn` has the
+    pin of the overload, as the row draws it. A joined row draws both
+    contactors, so there the wire has its own ends.
     """
     (sheet,) = (each for each in built.sheets if each.number == number)
     wires = {wire.id: wire for wire in built.wires}
-    blocks = _folded(None, sheet.blocks, _Sheet(built, sheet, wires, drawn_cords(built), apart, []))
+    blocks = _folded(None, sheet.blocks, _Sheet(built, sheet, drawn_cords(built), apart, []))
     if blocks == sheet.blocks:
         return built
     for row in rows_in(blocks):
@@ -190,15 +186,11 @@ def meeting_wires(built: BuiltProject, sheet: BuiltSheet) -> dict[WireId, tuple[
                     there = {
                         w
                         for w in others
-                        if w is not None and pin in (wires[w].drawn or _own(wires[w]))
+                        if w is not None
+                        and pin in (wires[w].drawn or (wires[w].start, wires[w].end))
                     }
                     found[first] = tuple(sorted(there - {first}))
     return found
-
-
-def _own(wire: BuiltWire) -> tuple[NodeId, NodeId]:
-    """Return the ends of *wire* itself, also when the rows draw it to another screw."""
-    return (wire.start, wire.end)
 
 
 def rows_in(body: Sequence[_Body]) -> Iterator[BuiltRow]:
@@ -247,7 +239,6 @@ class _Sheet:
 
     built: BuiltProject
     sheet: BuiltSheet
-    wires: _Wires
     cords: Container[NodeId]
     apart: bool
     drawn: list[_Places]
@@ -424,18 +415,7 @@ def _both(
         return None
     # The place after the joint, as each row names it, and the wire that each row brings there.
     after, again = ((*tail, way.end.item)[0] for tail, way in zip(tails, (one, two), strict=True))
-    pins = [line[0] for line in _lines(after)]
     brings = [_lines(again)[onto.index(i)][0].wire for i in range(n)]
-    for i, (pin, other) in enumerate(zip(pins, brings, strict=True)):
-        # The pin names the wire that ends at it. The other wire can end at a contactor.
-        if (
-            pin.wire
-            and other
-            and pin.pin not in _own(sheet.wires[pin.wire])
-            and pin.pin in _own(sheet.wires[other])
-        ):
-            pins[i], brings[i] = replace(pin, wire=other), pin.wire
-    after = _with_pins(after, pins)
     *shared, end = (after, *tails[0][1:], one.end.item) if tails[0] else (after,)
     head = heads[0][0]
     if len(heads[0]) == 1 and isinstance(head, Meeting):
@@ -469,18 +449,6 @@ def _both(
         first.file,
         first.line,
     )
-
-
-def _with_pins(item: BuiltItem, pins: Sequence[BuiltPinAt]) -> BuiltItem:
-    """Return *item* with *pins* in the place of the first pin of each of its lines."""
-    left = iter(pins)
-
-    def one(ref: BuiltRef) -> BuiltRef:
-        return replace(ref, pins=tuple((next(left), *line[1:]) for line in ref.pins))
-
-    if isinstance(item, BuiltLines):
-        return replace(item, places=tuple(one(ref) for ref in item.places))
-    return one(item) if isinstance(item, BuiltPartRef | BuiltBankRef) else item
 
 
 def _going_on(row: BuiltRow, block: BuiltPower) -> BuiltRow | None:

@@ -1,7 +1,7 @@
 """The rows of a `chain()` are wired from screw to screw, in the order of the file.
 
 test_resolve.py builds the drawings in GOOD with everything in another order but the rows of a
-`chain()`. test_meeting.py tests the jumpers that the build adds by itself.
+`chain()`. test_meeting.py tests rows that end at one screw with no `chain()`.
 """
 
 from __future__ import annotations

@@ -375,33 +375,6 @@ def _accepts(model: Model, node: int) -> float:
     return model.collected.limits.get(node, math.inf)
 
 
-def jumpered(model: Model) -> list[Finding]:
-    """Report the devices of one location that the build joins with jumpers (jumpers.py).
-
-    Each finding is for one screw in another location that the devices feed. It points at the
-    row of the first wire that moved.
-    """
-    found = []
-    for each in model.jumpered:
-        hub, start = model.text(each.hub), model.collected.nodes[each.feeder]
-        assert start.device is not None and start.pin is not None
-        joins = " and ".join(joined([*map(model.text, run)]) for run in each.runs)
-        found.append(
-            finding(
-                "jumpered",
-                connection_at(each.first.connection),
-                problem=f"The build joins {joins} with jumpers, so one wire goes out to {hub}.",
-                hint=Hint(
-                    "to give a device a wire of its own, start that wire at the device's screw, "
-                    "such as with ",
-                    Code("power(", start.device.screw_code(start.pin), ")"),
-                ),
-                level="info",
-            )
-        )
-    return found
-
-
 def _screws_with_room(model: Model, node: int, on: dict[int, list[Connection]]) -> list[Node]:
     """Return the screws that a wire from *node* reaches and that have room for one more.
 

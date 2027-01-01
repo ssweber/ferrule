@@ -104,12 +104,9 @@ def sensor_current(model: Model) -> list[Finding]:
     # The wires that pass at each place that names a window, by their point.
     passing: dict[int, tuple[Element, dict[int, set[int]]]] = {}
     for c, index in model.wire_of:
-        wire = model.wires[index]
-        # A wire that starts at another screw than the row draws starts past the window.
-        if wire.connection.windows or not wire.joined:
-            for el in c.windows:
-                points = passing.setdefault(id(el), (el, {}))[1]
-                points.setdefault(wire.point, set()).add(index)
+        for el in c.windows:
+            points = passing.setdefault(id(el), (el, {}))[1]
+            points.setdefault(model.wires[index].point, set()).add(index)
     # The wires on each screw, by index. A tie, such as to a mounted device, counts as -1.
     on: dict[int, set[int]] = {}
     ends = [(i, wire.connection) for i, wire in enumerate(model.wires)]

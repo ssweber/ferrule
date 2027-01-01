@@ -243,7 +243,7 @@ text.xref{font-size:7px}
   <text class="caption" x="560" y="716">TITLE</text>
   <text class="title" x="560" y="736.33">Oven</text>
   <text class="caption" x="1078" y="716">SHEET</text>
-  <text class="title" x="1078" y="736.33">Sheet 7</text>
+  <text class="title" x="1078" y="736.33">Sheet 8</text>
  </g>
  <g class="point" data-point="PS1:+">
   <g class="wire" data-wire="24vdc&gt;TIC1:3">
@@ -284,7 +284,7 @@ text.xref{font-size:7px}
     <text class="rail" x="79.2" y="52.8" text-anchor="middle">PS1 / 24vdc</text>
    </g>
    <g class="layer references" data-glyph="0">
-    <text class="xref" x="79.2" y="61.8" text-anchor="middle">(8-07)</text>
+    <text class="xref" x="79.2" y="61.8" text-anchor="middle">(9-07)</text>
    </g>
   </g>
  </g>
@@ -317,7 +317,7 @@ text.xref{font-size:7px}
     <text class="rail" x="633.6" y="52.8" text-anchor="middle">PS1 / 0vdc</text>
    </g>
    <g class="layer references" data-glyph="6">
-    <text class="xref" x="633.6" y="61.8" text-anchor="middle">(8-09)</text>
+    <text class="xref" x="633.6" y="61.8" text-anchor="middle">(9-09)</text>
    </g>
   </g>
  </g>
@@ -330,7 +330,7 @@ text.xref{font-size:7px}
     <line class="line" x1="158.4" y1="136.8" x2="561.6" y2="136.8" />
    </g>
    <g class="layer numbers" data-glyph="4" data-device="K3">
-    <text class="number" x="345.04" y="133.8" text-anchor="middle">29</text>
+    <text class="number" x="345.04" y="133.8" text-anchor="middle">41</text>
    </g>
   </g>
  </g>
@@ -364,7 +364,7 @@ text.xref{font-size:7px}
    <text class="rail" x="582.6" y="211.13">TIC1:PE</text>
   </g>
   <g class="layer references" data-glyph="5" data-device="TIC1">
-   <text class="xref" x="582.6" y="220.13">(7-09)</text>
+   <text class="xref" x="582.6" y="220.13">(8-09)</text>
   </g>
  </g>
  <g class="part" data-device="TIC1" data-part="TIC1.supply">

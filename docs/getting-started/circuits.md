@@ -1,6 +1,6 @@
 # Common circuits
 
-Five circuits to copy: a control transformer, a reversing starter, an emergency stop with a safety relay, a solenoid valve beside a load of your own type, and a controller of your own type. The Python blocks of this page, put together in order, are one file that builds. Each of the other blocks needs the first. The first needs one of the others, because nothing else uses its 24 V. They show how to write each circuit. They are not designs to build from.
+Six circuits to copy: a control transformer, two reversing starters, an emergency stop with a safety relay, a solenoid valve beside a load of your own type, and a controller of your own type. The Python blocks of this page, put together in order, are one file that builds. Each of the other blocks needs the first. The first needs one of the others, because nothing else uses its 24 V. They show how to write each circuit. They are not designs to build from.
 
 ## A control transformer
 
@@ -71,6 +71,38 @@ Both contactors feed one overload, so each of their rows ends with `feed(gate_ov
 `chain()` wires the four contacts behind the overload from screw to screw, because most screws accept only two wires. [Core concepts](concepts.md#several-loads-on-one-wire) explains it.
 
 Mount a `MechInterlock` on both contactors, and the page draws the mark between them. The electrical interlock is an NC contact of each contactor, in series with the coil of the other.
+
+## A reversing starter with two overloads
+
+```python
+from ferrule.hardware.generic import Breaker, Contactor, Motor, Overload, Pushbutton
+
+with panel:
+    table_breaker  = Breaker("CB2", "Table", poles=3)
+    left_overload  = Overload("OL2", "Table left")
+    right_overload = Overload("OL3", "Table right")
+    left_starter   = Contactor("M2L", "Table left", aux="NC").mount(left_overload)
+    right_starter  = Contactor("M2R", "Table right", aux="NC").mount(right_overload)
+    left_button    = Pushbutton("PB5", "Table left", contacts="NO")
+    right_button   = Pushbutton("PB6", "Table right", contacts="NO")
+    TB1            = Strip("TB1", U=Bank(2), V=Bank(2), W=Bank(2))
+with machine:
+    table_motor    = Motor("MTR2", "Table").pin(Earth, PE)
+
+with Sheet("Table"):
+    with power(L1, L2, L3), wire(table_breaker) as (D, E, F):
+        with wire(left_starter, left_overload, (TB1.U, TB1.V, TB1.W)):  load(table_motor)
+    with power(F, E, D), wire(right_starter, right_overload):           feed((TB1.U, TB1.V, TB1.W))
+    with power(DC_24V, ret=DC_0V), wire(left_overload.trip.nc, right_overload.trip.nc), chain():
+        with wire(left_button, right_starter.aux.nc):                   load(left_starter)
+        with wire(right_button, left_starter.aux.nc):                   load(right_starter)
+```
+
+![The power rows of the Table sheet. The first runs through a contactor, its overload and three terminals to the motor. The second runs through the other contactor and its overload to the terminals beside those three](../images/circuits-terminals.svg)
+
+Here each contactor has an overload of its own, and the two rows meet at terminals. `U=Bank(2)` is a pair of terminals that are jumpered together, one for each overload. The first row goes on through the pairs to the motor, and the second row ends on them with `feed()`.
+
+The build never joins the rows by itself. If both rows end with `load(table_motor)`, each overload has its own three wires to the motor.
 
 ## An emergency stop with a safety relay
 

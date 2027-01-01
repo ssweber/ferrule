@@ -255,7 +255,6 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             line=asker.where.line,
             point=model.points[w.point].id,
             chain=index in chained,
-            joined=w.joined,
             drawn=_drawn(model, w, drawing.mounted),
             id=wire_id,
             places=(drawing.places(a), drawing.places(b)),
@@ -683,7 +682,7 @@ def _drawn(model: Model, wire: ModelWire, mounted: Mounted) -> tuple[NodeId, Nod
         return own if mounted.lands.get(row) == own else mounted.leads.get(row, row)
 
     drawn = (end(rows[0], own[0]), end(rows[1], own[1]))
-    return drawn if wire.joined or drawn != own else None
+    return drawn if drawn != own else None
 
 
 def _block_parts(rec: DeviceRec) -> list[BuiltPart]:

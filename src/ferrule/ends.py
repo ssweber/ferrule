@@ -63,8 +63,7 @@ class Ends:
             for node in {wire.start, wire.end}:
                 self._at.setdefault(node, []).append(wire)
             if not wire.chain:
-                start, end = (wire.drawn if wire.joined else None) or (wire.start, wire.end)
-                drawn.append((start, end, wire))
+                drawn.append((wire.start, wire.end, wire))
         # Several rows can ask for one wire of a `chain()`, so each row says where its line starts.
         # The loop above lists the wire of a `.pin()` that feeds the first row.
         wires = {wire.id: wire for wire in built.wires}
@@ -187,10 +186,8 @@ class Ends:
         wire to the ZIPLink module's terminal ZL1:12 is at PLC1:X1, so the
         I/O list finds the device that the channel reads.
 
-        A wire into a row of a `chain()` can start at the device of the row before it. So can a
-        wire of devices that the build joins with jumpers (`ferrule.jumpers`). The wire counts here
-        at the two ends that the rows draw. So when two switches feed PLC1:X1 and a jumper joins
-        them, the I/O list still finds both.
+        A wire into a row of a `chain()` can start at the device of the row before it. The wire
+        counts here at the two ends that the rows draw.
         """
         return [pair for end in [node, *self.tied(node)] for pair in self._asked.get(end, [])]
 

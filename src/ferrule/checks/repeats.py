@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Hashable, Iterator, Sequence
 from itertools import chain
 
 from ferrule.checks._common import joined, sources_at
 from ferrule.checks.headers import code_in
+from ferrule.collected import Connection
 from ferrule.findings import Finding, finding
 from ferrule.grammar import And, Or, elements
 from ferrule.hints import Code, Hint, code_list
 from ferrule.model import Model
+from ferrule.movers import moved_in_panel, trips
 from ferrule.names import without_side
 from ferrule.parts import Terminal, Through
 from ferrule.project import (
@@ -73,10 +76,13 @@ def ends_meet(model: Model, found: Sequence[Finding]) -> list[Finding]:
 
     The sheets draw it once for each row, so it looks like several devices.
     All such ends on one point get one finding, in the second header, because
-    one `Or` can replace their headers. Rows of several lines and rows to a
-    terminal don't count. An end that a row feeds with no contact gets no
-    finding. Neither do rows that start at different sources, or rows that
-    *found*, the findings of the other checks, reports together.
+    one `Or` can replace their headers. Rows to a terminal don't count. An end
+    that a row feeds with no contact gets no finding. Neither do rows that
+    start at different sources, or rows that *found*, the findings of the
+    other checks, reports together.
+
+    The sheets draw a motor once for the rows of several lines that end at
+    it. Those rows get a warning about their wires (`_own_wires`).
     """
     pins: dict[int, set[int]] = {}
     wires: dict[int, set[int]] = {}
@@ -117,7 +123,58 @@ def ends_meet(model: Model, found: Sequence[Finding]) -> list[Finding]:
         second = next(end for end, blocks in rows if blocks[-1] is not ways[0][-1])
         at = dict.fromkeys([second.where, *(end.where for end, _ in rows)])
         meet.append(finding("ends-meet", *at, problem=problem, hint=hint, level="warning"))
-    return meet
+    return meet + _own_wires(model)
+
+
+def _own_wires(model: Model) -> list[Finding]:
+    """Warn about rows that each run a wire from one location to the same screw in another one.
+
+    Two contactors in a panel can feed one motor in the field, or one
+    disconnect there. Each row that ends on the motor then has a wire of its
+    own that leaves the panel. A wire counts when it comes from a contact
+    that something in the panel moves, or from an overload. At a motor, it
+    counts from any pole. Rows of one line that end at a load or an input have
+    the warning above. A wire from a screw that the row names is where the
+    drawing wants it. So is a wire from or to a terminal or a core. Rows that
+    end at the same pins get one finding, which names the first pin.
+    """
+    nodes = model.collected.nodes
+    rows = {id(el): row for row, _ in _rows(model) for el in elements(row)}
+    passed = {end: el for el, _, end in model.collected.passes}
+    lines = Counter(id(c.element) for c in model.collected.connections if c.kind == "row")
+    # The wires to each screw from one location, by the node that each starts at.
+    fed: dict[tuple[int, str], dict[int, Connection]] = {}
+    for c, _ in model.wire_of:
+        row, start, el = rows.get(id(c.element)), passed.get(c.a), c.element
+        if c.kind != "row" or c.screw or not (row and start and el):
+            continue
+        if row.verb != "feed" and lines[id(el)] == 1:
+            continue
+        here, there = nodes[c.a], nodes[c.b]
+        if not (here.device and there.device and here.location and there.location):
+            continue
+        way = start.device, start.part or ""
+        if el.part in el.device.motors or moved_in_panel(*way) or trips(*way):
+            if here.location != there.location:
+                fed.setdefault((c.b, here.location), {})[c.a] = c
+    found: dict[frozenset[int], Finding] = {}
+    for (end, _), wires in sorted(fed.items()):
+        met = sorted({id(c.element) for c in wires.values()}, key=lambda n: _spot(rows[n]))
+        if len(met) < 2 or frozenset(met) in found:
+            continue
+        starts = sorted(wires)
+        load = nodes[end]
+        assert load.device
+        names = joined([*dict.fromkeys(passed[n].text for n in starts)])
+        found[frozenset(met)] = finding(
+            "ends-meet",
+            *dict.fromkeys(rows[n].where for n in (*met[1:], met[0])),
+            problem=f"{names} each have a wire of their own to {load.text}.",
+            hint="end these rows with feed() on one overload or on the same banks of terminals, and "
+            f"start one row to {load.device.tag} there",
+            level="warning",
+        )
+    return list(found.values())
 
 
 def _one_header(ways: Sequence[tuple[PowerBlock | WireBlock, ...]]) -> Hint | None:

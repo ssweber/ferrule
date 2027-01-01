@@ -243,10 +243,6 @@ OTHERS = {
         "with power(P, ret=N), wire(Or(And(LS1.no, TB[1]), And(LS2.no, TB[2]))): load(R1)",
         None,
     ),
-    "a reversing pair": (
-        "with power(L1, L2, L3), wire(F): load(M1)\nwith power(L3, L2, L1), wire(R): load(M1)",
-        "contactors-both-on",
-    ),
     "rows to a terminal": (
         "with power(P):\n    with wire(LS1.no): feed(TB[1])\n    with wire(LS2.no): feed(TB[1])\n"
         "with power(TB[1], ret=N): load(R1)",
