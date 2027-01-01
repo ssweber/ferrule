@@ -54,6 +54,8 @@ from ferrule.grid.cells import SIDES, Cell, Link, Problem
 if TYPE_CHECKING:
     from ferrule.ids import NodeId
 
+# The column where the rows end, until the composer knows its number (`Pen.end`).
+END = 1_000_000
 # A lane that `Pen.lane()` names: the column of its cell, -1 for the W side or 1 for the E side,
 # and a number that orders the lanes of one side.
 Lane = tuple[int, int, int]
@@ -110,6 +112,12 @@ class Pen:
     lines: list[_Line] = field(default_factory=list)
     glyphs: dict[tuple[int, int], Cell] = field(default_factory=dict)
     problems: list[Problem] = field(default_factory=list)
+    end: int = END
+
+    def key(self, column: Column) -> Lane:
+        """Return *column* as a lane, with `end` in place of `END`."""
+        at, side, order = _key(column)
+        return (self.end if at == END else at), side, order
 
     def along(
         self,
@@ -126,7 +134,7 @@ class Pen:
         tap that it is a part of (`astray`). No line is added when the
         two columns are one.
         """
-        a, b = sorted((_key(column), _key(column2)))
+        a, b = sorted((self.key(column), self.key(column2)))
         if a != b:
             self.lines.append(_Line(track, a, track, b, point, pins, tap))
 
@@ -142,7 +150,8 @@ class Pen:
         """Add a line of *point* across the tracks in *column*, between two tracks, as `along()` does."""
         if track != track2:
             a, b = sorted((track, track2))
-            self.lines.append(_Line(a, _key(column), b, _key(column), point, pins, tap))
+            lane = self.key(column)
+            self.lines.append(_Line(a, lane, b, lane, point, pins, tap))
 
     def astray(self, done: Finished) -> set[Tap]:
         """Return each tap that runs through a glyph, or that meets a line which does not leave its pin.

@@ -259,6 +259,13 @@ class Symbol:
         earth = replace(self.earth, description=moved.get("description"), refs=moved["refs"])
         return self.reslotted(self.slots, earth, self.ret)
 
+    def lead(self, line: int) -> float:
+        """Return how long the straight lead at pin "in" of line *line* is, or 0 without one."""
+        pin, lines = self.pin("in", line), [s for s in self.shapes if isinstance(s, Line)]
+        at = [s for s in lines if pin and (s.x1, s.y1) == (pin.x, pin.y)]
+        straight = (abs(s.x2 - s.x1 + s.y2 - s.y1) for s in at if s.x1 == s.x2 or s.y1 == s.y2)
+        return max(straight, default=0.0)
+
     def reslotted(self, slots: tuple[Slot, ...], earth: Stub | None, ret: Stub | None) -> Symbol:
         """Return the symbol with *slots*, and with *earth* and *ret* as its stubs.
 
@@ -376,6 +383,7 @@ def symbol(
     terminals: Terminals | None = None,
     loop: int | None = None,
     ends: bool = False,
+    chained: bool = False,
 ) -> Symbol:
     """Return symbol *name* on *lines* lines, in its own coordinates, from the set that *style* names.
 
@@ -392,7 +400,8 @@ def symbol(
     sensor's window goes around. The other lines run straight past, and None
     puts the window around every line. *ends* is True for a part where two
     lines or more end, such as a coil on L1 and L2. The symbol then has one
-    body over the lines (`Entry.across`), and no lead on its right.
+    body over the lines (`Entry.across`), and no lead on its right. *chained* is as in
+    `ferrule.labels.Labels.slots()`.
 
     The slots stand where *labels* says, whatever `style.labels` holds.
     `ferrule.grid` passes `style.labels`.
@@ -414,7 +423,7 @@ def symbol(
     ends = ends and any(pin.name == "in" for pin in drawing.pins)
     if (found.partial or ends) and terminals:
         drawing = _without_leads(drawing, terminals, style)
-    return _symbol(drawing, plugs, style, terminals)
+    return _symbol(drawing, plugs, style, terminals, chained)
 
 
 def _without_leads(drawing: Drawing, terminals: Terminals, style: Style) -> Drawing:
@@ -500,7 +509,11 @@ def picture(name: str, nc: bool, style: Style) -> Picture:
 
 
 def _symbol(
-    drawing: Drawing, plugs: Plugs, style: Style, terminals: Terminals | None = None
+    drawing: Drawing,
+    plugs: Plugs,
+    style: Style,
+    terminals: Terminals | None = None,
+    chained: bool = False,
 ) -> Symbol:
     """Return *drawing* as a symbol on a page of *style*: turned, with the slots of its texts and its *plugs*.
 
@@ -510,7 +523,7 @@ def _symbol(
         drawing = _faced(drawing, terminals, style)
     drawn = turned(drawing, style)
     rules = labels_of(style)
-    slots = rules.slots(drawn, style)
+    slots = rules.slots(drawn, style, chained)
     earth, ret = (rules.stub(drawn, name, slots, style) for name in STUBS)
     pins = (*drawn.pins, *(stub_pin(name, lead, style) for name, lead in drawn.leads.items()))
     found = Symbol(drawn.shapes, drawn.box, drawn.width, pins, slots, earth, ret, drawn.names)

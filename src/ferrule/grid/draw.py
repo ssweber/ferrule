@@ -9,7 +9,8 @@ role "line" runs from the middle of each open side to what the cell
 holds:
 
 - A wire: the lines meet in the middle of the cell. Three lines that meet
-  have a dot.
+  have a dot. In a cell with `Cell.slant`, one of them joins with a slant
+  and there is no dot.
 - A crossing: the line along the row arcs over the line across it, or
   crosses it straight when the style says so.
 - A part or a screw: the line of the W side ends at pin "in" of the
@@ -124,7 +125,13 @@ def _owned(
         across, along = _hop(placed, track, column)
         return [(of("NS"), across), (of("EW"), along)]
     if found.glyph is None:
-        return [(of(found.sides), _wire(placed, track, column, found))]
+        arms: dict[Owner, list[Shape]] = {}
+        for side, arm in placed.arms(track, column) if found.slant else ():
+            # The row and the link of a `chain()` are two wires, and the line of the row can be long.
+            wire = owned.leads.get((track, column, side))
+            owner = of(found.sides) if wire is None else ("wire", wire)
+            arms.setdefault(owner, []).extend(_line(*arm))
+        return [*arms.items()] or [(of(found.sides), _wire(placed, track, column, found))]
     pieces: list[tuple[Owner, list[Shape]]] = []
     for side, shapes in _leads(placed, track, column):
         wire = owned.leads.get((track, column, side))
@@ -326,13 +333,9 @@ def _line(a: tuple[float, float], b: tuple[float, float]) -> list[Shape]:
 
 
 def _wire(placed: Placed, track: int, column: int, found: Cell) -> list[Shape]:
-    middle = placed.middle(track, column)
-    shapes: list[Shape] = []
-    for side in SIDES:
-        if side in found.sides:
-            shapes += _line(placed.side(track, column, side), middle)
-    if len(found.sides) > 2:
-        shapes.append(Circle(*middle, placed.style.dot, "line", fill=True))
+    shapes = [line for _, arm in placed.arms(track, column) for line in _line(*arm)]
+    if len(found.sides) > 2 and not found.slant:
+        shapes.append(Circle(*placed.middle(track, column), placed.style.dot, "line", fill=True))
     return shapes
 
 

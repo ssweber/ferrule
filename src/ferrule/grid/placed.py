@@ -35,6 +35,9 @@ from ferrule.grid.layers import (
 from ferrule.scene import Box, Shape, Text
 from ferrule.style import Style
 
+# The two ends of a straight line on the page.
+_Ends = tuple[tuple[float, float], tuple[float, float]]
+
 
 @dataclass(frozen=True)
 class Band:
@@ -132,6 +135,28 @@ class Placed:
             case "E":
                 return self.xy(col.end, row.at)
 
+    def arms(self, track: int, column: int) -> list[tuple[Side, _Ends]]:
+        """Return the two ends of each line in a cell of bare wire, with the side that it comes from.
+
+        Each line runs from an open side to the middle. In a cell with `Cell.slant`, the line from
+        the S side turns to the line of the row with a slant, a grid unit along and half as far across.
+        """
+        cell, middle = self.grid.cells[track, column], self.middle(track, column)
+        sides = cell.sides.replace("S", "") if cell.slant else cell.sides
+        found = [(s, (self.side(track, column, s), middle)) for s in SIDES if s in sides]
+        if cell.slant:
+            mid, at, reach = self.columns[column].mid, self.tracks[track].at, self.style.grid
+            after = self.grid.cells.get((track, column + 1))
+            if after is not None and after.glyph is not None:
+                # The slant goes on over the lead of the symbol, and never past its ink.
+                sym, line = self.glyphs[after.glyph], after.line or 0
+                if pin := sym.pin("in", line):
+                    reach = min(reach, self.flow.along(pin.x, pin.y) - mid + sym.lead(line))
+            turn = self.xy(mid, at + reach / 2)
+            found.append(("S", (self.side(track, column, "S"), turn)))
+            found.append(("S", (turn, self.xy(mid + reach, at))))
+        return found
+
     def box(self, track: int, column: int) -> Box:
         """Return the box of a cell on the page."""
         col, row = self.columns[column], self.tracks[track]
@@ -217,18 +242,16 @@ def wires(placed: Placed) -> list[tuple[Box, int | None, tuple[int, int]]]:
     None for a cell of bare wire, and with the track and the column of
     the cell. A line of a glyph runs from the side of its cell to a pin
     of the symbol. `ferrule.grid.draw` draws the same lines. The arc of a
-    hop is left out.
+    hop is left out. The slant of a link of a `chain()` has the box around it.
     """
     found: list[tuple[Box, int | None, tuple[int, int]]] = []
     for at, cell in sorted(placed.grid.cells.items()):
-        ends: list[tuple[tuple[float, float], tuple[float, float]]] = []
+        ends: list[_Ends] = []
         if cell.token == "crossing":
             ends.append((placed.side(*at, "N"), placed.side(*at, "S")))
             ends.append((placed.side(*at, "W"), placed.side(*at, "E")))
         elif cell.glyph is None:
-            ends += [
-                (placed.side(*at, side), placed.middle(*at)) for side in SIDES if side in cell.sides
-            ]
+            ends += [arm for _, arm in placed.arms(*at)]
         else:
             glyph = placed.grid.glyphs[cell.glyph]
             sym = placed.glyphs[cell.glyph]

@@ -292,7 +292,7 @@ with Sheet("Belt jam"):
 
 ![The Belt jam sheet, with three loads behind the NO contact of the switch and three behind the NC contact](../images/concepts-chain.svg)
 
-`chain()` wires its rows from screw to screw, in the order that you write them. One wire goes from the switch to `jam_light`, the next one from there to `reset_light`, and the last one on to `jam_relay`. Without `chain()`, each row has a wire of its own from the switch, and most screws accept only two wires. The build never makes a chain by itself.
+`chain()` wires its rows from screw to screw, in the order that you write them. One wire goes from the switch to `jam_light`, the next one from there to `reset_light`, and the last one on to `jam_relay`. A slanted wire signifies that it comes from the next terminal on that line. Without `chain()`, each row has a wire of its own from the switch, and most screws accept only two wires. The build never makes a chain by itself.
 
 In the second block, two wires leave the NC contact. One goes to `clear_relay`, and the other starts the chain.
 

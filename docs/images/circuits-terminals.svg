@@ -371,19 +371,18 @@ text.xref{font-size:7px}
     <line class="line" x1="352.8" y1="172.8" x2="324" y2="172.8" />
     <line class="line" x1="273.6" y1="172.8" x2="324" y2="172.8" />
    </g>
-   <g class="cell wire" data-cell="4,8">
-    <line class="line" x1="367.2" y1="172.8" x2="360" y2="172.8" />
-    <line class="line" x1="352.8" y1="172.8" x2="360" y2="172.8" />
-   </g>
    <g class="cell wire" data-cell="4,11">
-    <line class="line" x1="424.8" y1="172.8" x2="396" y2="172.8" />
-    <line class="line" x1="367.2" y1="172.8" x2="396" y2="172.8" />
+    <line class="line" x1="352.8" y1="172.8" x2="381.6" y2="172.8" />
    </g>
-   <g class="cell wire" data-cell="4,15">
+   <g class="cell wire" data-cell="4,12">
+    <line class="line" x1="424.8" y1="172.8" x2="396" y2="172.8" />
+    <line class="line" x1="381.6" y1="172.8" x2="396" y2="172.8" />
+   </g>
+   <g class="cell wire" data-cell="4,16">
     <line class="line" x1="489.6" y1="172.8" x2="460.8" y2="172.8" />
     <line class="line" x1="424.8" y1="172.8" x2="460.8" y2="172.8" />
    </g>
-   <g class="cell name" data-cell="4,19">
+   <g class="cell name" data-cell="4,20">
     <line class="line" x1="489.6" y1="172.8" x2="568.44" y2="172.8" />
    </g>
    <g class="cell name" data-cell="7,2">
@@ -420,20 +419,16 @@ text.xref{font-size:7px}
   <g class="cell part" data-cell="1,7" data-device="M2L">
    <line class="line" x1="352.8" y1="93.6" x2="338.4" y2="93.6" />
   </g>
-  <g class="cell wire" data-cell="1,8">
-   <line class="line" x1="367.2" y1="93.6" x2="360" y2="93.6" />
-   <line class="line" x1="352.8" y1="93.6" x2="360" y2="93.6" />
-  </g>
-  <g class="cell part" data-cell="1,11" data-device="OL2">
-   <line class="line" x1="367.2" y1="93.6" x2="381.6" y2="93.6" />
+  <g class="cell wire" data-cell="1,11">
+   <line class="line" x1="352.8" y1="93.6" x2="381.6" y2="93.6" />
   </g>
  </g>
  <g class="point" data-point="MTR2:T1">
   <g class="wire" data-wire="OL2:2T1&gt;TB1:2">
-   <g class="cell part" data-cell="1,11" data-device="OL2">
+   <g class="cell part" data-cell="1,12" data-device="OL2">
     <line class="line" x1="424.8" y1="93.6" x2="410.4" y2="93.6" />
    </g>
-   <g class="cell screw" data-cell="1,15" data-device="TB1">
+   <g class="cell screw" data-cell="1,16" data-device="TB1">
     <line class="line" x1="424.8" y1="93.6" x2="453.6" y2="93.6" />
    </g>
    <g class="layer numbers" data-glyph="6" data-device="TB1">
@@ -441,10 +436,10 @@ text.xref{font-size:7px}
    </g>
   </g>
   <g class="wire" data-wire="TB1:2&gt;MTR2:T1">
-   <g class="cell screw" data-cell="1,15" data-device="TB1">
+   <g class="cell screw" data-cell="1,16" data-device="TB1">
     <line class="line" x1="489.6" y1="93.6" x2="460.8" y2="93.6" />
    </g>
-   <g class="cell screw" data-cell="1,19" data-device="MTR2">
+   <g class="cell screw" data-cell="1,20" data-device="MTR2">
     <line class="line" x1="489.6" y1="93.6" x2="547.2" y2="93.6" />
    </g>
    <g class="layer numbers" data-glyph="21" data-device="MTR2">
@@ -455,19 +450,18 @@ text.xref{font-size:7px}
    <g class="cell part" data-cell="8,7" data-device="OL3">
     <line class="line" x1="352.8" y1="273.6" x2="338.4" y2="273.6" />
    </g>
-   <g class="cell wire" data-cell="8,8">
-    <line class="line" x1="367.2" y1="273.6" x2="360" y2="273.6" />
-    <line class="line" x1="352.8" y1="273.6" x2="360" y2="273.6" />
-   </g>
    <g class="cell wire" data-cell="8,11">
-    <line class="line" x1="424.8" y1="273.6" x2="396" y2="273.6" />
-    <line class="line" x1="367.2" y1="273.6" x2="396" y2="273.6" />
+    <line class="line" x1="352.8" y1="273.6" x2="381.6" y2="273.6" />
    </g>
-   <g class="cell wire" data-cell="8,15">
+   <g class="cell wire" data-cell="8,12">
+    <line class="line" x1="424.8" y1="273.6" x2="396" y2="273.6" />
+    <line class="line" x1="381.6" y1="273.6" x2="396" y2="273.6" />
+   </g>
+   <g class="cell wire" data-cell="8,16">
     <line class="line" x1="489.6" y1="273.6" x2="460.8" y2="273.6" />
     <line class="line" x1="424.8" y1="273.6" x2="460.8" y2="273.6" />
    </g>
-   <g class="cell screw" data-cell="8,19" data-device="TB1">
+   <g class="cell screw" data-cell="8,20" data-device="TB1">
     <line class="line" x1="489.6" y1="273.6" x2="561.6" y2="273.6" />
    </g>
    <g class="layer numbers" data-glyph="25" data-device="TB1">
@@ -522,19 +516,18 @@ text.xref{font-size:7px}
     <line class="line" x1="352.8" y1="187.2" x2="324" y2="187.2" />
     <line class="line" x1="273.6" y1="187.2" x2="324" y2="187.2" />
    </g>
-   <g class="cell wire" data-cell="5,8">
-    <line class="line" x1="367.2" y1="187.2" x2="360" y2="187.2" />
-    <line class="line" x1="352.8" y1="187.2" x2="360" y2="187.2" />
-   </g>
    <g class="cell wire" data-cell="5,11">
-    <line class="line" x1="424.8" y1="187.2" x2="396" y2="187.2" />
-    <line class="line" x1="367.2" y1="187.2" x2="396" y2="187.2" />
+    <line class="line" x1="352.8" y1="187.2" x2="381.6" y2="187.2" />
    </g>
-   <g class="cell wire" data-cell="5,15">
+   <g class="cell wire" data-cell="5,12">
+    <line class="line" x1="424.8" y1="187.2" x2="396" y2="187.2" />
+    <line class="line" x1="381.6" y1="187.2" x2="396" y2="187.2" />
+   </g>
+   <g class="cell wire" data-cell="5,16">
     <line class="line" x1="489.6" y1="187.2" x2="460.8" y2="187.2" />
     <line class="line" x1="424.8" y1="187.2" x2="460.8" y2="187.2" />
    </g>
-   <g class="cell name" data-cell="5,19">
+   <g class="cell name" data-cell="5,20">
     <line class="line" x1="489.6" y1="187.2" x2="568.44" y2="187.2" />
    </g>
    <g class="cell name" data-cell="7,1">
@@ -573,20 +566,16 @@ text.xref{font-size:7px}
   <g class="cell part" data-cell="2,7" data-device="M2L">
    <line class="line" x1="352.8" y1="108" x2="338.4" y2="108" />
   </g>
-  <g class="cell wire" data-cell="2,8">
-   <line class="line" x1="367.2" y1="108" x2="360" y2="108" />
-   <line class="line" x1="352.8" y1="108" x2="360" y2="108" />
-  </g>
-  <g class="cell part" data-cell="2,11" data-device="OL2">
-   <line class="line" x1="367.2" y1="108" x2="381.6" y2="108" />
+  <g class="cell wire" data-cell="2,11">
+   <line class="line" x1="352.8" y1="108" x2="381.6" y2="108" />
   </g>
  </g>
  <g class="point" data-point="MTR2:T2">
   <g class="wire" data-wire="OL2:4T2&gt;TB1:4">
-   <g class="cell part" data-cell="2,11" data-device="OL2">
+   <g class="cell part" data-cell="2,12" data-device="OL2">
     <line class="line" x1="424.8" y1="108" x2="410.4" y2="108" />
    </g>
-   <g class="cell screw" data-cell="2,15" data-device="TB1">
+   <g class="cell screw" data-cell="2,16" data-device="TB1">
     <line class="line" x1="424.8" y1="108" x2="453.6" y2="108" />
    </g>
    <g class="layer numbers" data-glyph="7" data-device="TB1">
@@ -594,10 +583,10 @@ text.xref{font-size:7px}
    </g>
   </g>
   <g class="wire" data-wire="TB1:4&gt;MTR2:T2">
-   <g class="cell screw" data-cell="2,15" data-device="TB1">
+   <g class="cell screw" data-cell="2,16" data-device="TB1">
     <line class="line" x1="489.6" y1="108" x2="460.8" y2="108" />
    </g>
-   <g class="cell screw" data-cell="2,19" data-device="MTR2">
+   <g class="cell screw" data-cell="2,20" data-device="MTR2">
     <line class="line" x1="489.6" y1="108" x2="547.2" y2="108" />
    </g>
    <g class="layer numbers" data-glyph="21" data-device="MTR2">
@@ -608,19 +597,18 @@ text.xref{font-size:7px}
    <g class="cell part" data-cell="9,7" data-device="OL3">
     <line class="line" x1="352.8" y1="288" x2="338.4" y2="288" />
    </g>
-   <g class="cell wire" data-cell="9,8">
-    <line class="line" x1="367.2" y1="288" x2="360" y2="288" />
-    <line class="line" x1="352.8" y1="288" x2="360" y2="288" />
-   </g>
    <g class="cell wire" data-cell="9,11">
-    <line class="line" x1="424.8" y1="288" x2="396" y2="288" />
-    <line class="line" x1="367.2" y1="288" x2="396" y2="288" />
+    <line class="line" x1="352.8" y1="288" x2="381.6" y2="288" />
    </g>
-   <g class="cell wire" data-cell="9,15">
+   <g class="cell wire" data-cell="9,12">
+    <line class="line" x1="424.8" y1="288" x2="396" y2="288" />
+    <line class="line" x1="381.6" y1="288" x2="396" y2="288" />
+   </g>
+   <g class="cell wire" data-cell="9,16">
     <line class="line" x1="489.6" y1="288" x2="460.8" y2="288" />
     <line class="line" x1="424.8" y1="288" x2="460.8" y2="288" />
    </g>
-   <g class="cell screw" data-cell="9,19" data-device="TB1">
+   <g class="cell screw" data-cell="9,20" data-device="TB1">
     <line class="line" x1="489.6" y1="288" x2="561.6" y2="288" />
    </g>
    <g class="layer numbers" data-glyph="26" data-device="TB1">
@@ -681,19 +669,18 @@ text.xref{font-size:7px}
     <line class="line" x1="352.8" y1="201.6" x2="324" y2="201.6" />
     <line class="line" x1="273.6" y1="201.6" x2="324" y2="201.6" />
    </g>
-   <g class="cell wire" data-cell="6,8">
-    <line class="line" x1="367.2" y1="201.6" x2="360" y2="201.6" />
-    <line class="line" x1="352.8" y1="201.6" x2="360" y2="201.6" />
-   </g>
    <g class="cell wire" data-cell="6,11">
-    <line class="line" x1="424.8" y1="201.6" x2="396" y2="201.6" />
-    <line class="line" x1="367.2" y1="201.6" x2="396" y2="201.6" />
+    <line class="line" x1="352.8" y1="201.6" x2="381.6" y2="201.6" />
    </g>
-   <g class="cell wire" data-cell="6,15">
+   <g class="cell wire" data-cell="6,12">
+    <line class="line" x1="424.8" y1="201.6" x2="396" y2="201.6" />
+    <line class="line" x1="381.6" y1="201.6" x2="396" y2="201.6" />
+   </g>
+   <g class="cell wire" data-cell="6,16">
     <line class="line" x1="489.6" y1="201.6" x2="460.8" y2="201.6" />
     <line class="line" x1="424.8" y1="201.6" x2="460.8" y2="201.6" />
    </g>
-   <g class="cell name" data-cell="6,19">
+   <g class="cell name" data-cell="6,20">
     <line class="line" x1="489.6" y1="201.6" x2="568.44" y2="201.6" />
    </g>
    <g class="cell name" data-cell="7,0">
@@ -734,20 +721,16 @@ text.xref{font-size:7px}
   <g class="cell part" data-cell="3,7" data-device="M2L">
    <line class="line" x1="352.8" y1="122.4" x2="338.4" y2="122.4" />
   </g>
-  <g class="cell wire" data-cell="3,8">
-   <line class="line" x1="367.2" y1="122.4" x2="360" y2="122.4" />
-   <line class="line" x1="352.8" y1="122.4" x2="360" y2="122.4" />
-  </g>
-  <g class="cell part" data-cell="3,11" data-device="OL2">
-   <line class="line" x1="367.2" y1="122.4" x2="381.6" y2="122.4" />
+  <g class="cell wire" data-cell="3,11">
+   <line class="line" x1="352.8" y1="122.4" x2="381.6" y2="122.4" />
   </g>
  </g>
  <g class="point" data-point="MTR2:T3">
   <g class="wire" data-wire="OL2:6T3&gt;TB1:6">
-   <g class="cell part" data-cell="3,11" data-device="OL2">
+   <g class="cell part" data-cell="3,12" data-device="OL2">
     <line class="line" x1="424.8" y1="122.4" x2="410.4" y2="122.4" />
    </g>
-   <g class="cell screw" data-cell="3,15" data-device="TB1">
+   <g class="cell screw" data-cell="3,16" data-device="TB1">
     <line class="line" x1="424.8" y1="122.4" x2="453.6" y2="122.4" />
    </g>
    <g class="layer numbers" data-glyph="8" data-device="TB1">
@@ -755,10 +738,10 @@ text.xref{font-size:7px}
    </g>
   </g>
   <g class="wire" data-wire="TB1:6&gt;MTR2:T3">
-   <g class="cell screw" data-cell="3,15" data-device="TB1">
+   <g class="cell screw" data-cell="3,16" data-device="TB1">
     <line class="line" x1="489.6" y1="122.4" x2="460.8" y2="122.4" />
    </g>
-   <g class="cell screw" data-cell="3,19" data-device="MTR2">
+   <g class="cell screw" data-cell="3,20" data-device="MTR2">
     <line class="line" x1="489.6" y1="122.4" x2="547.2" y2="122.4" />
    </g>
    <g class="layer numbers" data-glyph="21" data-device="MTR2">
@@ -769,19 +752,18 @@ text.xref{font-size:7px}
    <g class="cell part" data-cell="10,7" data-device="OL3">
     <line class="line" x1="352.8" y1="302.4" x2="338.4" y2="302.4" />
    </g>
-   <g class="cell wire" data-cell="10,8">
-    <line class="line" x1="367.2" y1="302.4" x2="360" y2="302.4" />
-    <line class="line" x1="352.8" y1="302.4" x2="360" y2="302.4" />
-   </g>
    <g class="cell wire" data-cell="10,11">
-    <line class="line" x1="424.8" y1="302.4" x2="396" y2="302.4" />
-    <line class="line" x1="367.2" y1="302.4" x2="396" y2="302.4" />
+    <line class="line" x1="352.8" y1="302.4" x2="381.6" y2="302.4" />
    </g>
-   <g class="cell wire" data-cell="10,15">
+   <g class="cell wire" data-cell="10,12">
+    <line class="line" x1="424.8" y1="302.4" x2="396" y2="302.4" />
+    <line class="line" x1="381.6" y1="302.4" x2="396" y2="302.4" />
+   </g>
+   <g class="cell wire" data-cell="10,16">
     <line class="line" x1="489.6" y1="302.4" x2="460.8" y2="302.4" />
     <line class="line" x1="424.8" y1="302.4" x2="460.8" y2="302.4" />
    </g>
-   <g class="cell screw" data-cell="10,19" data-device="TB1">
+   <g class="cell screw" data-cell="10,20" data-device="TB1">
     <line class="line" x1="489.6" y1="302.4" x2="561.6" y2="302.4" />
    </g>
    <g class="layer numbers" data-glyph="27" data-device="TB1">
@@ -884,13 +866,13 @@ text.xref{font-size:7px}
  </g>
  <g class="point" data-point="PS1:-">
   <g class="wire" data-wire="0vdc&gt;M2L:A2">
-   <g class="cell name" data-cell="11,21">
+   <g class="cell name" data-cell="11,22">
     <line class="line" x1="633.6" y1="374.4" x2="633.6" y2="367.56" />
    </g>
-   <g class="cell part" data-cell="12,19" data-device="M2L">
+   <g class="cell part" data-cell="12,20" data-device="M2L">
     <line class="line" x1="612" y1="403.2" x2="583.2" y2="403.2" />
    </g>
-   <g class="cell wire" data-cell="12,21">
+   <g class="cell wire" data-cell="12,22">
     <line class="line" x1="633.6" y1="374.4" x2="633.6" y2="403.2" />
     <line class="line" x1="633.6" y1="439.2" x2="633.6" y2="403.2" />
     <line class="line" x1="612" y1="403.2" x2="633.6" y2="403.2" />
@@ -898,10 +880,10 @@ text.xref{font-size:7px}
    </g>
   </g>
   <g class="wire" data-wire="0vdc&gt;M2R:A2">
-   <g class="cell part" data-cell="13,19" data-device="M2R">
+   <g class="cell part" data-cell="13,20" data-device="M2R">
     <line class="line" x1="612" y1="468" x2="583.2" y2="468" />
    </g>
-   <g class="cell wire" data-cell="13,21">
+   <g class="cell wire" data-cell="13,22">
     <line class="line" x1="633.6" y1="439.2" x2="633.6" y2="468" />
     <line class="line" x1="612" y1="468" x2="633.6" y2="468" />
    </g>
@@ -945,38 +927,29 @@ text.xref{font-size:7px}
    <g class="cell part" data-cell="12,7" data-device="OL3">
     <line class="line" x1="352.8" y1="403.2" x2="338.4" y2="403.2" />
    </g>
-   <g class="cell wire" data-cell="12,8">
-    <line class="line" x1="367.2" y1="403.2" x2="360" y2="403.2" />
-    <line class="line" x1="360" y1="439.2" x2="360" y2="403.2" />
-    <line class="line" x1="352.8" y1="403.2" x2="360" y2="403.2" />
-    <circle class="line fill" cx="360" cy="403.2" r="1.44" />
-   </g>
-   <g class="cell part" data-cell="12,11" data-device="PB5">
-    <line class="line" x1="367.2" y1="403.2" x2="381.6" y2="403.2" />
-   </g>
-   <g class="layer numbers" data-glyph="17" data-device="PB5">
-    <text class="number" x="370.8" y="400.2" text-anchor="middle">26</text>
+   <g class="cell wire" data-cell="12,11">
+    <line class="line" x1="352.8" y1="403.2" x2="381.6" y2="403.2" />
    </g>
   </g>
   <g class="wire" data-wire="PB5:13&gt;PB6:13">
-   <g class="cell wire" data-cell="13,8">
-    <line class="line" x1="360" y1="439.2" x2="360" y2="468" />
-    <line class="line" x1="367.2" y1="468" x2="360" y2="468" />
+   <g class="cell wire" data-cell="12,11">
+    <line class="line" x1="381.6" y1="439.2" x2="381.6" y2="405.9" />
+    <line class="line" x1="381.6" y1="405.9" x2="387" y2="403.2" />
    </g>
-   <g class="cell part" data-cell="13,11" data-device="PB6">
-    <line class="line" x1="367.2" y1="468" x2="381.6" y2="468" />
+   <g class="cell wire" data-cell="13,11">
+    <line class="line" x1="381.6" y1="439.2" x2="381.6" y2="468" />
    </g>
-   <g class="layer numbers" data-glyph="19" data-device="PB6">
-    <text class="number" x="370.8" y="465" text-anchor="middle">26</text>
+   <g class="layer numbers" data-glyph="17" data-device="PB5">
+    <text class="number" x="360" y="400.2" text-anchor="middle">26</text>
    </g>
   </g>
  </g>
  <g class="point" data-point="M2R:11">
   <g class="wire" data-wire="PB5:14&gt;M2R:11">
-   <g class="cell part" data-cell="12,11" data-device="PB5">
+   <g class="cell part" data-cell="12,12" data-device="PB5">
     <line class="line" x1="424.8" y1="403.2" x2="410.4" y2="403.2" />
    </g>
-   <g class="cell part" data-cell="12,15" data-device="M2R">
+   <g class="cell part" data-cell="12,16" data-device="M2R">
     <line class="line" x1="424.8" y1="403.2" x2="446.4" y2="403.2" />
    </g>
    <g class="layer numbers" data-glyph="18" data-device="M2R">
@@ -986,10 +959,10 @@ text.xref{font-size:7px}
  </g>
  <g class="point" data-point="M2L:A1">
   <g class="wire" data-wire="M2R:12&gt;M2L:A1">
-   <g class="cell part" data-cell="12,15" data-device="M2R">
+   <g class="cell part" data-cell="12,16" data-device="M2R">
     <line class="line" x1="489.6" y1="403.2" x2="475.2" y2="403.2" />
    </g>
-   <g class="cell part" data-cell="12,19" data-device="M2L">
+   <g class="cell part" data-cell="12,20" data-device="M2L">
     <line class="line" x1="489.6" y1="403.2" x2="554.4" y2="403.2" />
    </g>
    <g class="layer numbers" data-glyph="28" data-device="M2L">
@@ -999,10 +972,10 @@ text.xref{font-size:7px}
  </g>
  <g class="point" data-point="M2L:11">
   <g class="wire" data-wire="PB6:14&gt;M2L:11">
-   <g class="cell part" data-cell="13,11" data-device="PB6">
+   <g class="cell part" data-cell="13,12" data-device="PB6">
     <line class="line" x1="424.8" y1="468" x2="410.4" y2="468" />
    </g>
-   <g class="cell part" data-cell="13,15" data-device="M2L">
+   <g class="cell part" data-cell="13,16" data-device="M2L">
     <line class="line" x1="424.8" y1="468" x2="446.4" y2="468" />
    </g>
    <g class="layer numbers" data-glyph="20" data-device="M2L">
@@ -1012,10 +985,10 @@ text.xref{font-size:7px}
  </g>
  <g class="point" data-point="M2L:12">
   <g class="wire" data-wire="M2L:12&gt;M2R:A1">
-   <g class="cell part" data-cell="13,15" data-device="M2L">
+   <g class="cell part" data-cell="13,16" data-device="M2L">
     <line class="line" x1="489.6" y1="468" x2="475.2" y2="468" />
    </g>
-   <g class="cell part" data-cell="13,19" data-device="M2R">
+   <g class="cell part" data-cell="13,20" data-device="M2R">
     <line class="line" x1="489.6" y1="468" x2="554.4" y2="468" />
    </g>
    <g class="layer numbers" data-glyph="29" data-device="M2R">
@@ -1124,7 +1097,7 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="part" data-device="OL2" data-part="OL2.poles">
-  <g class="cell part" data-cell="1,11" data-device="OL2">
+  <g class="cell part" data-cell="1,12" data-device="OL2">
    <line class="symbol" x1="381.6" y1="93.6" x2="390.87" y2="93.6" />
    <line class="symbol" x1="401.13" y1="93.6" x2="410.4" y2="93.6" />
    <path class="symbol" d="M 390.87 93.6 A 2.7 2.7 0 1 1 393.57 96.3" />
@@ -1174,7 +1147,7 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="terminal" data-device="TB1" data-terminal="TB1:2">
-  <g class="cell screw" data-cell="1,15" data-device="TB1">
+  <g class="cell screw" data-cell="1,16" data-device="TB1">
    <circle class="symbol" cx="457.2" cy="93.6" r="1.8" />
    <line class="symbol" x1="453.6" y1="93.6" x2="455.4" y2="93.6" />
    <line class="symbol" x1="459" y1="93.6" x2="460.8" y2="93.6" />
@@ -1184,7 +1157,7 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="part" data-device="MTR2" data-part="MTR2.windings">
-  <g class="cell screw" data-cell="1,19" data-device="MTR2">
+  <g class="cell screw" data-cell="1,20" data-device="MTR2">
    <line class="symbol" x1="547.2" y1="93.6" x2="561.38" y2="93.6" />
    <line class="symbol" x1="547.2" y1="108" x2="552.6" y2="108" />
    <line class="symbol" x1="547.2" y1="122.4" x2="561.38" y2="122.4" />
@@ -1212,7 +1185,7 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="terminal" data-device="TB1" data-terminal="TB1:4">
-  <g class="cell screw" data-cell="2,15" data-device="TB1">
+  <g class="cell screw" data-cell="2,16" data-device="TB1">
    <circle class="symbol" cx="457.2" cy="108" r="1.8" />
    <line class="symbol" x1="453.6" y1="108" x2="455.4" y2="108" />
    <line class="symbol" x1="459" y1="108" x2="460.8" y2="108" />
@@ -1222,7 +1195,7 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="terminal" data-device="TB1" data-terminal="TB1:6">
-  <g class="cell screw" data-cell="3,15" data-device="TB1">
+  <g class="cell screw" data-cell="3,16" data-device="TB1">
    <circle class="symbol" cx="457.2" cy="122.4" r="1.8" />
    <line class="symbol" x1="453.6" y1="122.4" x2="455.4" y2="122.4" />
    <line class="symbol" x1="459" y1="122.4" x2="460.8" y2="122.4" />
@@ -1327,7 +1300,7 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="terminal" data-device="TB1" data-terminal="TB1:1">
-  <g class="cell screw" data-cell="8,19" data-device="TB1">
+  <g class="cell screw" data-cell="8,20" data-device="TB1">
    <circle class="symbol" cx="565.2" cy="273.6" r="1.8" />
    <line class="symbol" x1="561.6" y1="273.6" x2="563.4" y2="273.6" />
    <line class="symbol" x1="567" y1="273.6" x2="568.8" y2="273.6" />
@@ -1337,7 +1310,7 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="terminal" data-device="TB1" data-terminal="TB1:3">
-  <g class="cell screw" data-cell="9,19" data-device="TB1">
+  <g class="cell screw" data-cell="9,20" data-device="TB1">
    <circle class="symbol" cx="565.2" cy="288" r="1.8" />
    <line class="symbol" x1="561.6" y1="288" x2="563.4" y2="288" />
    <line class="symbol" x1="567" y1="288" x2="568.8" y2="288" />
@@ -1347,7 +1320,7 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="terminal" data-device="TB1" data-terminal="TB1:5">
-  <g class="cell screw" data-cell="10,19" data-device="TB1">
+  <g class="cell screw" data-cell="10,20" data-device="TB1">
    <circle class="symbol" cx="565.2" cy="302.4" r="1.8" />
    <line class="symbol" x1="561.6" y1="302.4" x2="563.4" y2="302.4" />
    <line class="symbol" x1="567" y1="302.4" x2="568.8" y2="302.4" />
@@ -1405,7 +1378,7 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="part" data-device="PB5" data-part="PB5.contact[1]">
-  <g class="cell part" data-cell="12,11" data-device="PB5">
+  <g class="cell part" data-cell="12,12" data-device="PB5">
    <line class="symbol" x1="381.6" y1="403.2" x2="387" y2="403.2" />
    <line class="symbol" x1="405" y1="403.2" x2="410.4" y2="403.2" />
    <circle class="symbol" cx="388.8" cy="403.2" r="1.8" />
@@ -1423,11 +1396,12 @@ text.xref{font-size:7px}
    <text class="pin" x="411.4" y="410.2">14</text>
   </g>
   <g class="layer labels" data-glyph="17" data-device="PB5">
-   <text class="description" x="396" y="418.47" text-anchor="middle">Table left</text>
+   <text class="description" x="396" y="418.47" text-anchor="middle">Table</text>
+   <text class="description" x="396" y="427.47" text-anchor="middle">left</text>
   </g>
  </g>
  <g class="part" data-device="M2R" data-part="M2R.aux">
-  <g class="cell part" data-cell="12,15" data-device="M2R">
+  <g class="cell part" data-cell="12,16" data-device="M2R">
    <line class="symbol" x1="446.4" y1="403.2" x2="458.1" y2="403.2" />
    <line class="symbol" x1="463.5" y1="403.2" x2="475.2" y2="403.2" />
    <line class="symbol" x1="458.1" y1="397.8" x2="458.1" y2="408.6" />
@@ -1451,7 +1425,7 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="part" data-device="M2L" data-part="M2L.coil">
-  <g class="cell part" data-cell="12,19" data-device="M2L">
+  <g class="cell part" data-cell="12,20" data-device="M2L">
    <line class="symbol" x1="554.4" y1="403.2" x2="560.7" y2="403.2" />
    <line class="symbol" x1="576.9" y1="403.2" x2="583.2" y2="403.2" />
    <circle class="symbol" cx="568.8" cy="403.2" r="8.1" />
@@ -1507,7 +1481,7 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="part" data-device="PB6" data-part="PB6.contact[1]">
-  <g class="cell part" data-cell="13,11" data-device="PB6">
+  <g class="cell part" data-cell="13,12" data-device="PB6">
    <line class="symbol" x1="381.6" y1="468" x2="387" y2="468" />
    <line class="symbol" x1="405" y1="468" x2="410.4" y2="468" />
    <circle class="symbol" cx="388.8" cy="468" r="1.8" />
@@ -1529,7 +1503,7 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="part" data-device="M2L" data-part="M2L.aux">
-  <g class="cell part" data-cell="13,15" data-device="M2L">
+  <g class="cell part" data-cell="13,16" data-device="M2L">
    <line class="symbol" x1="446.4" y1="468" x2="458.1" y2="468" />
    <line class="symbol" x1="463.5" y1="468" x2="475.2" y2="468" />
    <line class="symbol" x1="458.1" y1="462.6" x2="458.1" y2="473.4" />
@@ -1553,7 +1527,7 @@ text.xref{font-size:7px}
   </g>
  </g>
  <g class="part" data-device="M2R" data-part="M2R.coil">
-  <g class="cell part" data-cell="13,19" data-device="M2R">
+  <g class="cell part" data-cell="13,20" data-device="M2R">
    <line class="symbol" x1="554.4" y1="468" x2="560.7" y2="468" />
    <line class="symbol" x1="576.9" y1="468" x2="583.2" y2="468" />
    <circle class="symbol" cx="568.8" cy="468" r="8.1" />

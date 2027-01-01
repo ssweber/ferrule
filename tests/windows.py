@@ -198,7 +198,8 @@ PASSED = {
         "with power(P, ret=N):\n"
         "    with wire(REV.aux.nc): load(FWD)\n    with wire(FWD.aux.nc): load(REV)"
     ),
-    # A chain() moves the wires of these. The current through the window is the same.
+    # A chain() or the jumpers of a bank move the wires of these. The current through the window is
+    # the same.
     "three loads in a chain": (
         "with power(P, ret=N), wire(CB1<<, CT1>>), chain():\n    load(LT1)\n    load(LT2)\n    load(LT3)"
     ),

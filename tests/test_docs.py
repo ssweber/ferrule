@@ -47,7 +47,7 @@ PICTURES = {
     "quickstart-control.svg": (QUICKSTART, "pump.page-3.svg", "0 0 766 205"),
     "concepts-outputs.svg": (CONCEPTS, "conveyor.page-5.svg", "0 0 766 225"),
     "concepts-fan.svg": (CONCEPTS, "conveyor.page-6.svg", "0 0 766 355"),
-    "concepts-chain.svg": (CONCEPTS, "conveyor.page-7.svg", "0 0 766 385"),
+    "concepts-chain.svg": (CONCEPTS, "conveyor.page-7.svg", "0 0 766 415"),
     "concepts-exhaust.svg": (CONCEPTS, "conveyor.page-8.svg", "0 0 766 310"),
     "concepts-blower.svg": (CONCEPTS, "conveyor.page-9.svg", "0 0 766 295"),
     "concepts-alarms.svg": (CONCEPTS, "conveyor.page-10.svg", "0 0 766 355"),

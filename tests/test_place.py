@@ -25,6 +25,7 @@ import page_drawings
 import pytest
 import test_shapes as shapes
 from crossed import cross
+from page_checks import line_faults
 from terminal_faults import unexpected
 from test_build import build_text
 from test_cables import MISTAKE_DRAWINGS
@@ -153,13 +154,19 @@ def reached(found: Placed, track: int, column: int) -> list[tuple[float, float]]
 
     The symbol of the cell's glyph is left out, because the symbol of a
     glyph of several lines is drawn whole in the cell of its first line.
+    The slant of a link of a `chain()` is left out too, with both of its ends
+    (`Cell.slant`). It runs on over the lead of the symbol in the next cell.
     """
     held = found.grid.cells[track, column]
     own = () if held.glyph is None else found.glyphs[held.glyph].shapes
     box = found.box(track, column)
     ends: list[tuple[float, float]] = []
+    bends: list[tuple[float, float]] = []
     for shape in cell(found, track, column):
         if not isinstance(shape, Line) or shape in own:
+            continue
+        if held.slant and shape.x1 != shape.x2 and shape.y1 != shape.y2:
+            bends += [(shape.x1, shape.y1), (shape.x2, shape.y2)]
             continue
         assert shape.role == "line"
         ends += [(shape.x1, shape.y1), (shape.x2, shape.y2)]
@@ -170,7 +177,9 @@ def reached(found: Placed, track: int, column: int) -> list[tuple[float, float]]
     return [
         (x, y)
         for x, y in ends
-        if min(abs(x - box.x), abs(x - box.x - box.w), abs(y - box.y), abs(y - box.y - box.h)) < eps
+        if (x, y) not in bends
+        and min(abs(x - box.x), abs(x - box.x - box.w), abs(y - box.y), abs(y - box.y - box.h))
+        < eps
     ]
 
 
@@ -205,7 +214,11 @@ def reaches_its_open_sides(found: Placed, track: int, column: int) -> None:
     for end in ends:
         at_side = any(close(end, side) for side in open_sides)
         assert at_side or (tight and close(end, middle)), (track, column, held)
+    pins = () if held.glyph is None else found.glyphs[held.glyph].pins
     for side in open_sides:
+        if any(close(side, (pin.x, pin.y)) for pin in pins):
+            # The lane of a `chain()` can stand right at the pin, so the line between has no length.
+            continue
         # A line that runs from the middle to a side at the same place has no length.
         if (box.w > 0 and box.h > 0) or (tight and not close(side, middle)):
             assert any(close(end, side) for end in ends), (track, column, held)
@@ -317,6 +330,7 @@ def sound(found: Placed) -> None:
             assert box.x >= 0 and box.y >= 0, text
             assert box.x + box.w <= found.width and box.y + box.h <= found.height, text
     assert overlaps(found) == [], found.grid.label
+    assert line_faults(found) == []
 
 
 @WAYS

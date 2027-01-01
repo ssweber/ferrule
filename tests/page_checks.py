@@ -28,6 +28,8 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
 - `silent_faults()` reports a text of a slot that prints nothing.
 - `spare_faults()` reports a line that runs into the stub of a spare core
   of a cable.
+- `line_faults()` reports two lines of a page that lie on each other, or too
+  close for the hop of one of them.
 - `chevron_faults()` reports a chevron of a molded plug that stands on
   other ink or on a text.
 - `tag_faults()` reports a module terminal of a free pin that prints the
@@ -77,7 +79,7 @@ from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
 from ferrule.grid.layers import AtBox, AtLead, AtList, AtPort, AtSlot, Entry, OnGlyph
 from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, Page, draw
-from ferrule.grid.placed import wires
+from ferrule.grid.placed import Placed, wires
 from ferrule.grid.refs import PART_KINDS, arrow_ends
 from ferrule.grid.sheet import composed
 from ferrule.ids import NodeId, PinId, RailId, TerminalId
@@ -1082,6 +1084,7 @@ def package_faults(
         *earth_faults(built, pages),
         *silent_faults(pages),
         *spare_faults(pages),
+        *(fault for page in pages.pages for fault in line_faults(page.placed)),
         *chevron_faults(pages),
         *lead_faults(built, pages, style),
         *core_faults(built, pages),
@@ -1678,6 +1681,51 @@ def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
         least = min(gaps.get((tag, sheet), [0.0]))
         if least >= st.line_clear + st.grid - EPS:
             out.append(f"{where} stand too far apart: {least:.1f} pt between their texts")
+    return out
+
+
+def line_faults(placed: Placed) -> list[str]:
+    """Return each two lines of *placed* that lie on each other or stand too close, as sentences.
+
+    Two lines that share a stretch read as one wire, and they can be on two points. Two lanes
+    that share a track stand at least `Style.lane` apart. The arc of a hop on each then clears
+    the other, and so does a slant. `overlaps()` compares texts with ink, and does not see a
+    line on a line.
+
+    The cell of each crossing also reaches `Style.hop` or more to both sides along the row. In a
+    shorter one, a line closes the arc of the hop and ends on the line that it crosses. The
+    check does not look at the slants themselves.
+    """
+    out: list[str] = []
+    along = placed.flow.along
+    for at, cell in placed.grid.cells.items():
+        if cell.token == "crossing":
+            middle = along(*placed.middle(*at))
+            reach = min(abs(along(*placed.side(*at, side)) - middle) for side in ("W", "E"))
+            if reach < placed.style.hop - EPS:
+                out.append(
+                    f"the hop of cell {at} on page {placed.grid.label} has {reach:.1f} pt beside it"
+                )
+    runs: dict[bool, list[tuple[float, float, float, tuple[int, int]]]] = {False: [], True: []}
+    for box, _, at in wires(placed):
+        a0, a1, c0, c1 = placed.flow.spans(box)
+        if c1 - c0 < EPS:
+            runs[False].append((c0, a0, a1, at))
+        elif a1 - a0 < EPS:
+            runs[True].append((a0, c0, c1, at))
+    for across, found in runs.items():
+        room = placed.style.lane if across else 2 * EPS
+        found.sort()
+        for i, (place, start, end, at) in enumerate(found):
+            for other, first, last, to in found[i + 1 :]:
+                if other - place > room - EPS:
+                    break
+                shared = min(end, last) - max(start, first)
+                if shared > EPS:
+                    out.append(
+                        f"the lines of cells {at} and {to} on page {placed.grid.label} run"
+                        f" {other - place:.1f} pt apart for {shared:.1f} pt"
+                    )
     return out
 
 
