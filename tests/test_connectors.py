@@ -292,6 +292,30 @@ def test_a_connector_on_a_type_whose_hints_do_not_evaluate_is_still_checked(
     )
 
 
+def test_a_hint_that_evaluates_only_after_a_later_class_is_still_checked(tmp_path: Path) -> None:
+    # The class line of Large reads the hints before Later exists. The declaration reads them again.
+    text = (
+        "from __future__ import annotations\n"
+        "from dataclasses import dataclass\n"
+        "from typing import Literal\n"
+        "from ferrule import *\n"
+        "from ferrule.hardware.generic import *\n"
+        "@dataclass(kw_only=True)\n"
+        "class Odd(Sensor):\n"
+        '    size: Literal["S", "L"] = "S"\n'
+        '    tone: Literal["low", "high"] = "low"\n'
+        "    extra: Later | None = None\n"
+        'class Large(Odd, size="L"): ...\n'
+        "class Later: ...\n"
+        'with Location("Main"):\n'
+        '    LS1 = Large("LS1", tone="loud")\n'
+    )
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    found = refused(ferrule.record(path))
+    assert (found.code, found.where.line) == ("option-value", 14)
+
+
 @pytest.mark.parametrize(
     ("sensor", "label", "caret"),
     [

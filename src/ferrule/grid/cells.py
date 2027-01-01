@@ -495,6 +495,14 @@ class Problem:
     hint: str = ""
 
 
+Ask = Literal["sides", "fits", "along"]
+"""What the cut asks about a page.
+
+"sides" asks on which sides the page reaches past its frame. "fits" asks
+whether the page fits, and "along" whether it is too long along its rows.
+"""
+
+
 @dataclass(frozen=True)
 class Grid:
     """One page as cells.

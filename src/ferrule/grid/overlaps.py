@@ -117,17 +117,13 @@ def overlaps(placed: Placed, own_ink: bool = True) -> list[Overlap]:
             return {}
         return dict.fromkeys(between, (a1 - b0 if a < b else b1 - a0) / max(len(between), 1))
 
-    texts = [
-        (text, fonts.ink(text, st), fonts.clear(text, st), put.entry)
-        for put in placed.puts
-        for text in put.texts
-    ]
+    boxed = [(text, fonts.ink(text, st), put.entry) for put in placed.puts for text in put.texts]
+    texts = [(text, box, fonts.cleared(box, st), entry) for text, box, entry in boxed]
+    papers: dict[int, list[Box]] = {}
+    for _, _, room, entry in texts:
+        papers.setdefault(entry, []).append(room)
     # The paper of all the lines of each entry, because they make room as one.
-    whole = {
-        put.entry: around([fonts.clear(text, st) for text in put.texts])
-        for put in placed.puts
-        if put.texts
-    }
+    whole = {entry: around(rooms) for entry, rooms in papers.items()}
     inks = [(sym.box, index) for index, sym in enumerate(placed.glyphs)]
     own = {index: list(sym.shapes) for index, sym in enumerate(placed.glyphs)}
     # The letters that a symbol draws in its ink, such as the "M" of a motor.

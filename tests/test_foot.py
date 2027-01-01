@@ -30,9 +30,9 @@ from ferrule.grid.cells import NAME_KINDS, Glyph, Grid
 from ferrule.grid.layers import AtComment, AtList, AtSlot, Entry, OnGlyph, layers
 from ferrule.grid.nets import check
 from ferrule.grid.page import Package, package
-from ferrule.grid.place import place, size
+from ferrule.grid.place import place, trial
 from ferrule.grid.placed import Placed
-from ferrule.grid.sheet import composed
+from ferrule.grid.sheet import Fitter, composed
 from ferrule.scene import Box
 from ferrule.style import PRESETS, Style
 
@@ -122,12 +122,14 @@ def test_the_return_rail_of_each_page_stands_at_the_foot(
             pytest.mark.xfail(strict=True, reason="issue #293: the rail stands short of the foot")
         )
     used: dict[str, tuple[tuple[Entry, ...], Box]] = {}
+    placed = Fitter.placed
 
-    def noted(grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box) -> Placed:
-        used[grid.label] = entries, room
-        return place(grid, entries, style, room)
+    def noted(self: Fitter, page: Grid) -> Placed:
+        found = placed(self, page)
+        used[page.label] = found.entries, self.rows(page)
+        return found
 
-    monkeypatch.setattr("ferrule.grid.page.place", noted)
+    monkeypatch.setattr(Fitter, "placed", noted)
     built = build(text)
     for page in package(built, style).pages:
         found = page.placed
@@ -149,13 +151,13 @@ def test_a_page_that_just_fits_with_no_foot_rail_fits_with_one(text: str, style:
     edge = style.margin + style.zone_band
     for page in package(built, style).pages:
         found = page.placed
-        long = along(style, size(found.grid, found.entries, loose))
+        long = along(style, trial(found.grid, found.entries, loose).size)
         rows = Frame(style).rows
         first, _, above, below = style.circuits.spans(rows)
         x, y = style.circuits.xy(first, above)
         w, h = style.circuits.xy(long - edge - first, below - above)
         tight = Box(x, y, w, h)
-        with_foot = size(found.grid, found.entries, style, tight)
+        with_foot = trial(found.grid, found.entries, style, tight).size
         assert along(style, with_foot) <= long + 1e-6, page.label
 
 
@@ -410,7 +412,7 @@ def test_a_further_rail_of_a_block_takes_a_lane_of_its_own() -> None:
     """Only the further rails of a block make a page longer than it is with no foot rail."""
     built = build(returning({1: "N1", 2: "N2", 3: "N1", 4: "N2"}))
     sizes = [
-        size(found, layers(found, built, style), style)
+        trial(found, layers(found, built, style), style).size
         for style in (replace(STYLE, foot=1000), sized(replace(STYLE, foot=None), height=100))
         for found in [composed(built, built.sheets[0], style)]
     ]

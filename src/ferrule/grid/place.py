@@ -180,10 +180,11 @@ before the first of the lines or after the last.
 
 `overlaps()` then checks the page. `_spaced()` places the page again with a
 wider gap between two such lines until `overlaps()` finds nothing that a
-wider gap can part. The cut measures each page the same way (`size`), so the
-printed page has the size that the cut found. `place()` records a "crowded"
-problem for every overlap that is left. Such an overlap is a bug in the
-placement, and the tests fail on it.
+wider gap can part. `trial()` places a page up to here, which settles its size.
+The cut tries its pages with `trial()`, and `finished()` does the rest for the
+pages that the cut keeps. So the printed page has the size that the cut found.
+`finished()` records a "crowded" problem for every overlap that is left. Such
+an overlap is a bug in the placement, and the tests fail on it.
 
 The free pins of a ZIPLink cable stand close under each other, on tracks
 of kind "close". The row of a ground wire stands on such a track too, under
@@ -220,7 +221,7 @@ from collections.abc import Callable, Mapping
 from copy import copy
 from dataclasses import dataclass, replace
 from itertools import accumulate, pairwise
-from typing import Literal, assert_never
+from typing import Literal, NamedTuple, assert_never
 
 from ferrule import fonts, symbols
 from ferrule.frame import Frame
@@ -228,6 +229,7 @@ from ferrule.grid.cells import (
     CUT_KINDS,
     NAME_KINDS,
     SIDES,
+    Ask,
     Glyph,
     Grid,
     Problem,
@@ -287,10 +289,15 @@ def place(grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None
     Raise `LookupError` when an entry names an anchor that the page does
     not have.
     """
-    placer, page = _fitting(grid, tuple(entries), style, room)
+    _, page = trial(grid, entries, style, room)
     assert page is not None
+    return finished(page)
+
+
+def finished(page: Placed) -> Placed:
+    """Return *page*, which `trial()` placed, with its wire numbers lined up and the marks of its interlocks."""
     found = _linked(_numbered(page))
-    return replace(found, problems=(*placer.problems, *crowded(found)))
+    return replace(found, problems=(*page.problems, *crowded(found)))
 
 
 def pitched(grid: Grid, entries: tuple[Entry, ...], style: Style) -> Grid:
@@ -308,24 +315,29 @@ def pitched(grid: Grid, entries: tuple[Entry, ...], style: Style) -> Grid:
     return placer.pitched()
 
 
-def size(
+class Trial(NamedTuple):
+    """The width and the height of a page, and the placed page, or None when its placement ended early."""
+
+    size: tuple[float, float]
+    page: Placed | None
+
+
+def trial(
     grid: Grid,
     entries: tuple[Entry, ...],
     style: Style,
     room: Box | None = None,
-    quick: bool = False,
-) -> tuple[float, float]:
-    """Return the width and the height of the page that `place()` returns for the same arguments.
+    ask: Ask = "sides",
+) -> Trial:
+    """Return the page that `place()` returns for the same arguments, before `finished()`, with its size.
 
-    With *quick*, the placement stops as soon as the page reaches past
-    *room* (`past`), and this function returns the size of the page for the
-    bands as they stand. That size is past the room on one side and no
-    larger than the whole page on either side. So the whole page is past
-    the room too, but the size on the other side says nothing. A page that
-    stays inside the room at each check is placed to the end, and its size
-    is exact.
+    The placement ends early when the page reaches past *room* on a side that
+    settles *ask* (`settles`). The size is then the size for the bands as
+    they stand, and it says nothing sure of the other side. Any other page is
+    placed to the end, and its size is exact.
 
-    The stop is exact because the bands only grow. After
+    `_fitting()` can place a page in several ways. In each of them, a page that
+    is past the room early is past it at the end, because the bands only grow. After
     `_Placer.__init__` sets them, every write to the sizes of the columns
     and the tracks is a `max()` or adds an amount that is not negative. Each
     round of `_spaced()` starts with gaps that are no narrower.
@@ -339,14 +351,30 @@ def size(
     sizes in the same order, and a sum of floats does not shrink when a
     term grows. The width and the height of the whole page are that
     corner, or a text past it, plus the same edge.
+
+    The choice between the ways can differ. With "fits", the second way can
+    end early because it is too long across its lines, before it is
+    too long along them. `_fitting()` then returns it and tries no closer
+    lanes. So "fits" can refuse a page that fits with closer lanes.
+
+    "along" and "fits" can also accept a page that "sides" finds too long.
+    `_fitting()` tries closer lanes when it expects them to save enough, and
+    it reads that from the length of the way before. A way that ended early
+    has a shorter length, so closer lanes get a try that they would not get
+    otherwise. The page that is returned fits then, because it is placed to
+    its end.
     """
-    return _Placer.extent(*_fitting(grid, tuple(entries), style, room, quick))
+    placer, page = _fitting(grid, tuple(entries), style, room, ask)
+    size = placer.extent(page)
+    if page is None or settles(ask, *past(size, placer.room, style)):
+        return Trial(size, None)
+    return Trial(size, replace(page, problems=tuple(placer.problems)))
 
 
 def _fitting(
-    grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None, quick: bool = False
+    grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None, ask: Ask
 ) -> tuple[_Placer, Placed | None]:
-    """Return the page and its placer, or None for a page that a *quick* placement found past its room.
+    """Return the page and its placer, or None for the page when its placement ended early (`trial`).
 
     A page that is too long along its lines is placed again in up to three
     ways, and the first way that fits stays:
@@ -362,19 +390,20 @@ def _fitting(
         dx, dy = placer.flow.xy(less, 0.0)
         return not past((width - dx, height - dy), placer.room, style)[0]
 
-    first = _spaced(grid, entries, style, room, quick)
+    first = _spaced(grid, entries, style, room, ask)
     if fits(*first):
         return first
     tried = [first]
     if first[0].raised:
-        tried.append(_spaced(grid, entries, style, room, quick, beside=True))
+        tried.append(_spaced(grid, entries, style, room, ask, beside=True))
         if fits(*tried[1]):
             return tried[1]
     for beside, (placer, page) in enumerate(tried):
-        # Closer lanes shorten the page by no more than the room that they spare.
+        # Closer lanes seldom shorten the page by more than the room that they spare. They can,
+        # when a wire number moves and the description beside it then takes fewer lines.
         spare = sum(map(len, placer.spare)) * style.lane / 2
         if fits(placer, page, spare):
-            close = _spaced(grid, entries, style, room, quick, bool(beside), close=True)
+            close = _spaced(grid, entries, style, room, ask, bool(beside), close=True)
             if fits(*close):
                 return close
     return first
@@ -385,7 +414,7 @@ def _spaced(
     entries: tuple[Entry, ...],
     style: Style,
     room: Box | None,
-    quick: bool,
+    ask: Ask,
     beside: bool = False,
     close: bool = False,
 ) -> tuple[_Placer, Placed | None]:
@@ -404,11 +433,11 @@ def _spaced(
     while True:
         placer = _Placer(grid, entries, style, room, beside, close)
         try:
-            page = placer.sized(quick)
+            page = placer.sized(ask)
         except _Past:
             return placer, None
-        # A wider gap brings no page back inside its room, so a quick question needs no more rounds.
-        over = quick and any(past(placer.extent(page), placer.room, style))
+        # This assumes that a wider gap brings no page back inside its room. No proof shows it.
+        over = settles(ask, *past(placer.extent(page), placer.room, style))
         lacks = {} if over else placer.lacks(page)
         if not lacks:
             return placer, page
@@ -422,7 +451,7 @@ def _spaced(
 def past(size: tuple[float, float], room: Box, style: Style) -> tuple[bool, bool]:
     """Return whether a page of *size* reaches past *room* along its lines, and whether it does across them.
 
-    *size* is the width and the height that `size()` returns. They count
+    *size* is the width and the height that `trial()` returns. They count
     the margin and the zone band past the ink of the page.
     """
     edge = style.margin + style.zone_band + _SLACK
@@ -432,8 +461,16 @@ def past(size: tuple[float, float], room: Box, style: Style) -> tuple[bool, bool
     return flow.along(width, height) > along + edge, flow.across(width, height) > across + edge
 
 
+def settles(ask: Ask, along: object, across: object) -> bool:
+    """Say whether *ask* has its answer already.
+
+    *along* and *across* say on which sides the page reaches past its room.
+    """
+    return ask != "sides" and bool(along or (across and ask == "fits"))
+
+
 class _Past(Exception):
-    """The page reaches past its room before the sizes of `size()` are done."""
+    """The page reaches past its room before its sizes are done."""
 
 
 def _linked(placed: Placed) -> Placed:
@@ -781,7 +818,7 @@ class _Placer:
         # Each comment is as narrow as it gets until `_wrap_comments()` gives it its width.
         self.notes = self._noted(self.narrow)
         # The room that the comments take along the lines. It starts at the least that any width
-        # gives, because the sizes only grow (`size`). The narrowest comment takes the least on a
+        # gives, because the sizes only grow (`trial`). The narrowest comment takes the least on a
         # level page, and the widest one on an upright page.
         widest = self._noted(dict.fromkeys(self.said, style.comment_width))
         self.depth = min(self._deep(self.notes), self._deep(widest))
@@ -2545,13 +2582,13 @@ class _Placer:
                         found[t] = max(found.get(t, 0.0), wide)
         return found
 
-    def sized(self, quick: bool = False) -> Placed:
+    def sized(self, ask: Ask = "sides") -> Placed:
         """Return the page with a place for everything, before the texts that stand too close are found.
 
-        With *quick*, raise `_Past` when the bands as they stand make a
-        page that reaches past its room. The bands are checked after the
-        gaps and rooms that need no text, and again after the first phase.
-        `size()` says why such a stop is exact.
+        Raise `_Past` when the bands as they stand make a page that reaches
+        past its room on a side that settles *ask*. The bands are checked after
+        the gaps and rooms that need no text, and again after the first phase.
+        `trial()` says why the whole page reaches past the room there too.
         """
         st, grid = self.st, self.grid
         for t, track in enumerate(grid.tracks):
@@ -2564,9 +2601,9 @@ class _Placer:
             t = glyph.track
             if glyph.kind not in NAME_KINDS and not self.fixed[t] and not self.close[t]:
                 self.above[t] = max(self.above[t], self.labels.room(st))
-        self._past(quick)
+        self._past(ask)
         back, boxes, self.boxes = self._saved(), self.boxes, []
-        found = self._settled(quick)
+        found = self._settled(ask)
         if boxes:
             # Each text has its width, so the sides of the boxes can take their places.
             self.boxes, self.bare = boxes, found
@@ -2576,7 +2613,7 @@ class _Placer:
                 if put.texts and self.entries[put.entry].wrap
             }
             back()
-            found = self._settled(quick)
+            found = self._settled(ask)
         return found
 
     def _saved(self) -> Callable[[], None]:
@@ -2585,7 +2622,7 @@ class _Placer:
         held = {name: copy(getattr(self, name)) for name in names}
         return lambda: vars(self).update({name: copy(size) for name, size in held.items()})
 
-    def _settled(self, quick: bool) -> Placed:
+    def _settled(self, ask: Ask) -> Placed:
         """Size the bands, wrap each text and give it the free room beside it, and return the page.
 
         A text gets the width that it keeps from the page without the boxes, and
@@ -2600,7 +2637,7 @@ class _Placer:
         # Each text wraps to the bands that stand side by side, so their sizes come first.
         beside, _ = self.flow.xy(self._size_columns, self._size_tracks)
         beside(self._lay(wrapped=False))
-        self._past(quick)
+        self._past(ask)
         back, rooms = self._saved(), [dict(self.kept)]
         while True:
             back()
@@ -2700,9 +2737,9 @@ class _Placer:
         right, bottom = self._corner(*self._bands())
         return right + edge, bottom + edge
 
-    def _past(self, quick: bool) -> None:
-        """Raise `_Past` when *quick* is True and the bands as they stand reach past the room."""
-        if quick and any(past(self.least(), self.room, self.st)):
+    def _past(self, ask: Ask) -> None:
+        """Raise `_Past` when the bands as they stand reach past the room on a side that settles *ask*."""
+        if ask != "sides" and settles(ask, *past(self.least(), self.room, self.st)):
             raise _Past
 
     def _page(self) -> Placed:

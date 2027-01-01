@@ -205,7 +205,7 @@ def never_both(model: Model) -> list[set[int]]:
 
 def _pairs(model: Model) -> list[tuple[Starter, Starter]]:
     """Return each pair of contactors, soft starters and relays that `contactors_both_on` looks at."""
-    feeders = Feeders(model.project, model.collected)
+    feeders = model.feeders
     fed = [(starter, _feeds(model, feeders, starter[1])) for starter in feeders.starters]
     pairs = [
         (one, two)
@@ -272,7 +272,7 @@ def kept_live(model: Model) -> list[Finding]:
     already drops rows that would do this at the line side of a part, and
     reports them as `rows-joined` or `contact-twice`.
     """
-    feeders = Feeders(model.project, model.collected)
+    feeders = model.feeders
     sides = feeders.sides
 
     def names(poles: Iterable[PinPair]) -> str:
@@ -328,7 +328,7 @@ def output_fed(model: Model) -> list[Finding]:
     when a contactor stands ahead of its input, or ahead of the contactor that
     leads to its output.
     """
-    feeders = Feeders(model.project, model.collected)
+    feeders = model.feeders
     col, at = model.collected, model.point_of
     outputs: dict[int, tuple[int, str, set[int]]] = {}
     for rec in sorted(model.project.devices, key=lambda rec: rec.tag):

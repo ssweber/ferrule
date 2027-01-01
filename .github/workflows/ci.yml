@@ -48,7 +48,7 @@ jobs:
         # The Makefile sets the tests and the options of the run. Change them there, not here.
         run: make test
         env:
-          PYTEST_WORKERS: auto
+          PYTEST_WORKERS: logical
 
   ci:
     # The one required check: it fails unless every test job passed.

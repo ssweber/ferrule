@@ -33,7 +33,7 @@ print(dump(page.placed.grid))
 | pitch | `grid.place.pitched(grid, entries, style)` | the same `Grid`, with the gap before each track that stands close under another, measured once on the whole sheet. No page has a smaller gap there |
 | cut | `grid.cut.cut(grid, built, over)` | the pages that fit, each a `Grid` |
 | layers | `grid.layers.layers(grid, built, style)` | the texts and the stubs of a page, each on an anchor |
-| place | `grid.place.place(grid, entries, style)` | a `Placed`: a place for each column, track and layer entry. The placement widens the gap between two close lines until `overlaps()` finds nothing on the page that a wider gap can part. The cut measures its pages with the same placement |
+| place | `grid.sheet.Fitter.placed(page)` for a page of a package, `grid.place.place(grid, entries, style)` for a sheet with no cut | a `Placed`: a place for each column, track and layer entry. The placement widens the gap between two close lines until `overlaps()` finds nothing on the page that a wider gap can part. The cut measures its pages with the same placement |
 | draw | `grid.draw.draw(placed, built)` | a `Scene` of the rows of a page |
 | page | `grid.page.package(built, style)`, `grid.page.draw(built, page)` | the pages, with the border, the figures, the tables of strips, the drawings of cables, the pictures and the references |
 

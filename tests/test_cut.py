@@ -21,13 +21,15 @@ print every cross-reference, and checks the pages of each sheet.
 
 from __future__ import annotations
 
+import random
 import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Sequence
-from dataclasses import replace
+from dataclasses import fields, replace
 from functools import cache
 from itertools import pairwise, product
 from pathlib import Path
+from typing import Any
 
 import one_plc_sheet
 import page_checks
@@ -73,15 +75,14 @@ from ferrule.grid.cut import (
     _free_tracks,
     _without,
     cut,
-    kept,
     splice,
     split,
 )
 from ferrule.grid.layers import layers
 from ferrule.grid.nets import check, check_pages, joined
-from ferrule.grid.page import package
-from ferrule.grid.place import place
-from ferrule.grid.sheet import composed, measure
+from ferrule.grid.page import Package, package
+from ferrule.grid.place import Trial, past, place, settles, trial
+from ferrule.grid.sheet import Fitter, composed
 from ferrule.grid.symbol import spreads
 from ferrule.ids import NodeId, PinId
 from ferrule.style import PRESETS, STYLE, Style
@@ -97,7 +98,7 @@ LOW = sized(STYLE, height=250)
 
 def counted(tall: int, wide: int) -> Measure:
     """Return a measure for which a page fits with up to *tall* tracks and *wide* columns."""
-    return lambda page, quick=False: Over(
+    return lambda page, ask="sides": Over(
         along=Edge("wider", larger=True) if page.columns > wide else None,
         across=Edge("taller", larger=True) if len(page.tracks) > tall else None,
     )
@@ -787,7 +788,7 @@ def cut_clean(
     back the sheet. The spans of the sheet are where `unspanned()` asks for
     them, and the cut splits a span only where a page ends.
     """
-    over = kept(over or measure(built, style))
+    over = over or Fitter(built, style)
     whole = composed(built, sheet, style)
     found = cut(whole, built, over)
     assert unexpected(found.pages, built, sheet) == []
@@ -1346,7 +1347,7 @@ def test_a_piece_that_fits_on_its_own_keeps_the_earlier_boundary() -> None:
     # from 12 to 15, which fits on one page (rule 2).
     assert found.tracks[-2:] == (10, 12)
     whole = composed(built, sheet, SMALL)
-    over = measure(built, SMALL)
+    over = Fitter(built, SMALL)
     assert all(not any(over(page)) for page in band(found, whole, built, len(found.tracks) - 1, 14))
     tracks = (*found.tracks[:-1], 14)
     later = replace(found, tracks=tracks, pages=splice(whole, built, tracks, found.columns))
@@ -1647,7 +1648,7 @@ def test_the_small_page_cuts_many_shapes_both_ways() -> None:
     both = 0
     for name in sorted(SHAPES)[::12]:
         cuts = [
-            cut(composed(built, sheet), built, measure(built, SMALL))
+            cut(composed(built, sheet), built, Fitter(built, SMALL))
             for built, sheet in _each(SHAPES[name])
         ]
         both += any(found.tracks and found.columns for found in cuts)
@@ -1809,7 +1810,7 @@ def test_each_page_of_a_cut_places_with_room_for_its_arrows_and_prints_the_other
     for (built, sheet), style in product(
         _each(SHAPES.get(name, DEEP)), (directed(SHORT, UPRIGHT), SMALL)
     ):
-        found = cut(composed(built, sheet), built, measure(built, style))
+        found = cut(composed(built, sheet), built, Fitter(built, style))
         assert unexpected(found.pages, built, sheet) == []
         for page in found.pages:
             put = place(page, layers(page, built, style), style)
@@ -1833,11 +1834,223 @@ def _without_glyph(page: Grid, index: int) -> Grid:
     return replace(page, cells=cells)
 
 
+@pytest.mark.parametrize(
+    ("style", "fits"),
+    [(sized(STYLE, height=3000), True), (SMALL, False), (SMALL_UPRIGHT, False)],
+    ids=["fits", "level", "upright"],
+)
+def test_each_page_that_the_cut_keeps_is_placed_to_the_end_once(
+    style: Style, fits: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ended: list[Grid] = []
+
+    def noted(page: Grid, *args: Any) -> Trial:
+        found = trial(page, *args)
+        if found.page is not None:
+            ended.append(page)
+        return found
+
+    monkeypatch.setattr("ferrule.grid.sheet.trial", noted)
+    built, sheet = _text(DEEP)
+    fitter = Fitter(built, style)
+    pages = cut(composed(built, sheet, style), built, fitter).pages
+    for page in pages:
+        put = fitter.placed(page)
+        assert picture(put) == picture(place(page, layers(page, built, style), style))
+    assert [ended.count(page) for page in pages] == [1] * len(pages)
+    assert (len(pages) == 1) == fits
+
+
+def _switches(rows: Sequence[Sequence[str]], named: Collection[int]) -> str:
+    """Return a drawing with a row of limit switches for each of *rows*, which lists their descriptions.
+
+    Each row ends at a relay. A row whose index is in *named* ends at an
+    `as` name, and a second sheet loads the relay from that name.
+    """
+    devices, one, two, n = "", "", "", 0
+    for i, row in enumerate(rows):
+        contacts = []
+        for said in row:
+            n += 1
+            contacts.append(f"LS{n}.no")
+            devices += f'    LS{n} = LimitSwitch("LS{n}"{said and f", {said!r}"})\n'
+        devices += f'    R{i} = ControlRelay("R{i}").spare("contact")\n'
+        header = f"        with wire({', '.join(contacts)})"
+        if i in named:
+            one += f"{header} as W{i}_CALL_FOR_HEAT: ...\n"
+            two += f"    with power(W{i}_CALL_FOR_HEAT, ret=N): load(R{i})\n"
+        else:
+            one += f"{header}: load(R{i})\n"
+    return (
+        "from ferrule import *\nfrom ferrule.hardware.generic import *\n\n"
+        f'P, N = Rail.supply("P", "N")\nwith Location("Main"):\n{devices}'
+        f'with Sheet("One"):\n    with power(P, ret=N):\n{one}with Sheet("Two"):\n{two}'
+    )
+
+
+def _compared(
+    text: str, style: Style, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Package, Counter[str]]:
+    """Return the pages of *text*, and how often each question ended a placement early.
+
+    Each such answer must be the answer of a placement that goes to its end.
+    """
+    early: Counter[str] = Counter()
+    asked = Fitter.__call__
+
+    def checked(self: Fitter, page: Grid, /, *ask: Any) -> Over:
+        found = asked(self, page, *ask)
+        if ask and settles(*ask, *found):
+            early[str(*ask)] += 1
+            whole = asked(Fitter(self.built, self.style, self.room, self.taken), page)
+            too_long = whole.along or (ask[0] == "fits" and whole.across)
+            assert too_long, f"{ask[0]}: {found} and {whole} on {page.label}"
+        return found
+
+    monkeypatch.setattr(Fitter, "__call__", checked)
+    return package(ferrule.build(shapes._record(text)), style), early
+
+
+# The page breaks of the next two tests depend on how this text wraps.
+LONG_TEXT = "runs overtemperature on overtemperature runs on overtemperature fan overtemperature while while"
+
+
+def test_an_early_answer_moves_no_page_break_beside_an_arrow_over_its_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first page holds all three rows.
+
+    Its second way is too long both ways. A placement that ends early sees only
+    that it is too long across the rows.
+    """
+    text = _switches([[""], ["", "", LONG_TEXT, ""], [""]], {0})
+    found, early = _compared(text, sized(PRESETS["iec"], 360, 470), monkeypatch)
+    sizes = [(len(p.placed.grid.tracks), p.placed.grid.columns) for p in found.pages]
+    assert sizes == [(4, 7), (4, 8), (2, 5)]
+    assert early["fits"] and early["along"]
+
+
+def test_a_sheet_that_fits_only_with_closer_lanes_is_one_page() -> None:
+    """The question "fits" refuses this sheet (`ferrule.grid.place.trial`), so the cut doesn't ask it first."""
+    switches = "".join(f'    LS{n} = LimitSwitch("LS{n}")\n' for n in (*range(1, 10), 11))
+    built, sheet = _each(f"""\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import *
+from ferrule.parts import Input
+
+class Meter(Device):
+    current = Input("I1", "I2")
+
+P, N = Rail.supply("P", "N")
+with Location("Main"):
+{switches}
+    LS10 = LimitSwitch("LS10", "{LONG_TEXT}")
+    CT1 = CurrentTransformer("CT1")
+    PM1 = Meter("PM1")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+with Sheet("One"):
+    with power(P, ret=N):
+        with wire(LS1.no, LS2.no, Or(LS3.no, LS4.no), Or(LS5.no, LS6.no)): load(R1)
+        with wire(Or(LS7.no, LS8.no), CT1, LS9.no, LS10.no, LS11.no) as CALL_FOR_HEAT: ...
+with Sheet("Two"):
+    with power(CALL_FOR_HEAT, ret=N): load(R2)
+    with power(CT1): sense(PM1.current)
+""")[0]
+    style = sized(PRESETS["iec"], 432, 663)
+    whole = composed(built, sheet, style)
+    assert cut(whole, built, Fitter(built, style)).pages == (whole,)
+
+
+def test_a_page_that_closer_lanes_shorten_by_more_than_they_spare_fits_its_frame() -> None:
+    """Closer lanes move a wire number of the long row, and the description beside it takes fewer lines.
+
+    With the whole length of the page before, ferrule doesn't expect closer
+    lanes to save enough, and the page would reach past its frame.
+    """
+    said = {9: "on house water the is in circulation boiler the", 14: "and on a the house stop"}
+    switches = "".join(
+        f'    LS{n} = LimitSwitch("LS{n}", "{said.get(n, "")}")\n' for n in range(1, 28)
+    )
+    relays = "".join(f'    R{n} = ControlRelay("R{n}").spare("contact")\n' for n in range(12))
+    below = "".join(f"        with wire(LS{n + 16}.no): load(R{n})\n" for n in range(3, 12))
+    built, _ = _text(f"""\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N = Rail.supply("P", "N")
+with Location("Main"):
+{switches}{relays}
+with Sheet("One"):
+    with power(P, ret=N):
+        with wire(LS1.no): load(R0)
+        with wire(
+            Or(LS2.no, LS3.no), Or(LS4.no, LS5.no), LS6.no, Or(LS7.no, LS8.no), LS9.no,
+            Or(LS10.no, LS11.no), Or(LS12.no, LS13.no), LS14.no, Or(LS15.no, LS16.no), LS17.no,
+        ): load(R1)
+        with wire(LS18.no): load(R2)
+    with power(P, ret=N):
+{below}""")
+    style = sized(directed(PRESETS["iec"], UPRIGHT), 800, 1036.58)
+    fitter = Fitter(built, style)
+    for page in package(built, style).pages:
+        size = page.placed.width, page.placed.height
+        assert past(size, fitter.rows(page.placed.grid), style) == (False, False), page.label
+
+
+WORDS = "fan runs while the old boiler house is on and water has overtemperature".split()
+
+
+def _random_rows(seed: int) -> str:
+    """Return a drawing of 4 to 6 rows with up to 8 switches, made from *seed*. The first row ends at a name."""
+    rng = random.Random(seed)
+    rows = [
+        [" ".join(rng.choices(WORDS, k=rng.choice((0, 0, 1, 5, 12)))) for _ in range(switches)]
+        for switches in rng.choices(range(1, 9), k=rng.randint(4, 6))
+    ]
+    return _switches(rows, {i for i in range(len(rows)) if i == 0 or rng.random() < 0.5})
+
+
+def _texts(style: Style, times: float) -> Style:
+    """Return *style* with each text of the rows *times* as large."""
+    types = {role.name: getattr(style.types, role.name) for role in fields(style.types)}
+    for role in ("zone", "title", "package", "caption"):
+        del types[role]
+    larger = {role: replace(own, size=times * own.size) for role, own in types.items()}
+    return replace(style, types=replace(style.types, **larger))
+
+
+@pytest.mark.parametrize(
+    ("seed", "times", "paper"),
+    cross(
+        [
+            pytest.param(seed, id=str(seed), marks=() if seed < 24 else pytest.mark.hypothesis)
+            for seed in range(16, 40)
+        ],
+        {f"texts x {times}": times for times in (1, 1.5, 2)},
+        {f"{w} x {h}": (w, h) for w, h in ((380, 524), (560, 480))},
+    ),
+)
+def test_an_early_answer_of_an_upright_page_is_the_answer_of_the_whole_placement(
+    seed: int, times: float, paper: tuple[float, float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page with an arrow over its text is placed in several ways, and an early end can pick another way.
+
+    The drawings 17 and 19 have pages where a placement that ended early on
+    the side across the rows would pick another way. So no question of the cut
+    lets a placement end early for that side alone.
+    """
+    style = sized(PRESETS["iec"], *paper)
+    _, early = _compared(_random_rows(seed), _texts(style, times), monkeypatch)
+    assert early
+
+
 @cache
 def deep(short: bool = True) -> tuple[BuiltProject, BuiltSheet, tuple[Grid, ...]]:
     """Return the deep drawing and its pages, for the short page or for the counted one."""
     built, sheet = _text(DEEP)
-    over = measure(built, SHORT) if short else COUNTED
+    over = Fitter(built, SHORT) if short else COUNTED
     return built, sheet, cut(composed(built, sheet), built, over).pages
 
 
@@ -1906,7 +2119,7 @@ def test_the_pages_report_a_blanked_name_or_arrow_when_the_sheet_does(name: str,
     tried = 0
     for sheet in ladders(built):
         whole = composed(built, sheet)
-        for measured in (measure(built, SHORT), COUNTED, counted(30, 40)):
+        for measured in (Fitter(built, SHORT), COUNTED, counted(30, 40)):
             found = cut(whole, built, measured)
             if len(found.pages) < 2:
                 continue
@@ -1965,9 +2178,8 @@ def test_the_cut_ends_and_its_cuts_rise_at_any_size_of_page(name: str, tumbler) 
         # The first page has no room above its title band, and the last is a strip.
         for wide, tall in [(1224, 54), (300, 250), (90, 792)]:
             style = sized(STYLE, width=wide, height=tall)
-            ways += [measure(built, directed(style, flow)) for flow in (LEVEL, UPRIGHT)]
-        for way in ways:
-            over = kept(way)
+            ways += [Fitter(built, directed(style, flow)) for flow in (LEVEL, UPRIGHT)]
+        for over in ways:
             found = cut(whole, built, over)
             assert list(found.tracks) == sorted(set(found.tracks))
             assert list(found.columns) == sorted(set(found.columns))
@@ -2397,7 +2609,7 @@ def _narrow(built: BuiltProject, sheet: BuiltSheet, tracks: tuple[int, ...], sto
     """
     for width in range(400, 500):
         style = sized(SMALL, width=width, height=400)
-        over, whole = measure(built, style), composed(built, sheet, style)
+        over, whole = Fitter(built, style), composed(built, sheet, style)
         ended = splice(whole, built, (*tracks, stop))[len(tracks)]
         if any(over(ended)) and not any(any(over(page)) for page in splice(whole, built, tracks)):
             return style
@@ -2436,17 +2648,17 @@ _SIZES: dict[str, tuple[Style, Callable[[BuiltProject], Measure]]] = {
     "6 tracks": (STYLE, lambda _: counted(6, 999)),
     "11 tracks": (STYLE, lambda _: counted(11, 999)),
     "17 tracks": (STYLE, lambda _: counted(17, 12)),
-    "short": (SHORT, lambda built: measure(built, SHORT)),
-    "low": (LOW, lambda built: measure(built, LOW)),
-    "small upright": (SMALL, lambda built: measure(built, SMALL_UPRIGHT)),
+    "short": (SHORT, lambda built: Fitter(built, SHORT)),
+    "low": (LOW, lambda built: Fitter(built, LOW)),
+    "small upright": (SMALL, lambda built: Fitter(built, SMALL_UPRIGHT)),
 }
 # The level small pages, on which FOOT ends a page after an orphan when the cut tries no later
 # end. Only the drawings of RULED are cut on them.
 _RULED_SIZES: dict[str, tuple[Style, Callable[[BuiltProject], Measure]]] = {
-    "small": (SMALL, lambda built: measure(built, SMALL)),
+    "small": (SMALL, lambda built: Fitter(built, SMALL)),
     "small 400": (
         sized(SMALL, height=400),
-        lambda built: measure(built, sized(SMALL, height=400)),
+        lambda built: Fitter(built, sized(SMALL, height=400)),
     ),
 }
 
@@ -2471,7 +2683,7 @@ def test_no_page_ends_after_an_orphan_and_no_block_that_fits_is_split(
     else:
         built = ferrule.build(shapes._record(RULED[name] if name in RULED else SHAPES[name]))
     style, measured = {**_SIZES, **_RULED_SIZES}[size]
-    over = kept(measured(built))
+    over = measured(built)
     for sheet in ladders(built):
         whole = composed(built, sheet, style)
         found = cut(whole, built, over)
@@ -2526,7 +2738,7 @@ def test_a_block_that_fits_with_a_lone_core_and_no_free_pins_gets_no_warning() -
     # The author's rows fit on one page of this height. SMALL_UPRIGHT is lower, and there each
     # of them goes on to a second page.
     style = sized(SMALL_UPRIGHT, height=396)
-    over = measure(built, style)
+    over = Fitter(built, style)
     whole = composed(built, sheet, style)
     assert not any(over(_without(whole, _free_tracks(whole, built))))
     found = cut(whole, built, over)
@@ -2643,7 +2855,7 @@ def test_a_page_too_wide_with_no_symbol_to_end_after_is_an_error(tmp_path: Path)
 
 def test_no_sheet_of_tumbler_is_cut_between_columns(tumbler) -> None:
     for sheet in ladders(tumbler):
-        assert cut(composed(tumbler, sheet), tumbler, measure(tumbler, STYLE)).columns == ()
+        assert cut(composed(tumbler, sheet), tumbler, Fitter(tumbler, STYLE)).columns == ()
 
 
 def _said(found: Cut) -> tuple[object, ...]:
@@ -2661,8 +2873,8 @@ def _said(found: Cut) -> tuple[object, ...]:
 def test_the_cut_is_the_same_in_another_order_of_the_glyphs(name: str) -> None:
     for built, sheet in _each(SHAPES[name]):
         whole = composed(built, sheet)
-        upright = kept(measure(built, SMALL_UPRIGHT))
-        for over in (kept(measure(built, STYLE)), upright, COUNTED):
+        upright = Fitter(built, SMALL_UPRIGHT)
+        for over in (Fitter(built, STYLE), upright, COUNTED):
             assert _said(cut(permuted(whole, 1), built, over)) == _said(cut(whole, built, over))
 
 

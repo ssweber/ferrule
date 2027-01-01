@@ -53,7 +53,7 @@ jobs:
         # from here.
         run: make test-hypothesis PYTEST_ARGS="--hypothesis-profile=nightly --junitxml=nightly.xml"
         env:
-          PYTEST_WORKERS: auto
+          PYTEST_WORKERS: logical
 
       - name: Open or update an issue for each failing test function
         if: failure() && steps.tests.conclusion == 'failure'

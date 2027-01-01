@@ -281,7 +281,7 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
         for line, cell in enumerate(cells):
             if cell.number and into[line]:
                 found.append(Entry("numbers", AtLead(index, line), cell.number))
-    found += _stubs(grid, built, style)
+    found += _stubs(grid, built, screws, style)
     words = {wire.id: " ".join(wire.mark) for wire in built.wires}
     stubs = {(stub.glyph, stub.name): index for index, stub in enumerate(grid.stubs)}
     found += [
@@ -587,7 +587,7 @@ def _held(sym: symbols.Symbol, found: list[Entry]) -> list[Entry]:
     ]
 
 
-def _stubs(grid: Grid, built: BuiltProject, style: Style) -> list[Entry]:
+def _stubs(grid: Grid, built: BuiltProject, screws: Screws, style: Style) -> list[Entry]:
     """Return the entries of each stub: the stub at its port, the names of its pins, and its name.
 
     A return stub ends at the name of its point, with each screw that its
@@ -598,7 +598,6 @@ def _stubs(grid: Grid, built: BuiltProject, style: Style) -> list[Entry]:
     `Style.labels.leads` says.
     """
     devices = {d.tag: d for d in built.devices}
-    screws = Screws(built)
     points = {p.id: p.name for p in built.points}
     earths = [rail.name for rail in built.rails if rail.earth]
     found: list[Entry] = []

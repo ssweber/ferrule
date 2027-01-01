@@ -243,11 +243,17 @@ def piece_box(text: Text, start: int, stop: int, style: Style = STYLE) -> Box:
 
 def turned(dx: float, dy: float, angle: float) -> tuple[float, float]:
     """Return (*dx*, *dy*) turned by *angle*, clockwise in degrees."""
+    cos, sin = _cos_sin(angle)
+    return dx * cos - dy * sin, dx * sin + dy * cos
+
+
+@lru_cache
+def _cos_sin(angle: float) -> tuple[float, float]:
+    """Return the cosine and the sine of *angle*, in degrees."""
     turn = math.radians(angle)
     # Rounding gives a quarter turn a sine and a cosine of exactly 0 and 1, so the box of a
     # text turned 90 degrees is as exact as a level box.
-    cos, sin = round(math.cos(turn), 12), round(math.sin(turn), 12)
-    return dx * cos - dy * sin, dx * sin + dy * cos
+    return round(math.cos(turn), 12), round(math.sin(turn), 12)
 
 
 def hangs(text: str) -> bool:
@@ -273,8 +279,13 @@ def ink(text: Text, style: Style = STYLE) -> Box:
 
 def clear(text: Text, style: Style = STYLE) -> Box:
     """Return the paper that *text* needs to itself: its ink, with the clear gap of the style on each side."""
-    found, gap = ink(text, style), style.clear_gap
-    return Box(found.x - gap, found.y - gap, found.w + 2 * gap, found.h + 2 * gap)
+    return cleared(ink(text, style), style)
+
+
+def cleared(ink: Box, style: Style = STYLE) -> Box:
+    """Return *ink*, the ink of a text, with the clear gap of the style on each side."""
+    gap = style.clear_gap
+    return Box(ink.x - gap, ink.y - gap, ink.w + 2 * gap, ink.h + 2 * gap)
 
 
 def stands(touches: bool) -> str:

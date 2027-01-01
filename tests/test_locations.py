@@ -27,7 +27,6 @@ import ferrule
 import ferrule.grid.layers
 from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
-from ferrule.grid import page as page_module
 from ferrule.grid.cells import Grid
 from ferrule.grid.layers import (
     AtBox,
@@ -45,6 +44,7 @@ from ferrule.grid.overlaps import overlaps
 from ferrule.grid.page import Package, Page, draw, package
 from ferrule.grid.place import _fitting, _Placer, _spaced, place
 from ferrule.grid.placed import Placed, Put
+from ferrule.grid.sheet import Fitter
 from ferrule.scene import Box, Polyline, Scene, Text
 from ferrule.strokes import dashes
 from ferrule.style import PAPERS, PRESETS, STYLE, Pen, Style
@@ -273,15 +273,15 @@ def narrowed(call: PlaceCall) -> list[str]:
     it would fit the paper without that.
     """
     grid, given, style, room = call
-    _, placed = _fitting(grid, given, style, room)
+    _, placed = _fitting(grid, given, style, room, "sides")
     assert placed is not None
     beside, close = next(
         way
         for way in product((False, True), repeat=2)
-        if _spaced(grid, given, style, room, False, *way)[1] == placed
+        if _spaced(grid, given, style, room, "sides", *way)[1] == placed
     )
     entries = tuple(entry for entry in given if not isinstance(entry.at, AtBox))
-    _, without = _spaced(grid, entries, style, room, False, beside, close)
+    _, without = _spaced(grid, entries, style, room, "sides", beside, close)
     assert without is not None
     bare = wraps(without)
     return [
@@ -293,14 +293,16 @@ def narrowed(call: PlaceCall) -> list[str]:
 
 @pytest.fixture
 def calls(monkeypatch: pytest.MonkeyPatch) -> list[PlaceCall]:
-    """Return the list that gets each call with which `package()` places a page."""
+    """Return the list that gets the arguments with which `place()` returns each page of `package()`."""
     made: list[PlaceCall] = []
+    placed = Fitter.placed
 
-    def kept(grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None) -> Placed:
-        made.append((grid, entries, style, room))
-        return place(grid, entries, style, room)
+    def kept(self: Fitter, page: Grid) -> Placed:
+        found = placed(self, page)
+        made.append((page, found.entries, self.style, self.rows(page)))
+        return found
 
-    monkeypatch.setattr(page_module, "place", kept)
+    monkeypatch.setattr(Fitter, "placed", kept)
     return made
 
 
@@ -494,7 +496,7 @@ with Sheet("One"):
     package(scattered(built, "all outside"))
     ((grid, given, style, room),) = calls
     assert room is not None
-    _, wide = _spaced(grid, given, style, room, False)
+    _, wide = _spaced(grid, given, style, room, "sides")
     assert wide is not None
     # The room is one point shorter than this page.
     room = replace(room, w=wide.width - style.margin - style.zone_band - room.x - 1)
@@ -548,7 +550,7 @@ with Sheet("One"):
         ]
         assert outside
         placer.kept |= dict.fromkeys(outside, 1000.0)
-        page = placer._settled(quick=False)
+        page = placer._settled("sides")
         assert overlaps(page) == []
         kinds |= {type(entries[put.entry].at) for put in page.puts if put.texts}
     assert {AtLead, AtWire, AtList, AtComment, AtRoom, AtBox} <= kinds

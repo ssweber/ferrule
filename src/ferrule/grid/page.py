@@ -11,10 +11,11 @@ adds the sheet "Devices" for each device that no `show=` lists
 
 1. Compose the grid of each sheet (`ferrule.grid.sheet.composed`).
 2. Place the figures of each `show=` (`ferrule.figures`).
-3. Cut each grid into the pages that fit (`ferrule.grid.cut`). The measure
-   places a page with a stand-in for each reference, and it keeps the page
-   left of the figures that stand at the right edge of that page.
-4. Place each page (`ferrule.grid.place`).
+3. Cut each grid into the pages that fit (`ferrule.grid.cut`). A
+   `ferrule.grid.sheet.Fitter` places each page that the cut tries, with a
+   stand-in for each reference and left of the figures at the right edge
+   of the page.
+4. Finish the placed pages that the cut keeps (`Fitter.placed`).
 5. Read the place of each part, each arrow and each terminal of a figure
    from the placed pages, and give each reference its text
    (`ferrule.xref`).
@@ -136,7 +137,7 @@ from ferrule.grid.refs import (
     refs_at,
     room,
 )
-from ferrule.grid.sheet import composed, edges, measure
+from ferrule.grid.sheet import Fitter, composed, edges
 from ferrule.grid.symbol import stubs
 from ferrule.grid.uses import Crossed, Uses
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, TerminalId, tag_of
@@ -251,9 +252,9 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
             for sheet in built.sheets
             if sheet.blocks
         }
-        over = measure(built, style, held, taken)
+        fitter = Fitter(built, style, held, taken)
         cuts = {
-            sheet.number: cut(spaced[sheet.number], built, over)
+            sheet.number: cut(spaced[sheet.number], built, fitter)
             if sheet.blocks
             else Cut(tuple(_nth(spaced[sheet.number], n) for n in range(len(shown[sheet.number]))))
             for sheet in built.sheets
@@ -272,12 +273,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
         Page(
             number,
             where[number],
-            place(
-                grid,
-                entries(grid, built, held, style)[0],
-                style,
-                Frame(style).room(taken.get(grid.label, 0.0)),
-            ),
+            fitter.placed(grid),
             # A cut can make more pages than have figures.
             shown[number][n] if n < len(shown[number]) else (),
         )

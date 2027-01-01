@@ -3662,13 +3662,22 @@ def _kept(cls: type[Device], name: str, make: Callable[[type[Device]], V]) -> V:
     return vars(cls)[name]
 
 
+def _hints(cls: type[Device]) -> dict[str, Any]:
+    """Return the evaluated annotations of *cls*, or an empty dict when one of them doesn't evaluate.
+
+    Such an annotation can name a class that its file declares further down.
+    So a failure is not kept, and the next call tries again.
+    """
+    try:
+        return _kept(cls, "_evaluated", typing.get_type_hints)
+    except Exception:
+        return {}
+
+
 def _option_literals(cls: type[Device]) -> dict[str, tuple[Any, ...]]:
     """Return the values that the annotation of each option of *cls* allows, for a `Literal` one."""
     allowed: dict[str, tuple[Any, ...]] = {}
-    try:
-        hints = typing.get_type_hints(cls)
-    except Exception:  # a hint that doesn't evaluate is not ours to check
-        hints = {}
+    hints = _hints(cls)  # a hint that doesn't evaluate is not ours to check
     for f in fields(cls):
         hint = hints.get(f.name)
         if typing.get_origin(hint) is PartOption:
@@ -4382,10 +4391,7 @@ def _connector_options(cls: type[Device]) -> dict[str, bool]:
     class that its module never imports, is read from the text of each
     annotation, so its connector options are still checked.
     """
-    try:
-        hints: dict[str, Any] = typing.get_type_hints(cls)
-    except Exception:  # the annotation's text says enough
-        hints = {f.name: f.type for f in fields(cls)}
+    hints = _hints(cls) or {f.name: f.type for f in fields(cls)}
     found: dict[str, bool] = {}
     for name, hint in hints.items():
         if isinstance(hint, str):
@@ -4432,10 +4438,7 @@ def _text_options(cls: type[Device]) -> dict[str, bool]:
     A type whose annotations do not evaluate is read from the text of each
     annotation.
     """
-    try:
-        hints: dict[str, Any] = typing.get_type_hints(cls)
-    except Exception:  # the annotation's text says enough
-        hints = {f.name: f.type for f in fields(cls)}
+    hints = _hints(cls) or {f.name: f.type for f in fields(cls)}
     found: dict[str, bool] = {}
     for f in fields(cls):
         hint = hints[f.name]

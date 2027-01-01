@@ -37,7 +37,7 @@ from ferrule.grid.page import Package, draw, package
 from ferrule.grid.place import _Placer, place, reworded
 from ferrule.grid.placed import Placed
 from ferrule.grid.refs import room
-from ferrule.grid.sheet import composed, placed
+from ferrule.grid.sheet import Fitter, composed, placed
 from ferrule.ids import NodeId
 from ferrule.ladder import ladder_sheet
 from ferrule.scene import Group, Item, Text
@@ -489,17 +489,17 @@ def test_each_reference_fits_its_stand_in_and_each_text_stays_in_the_frame(
     error of the package reports.
     """
     stand_ins: dict[str, tuple[Entry, ...]] = {}
+    fitted = Fitter.placed
 
-    def recorded(grid: Grid, *args: Any, **kwargs: Any) -> Placed:
-        if not grid.cells:
-            # A page with no rows, such as one that has only the tables of a sheet.
-            return place(grid, *args, **kwargs)
-        assert grid.label not in stand_ins, grid.label
-        found = place(grid, *args, **kwargs)
-        stand_ins[grid.label] = found.entries
+    def recorded(self: Fitter, grid: Grid) -> Placed:
+        found = fitted(self, grid)
+        # A page with no cells has no rows, such as one that has only the tables of a sheet.
+        if grid.cells:
+            assert grid.label not in stand_ins, grid.label
+            stand_ins[grid.label] = found.entries
         return found
 
-    monkeypatch.setattr(ferrule.grid.page, "place", recorded)
+    monkeypatch.setattr(Fitter, "placed", recorded)
     if name in SHAPES:
         built = ferrule.build(shapes._record(SHAPES[name]))
     else:

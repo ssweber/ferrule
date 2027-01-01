@@ -48,4 +48,4 @@ jobs:
         # The `nightly` profile draws new examples on each run.
         run: make test-hypothesis PYTEST_ARGS="--hypothesis-profile=nightly tests/${{ matrix.file }}.py"
         env:
-          PYTEST_WORKERS: auto
+          PYTEST_WORKERS: logical

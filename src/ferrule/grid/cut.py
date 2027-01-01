@@ -43,15 +43,15 @@ When a page fits
 
 The cut has no sizes of its own. It makes a page and asks *over*, the
 measure of the caller, whether the page reaches past its frame along its
-rows or across them. `ferrule.grid.sheet.measure` places the page with
+rows or across them. `ferrule.grid.sheet.Fitter` places the page with
 `ferrule.grid.place` and compares the placed page with the frame of the
 style. The page has the arrows and the names that the cut adds, and each
 of them prints the number of the page at the other end of its line. So
 the measure reads the page as it is drawn, with its wrapped texts and
 its wire numbers, level or upright.
 
-The cut asks about each page once. It keeps the answer for a page that
-it makes again.
+The cut can make the same page several times, and it asks about that page
+each time. `Fitter` remembers its answers.
 
 Where the tracks are cut
 ------------------------
@@ -210,6 +210,7 @@ from ferrule.grid.cells import (
     BACK,
     CAPSULES,
     STEP,
+    Ask,
     Cell,
     Glyph,
     Grid,
@@ -251,8 +252,7 @@ class Edge(NamedTuple):
 class Over(NamedTuple):
     """How a page reaches past its frame along its rows, and how it does across them. None says that it fits.
 
-    A quick answer of a `Measure` tells only whether the page fits. When
-    it says that the page does not fit, one side has an `Edge`, and the other
+    When a `Measure` stopped early, one side has an `Edge`, and the other
     side can be None although the page reaches past its frame there too.
     """
 
@@ -263,13 +263,13 @@ class Over(NamedTuple):
 class Measure(Protocol):
     """Says whether a page reaches past its frame along its rows, and whether it does across them.
 
-    With *quick*, the measure may stop as soon as it finds that the page
-    reaches past its frame on one side, and it then says nothing sure of
-    the other side. A quick answer that says the page fits is the whole
-    answer.
+    When *ask* is "fits" or "along", the measure may stop as soon as it finds
+    that the page doesn't fit, or that it is too long along its rows. The
+    answer then says nothing sure of the other side. Otherwise the answer is
+    right for both sides.
     """
 
-    def __call__(self, page: Grid, /, quick: bool = False) -> Over: ...
+    def __call__(self, page: Grid, /, ask: Ask = "sides") -> Over: ...
 
 
 @dataclass(frozen=True)
@@ -301,11 +301,11 @@ class Cut:
 def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
     """Return the pages of the sheet of *grid*, which `ferrule.grid.compose` made.
 
-    *over* says whether a page reaches past its frame, and
-    `ferrule.grid.sheet.measure` makes one. It must give the same answer
+    *over* says whether a page reaches past its frame, as
+    `ferrule.grid.sheet.Fitter` does. It must give the same answer
     for the same page each time.
     """
-    over = kept(over)
+    # "fits" can refuse a sheet that fits with closer lanes (`ferrule.grid.place.trial`).
     if not any(over(grid)):
         return Cut((grid,))
     splicer = _Splicer(grid, built)
@@ -317,7 +317,7 @@ def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
         author = _Pager(written, _Splicer(written, built), over, columns) if written else None
         found = _Tracker(grid, _Pager(grid, splicer, over, columns), free, author).tracks()
         pages = _splice(splicer, found.cuts, columns) if found.cuts or columns else (grid,)
-        wide = {page.piece[1] for page in pages if over(page).along}
+        wide = {page.piece[1] for page in pages if over(page, "along").along}
         if not wide:
             break
         beside = _Tracker(grid, _Pager(grid, splicer, _across(over), columns)).tracks().cuts
@@ -346,53 +346,11 @@ def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
 def _across(over: Measure) -> Measure:
     """Return *over* as a measure that lets a page be any size along its rows."""
 
-    def across(page: Grid, /, quick: bool = False) -> Over:
+    def across(page: Grid, /, ask: Ask = "sides") -> Over:
+        # Only "sides" gives a sure answer for the side across the rows.
         return Over(None, over(page).across)
 
     return across
-
-
-def kept(over: Measure) -> Measure:
-    """Return *over* as a measure that asks about each page once, or twice when a quick answer comes first.
-
-    A quick answer that the page does not fit serves the later quick
-    questions about that page. A later whole question asks *over* again.
-    """
-    # The whole answers. A quick answer that says the page fits is whole too, so it goes here.
-    known: dict[object, Over] = {}
-    # The quick answers that say the page does not fit.
-    past: dict[object, Over] = {}
-
-    def kept(page: Grid, quick: bool = False) -> Over:
-        # The key holds what a page draws. It also holds the ranges, because the width of a
-        # comment depends on them. `title`, `piece` and `problems` are left out:
-        # the title is the same on every page of a sheet, and no size depends on the
-        # other two.
-        key = (
-            page.label,
-            page.tracks,
-            page.columns,
-            page.end,
-            page.glyphs,
-            page.stubs,
-            page.ranges,
-            tuple(sorted(page.cells.items())),
-        )
-        # A tuple does not keep its hash, and the key holds every cell of the page. So each
-        # dict is asked once, with `get()`.
-        found = known.get(key)
-        if found is None and quick:
-            found = past.get(key)
-        if found is not None:
-            return found
-        found = over(page, quick)
-        if quick and any(found):
-            past[key] = found
-        else:
-            known[key] = found
-        return found
-
-    return kept
 
 
 _NAME_A_POINT = "name a point in the row with `as`, and start a block from the name with power()"
@@ -1156,9 +1114,8 @@ class _Pager:
         above = max((c for c in self.cuts if c < first), default=0)
         key = (above, first, stop)
         if key not in self.known:
-            # Only whether each page fits counts here, so a quick answer does.
             self.known[key] = all(
-                not any(self.over(page, quick=True)) for page in self.pages(first, stop)
+                not any(self.over(page, "fits")) for page in self.pages(first, stop)
             )
         return self.known[key]
 
@@ -1517,7 +1474,7 @@ def _columns(
         for band in bands:
             if any(start <= column < stop for column, _ in chain(*splicer.rows[slice(*band)])):
                 own = label if band[0] or start else grid.label
-                if over(splicer.page(band, (start, stop), own, beside, (0, 0))).along:
+                if over(splicer.page(band, (start, stop), own, beside, (0, 0)), "along").along:
                     return False
         return True
 

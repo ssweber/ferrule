@@ -256,7 +256,7 @@ def test_a_lane_with_a_crossing_keeps_the_room_of_its_hop(beside: int, flow: Flo
         (2, 2): Cell("wire", "EW"),
     }
     page = Grid("1", "", (Track("row"),) * 4, 3, cells, (glyph,), 2, 2)
-    _, found = _spaced(page, (), directed(STYLE, flow), None, False, close=True)
+    _, found = _spaced(page, (), directed(STYLE, flow), None, "sides", close=True)
     assert found is not None
     for at in cells:
         reaches_its_open_sides(found, *at)

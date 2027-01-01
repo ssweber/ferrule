@@ -10,12 +10,13 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING, Literal
 
 from ferrule.bonds import is_bond
 from ferrule.chain import Chain, Stale
 from ferrule.collected import Collected, Connection, Label, Node
-from ferrule.feeders import Joint, Past, Side
+from ferrule.feeders import Feeders, Joint, Past, Side
 from ferrule.findings import Where
 from ferrule.ids import NodeId, PinId
 from ferrule.lock import Lock
@@ -413,6 +414,11 @@ class Model:
     removed: dict[str, tuple[PinId, ...]] = field(default_factory=dict)
     claims: list[Claim] = field(default_factory=list)
     unmatched: list[str] = field(default_factory=list)
+
+    @cached_property
+    def feeders(self) -> Feeders:
+        """The conductors and the poles of the drawing, followed against the current, for the checks."""
+        return Feeders(self.project, self.collected)
 
     def one_source(self, a: int, b: int) -> bool:
         """Say whether *a* and *b* are Source pins that a device joins inside."""

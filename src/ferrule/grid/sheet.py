@@ -3,8 +3,9 @@
 `placed()` is the one way to a drawn page. The composer, the layers and
 the placement each read the symbols of a style, and `placed()` gives all
 three the same style. `composed()` is the one way to a grid that the
-placement takes, and `measure()` is the one place that states the frame
-of a page, for `ferrule.grid.cut`.
+placement takes. `Fitter` is the one place that states the frame of a page.
+It tells `ferrule.grid.cut` whether a page fits, and it keeps the placed page
+for `ferrule.grid.page`.
 
 `ferrule.grid.page` draws whole pages from the same steps, with the
 border, the figures and the cross-references.
@@ -19,17 +20,17 @@ from collections.abc import Mapping
 
 from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.frame import Frame
-from ferrule.grid.cells import Grid
+from ferrule.grid.cells import Ask, Grid
 from ferrule.grid.compose import grid
-from ferrule.grid.cut import Edge, Measure, Over
+from ferrule.grid.cut import Edge, Over
 from ferrule.grid.draw import draw
 from ferrule.grid.layers import layers
-from ferrule.grid.place import past, place, size
+from ferrule.grid.place import finished, past, place, settles, trial
 from ferrule.grid.placed import Placed
 from ferrule.grid.refs import Room, entries
 from ferrule.grid.symbol import outputs, prints, spreads, stubs
 from ferrule.grid.uses import Crossed
-from ferrule.scene import Scene
+from ferrule.scene import Box, Scene
 from ferrule.style import PAPERS, STYLE, Style
 
 
@@ -84,13 +85,8 @@ def edges(style: Style) -> tuple[Edge, Edge]:
     )
 
 
-def measure(
-    built: BuiltProject,
-    style: Style,
-    room: Room | None = None,
-    taken: Mapping[str, float] | None = None,
-) -> Measure:
-    """Return the measure that says whether a placed page of *built* reaches past its frame.
+class Fitter:
+    """Places the pages of *built*, says whether each one reaches past its frame, and keeps the placed page.
 
     The frame is the room for the rows of the page, `ferrule.frame.Frame.room`.
     It reaches to the figures or to the inner rectangle of the border on
@@ -101,23 +97,58 @@ def measure(
     the figures of a page take at its right edge, by the number of the page. The
     frame of that page is that much narrower.
 
-    A quick question stops placing the page as soon as it is wider or
-    taller than the frame (`ferrule.grid.place.size`). The answer then
-    says so on that side, and it can say None on the other side
-    although the page reaches past the frame there too.
+    A `Fitter` is the `ferrule.grid.cut.Measure` of the cut. It remembers its
+    answer for each page. It places a page again only when the last
+    placement ended early and that answer doesn't settle the new question.
     """
-    frame, words = Frame(style), style.circuits.xy(*edges(style))
 
-    def over(page: Grid, quick: bool = False) -> Over:
-        found = layers(page, built, style) if room is None else entries(page, built, room, style)[0]
-        boxes = (taken or {}).get(page.label, 0.0)
-        rows = frame.room(boxes)
+    def __init__(
+        self,
+        built: BuiltProject,
+        style: Style,
+        room: Room | None = None,
+        taken: Mapping[str, float] | None = None,
+    ) -> None:
+        self.built, self.style, self.room, self.taken = built, style, room, taken or {}
+        # The answer for each page, and the placed page, or None when the placement ended early.
+        self._known: dict[object, tuple[Over, Placed | None]] = {}
+
+    def __call__(self, page: Grid, /, ask: Ask = "sides") -> Over:
+        """Say where *page* reaches past its frame, as far as *ask* needs it (`ferrule.grid.cut.Measure`)."""
+        return self._tried(page, ask)[0]
+
+    def placed(self, page: Grid) -> Placed:
+        """Return *page* with a place for everything, ready to draw."""
+        _, found = self._tried(page, "sides")
+        assert found is not None
+        return finished(found)
+
+    def rows(self, page: Grid) -> Box:
+        """Return the frame of *page*."""
+        return Frame(self.style).room(self.taken.get(page.label, 0.0))
+
+    def _tried(self, page: Grid, ask: Ask) -> tuple[Over, Placed | None]:
+        """Return where *page* reaches past its frame, and the placed page, or None when its placement ended early."""
+        # The key is all that the page holds, in a form that a dict can look up.
+        fields = vars(page).values()
+        key = tuple(frozenset(f.items()) if isinstance(f, Mapping) else f for f in fields)
+        known = self._known.get(key)
+        if known is not None and (known[1] is not None or settles(ask, *known[0])):
+            return known
+        built, style, rows = self.built, self.style, self.rows(page)
+        if self.room is None:
+            given = layers(page, built, style)
+        else:
+            given = entries(page, built, self.room, style)[0]
+        size, found = trial(page, given, style, rows, ask)
+        along, across = past(size, rows, style)
         # The boxes stand right of the rows, so they take from the width only.
-        named = [each._replace(boxes=boxes > 0 and each.more == "wider") for each in words]
-        along, across = past(size(page, found, style, rows, quick), rows, style)
-        return Over(named[0] if along else None, named[1] if across else None)
-
-    return over
+        boxes = self.taken.get(page.label, 0.0) > 0
+        words = style.circuits.xy(*edges(style))
+        named = [each._replace(boxes=boxes and each.more == "wider") for each in words]
+        over = Over(named[0] if along else None, named[1] if across else None)
+        self._known[key] = over, found
+        return over, found
 
 
 def scene(built: BuiltProject, sheet: BuiltSheet, style: Style) -> Scene:
