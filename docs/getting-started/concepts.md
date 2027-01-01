@@ -614,7 +614,7 @@ with Sheet("Outputs"):
 -"0vdc > CR1:A2" = "0vdc"
 ```
 
-When you change the tag of a device, a strip or a cable, change it in the lock too, before you run `ferrule lock`. Otherwise its wires count as new. A warning says what to replace in the lock. If you change every tag of a row at once, there may be no warning, because the row looks like a new one.
+When you change the tag of a device, a strip or a cable, change it in the lock too, before you run `ferrule lock`. Otherwise its wires count as new. A warning says what to replace in the lock. Build again after you change the lock, because one corrected tag can lead to the next. A device that changed its tag and its wires at the same time has no warning, because it looks like another device.
 
 An edit can split the wires that have one number, or join them with those of another number. Some markers then have the wrong number. A warning says which markers to change. It stays until you run `ferrule lock`, which prints it one last time.
 

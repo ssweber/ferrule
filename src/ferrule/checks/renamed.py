@@ -1,11 +1,9 @@
-"""Find each tag of the lock that got another tag in the drawing, by the numbers of its wires.
+"""Find each tag of the lock that has another tag in the drawing now.
 
-Two tags fit when they have all their numbers in common. When some differ, a number counts only if
-it joins the tag to one other device, because many devices are on one rail or behind one fuse. When
-every tag of a row changed, none fits, because a new row in place of the old one looks the same.
+A new tag fits an old one when it has the same wire numbers at the same pins. A device that
+changed its tag and its wires at the same time fits nothing, and its wires count as new.
 """
 
-from collections import Counter
 from pathlib import Path
 
 from ferrule.findings import Finding, count, finding, site
@@ -14,44 +12,31 @@ from ferrule.model import Model
 
 
 def renamed(model: Model) -> dict[str, list[str]]:
-    """Return each tag that is only in the lock, with the tags of the drawing that it can be now."""
-    was, now = _numbers(model.lock_read), _numbers(model.lock_wires)
-    locked, drawn = {*model.lock_read.values()}, {*model.lock_wires.values()}
-    pins = {(*n.text.split(":", 1),) for n in model.collected.nodes if ":" in n.text}
-    # Wires run on through a strip or a cable, whose terminals can change. A rail counts as 3.
-    runs = {n.text.split(":")[0] for n in model.collected.nodes if n.kind == "terminal"}
-    joins = Counter(n for t, each in was.items() if t not in runs for n in {*each.values()})
-    joins.update({str(point.name): 3 for point in model.points if point.origin == "rail"})
+    """Return each tag that is only in the lock, with the tags of the drawing that fit it.
 
-    def alike(old: dict[str, str], new: dict[str, str], tag: str) -> int:
-        """Return how many numbers the tag of *new* shares with that of *old*, or 0 for no fit."""
-        both = {n for p, n in old.items() if tag in runs or new.get(p, n) == n} & {*new.values()}
-        gone, added = {*old.values()} - both, {*new.values()} - both
-        # A wire whose other end has another tag too got a new number.
-        unknown = min(len(gone - drawn), len(added - locked))
-        telling = [n for n in both if joins[n] < 3]
-        fits = len(telling) > 2 * (min(len(gone), len(added)) - unknown) or not gone | added
-        return len(both) if fits and all((tag, pin) in pins for pin in old) else 0
+    A wire between two tags that both changed has a new number. So a number that the lock and the
+    drawing don't share fits any other one. Then one number that is not a rail has to be the same,
+    because many devices are on a rail. The terminals of a strip can change, so a strip fits by
+    its numbers alone.
+    """
+    nodes = [(node.text.split(":", 1)[0], node.kind) for node in model.collected.nodes]
+    runs = {tag for tag, kind in nodes if kind == "terminal"}
+    was, now = _numbers(model.lock_read), _numbers(model.lock_wires)
+    shared = {*model.lock_read.values()} & {*model.lock_wires.values()}
+    telling = shared - {str(point.name) for point in model.points if point.origin == "rail"}
+
+    def marks(wires: list[tuple[str, str]], run: bool) -> list[tuple[str, str]]:
+        """Return each pin and its number. A strip or a cable, for which *run* is True, has no pins."""
+        return sorted(("" if run else p, n if n in shared else "") for p, n in wires)
 
     found: dict[str, list[str]] = {}
-    tags = {tag for tag, *_ in pins}
-    lost, new = [tag for tag in was if tag not in tags], sorted(now.keys() - was.keys())
-    while lost and new:
-        score = {(a, b): alike(was[a], now[b], b) for a in lost for b in new}
-        most = {a: max(score[a, b] for b in new) for a in lost}
-        best = {b: max(score[a, b] for a in lost) for b in new}
-        fits = {a: [b for b in new if 0 < score[a, b] == most[a] == best[b]] for a in lost}
-        taken = Counter(b for each in fits.values() for b in each)
-        sure = {a: each for a, each in fits.items() if [taken[b] for b in each] == [1]}
-        found |= sure or {a: each for a, each in fits.items() if each}
-        # With the old numbers of these wires, the tags at their other ends can fit too.
-        pairs = [(was[a], now[b]) for a, (b,) in sure.items() if b not in runs]
-        both = [(o.get(p, n), n) for o, each in pairs for p, n in each.items()]
-        same = {n: o for o, n in both if o not in drawn and n not in locked}
-        now = {tag: {p: same.get(n, n) for p, n in each.items()} for tag, each in now.items()}
-        lost = [a for a in lost if a not in sure] if sure else []
-        new = [b for b in new if [b] not in sure.values()]
-    return found
+    for old in was.keys() - {tag for tag, _ in nodes}:
+        numbers = {number for _, number in was[old]}
+        if numbers <= shared or numbers & telling:
+            new = [(tag, tag in runs) for tag in sorted(now.keys() - was.keys())]
+            if fits := [tag for tag, run in new if marks(now[tag], run) == marks(was[old], run)]:
+                found[old] = fits
+    return {old: found[old] for old in was if old in found}
 
 
 def renamed_finding(model: Model, old: str, now: dict[str, list[str]]) -> Finding:
@@ -81,11 +66,12 @@ def renamed_finding(model: Model, old: str, now: dict[str, list[str]]) -> Findin
     return finding("lock-renamed", *sites, problem=problem, hint=hint, level="warning")
 
 
-def _numbers(lines: dict[str, str]) -> dict[str, dict[str, str]]:
-    """Return the number at each pin of each tag, without the wires from a tag to itself."""
-    found: dict[str, dict[str, str]] = {}
+def _numbers(lines: dict[str, str]) -> dict[str, list[tuple[str, str]]]:
+    """Return the pin and the number of each wire end, by tag."""
+    found: dict[str, list[tuple[str, str]]] = {}
     for line, number in lines.items():
-        ends = [end.split(":", 1) for end in ends_of(line) if ":" in end]
-        for tag, pin in ends if len(dict(ends)) == len(ends) else ():
-            found.setdefault(tag, {})[pin] = number
+        for end in ends_of(line):
+            tag, colon, pin = end.partition(":")
+            if colon:
+                found.setdefault(tag, []).append((pin, number))
     return found
