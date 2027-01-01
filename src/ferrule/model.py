@@ -18,7 +18,6 @@ from ferrule.collected import Collected, Connection, Label, Node
 from ferrule.feeders import Feeders, Joint, Past, Side
 from ferrule.findings import Where
 from ferrule.ids import NodeId, PinId
-from ferrule.jumpers import Jumpered
 from ferrule.lock import Lock
 from ferrule.places import Ends
 from ferrule.project import DeviceRec, PinDecl, Point, RecordedProject, SpareDecl
@@ -222,16 +221,14 @@ class Bond:
 class ModelWire:
     """A connection that is a wire, and the point whose name it carries.
 
-    `joined` is True on each wire of devices that the build joins with
-    jumpers (jumpers.py). `drawn` is then the connection as the rows draw it. A wire that
-    lands on a socket pin in place of the plug pin that the rows name has `drawn` too, with
-    the plug pin. So has a wire that joins an `Or` at another branch than the rows do
-    (`_Resolver._links_of_ors`). It is None on every other wire.
+    `drawn` is the connection as the rows draw it, or None when the wire has the same ends.
+    A wire that lands on a socket pin has it when the row names the plug pin. So has
+    a wire that joins an `Or` at another branch than the rows do
+    (`_Resolver._links_of_ors`).
     """
 
     connection: Connection
     point: int
-    joined: bool = False
     drawn: Connection | None = None
 
 
@@ -315,8 +312,7 @@ class Model:
     connects. `collected` is the drawing without screws (screws.py).
     `picks` are the terminals that the build picked. `joined` maps each
     Source pin that a device joins inside to the first pin of its group,
-    such as the second + screw of a supply to the first. `jumpered` lists the
-    screws whose devices the build joined with jumpers (jumpers.py). `wire_of` lists
+    such as the second + screw of a supply to the first. `wire_of` lists
     each connection that draws a wire, with the wire's index in `wires`. A
     connection that repeats the ends of a wire draws that wire. `fed_twice`
     lists each pin that a row feeds from another place than a `.pin()` does,
@@ -383,7 +379,6 @@ class Model:
     unfed: list[UnfedScrew] = field(default_factory=list)
     picks: Picks = field(default_factory=Picks)
     joined: dict[int, int] = field(default_factory=dict)
-    jumpered: list[Jumpered] = field(default_factory=list)
     wire_of: list[tuple[Connection, int]] = field(default_factory=list)
     fed_twice: list[tuple[int, Connection, Connection]] = field(default_factory=list)
     chain_starts: list[tuple[Connection, Connection, int | None]] = field(default_factory=list)

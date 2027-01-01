@@ -436,9 +436,7 @@ def test_no_page_ends_between_joined_rows_with_comments() -> None:
     assert _breaks(whole(built)) == _breaks(whole(bare))
 
 
-def test_the_motor_names_the_wire_that_ends_at_it() -> None:
-    # The build joins the contactors in the order of their names. So the wire to the motor
-    # leaves M1, though the row of M2 comes first, and a jumper joins M2 to M1.
+def test_a_motor_lead_names_the_wire_of_each_row_that_ends_at_it() -> None:
     built = built_of(JOINED_ROWS["a pair whose second contactor has the first name"])
     wires = {wire.id: wire for wire in built.wires}
     pins = {PinId("MTR1", pin) for pin in ("T1", "T2", "T3")}
@@ -448,9 +446,8 @@ def test_the_motor_names_the_wire_that_ends_at_it() -> None:
     assert len(ports) == 3
     for port in ports:
         assert port.wire is not None
-        assert port.wires == (port.wire,)
-        assert wires[port.wire].end == port.pin
-        assert str(wires[port.wire].start).startswith("M1:")
+        assert {wires[wire].end for wire in port.wires} == {port.pin}
+        assert sorted(str(wires[wire].start)[:3] for wire in port.wires) == ["M1:", "M2:"]
 
 
 def test_a_pair_in_a_block_that_turns_the_lines_joins_no_row_after_the_block() -> None:

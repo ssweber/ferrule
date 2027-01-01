@@ -243,7 +243,7 @@ text.xref{font-size:7px}
   <text class="caption" x="560" y="716">TITLE</text>
   <text class="title" x="560" y="736.33">Fill</text>
   <text class="caption" x="1078" y="716">SHEET</text>
-  <text class="title" x="1078" y="736.33">Sheet 6</text>
+  <text class="title" x="1078" y="736.33">Sheet 7</text>
  </g>
  <g class="point" data-point="PS1:+">
   <g class="wire" data-wire="24vdc&gt;FS1:1">
@@ -284,7 +284,7 @@ text.xref{font-size:7px}
     <text class="rail" x="79.2" y="52.8" text-anchor="middle">PS1 / 24vdc</text>
    </g>
    <g class="layer references" data-glyph="0">
-    <text class="xref" x="79.2" y="61.8" text-anchor="middle">(8-07)</text>
+    <text class="xref" x="79.2" y="61.8" text-anchor="middle">(9-07)</text>
    </g>
   </g>
  </g>
@@ -317,7 +317,7 @@ text.xref{font-size:7px}
     <text class="rail" x="633.6" y="52.8" text-anchor="middle">PS1 / 0vdc</text>
    </g>
    <g class="layer references" data-glyph="4">
-    <text class="xref" x="633.6" y="61.8" text-anchor="middle">(8-09)</text>
+    <text class="xref" x="633.6" y="61.8" text-anchor="middle">(9-09)</text>
    </g>
   </g>
  </g>
@@ -330,7 +330,7 @@ text.xref{font-size:7px}
     <line class="line" x1="158.4" y1="100.8" x2="568.8" y2="100.8" />
    </g>
    <g class="layer numbers" data-glyph="2" data-device="SV1">
-    <text class="number" x="348.64" y="97.8" text-anchor="middle">28</text>
+    <text class="number" x="348.64" y="97.8" text-anchor="middle">40</text>
    </g>
   </g>
  </g>

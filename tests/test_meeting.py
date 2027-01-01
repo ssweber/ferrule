@@ -1,55 +1,56 @@
-"""Several devices of one location that feed one screw of a device in another location.
+"""Rows that end at one screw each have a wire of their own, and the build moves none.
 
-Two contactors of the panel feed one motor in the field, with no overload after them. The build
-joins the contactors with jumpers in the panel and runs one set of wires to the motor
-(`ferrule.jumpers`). test_chain.py tests the wires of a `chain()`.
+Two contactors of the panel can feed one motor in the field, with no overload after them. Each
+row has its own wires to the motor, as it is written, and an `ends-meet` warning says so.
+test_ends_meet.py tests the same warning on rows of one line that end at one load or input.
+test_chain.py tests the wires of a `chain()`.
 """
 
 from __future__ import annotations
 
-import re
-from collections.abc import Callable
-from itertools import pairwise
+from collections import defaultdict
 from pathlib import Path
 
 import pytest
-from crossed import cross
 from test_build import build_all
+from test_label_room import COMPOSED
 from test_resolve import reverse, shuffle
 
 import ferrule
-from ferrule import resolve as resolve_module
 from ferrule.built import BuiltProject
-from ferrule.grid.nets import check_pages
-from ferrule.grid.page import draw, package
+from ferrule.connect import collect
+from ferrule.groups import UnionFind
 from ferrule.iolist import io_list
 from ferrule.project import RecordedProject
-from ferrule.svg import svg
 
 HEAD = """\
-from dataclasses import dataclass
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.automationdirect import C0_10DD2E_D
 from ferrule.hardware.generic import *
-from ferrule.parts import Pin
+from ferrule.parts import Load
+class SixLead(Device):
+    starts = Load("U1", "V1", "W1", symbol="motor_3ph")
+    ends = Load("W2", "U2", "V2", symbol="motor_3ph")
 L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+G1, G2, G3 = Rail.supply("G1", "G2", "G3", volts="480vac")
 P, N = Rail.supply("P", neutral="N", volts="24vdc")
 PE = Rail.earth("PE")
-PANEL, FIELD = Location("Panel"), Location("Field")
+PANEL, FIELD, OTHER = Location("Panel"), Location("Field"), Location("Other panel")
 """
-RAILS = {"L1", "L2", "L3", "P", "N", "PE"}
+RAILS = {"L1", "L2", "L3", "G1", "G2", "G3", "P", "N", "PE"}
 
 Wires = set[tuple[str, str]]
 
 
-def drawing(panel: str, field: str, rows: str, types: str = "") -> str:
+def drawing(panel: str, field: str, rows: str) -> str:
     """Return a drawing file with the devices *panel* and *field* in their locations."""
 
     def block(head: str, body: str) -> str:
         return head + "".join(f"    {line}\n" for line in body.splitlines())
 
     parts = (block("with PANEL:\n", panel), block("with FIELD:\n", field))
-    return HEAD + types + "".join(parts) + block('with Sheet("S"):\n', rows)
+    return HEAD + "".join(parts) + block('with Sheet("S"):\n', rows)
 
 
 def contactors(*tags: str) -> str:
@@ -61,226 +62,195 @@ def relays(*tags: str) -> str:
     return "\n".join(f'{tag} = ControlRelay("{tag}").spare("coil")' for tag in tags)
 
 
-def switches(*tags: str, options: str = "") -> str:
-    return "\n".join(f'{tag} = LimitSwitch("{tag}"{options})' for tag in tags)
+def overloads(*tags: str) -> str:
+    return "\n".join(f'{tag} = Overload("{tag}").spare("95", "96", "97", "98")' for tag in tags)
 
 
 MOTOR = 'M1 = Motor("M1").pin(Earth, PE)'
 LAMP = 'PL1 = PilotLight("PL1").pin(Return, N)'
-COIL = 'R1 = ControlRelay("R1").pin(Return, N).spare("contact")'
-STRIP = 'TB = Strip("TB", T=Terminals(3, wires=5))'
-FORWARD = "with power(L1, L2, L3), wire(F.poles): load(M1)\n"
-REVERSE = "with power(L3, L2, L1), wire(R.poles): load(M1)\n"
-THIRD = "with power(L1, L2, L3), wire(S.poles): load(M1)\n"
+BANKS = 'TB = Strip("TB", U=Bank(2), V=Bank(2), W=Bank(2))'
+BOX = 'TB9 = Strip("TB9", T=Terminals(6, wires=3))'
+FORWARD = "with power(L1, L2, L3), wire(F): load(M1)\n"
+REVERSE = "with power(L3, L2, L1), wire(R): load(M1)\n"
+THIRD = "with power(L1, L2, L3), wire(S): load(M1)\n"
+PAIR = FORWARD + REVERSE
 ON_K1 = "with power(P), wire(K1): load(PL1)\n"
 ON_K2 = "with power(P), wire(K2): load(PL1)\n"
-POLES = (("2T1", "T1"), ("4T2", "T2"), ("6T3", "T3"))
+OUT = ("2T1", "4T2", "6T3")
+LINE = ("1L1", "3L2", "5L3")
+LEADS = ("T1", "T2", "T3")
 
 
-def poles(*links: str) -> Wires:
-    """Return the wires of all three phases for links such as "F>M1" and "R>F"."""
-    found: Wires = set()
-    for link in links:
-        a, b = link.split(">")
-        found |= {(f"{a}:{pole}", f"{b}:{lead if b == 'M1' else pole}") for pole, lead in POLES}
-    return found
+def links(a: str, out: tuple[str, ...], b: str, into: tuple[str, ...]) -> Wires:
+    """Return the three wires from the pins *out* of *a* to the pins *into* of *b*."""
+    return {(f"{a}:{x}", f"{b}:{y}") for x, y in zip(out, into, strict=True)}
 
 
-REVERSING = drawing(contactors("F", "R"), MOTOR, FORWARD + REVERSE)
-FLOATS = drawing(
-    COIL,
-    switches("FS1", "FS2"),
-    "with power(P), wire(FS1.no): load(R1)\nwith power(P), wire(FS2.no): load(R1)",
-)
-TWO_CONTACTS = drawing(relays("K1", "K2"), LAMP, ON_K1 + ON_K2)
-# A relay contact whose output screw accepts one wire.
-ONE_WIRE = '@dataclass(kw_only=True)\nclass OneWire(Pushbutton, contacts="NO"):\n    out = Pin("14", wires=1)\n'
+def to_motor(*tags: str) -> Wires:
+    """Return the three wires to M1 from each contactor or overload of *tags*."""
+    return {wire for tag in tags for wire in links(tag, OUT, "M1", LEADS)}
 
-# A relay whose contact accepts three wires on its output screw.
-THREE_WIRES = (
-    '@dataclass(kw_only=True)\nclass ThreeWires(ControlRelay):\n    out = Pin("14", wires=3)\n'
-)
-PL2 = LAMP.replace("PL1", "PL2")
-# K2 feeds both lamps, so the contacts meet at two screws that share K2:14.
-TWO_LAMPS = (
-    "with power(P), wire(K1): load(PL1)\n"
-    "with power(P), wire(K2):\n    load(PL1)\n    load(PL2)\n"
-    "with power(P), wire(K3): load(PL2)\n"
-)
 
-# Each drawing whose devices meet, with its wires that have no rail at either end.
-MEET: dict[str, tuple[str, Wires]] = {
-    "two contactors": (REVERSING, poles("F>M1", "R>F")),
+# Each drawing with rows that meet, its wires that have no rail at either end, and what its
+# `ends-meet` warnings say.
+MEET: dict[str, tuple[str, Wires, list[str]]] = {
+    "two contactors": (
+        drawing(contactors("F", "R"), MOTOR, PAIR),
+        to_motor("F", "R"),
+        ["F and R each have a wire of their own to M1:T1."],
+    ),
     "three contactors": (
-        drawing(contactors("F", "R", "S"), MOTOR, FORWARD + REVERSE + THIRD),
-        poles("F>M1", "R>F", "S>R"),
+        drawing(contactors("F", "R", "S"), MOTOR, PAIR + THIRD),
+        to_motor("F", "R", "S"),
+        ["F, R and S each have a wire of their own to M1:T1."],
     ),
-    "four contactors": (
-        drawing(
-            contactors("F", "R", "S", "T"),
-            MOTOR,
-            FORWARD + REVERSE + THIRD + THIRD.replace("S.", "T."),
-        ),
-        poles("F>M1", "R>F", "S>R", "T>S"),
-    ),
-    # The name order counts the numbers, so M2 comes before M10.
-    "names with numbers": (
-        drawing(
-            contactors("K10", "K2"),
-            MOTOR,
-            FORWARD.replace("F.", "K10.") + REVERSE.replace("R.", "K2."),
-        ),
-        poles("K2>M1", "K10>K2"),
-    ),
-    "two contacts and a lamp": (TWO_CONTACTS, {("K1:14", "PL1:X1"), ("K2:14", "K1:14")}),
     "two contactors with an overload each": (
         drawing(
-            contactors("F", "R")
-            + "".join(f'\nO{n} = Overload("O{n}").spare("95", "96", "97", "98")' for n in (1, 2)),
+            contactors("F", "R") + "\n" + overloads("O1", "O2"),
             MOTOR,
-            FORWARD.replace("F.poles", "F.poles, O1.poles")
-            + REVERSE.replace("R.poles", "R.poles, O2.poles"),
+            PAIR.replace("(F)", "(F, O1)").replace("(R)", "(R, O2)"),
         ),
-        {("F:2T1", "O1:1L1"), ("F:4T2", "O1:3L2"), ("F:6T3", "O1:5L3")}
-        | {("R:2T1", "O2:1L1"), ("R:4T2", "O2:3L2"), ("R:6T3", "O2:5L3")}
-        | poles("O1>M1", "O2>O1"),
+        links("F", OUT, "O1", LINE) | links("R", OUT, "O2", LINE) | to_motor("O1", "O2"),
+        ["O1 and O2 each have a wire of their own to M1:T1."],
+    ),
+    # Only the first row of each chain runs from the contactor.
+    "two contactors with a chain each": (
+        drawing(
+            contactors("F", "R"),
+            MOTOR + '\nwith FIELD: M2 = Motor("M2").pin(Earth, PE)',
+            (FORWARD + REVERSE).replace(": load(M1)", ", chain():\n    load(M1)\n    load(M2)"),
+        ),
+        to_motor("F", "R") | links("M1", LEADS, "M2", LEADS),
+        ["F and R each have a wire of their own to M1:T1."],
     ),
     "a soft starter and its bypass contactor": (
         drawing(
             contactors("F")
             + '\nS = SoftStarter("S").pin(Return, N).spare("ST", "Run").pin({"A1": P})',
             MOTOR,
-            FORWARD + FORWARD.replace("F.", "S."),
+            FORWARD + THIRD,
         ),
-        poles("F>M1", "S>F"),
+        to_motor("F", "S"),
+        ["F and S each have a wire of their own to M1:T1."],
     ),
-    "two relays in sockets": (
-        drawing(
-            relays("K1", "K2").replace(").spare(", ").mount(RelaySocket()).spare("),
-            LAMP,
-            ON_K1 + ON_K2,
-        ),
-        {("K1:14", "PL1:X1"), ("K2:14", "K1:14")},
-    ),
-    # K1:14 feeds a coil in the panel too, so it is full. The jumper goes on from the coil.
-    "a contact that feeds a coil too": (
-        drawing(
-            relays("K1", "K2") + "\n" + COIL,
-            LAMP,
-            "with power(P), wire(K1):\n    load(PL1)\n    load(R1)\n" + ON_K2,
-        ),
-        {("K1:14", "PL1:X1"), ("K1:14", "R1:A1"), ("K2:14", "R1:A1")},
-    ),
-    # K1:14 feeds another lamp in the field, so it has no room for a second jumper. It goes last,
-    # and no jumper starts at the lamp.
-    "a contact that feeds another lamp too": (
-        drawing(
-            relays("K1", "K2"),
-            LAMP + "\n" + LAMP.replace("PL1", "PL2"),
-            "with power(P), wire(K1):\n    load(PL1)\n    load(PL2)\n" + ON_K2,
-        ),
-        {("K2:14", "PL1:X1"), ("K1:14", "K2:14"), ("K1:14", "PL2:X1")},
-    ),
-    # One wire goes to each lamp, and K2:14 has a jumper to each of the other contacts.
-    "a contact that feeds two lamps": (
-        drawing(relays("K1", "K2", "K3"), LAMP + "\n" + PL2, TWO_LAMPS),
-        {("K1:14", "PL1:X1"), ("K2:14", "K1:14"), ("K2:14", "K3:14"), ("K3:14", "PL2:X1")},
+    "a contactor on each of two supplies": (
+        drawing(contactors("F", "S"), MOTOR, FORWARD + THIRD.replace("L1, L2, L3", "G1, G2, G3")),
+        to_motor("F", "S"),
+        ["F and S each have a wire of their own to M1:T1."],
     ),
     "a contactor that feeds two motors": (
         drawing(
             contactors("F", "R", "S"),
-            MOTOR + "\n" + MOTOR.replace("M1", "M2"),
+            MOTOR + "\n" + MOTOR.replace("M1", "M3"),
             FORWARD
-            + "with power(L1, L2, L3), wire(R.poles):\n    load(M1)\n    load(M2)\n"
-            + THIRD.replace("M1", "M2"),
+            + "with power(L1, L2, L3), wire(R):\n    load(M1)\n    load(M3)\n"
+            + THIRD.replace("M1", "M3"),
         ),
-        poles("F>M1", "R>F", "R>S") | {(f"S:{pole}", f"M2:{lead}") for pole, lead in POLES},
+        to_motor("F", "R") | links("R", OUT, "M3", LEADS) | links("S", OUT, "M3", LEADS),
+        [
+            "F and R each have a wire of their own to M1:T1.",
+            "R and S each have a wire of their own to M3:T1.",
+        ],
     ),
-    # Two branches of an Or feed the button, and the button feeds the coil. The Or joins the
-    # branches one after the other, so one wire goes to the contacts.
-    "two branches that end at a button": (
+    # Motors often have a disconnect beside them on the machine.
+    "two contactors and a disconnect in the field": (
         drawing(
-            relays("K1", "K2") + "\n" + COIL,
-            switches("PB1"),
-            "with power(P), wire(Or(PB1.no, K1, K2)): load(R1)",
+            contactors("F", "R"),
+            MOTOR + '\nDS = Disconnect("DS")',
+            PAIR.replace("load(M1)", "feed(DS.poles)") + "with power(DS.poles): load(M1)",
         ),
-        {("K1:14", "PB1:14"), ("K2:14", "K1:14"), ("PB1:14", "R1:A1")},
+        links("F", OUT, "DS", ("1", "3", "5"))
+        | links("R", OUT, "DS", ("1", "3", "5"))
+        | links("DS", ("2", "4", "6"), "M1", LEADS),
+        ["F and R each have a wire of their own to DS:1."],
     ),
-    # The Or joins D1 and D2 to K1:14 one after the other, so K1:14 has room for the jumper.
-    "a contact with two more beside it in an Or": (
+    "two contactors at the same end of a star-delta motor": (
         drawing(
-            'K1 = ThreeWires("K1").spare("coil")\nK2 = ThreeWires("K2").spare("coil")',
-            LAMP + "\n" + relays("D1", "D2"),
-            "with power(P), wire(Or(K1, D1, D2)): load(PL1)\n" + ON_K2,
-            THREE_WIRES,
+            contactors("KD", "KS"),
+            'M2 = SixLead("M2").spare("starts")',
+            "with power(L1, L2, L3), wire(KD): load(M2.ends)\n"
+            "with power(G1, G2, G3), wire(KS): load(M2.ends)",
         ),
-        {("K1:14", "PL1:X1"), ("K2:14", "K1:14"), ("D1:14", "K1:14"), ("D2:14", "D1:14")},
+        links("KD", OUT, "M2", ("W2", "U2", "V2")) | links("KS", OUT, "M2", ("W2", "U2", "V2")),
+        ["KD and KS each have a wire of their own to M2:W2."],
     ),
-    # The lamp has a contact beside it in the field. That wire stays on the lamp.
-    "a third contact beside the lamp": (
-        drawing(
-            relays("K1", "K2"),
-            LAMP + "\n" + switches("LS1"),
-            ON_K1 + ON_K2 + "with power(P), wire(LS1.no): load(PL1)",
-        ),
-        {("K1:14", "PL1:X1"), ("K2:14", "K1:14"), ("LS1:14", "PL1:X1")},
+    "two contacts and a lamp": (
+        drawing(relays("K1", "K2"), LAMP, ON_K1 + ON_K2),
+        {("K1:14", "PL1:X1"), ("K2:14", "PL1:X1")},
+        [
+            "More than one row ends at PL1. The sheets draw the end of each row, so one device "
+            "looks like several."
+        ],
     ),
 }
 
-# Each drawing whose wires stay as the rows draw them.
-STAY: dict[str, str] = {
-    # Each switch on the machine has a cable of its own to the panel.
-    "two floats and a relay": FLOATS,
-    # Each fuse is on the machine, and it feeds no motor.
-    "two fuses and a relay": drawing(
-        COIL,
-        'FU1 = Fuse("FU1")\nFU2 = Fuse("FU2")',
-        "with power(P), wire(FU1): load(R1)\nwith power(P), wire(FU2): load(R1)",
-    ),
-    # Each disconnect is on the machine, and a power supply is no motor.
-    "two disconnects and a power supply": drawing(
-        'PWS1 = PowerSupply("PWS1", phases=3).spare("+", "-").pin(Earth, PE)',
-        'DS1 = Disconnect("DS1")\nDS2 = Disconnect("DS2")',
-        "with power(L1, L2, L3), wire(DS1.poles): load(PWS1)\n"
-        "with power(L1, L2, L3), wire(DS2.poles): load(PWS1)",
-    ),
-    # The motor moves its speed switch, and the motor is on the machine.
-    "two speed switches and a relay": drawing(
-        COIL,
-        "\n".join(
-            f'M{n} = Motor("M{n}", speed_switch="NO").pin(Earth, PE).spare("windings")'
-            for n in (1, 2)
-        ),
-        "with power(P), wire(M1.speed): load(R1)\nwith power(P), wire(M2.speed): load(R1)",
-    ),
-    # The second row asks for the same wire and names its screw. The wire stays in either order.
-    "a second row that names the screw": drawing(
-        relays("K1", "K2"), LAMP, ON_K1 + ON_K2 + 'with power(K2["14"]): load(PL1)\n'
-    ),
-    # A button in the panel beside a relay: only one of the two is moved by a coil.
-    "a contact and a button": drawing(
-        relays("K1") + "\n" + switches("PB1"),
-        LAMP,
-        ON_K1 + "with power(P), wire(PB1.no): load(PL1)",
-    ),
-    "two contacts and a terminal": drawing(
-        relays("K1", "K2") + "\n" + STRIP,
-        LAMP,
-        (ON_K1 + ON_K2).replace("load(PL1)", "feed(TB[1])") + "with power(TB[1]): load(PL1)",
-    ),
-    "an overload between": drawing(
-        contactors("F", "R") + '\nOL = Overload("OL").spare("95", "96", "97", "98")',
+ON_BANKS = drawing(
+    contactors("F", "R") + "\n" + overloads("O1", "O2") + "\n" + BANKS,
+    MOTOR,
+    "with power(L1, L2, L3), wire(F, O1, (TB.U, TB.V, TB.W)): load(M1)\n"
+    "with power(L3, L2, L1), wire(R, O2): feed((TB.U, TB.V, TB.W))",
+)
+JUMPED = drawing(
+    contactors("F", "R"),
+    MOTOR,
+    FORWARD
+    + "with power(L3, L2, L1): feed(R.poles)\n"
+    + 'R.pin({"2T1": F["2T1"], "4T2": F["4T2"], "6T3": F["6T3"]})',
+)
+
+# Drawings that say where the wires meet, and drawings with a wire from each place on purpose.
+QUIET: dict[str, str] = {
+    "one overload after both": drawing(
+        contactors("F", "R") + "\n" + overloads("O1"),
         MOTOR,
-        (FORWARD + REVERSE).replace("load(M1)", "feed(OL.poles)")
-        + "with power(OL.poles): load(M1)",
+        PAIR.replace("load(M1)", "feed(O1.poles)") + "with power(O1.poles): load(M1)",
     ),
-    "all in one location": drawing(contactors("F", "R") + "\n" + MOTOR, "pass", FORWARD + REVERSE),
-    "one contact and a contact beside the lamp": drawing(
-        relays("K1"),
-        LAMP + "\n" + switches("LS1"),
-        ON_K1 + "with power(P), wire(LS1.no): load(PL1)",
+    "shared terminals after an overload each": ON_BANKS,
+    "terminals in the field": drawing(
+        contactors("F", "R"),
+        MOTOR + "\n" + BOX,
+        PAIR.replace("load(M1)", "feed(TB9[1, 2, 3])") + "with power(TB9[1, 2, 3]): load(M1)",
     ),
-    # The row names the screw R:2T1, so its wire stays there.
+    "banks in the field": drawing(
+        contactors("F", "R"),
+        MOTOR + "\n" + BANKS,
+        PAIR.replace("load(M1)", "feed((TB.U, TB.V, TB.W))")
+        + "with power((TB.U, TB.V, TB.W)): load(M1)",
+    ),
+    # The drawing names the terminal that each wire to the motor starts at.
+    "terminals of its own after each contactor": drawing(
+        contactors("F", "R") + "\n" + BOX,
+        MOTOR,
+        PAIR.replace("(F)", "(F, TB9[1, 2, 3])").replace("(R)", "(R, TB9[4, 5, 6])"),
+    ),
+    "jumpers that the drawing writes": JUMPED,
+    "an Or of two contacts": drawing(
+        relays("K1", "K2"), LAMP, "with power(P), wire(Or(K1, K2)): load(PL1)"
+    ),
+    "an Or of two contactors": drawing(
+        contactors("F", "S"), MOTOR, FORWARD.replace("wire(F)", "wire(Or(F, S))")
+    ),
+    # A wire has to come from each of the two places.
+    "contactors in two locations": drawing(
+        contactors("F"), MOTOR + '\nwith OTHER: R = Contactor("R").spare("coil")', PAIR
+    ),
+    "all in one location": drawing(contactors("F", "R") + "\n" + MOTOR, "pass", PAIR),
+    # Each switch on the machine has a cable of its own to the panel.
+    "two disconnects on the machine": drawing(
+        'PWS1 = PowerSupply("PWS1", phases=3).spare("+", "-").pin(Earth, PE)',
+        'F = Disconnect("F")\nR = Disconnect("R")',
+        (FORWARD + THIRD.replace("S", "R")).replace("M1", "PWS1"),
+    ),
+    # The star contactor is on the wires of the delta contactor, in the panel.
+    "a star-delta starter": drawing(
+        contactors("KM", "KD", "KS"),
+        'M2 = SixLead("M2")',
+        "with power(L1, L2, L3):\n"
+        "    with wire(KM): load(M2.starts)\n"
+        "    with wire(KD) as (W, U, V): load(M2.ends)\n"
+        "with power(W, U, V): feed(KS.poles)\n"
+        'KS.pin("2T1", KS["4T2"]).pin("4T2", KS["6T3"])',
+    ),
     "a screw that a row names": drawing(
         contactors("F", "R"),
         MOTOR,
@@ -288,67 +258,18 @@ STAY: dict[str, str] = {
         + "with power(L3, L2, L1): feed(R.poles)\n"
         + 'with power(R["2T1"], R["4T2"], R["6T3"]): load(M1)',
     ),
-    "factory leads": drawing(
-        COIL,
-        switches("FS1", "FS2", options=', leads={"14": "BLK"}'),
-        "with power(P), wire(FS1.no): load(R1)\nwith power(P), wire(FS2.no): load(R1)",
-    ),
-    "two floats and a terminal": drawing(
-        COIL + "\n" + STRIP,
-        switches("FS1", "FS2"),
-        "with power(P), wire(FS1.no): feed(TB[1])\nwith power(P), wire(FS2.no): feed(TB[1])\n"
-        "with power(TB[1]): load(R1)",
-    ),
-    # No contact has room for a jumper.
-    "screws with no room": drawing(
-        'K1 = OneWire("K1")\nK2 = OneWire("K2")', LAMP, ON_K1 + ON_K2, ONE_WIRE
-    ),
-    # Each contact feeds both lamps, so each screw already has two wires.
-    "two lamps on two contacts": drawing(
-        relays("K1", "K2"),
-        LAMP + "\n" + PL2,
-        "".join(f"with power(P), wire(K{n}):\n    load(PL1)\n    load(PL2)\n" for n in (1, 2)),
-    ),
-    # Each screw has room, and the two contacts are joined at the other lamp already. So no two
-    # jumpers join K1:14 and K2:14.
-    "two lamps on two contacts with room": drawing(
-        'K1 = FourWires("K1").spare("coil")\nK2 = FourWires("K2").spare("coil")',
-        LAMP + "\n" + PL2,
-        "".join(f"with power(P), wire(K{n}):\n    load(PL1)\n    load(PL2)\n" for n in (1, 2)),
-        THREE_WIRES.replace("ThreeWires", "FourWires").replace("wires=3", "wires=4"),
-    ),
-    # K1 and K2 meet at the lamp, and D1 and D2 meet at K1:14. The jumpers of both would move the
-    # wire between K1:14 and the lamp.
-    "two meetings that would move one wire": drawing(
-        'K1 = ThreeWires("K1").spare("coil")\nK2 = ThreeWires("K2").spare("coil")',
-        LAMP + "\n" + relays("D1", "D2"),
-        "with power(P), wire(Or(K1, D1)) as A: load(PL1)\n"
-        "with power(P), wire(Or(A, D2)): load(PL1)\n" + ON_K2,
-        THREE_WIRES,
-    ),
-    # One screw feeds two devices. No two devices meet at a screw.
-    "one switch and two relays": drawing(
-        COIL + "\n" + COIL.replace("R1", "R2"),
-        switches("LS1"),
-        "with power(P), wire(LS1.no):\n    load(R1)\n    load(R2)",
-    ),
 }
 
 
 def on_screws(built: BuiltProject) -> list[tuple[str, str]]:
-    """Return the start and the end of each wire that has no rail at either end."""
-    ends = [(str(w.start), str(w.end)) for w in built.wires]
-    return [each for each in ends if not RAILS & set(each)]
+    """Return the start and the end of each wire that has no rail at either end, sorted."""
+    ends = [(str(w.start), str(w.end)) for w in built.wires if w.kind != "bar"]
+    return sorted(each for each in ends if not RAILS & set(each))
 
 
-def codes(built: BuiltProject) -> list[str]:
-    """Return the code and the text of each finding but `jumpered`, sorted."""
-    return sorted(f"{f.code}: {f.message}" for f in built.findings if f.code != "jumpered")
-
-
-def unjoined(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the build keep every wire where the rows draw it."""
-    monkeypatch.setattr(resolve_module, "join", lambda model: None)
+def warned(built: BuiltProject) -> list[str]:
+    """Return what the `ends-meet` warnings of *built* say."""
+    return [f.problem for f in built.findings if f.code == "ends-meet"]
 
 
 def built_of(tmp_path: Path, text: str) -> BuiltProject:
@@ -356,163 +277,142 @@ def built_of(tmp_path: Path, text: str) -> BuiltProject:
 
 
 @pytest.mark.parametrize("name", MEET)
-def test_devices_that_meet_are_joined_in_their_own_location(tmp_path: Path, name: str) -> None:
-    text, wires = MEET[name]
-    built = built_of(tmp_path, text)
-    found = on_screws(built)
-    assert set(found) == wires
-    assert len(found) == len(wires)
-    assert [f for f in built.findings if f.level == "error" or f.code == "screw-full"] == []
-
-
-@pytest.mark.parametrize("name", STAY)
-def test_other_wires_stay_as_the_rows_draw_them(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
-) -> None:
-    built = built_of(tmp_path, STAY[name])
+def test_each_row_has_its_own_wires_and_a_warning_says_so(tmp_path: Path, name: str) -> None:
+    text, wires, said = MEET[name]
+    path, built = build_all(tmp_path, text)
+    assert on_screws(built) == sorted(wires)
+    assert warned(built) == said
     assert [f for f in built.findings if f.level == "error"] == []
-    assert not any(w.joined for w in built.wires)
-    unjoined(monkeypatch)
-    assert built.wires == built_of(tmp_path, STAY[name]).wires
+    for order in (reverse, lambda project: shuffle(project, 1)):
+        other = ferrule.build(order(ferrule.record(path)))
+        assert on_screws(other) == sorted(wires)
+        assert sorted(warned(other)) == sorted(said)
 
 
-ORDERS: dict[str, Callable[[RecordedProject], RecordedProject]] = {
-    "reversed": reverse,
-    "shuffled": lambda project: shuffle(project, 1),
-    "shuffled again": lambda project: shuffle(project, 2),
-}
+@pytest.mark.parametrize("name", QUIET)
+def test_a_drawing_that_says_where_the_wires_go_gets_no_warning(tmp_path: Path, name: str) -> None:
+    built = built_of(tmp_path, QUIET[name])
+    assert [f for f in built.findings if f.level == "error"] == []
+    assert warned(built) == []
 
 
-@pytest.mark.parametrize(
-    ("text", "order"),
-    cross({name: text for name, (text, _) in MEET.items()} | STAY, ORDERS),
-)
-def test_the_order_of_the_rows_changes_no_jumper(
-    tmp_path: Path, text: str, order: Callable[[RecordedProject], RecordedProject]
-) -> None:
-    path, forward = build_all(tmp_path, text)
-    other = ferrule.build(order(ferrule.record(path)))
-    assert sorted(on_screws(other)) == sorted(on_screws(forward))
-    said = [
-        sorted(f.message for f in each.findings if f.code == "jumpered")
-        for each in (other, forward)
-    ]
-    assert said[0] == said[1]
+def test_the_overloads_land_on_jumpered_pairs_of_terminals(tmp_path: Path) -> None:
+    """Each pair of terminals has the wires of both overloads, and one wire goes to the motor."""
+    wires = on_screws(built_of(tmp_path, ON_BANKS))
+    assert sorted(end for _, end in wires if end.startswith("M1")) == ["M1:T1", "M1:T2", "M1:T3"]
+    assert all(start.startswith("TB:") for start, end in wires if end.startswith("M1"))
+    landed = {a: b for a, b in wires if a.startswith("O")}
+    assert {*landed} == {f"O{n}:{pin}" for n in (1, 2) for pin in OUT}
+    assert len({*landed.values()}) == 6
 
 
-def ink(text: str) -> list[str]:
-    """Return what the SVG *text* prints, each line and text of it, without the groups that hold them."""
-    lines = (line.strip() for line in text.splitlines())
-    return sorted(line for line in lines if not line.startswith(("<g", "</g")))
-
-
-@pytest.mark.parametrize("name", MEET)
-def test_the_points_the_numbers_and_the_pages_stay(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
-) -> None:
-    built = built_of(tmp_path, MEET[name][0])
-    pages = package(built)
-    assert [f for f in pages.findings if f.code in ("page-mismatch", "wire-not-drawn")] == []
-    for sheet in built.sheets:
-        grids = [p.placed.grid for p in pages.pages if p.number == sheet.number]
-        assert check_pages(grids, built, sheet) == []
-    unjoined(monkeypatch)
-    plain = built_of(tmp_path, MEET[name][0])
-    assert built.points == plain.points
-    assert [(w.id, w.number, w.point, w.kind, w.color, w.line) for w in built.wires] == [
-        (w.id, w.number, w.point, w.kind, w.color, w.line) for w in plain.wires
-    ]
-    others = package(plain).pages
-    # In this drawing the jumper decides which wire a shared line belongs to, so the groups of
-    # the SVG differ. The lines and the texts are the same.
-    same = ink if name == "names with numbers" else str
-    assert [same(svg(draw(built, page))) for page in pages.pages] == [
-        same(svg(draw(plain, page))) for page in others
-    ]
-    # The warnings of the drawing stay too, such as that both contactors must never be on. Only
-    # a full screw loses its warning.
-    kept = [text for text in codes(plain) if not text.startswith("screw-full")]
-    assert codes(built) == kept
-
-
-def test_the_finding_says_how_to_give_a_device_its_own_wire(tmp_path: Path) -> None:
-    built = built_of(tmp_path, REVERSING)
-    found = [f for f in built.findings if f.code == "jumpered"]
-    assert [(f.level, f.problem) for f in found] == [
-        ("info", "The build joins F:2T1 and R:2T1 with jumpers, so one wire goes out to M1:T1."),
-        ("info", "The build joins F:4T2 and R:4T2 with jumpers, so one wire goes out to M1:T2."),
-        ("info", "The build joins F:6T3 and R:6T3 with jumpers, so one wire goes out to M1:T3."),
-    ]
-    assert found[0].hint == (
-        "to give a device a wire of its own, start that wire at the device's screw, such as with "
-        'power(R["2T1"])'
+def test_the_warning_points_at_the_second_row(tmp_path: Path) -> None:
+    text = MEET["two contactors"][0]
+    (found,) = (f for f in built_of(tmp_path, text).findings if f.code == "ends-meet")
+    assert found.level == "warning"
+    lines = text.splitlines()
+    rows = [lines[frame.where.line - 1].strip() for frame in found.frames]
+    assert rows == [REVERSE.strip(), FORWARD.strip()]
+    assert found.hint == (
+        "end these rows with feed() on one overload or on the same banks of terminals, and start "
+        "one row to M1 there"
     )
 
 
-def test_a_contactor_that_leaves_a_locked_meeting(tmp_path: Path) -> None:
-    _, built = build_all(tmp_path, MEET["three contactors"][0])
-    ferrule.write_lock(built)
-    text = drawing(contactors("F", "S"), MOTOR, THIRD + FORWARD)
-    again = built_of(tmp_path, text)
-    assert set(on_screws(again)) == poles("F>M1", "S>F")
-    kept = again.lock_read.keys() & again.lock_wires.keys()
-    assert "F:2T1 > M1:T1" in kept
-    assert all(again.lock_read[line] == again.lock_wires[line] for line in kept)
+def test_a_jumper_for_each_phase_leaves_one_set_of_wires_to_the_motor(tmp_path: Path) -> None:
+    jumped = on_screws(built_of(tmp_path, JUMPED))
+    assert jumped == sorted(to_motor("F") | links("F", OUT, "R", OUT))
 
 
-# ── beside a full screw and a `chain()` ─────────────────────────────────
+# Two locks of the reversing pair from a build that joined F and R with jumpers.
+NEW_LOCK = """\
+version = 2
+highest_used = "3"
 
-# K1:14 feeds three lamps, so it is full. K2 feeds the first lamp too, so the contacts meet there.
-FULL = drawing(
-    relays("K1", "K2"),
-    "\n".join(LAMP.replace("PL1", f"PL{n}") for n in (1, 2, 3)),
-    "with power(P), wire(K1):\n    load(PL1)\n    load(PL2)\n    load(PL3)\n" + ON_K2,
+[wires]
+"F:2T1 > M1:T1" = "1"
+"R:2T1 > F:2T1" = "1"
+"F:4T2 > M1:T2" = "2"
+"R:4T2 > F:4T2" = "2"
+"F:6T3 > M1:T3" = "3"
+"R:6T3 > F:6T3" = "3"
+"""
+OLD_LOCK = """\
+[numbers]
+"1" = ["F:2T1", "R:2T1", "M1:T1"]
+"2" = ["F:4T2", "R:4T2", "M1:T2"]
+"3" = ["F:6T3", "R:6T3", "M1:T3"]
+
+[chains]
+"M1:T1" = ["F:2T1", "R:2T1"]
+"M1:T2" = ["F:4T2", "R:4T2"]
+"M1:T3" = ["F:6T3", "R:6T3"]
+"""
+
+
+@pytest.mark.parametrize(
+    ("lock", "jumper"),
+    [(NEW_LOCK, "R:{0} > F:{0}"), (OLD_LOCK, "F:{0} > R:{0}")],
+    ids=["version 2", "ferrule 0.1"],
 )
-
-
-@pytest.mark.parametrize("block", ["", ", chain()"])
-def test_a_screw_with_no_room_for_a_jumper_keeps_its_wires(tmp_path: Path, block: str) -> None:
-    text = FULL.replace("wire(K1):", f"wire(K1){block}:")
-    built = built_of(tmp_path, text)
-    lamps = ("K1:14", "PL1:X1", "PL2:X1", "PL3:X1")
-    first = pairwise(lamps) if block else ((lamps[0], lamp) for lamp in lamps[1:])
-    assert set(on_screws(built)) == {*first, ("K2:14", "PL1:X1")}
-    assert not any(w.joined for w in built.wires)
-
-
-def test_a_chain_of_one_row_changes_no_wire(tmp_path: Path) -> None:
-    text = re.sub(r"wire\((K\d)\):", r"wire(\1), chain():", TWO_CONTACTS)
-    assert text.count("chain()") == 2
-    plain, built = (on_screws(built_of(tmp_path, each)) for each in (TWO_CONTACTS, text))
-    assert built == plain
-
-
-def lit(*tags: str) -> str:
-    """Return a drawing in which the contact of each relay of *tags* feeds one lamp on the door."""
-    rows = "".join(f"with power(P), wire({tag}): load(PL1)\n" for tag in tags)
-    return drawing(relays(*tags), LAMP, rows)
-
-
-def test_a_device_that_comes_to_a_locked_meeting_goes_last(tmp_path: Path) -> None:
-    _, built = build_all(tmp_path, lit("K5", "K7"))
-    ferrule.write_lock(built)
-    locked = {("K5:14", "PL1:X1"), ("K7:14", "K5:14")}
-    assert set(on_screws(built)) == locked
-    again = built_of(tmp_path, lit("K2", "K5", "K7"))
-    assert set(on_screws(again)) == locked | {("K2:14", "K7:14")}
-    assert all("Take out" not in f.message for f in again.findings)
-
-
-# ── the lists ───────────────────────────────────────────────────────────
+def test_a_lock_with_jumpers_that_no_row_writes_lists_each_wire_to_move(
+    tmp_path: Path, lock: str, jumper: str
+) -> None:
+    (tmp_path / "ferrule.lock").write_text(lock, encoding="utf-8")
+    built = built_of(tmp_path, MEET["two contactors"][0])
+    said = [f.message for f in built.findings if f.code == "lock-changed"]
+    for n, (pin, lead) in enumerate(zip(OUT, LEADS, strict=True), start=1):
+        change = f"wire {n}. Take out {jumper.format(pin)}. Put in R:{pin} > M1:{lead}."
+        assert any(change in text for text in said), (change, said)
+    numbers = {str(w.end): w.number for w in built.wires}
+    assert [numbers[f"M1:{lead}"] for lead in LEADS] == ["1", "2", "3"]
 
 
 def test_the_io_list_names_each_contact_that_feeds_a_channel(tmp_path: Path) -> None:
-    """The input has one wire, and the I/O list still names both relays."""
     plc = (
         'PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): N, ("V1", "V2"): P, Earth: PE})'
     )
     rows = "".join(f"with power(P), wire(K{n}): sense(PLC1.x[1])\n" for n in (1, 2))
     built = built_of(tmp_path, drawing(plc, relays("K1", "K2"), rows))
-    assert {pair for pair in on_screws(built) if "PLC1:X1" in pair} == {("K1:14", "PLC1:X1")}
     row = next(row for row in io_list(built) if row[1] == "x[1]")
     assert row[6] == "K1, K2"
+
+
+def moved(project: RecordedProject) -> list[str]:
+    """Return each wire of *project* that the drawing does not ask for between its two ends.
+
+    Pins that a mount or a part joins are one place here. So are the terminals of a bank,
+    because the build picks among those. Two kinds of wire may join any two places of their
+    group: the rows of one `chain()`, and the branches of one `Or`.
+    """
+    col = collect(project)
+    at = {node.text: node.index for node in col.nodes}
+    ties = ("mount", "bar", "join")
+    place = UnionFind({}, [c for c in col.connections if c.kind in (*ties, "supply")])
+    asked = [c for c in col.connections if c.kind not in ties]
+    asked += [c for ret in col.rets for c in (ret.connection, ret.supply) if c is not None]
+    pairs: set[frozenset[int]] = set()
+    grouped: dict[object, set[int]] = defaultdict(set)
+    for c in asked:
+        pair = frozenset((place.find(c.a), place.find(c.b)))
+        pairs.add(pair)
+        if c.chain is not None:
+            grouped["chain", *c.chain[:2]] |= pair
+        if c.kind == "or":
+            grouped["or", c.row_or] |= pair
+    found = []
+    for wire in ferrule.build(project).wires:
+        if wire.kind != "bar":
+            pair = frozenset(place.find(at[str(end)]) for end in (wire.start, wire.end))
+            if pair not in pairs and not any(pair <= group for group in grouped.values()):
+                found.append(f"{wire.start} > {wire.end}")
+    return found
+
+
+@pytest.mark.parametrize(
+    "text", [*COMPOSED, *(pytest.param(case[0], id=name) for name, case in MEET.items())]
+)
+def test_each_wire_joins_two_places_that_the_drawing_joins(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    assert moved(ferrule.record(path)) == []

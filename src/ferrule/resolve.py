@@ -67,10 +67,7 @@ the wires back on their screws. The steps:
    (numbering.py).
 9. Terminals: a terminal for each wire on a bank that names no terminal of
    the bank. It is the lock's or a new one (terminals.py).
-10. Jumpers: when several devices of one location feed one screw in another,
-    jumpers join them in their own location (jumpers.py). This step changes
-    only the ends of wires, so it comes after the names and the terminals.
-11. Lock: the lines that the lock has when it fits these wires (`lock.settle()`).
+10. Lock: the lines that the lock has when it fits these wires (`lock.settle()`).
 
 The result is a Model, which the checks read. Resolution reports nothing.
 """
@@ -90,7 +87,6 @@ from ferrule.feeders import may_share
 from ferrule.findings import Where
 from ferrule.groups import UnionFind, name_at, point_at
 from ferrule.ids import NodeId
-from ferrule.jumpers import join
 from ferrule.lock import Lock, locked_wires, settle
 from ferrule.meetings import Meetings, meetings
 from ferrule.model import (
@@ -266,7 +262,6 @@ class _Resolver:
         name_points(model, entries)
         model.spares = _spares(model, idle | self.idle_leads | open_sides)
         pick(model, wires)
-        join(model)
         settle(model)
         model.places = wire_places(model)
         return model

@@ -884,8 +884,8 @@ def _drawn(built: BuiltProject) -> list[tuple[list[str], str]]:
     """Return the two ends and the kind of each wire of *built*, in no order that the lock decides.
 
     A terminal that the build picked for a wire is written as its bank. Another wire can name the
-    same terminal, and keeps it. A jumper that the build adds follows the lock, so it has the ends
-    that the rows draw. Which terminals the bars join follows from the picks, so no bar is listed.
+    same terminal, and keeps it. Which terminals the bars join follows from the picks, so no bar is
+    listed.
     """
     bank_of = {
         f"{s.tag}:{x.marking}": f"{s.tag}:{x.bank}" for s in built.strips for x in s.terminals
@@ -899,7 +899,7 @@ def _drawn(built: BuiltProject) -> list[tuple[list[str], str]]:
     found = []
     for w in built.wires:
         if w.kind != "bar":
-            a, b = map(str, w.drawn if w.joined and w.drawn else (w.start, w.end))
+            a, b = map(str, (w.start, w.end))
             found.append((sorted((named(a, b), named(b, a))), w.kind))
     return sorted(found)
 
@@ -1004,7 +1004,7 @@ def _shuffled(tree: ast.AST, rng: random.Random) -> None:
     ("whole", "seed"),
     [
         pytest.param(text, seed, id=f"{name}, {seed}", marks=[HYPOTHESIS] if seed else [])
-        for name, text in (CHAINS | {name: text for name, (text, _) in MEET.items()}).items()
+        for name, text in (CHAINS | {name: text for name, (text, *_) in MEET.items()}).items()
         for seed in range(20)
     ],
 )
