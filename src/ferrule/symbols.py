@@ -260,10 +260,7 @@ class Symbol:
         return self.reslotted(self.slots, earth, self.ret)
 
     def chained(self, style: Style) -> Symbol:
-        """Return the symbol with room on an upright page for the links of a `chain()` at its first pins.
-
-        The names of those pins stand over the links, and the stack stands under them, beside the symbol.
-        """
+        """Return the symbol with the names of its first pins over the links of a `chain()`, and its stack under them."""
         if self.names != "outside" or not labels_of(style).stack_before:
             return self
         stack = dict.fromkeys(("tag", "description", "refs"), style.types["tag"].size)

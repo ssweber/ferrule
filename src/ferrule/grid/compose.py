@@ -18,9 +18,8 @@ The composer reads a row's header as series-parallel boxes
   branches of an `Or` (`ferrule.grid.joined`). Such a branch can take the
   lines in another order, and join them in another order. The lines then
   cross in the lanes.
-- The wire to a later row of a `chain()` leaves the line of the row before, in a
-  lane right before the first symbol of the chain's rows (`_Composer._enter`).
-  The cell where it leaves has a slant (`Cell.slant`).
+- The wire to a later row of a `chain()` leaves the line of the row before with a slant
+  (`Cell.slant`), in a lane right before the first symbol of the rows (`_Composer._enter`).
 - The first item of a row's body goes on the row's own tracks. Each later
   item goes below, and its lines drop from lanes right of the header.
   Rows of a body that use different terminals of a jumper bar split before

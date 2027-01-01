@@ -1222,10 +1222,9 @@ class _Placer:
         a track of the lane. Those symbols have room of their own around them.
 
         A lane with a crossing keeps its room, because the hop of one line over
-        the other needs `Style.hop` on each side. So does a lane with a slant (`Cell.slant`).
+        the other needs `Style.hop` on each side.
         """
-        cells = self.grid.cells.items()
-        crossed = {at for (_, at), cell in cells if cell.token == "crossing" or cell.slant}
+        crossed = {at for (_, at), cell in self.grid.cells.items() if cell.token == "crossing"}
         lanes: dict[int, set[int]] = {}
         held: dict[int, set[int]] = {}
         names: set[int] = set()
@@ -1687,11 +1686,13 @@ class _Placer:
         st, grid, lanes = self.st, self.grid, range(self.outer[column], column)
         near = max(0.0, *(-self.off[i] for i, g in enumerate(grid.glyphs) if g.column == column))
         beside: list[tuple[float, float]] = []
+        boxes: set[_Boxed | None] = set()
         for (track, lane), cell in grid.cells.items():
             to = grid.cells.get((track, column))
             if to is None or to.glyph is None or lane not in lanes or {*cell.sides} <= {"E", "W"}:
                 continue
             index, line = to.glyph, to.line or 0
+            boxes.add(self.box_of.get(index))
             lead = 0 if cell.token == "crossing" else self.off[index] + self.syms[index].lead(line)
             # A lead of half a slant or more has room for the slant, which then ends at the ink.
             near = max(near, st.grid * round(1 - lead / st.grid))
@@ -1704,6 +1705,10 @@ class _Placer:
                         near = max(near, self._snap(2 * (a1 - a0 + st.lead)))
                 elif slanted or ("N" in cell.sides and c0 < own):
                     beside.append((-a1 - past, -a0 - past + slanted * st.grid))
+        for box in boxes:
+            # A lane from one box to another, or to no box, stands outside them.
+            if box and len(boxes) > 1 and box.entry in self.along and box.columns[0] == column:
+                near = max(near, self._snap(st.line_clear - self.along[box.entry][0]))
         for first, last in sorted(beside):
             if first - st.clear_gap + TOUCH < near < last + st.clear_gap:
                 near = self._snap(last + st.clear_gap)

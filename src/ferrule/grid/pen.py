@@ -54,8 +54,7 @@ from ferrule.grid.cells import SIDES, Cell, Link, Problem
 if TYPE_CHECKING:
     from ferrule.ids import NodeId
 
-# The column where the rows end, for a line that is set out before the composer knows its
-# number (`Pen.end`).
+# The column where the rows end, until the composer knows its number (`Pen.end`).
 END = 1_000_000
 # A lane that `Pen.lane()` names: the column of its cell, -1 for the W side or 1 for the E side,
 # and a number that orders the lanes of one side.
@@ -113,7 +112,6 @@ class Pen:
     lines: list[_Line] = field(default_factory=list)
     glyphs: dict[tuple[int, int], Cell] = field(default_factory=dict)
     problems: list[Problem] = field(default_factory=list)
-    # The column that `END` stands for.
     end: int = END
 
     def key(self, column: Column) -> Lane:
