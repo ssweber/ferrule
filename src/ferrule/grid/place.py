@@ -1672,7 +1672,7 @@ class _Placer:
             # A line that hops over the last lane needs the room of its arc there too.
             last = (cell for (_, at), cell in self.grid.cells.items() if at == column - 1)
             hop = self.st.hop * any(cell.token == "crossing" for cell in last)
-            near = max(self._near(column, laid), hop)
+            near = max(self._near(column, laid), self._snap(hop))
             room = self.after[column - 1] + self.before[column]
             self.before[outer] += max(room - near, 0.0)
             self.after[column - 1], self.before[column] = hop, near - hop
