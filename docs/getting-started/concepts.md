@@ -67,12 +67,12 @@ Write pins by the labels on the part, such as `"C1"`. `Earth` means whichever pi
 
 ```python
 with panel:
-    TB1 = Strip("TB1", P=Bank(4), T=Terminals(4))
+    TB1 = Strip("TB1", P=Bank(4), T=Terminals(4), G=Bank(4))
 ```
 
-`P` is a bank: four terminals jumpered together, so they are one point. `T` is four separate terminals. A row names a bank, `TB1.P`, and the build picks the terminal. Or a row names the terminal itself, `TB1[5]`. A row never names the whole strip `TB1`. For a row of three lines, the run `TB1["5..7"]` names terminals 5 to 7, as `TB1[5, 6, 7]` does. A sheet can also [show the strip as a table](#a-strip-as-a-table).
+`P` and `G` are banks: each has four terminals jumpered together, so they are one point. `T` is four separate terminals. A row names a bank, `TB1.P`, and the build picks the terminal. Or a row names the terminal itself, `TB1[5]`. A row never names the whole strip `TB1`. For a row of three lines, the run `TB1["5..7"]` names terminals 5 to 7, as `TB1[5, 6, 7]` does. A sheet can also [show the strip as a table](#a-strip-as-a-table).
 
-To choose where the build starts in a bank, leave the end of the run open. `TB1["2.."]` names the bank that holds terminal 2. With `ret=TB1["2.."]`, the first return of the block lands on 2 and the next ones on 3 and 4. After the last terminal of the bank, the build goes on at the first. When you write `TB1["2.."]` again, the count goes on where it stopped. A terminal that is already in `ferrule.lock` stays, so free it with `ferrule unlock` to count again.
+To choose where the build starts in a bank, leave the end of the run open. `TB1["2.."]` names the bank that holds terminal 2. With `ret=TB1["2.."]`, the first return of the block lands on 2 and the next ones on 3 and 4. After the last terminal of the bank, the build goes on at the first. When you write `TB1["2.."]` again, the count goes on where it stopped. A wire that is already in `ferrule.lock` keeps its terminal. To count again, delete its line with `ferrule unlock`.
 
 ## Your own devices
 
@@ -129,12 +129,12 @@ A load with two pins can take both of its lines from the row, such as a 240 V he
 ```python
 with Sheet("Inputs"):
     with power(TB1.P, ret=DC_0V):
-        with wire(guard.no("101")) as GUARD_CLOSED:  sense(plc.x[1])
+        with wire(guard.no("101"), TB1.G) as GUARD_CLOSED:  sense(plc.x[1])
         comment("Box waiting at the stop")
-        with wire(photoeye, TB1[5]):                 sense(plc.x[2])
+        with wire(photoeye, TB1[5]):                        sense(plc.x[2])
 ```
 
-`as` names the point at the end of the wire. `GUARD_CLOSED` is the wire between the guard switch and the PLC, and another row can start there, on this sheet or a later one.
+`as` names the point at the end of the wire. `GUARD_CLOSED` is the bank behind the guard switch, and another row can start there, on this sheet or a later one. A bank has a terminal for each of those rows.
 
 The limit switch has a normally open side and a normally closed side. `guard.no` is the normally open one. Write `.no` or `.nc` for each contact that has both sides, such as that of an ice cube relay or an overload.
 
@@ -262,6 +262,39 @@ A row names a contact by its position, `fan.aux[1]`, or by its printed numbers, 
 An `AuxBlock` on the front of a contactor lists its contacts the same way: `.mount(AuxBlock(aux="NO NC"))`. Its positions start at 5, so `aux[5]` is 53-54 and `aux[6]` is 61-62.
 
 When the maker prints other numbers, write them in a dict, in physical order: `aux={"25..26": "NO", "31..32": "NC"}`. The first contact in the dict is `aux[1]`.
+
+## Several loads on one wire
+
+```python
+with machine:
+    belt_jam    = LimitSwitch("LS3", "Belt jam")
+with panel:
+    jam_light   = PilotLight("PL7", "Belt jam", color="red")
+    reset_light = PilotLight("PL8", "Reset needed", color="amber")
+    jam_relay   = ControlRelay("CR5", "Belt jam").spare("contact")
+    clear_relay = ControlRelay("CR6", "Belt clear").spare("contact")
+    clear_light = PilotLight("PL9", "Belt clear", color="green")
+    ready_light = PilotLight("PL10", "Ready", color="white")
+
+with Sheet("Belt jam"):
+    with power(DC_24V, ret=DC_0V), wire(belt_jam.no), chain():
+        load(jam_light)
+        load(reset_light)
+        load(jam_relay)
+    with power(DC_24V, ret=DC_0V), wire(belt_jam.nc):
+        load(clear_relay)
+        with chain():
+            load(clear_light)
+            load(ready_light)
+```
+
+![The Belt jam sheet, with three loads behind the NO contact of the switch and three behind the NC contact](../images/concepts-chain.svg)
+
+`chain()` wires its rows from screw to screw, in the order that you write them. One wire goes from the switch to `jam_light`, the next one from there to `reset_light`, and the last one on to `jam_relay`. Without `chain()`, each row has a wire of its own from the switch, and most screws accept only two wires. The build never makes a chain by itself.
+
+In the second block, two wires leave the NC contact. One goes to `clear_relay`, and the other starts the chain.
+
+Right under `power()`, a chain jumpers the commons of several contacts. The [reversing starter](circuits.md#a-reversing-starter) has one behind its overload. A chain feeds its rows side by side. It is not a safety chain, which has its contacts in series.
 
 ## Timers
 
@@ -533,7 +566,7 @@ M1  Contactor
 |------|---------------|
 | `conveyor.package.pdf` | all the pages, to print or to send |
 | `conveyor.page-1.svg` | the cover |
-| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-17` |
+| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-18` |
 | `conveyor.wires.csv` | every wire, from pin to pin, with its color, gauge and kind |
 | `conveyor.field.csv` | each end of the wires between locations |
 | `conveyor.terminals.csv` | what lands on each terminal |
@@ -550,29 +583,52 @@ Each build picks the wire numbers and the terminals again, so they follow the dr
 ferrule lock conveyor.py
 ```
 
-This writes the same files as `ferrule build`, without DRAFT, and it writes the numbers and terminals to `ferrule.lock`. From then on, a wire that stays in the drawing keeps its number. The number of a new wire can change until the next `ferrule lock`, so the pages say DRAFT again. They also say it after you delete a wire or change its ends. `ferrule build` prints what is not locked yet.
-
-Keep the lock with the drawing file, and give each drawing a folder of its own. The lock lists the pins, terminals and cores of each wire that ferrule numbered:
+This writes the same files as `ferrule build`, without DRAFT, and it writes the wires to `ferrule.lock`. Each line of the lock is one wire in the panel: its two ends, and the number on its markers. These are the wires with the number 101:
 
 ```toml
-[numbers]
-"106" = ["CR1:14", "SV1:1"]
-"121" = ["CB2:2", "X1:1", "W1:BN", "MTR1:T1"]
+[wires]
+"LS1:14 > TB1:9" = "101"
+"TB1:9 > PLC1:X1" = "101"
+"TB1:10 > CR1:13" = "101"
+"TB1:10 > M1:A1" = "101"
+"TB1:11 > TR1:A1" = "101"
 ```
 
-A wire keeps its number while any of these are left, so you can replace a device or delete a row. When you rename a device, rename it in the lock too. When an edit splits a wire or joins two, a warning says which markers to change. A wire that had the name of a rail gets no warning. The warning stays until you run `ferrule lock`, which prints it one last time.
+Keep the lock with the drawing file, and give each drawing a folder of its own. From then on, a wire that stays in the drawing keeps its number and its terminals.
 
-To set a number yourself, write it with one pin of the wire, such as `"200" = ["SV1:1"]`. The next `ferrule lock` adds the others. Write only one pin, because ferrule reports a wrong pin that stands alone. It drops a wrong pin from a longer list without a word.
+Say you delete the relay `CR1`, and output `Y1` switches the valve itself:
 
-To let the build choose again, free the entry:
+```text
+with Sheet("Outputs"):
+    with power(DC_24V, ret=DC_0V):
+        with wire(plc.y[1]):                      load(stop_valve)
+```
+
+`ferrule build` prints what changes, and the pages say DRAFT again. `ferrule lock` then writes the changes to the lock. If you keep the folder in git, `git diff ferrule.lock` shows them. They are the list of work in the panel. Take out each wire with a minus, and put in each wire with a plus. When a line with a minus and a line with a plus have the same two ends, the wire stays. Change its markers. The diff of this edit has no such wire:
+
+```diff
+-"TB1:10 > CR1:13" = "101"
+-"PLC1:Y1 > CR1:A1" = "105"
++"PLC1:Y1 > SV1:1" = "105"
+-"CR1:14 > SV1:1" = "106"
+-"0vdc > CR1:A2" = "0vdc"
+```
+
+When you rename a device, rename it in the lock too. Otherwise its wires count as new.
+
+An edit can split the wires that have one number, or join them with those of another number. Some markers then have the wrong number. A warning says which markers to change. It stays until you run `ferrule lock`, which prints it one last time.
+
+To replace a number, change it on each line of the lock that has it. You can also write it in the row, as `guard.no("101")` does. A number in the row wins over the lock, and it stays when you take it out of the row.
+
+To let the build choose again, delete the lines that have the number:
 
 ```bash
-ferrule unlock conveyor.py CR1:A1
+ferrule unlock conveyor.py 104
 ```
 
-Name it as the drawing prints it: a wire number, a pin such as `CR1:A1`, or a terminal such as `TB1:2`. The next build then chooses a number or a terminal for it.
+The name can be a wire number, a pin such as `CR1:A1`, or a terminal such as `TB1:2`. The command deletes each line that has it.
 
-ferrule never gives a locked number to another wire, because the marker may still be in the panel. That holds for a number that you freed or edited, and for a number that a row had when you ran `ferrule lock`. A wire that you delete leaves its number under `[removed]`, and it has the number again if you put it back. The line `highest_used` in the lock holds the highest number so far, and the next new number is higher. If you locked 5000 for 50 by mistake, correct the row and delete each entry above 5000. Then change that line to the highest number that was right.
+ferrule never gives a number of the lock to another wire, because the marker may still be in the panel. The line `highest_used` in the lock holds the highest number so far, and the next new number is higher. So a wire that you delete and put back after `ferrule lock` gets a new number. If you locked 5000 for 50 by mistake, correct the number and run `ferrule lock`. Then change `highest_used` to the highest number that was right.
 
 ## The cover
 

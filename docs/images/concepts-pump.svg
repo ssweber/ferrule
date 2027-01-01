@@ -244,7 +244,7 @@ text.xref{font-size:7px}
   <text class="caption" x="560" y="716">TITLE</text>
   <text class="title" x="560" y="736.33">Pump</text>
   <text class="caption" x="1078" y="716">SHEET</text>
-  <text class="title" x="1078" y="736.33">Sheet 12</text>
+  <text class="title" x="1078" y="736.33">Sheet 13</text>
  </g>
  <g class="point" data-point="L1">
   <g class="wire" data-wire="L1&gt;CB3:1">
@@ -351,7 +351,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="93.6" x2="547.2" y2="93.6" />
    </g>
    <g class="layer numbers" data-glyph="6" data-device="MTR2">
-    <text class="number" x="393.39" y="90.6" text-anchor="middle">124</text>
+    <text class="number" x="393.39" y="90.6" text-anchor="middle">126</text>
    </g>
   </g>
  </g>
@@ -376,7 +376,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="108" x2="547.2" y2="108" />
    </g>
    <g class="layer numbers" data-glyph="6" data-device="MTR2">
-    <text class="number" x="393.39" y="105" text-anchor="middle">125</text>
+    <text class="number" x="393.39" y="105" text-anchor="middle">127</text>
    </g>
   </g>
  </g>
@@ -401,7 +401,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="122.4" x2="547.2" y2="122.4" />
    </g>
    <g class="layer numbers" data-glyph="6" data-device="MTR2">
-    <text class="number" x="393.39" y="119.4" text-anchor="middle">126</text>
+    <text class="number" x="393.39" y="119.4" text-anchor="middle">128</text>
    </g>
   </g>
  </g>
@@ -422,7 +422,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="187.2" x2="554.4" y2="187.2" />
    </g>
    <g class="layer numbers" data-glyph="9" data-device="AM1">
-    <text class="number" x="393.39" y="184.2" text-anchor="middle">127</text>
+    <text class="number" x="393.39" y="184.2" text-anchor="middle">129</text>
    </g>
   </g>
  </g>
@@ -443,7 +443,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="201.6" x2="554.4" y2="201.6" />
    </g>
    <g class="layer numbers" data-glyph="9" data-device="AM1">
-    <text class="number" x="393.39" y="198.6" text-anchor="middle">128</text>
+    <text class="number" x="393.39" y="198.6" text-anchor="middle">130</text>
    </g>
   </g>
  </g>
@@ -464,7 +464,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="252" x2="554.4" y2="252" />
    </g>
    <g class="layer numbers" data-glyph="10" data-device="AM2">
-    <text class="number" x="393.39" y="249" text-anchor="middle">129</text>
+    <text class="number" x="393.39" y="249" text-anchor="middle">131</text>
    </g>
   </g>
  </g>
@@ -485,7 +485,7 @@ text.xref{font-size:7px}
     <line class="line" x1="280.8" y1="266.4" x2="554.4" y2="266.4" />
    </g>
    <g class="layer numbers" data-glyph="10" data-device="AM2">
-    <text class="number" x="393.39" y="263.4" text-anchor="middle">130</text>
+    <text class="number" x="393.39" y="263.4" text-anchor="middle">132</text>
    </g>
   </g>
  </g>
@@ -565,7 +565,7 @@ text.xref{font-size:7px}
    <text class="description" x="194.4" y="139.43" text-anchor="middle">Pump current</text>
   </g>
   <g class="layer references" data-glyph="8" data-device="CT1">
-   <text class="xref" x="194.4" y="148.43" text-anchor="middle">(12-22)</text>
+   <text class="xref" x="194.4" y="148.43" text-anchor="middle">(13-22)</text>
   </g>
  </g>
  <g class="part" data-device="GF1" data-part="GF1.line">
@@ -587,7 +587,7 @@ text.xref{font-size:7px}
    <text class="description" x="252" y="145.73" text-anchor="middle">fault</text>
   </g>
   <g class="layer references" data-glyph="7" data-device="GF1">
-   <text class="xref" x="252" y="154.73" text-anchor="middle">(12-31)</text>
+   <text class="xref" x="252" y="154.73" text-anchor="middle">(13-31)</text>
   </g>
  </g>
  <g class="part" data-device="MTR2" data-part="MTR2.windings">
@@ -635,7 +635,7 @@ text.xref{font-size:7px}
    <text class="description" x="136.8" y="215.03" text-anchor="middle">Pump current</text>
   </g>
   <g class="layer references" data-glyph="4" data-device="CT1">
-   <text class="xref" x="136.8" y="224.03" text-anchor="middle">(12-09)</text>
+   <text class="xref" x="136.8" y="224.03" text-anchor="middle">(13-09)</text>
   </g>
  </g>
  <g class="part" data-device="AM1" data-part="AM1.current">
@@ -672,7 +672,7 @@ text.xref{font-size:7px}
    <text class="description" x="136.8" y="279.83" text-anchor="middle">Pump ground fault</text>
   </g>
   <g class="layer references" data-glyph="5" data-device="GF1">
-   <text class="xref" x="136.8" y="288.83" text-anchor="middle">(12-09)</text>
+   <text class="xref" x="136.8" y="288.83" text-anchor="middle">(13-09)</text>
   </g>
  </g>
  <g class="part" data-device="AM2" data-part="AM2.current">

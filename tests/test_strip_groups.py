@@ -14,7 +14,6 @@ from ferrule.built import BuiltProject
 from ferrule.device import Ref
 from ferrule.findings import Finding
 from ferrule.hardware.automationdirect import KN_T12, KN_TL14
-from ferrule.lock import new_chains, new_numbers, new_terminals
 from ferrule.markings import TerminalRef
 from ferrule.strips import Bank, Strip, Terminals
 from ferrule.terminallist import terminal_list
@@ -614,7 +613,7 @@ def test_the_name_of_a_group_of_one_names_its_terminal(
                 [(f.code, f.level) for f in built.findings],
                 [(str(w.start), str(w.end), w.number) for w in built.wires],
                 terminal_list(built),
-                (new_numbers(built), new_chains(built), new_terminals(built)),
+                built.lock_wires,
             )
         )
         assert "unknown-part" not in {f.code for f in built.findings}

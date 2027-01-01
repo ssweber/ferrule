@@ -132,7 +132,7 @@ text.xref{font-size:7px}
   <text class="caption" x="560" y="716">TITLE</text>
   <text class="title" x="560" y="736.33">Terminals</text>
   <text class="caption" x="1078" y="716">SHEET</text>
-  <text class="title" x="1078" y="736.33">Sheet 13</text>
+  <text class="title" x="1078" y="736.33">Sheet 14</text>
  </g>
  <g class="strip" data-strip="TB1">
   <text class="tag" x="208.4" y="60.8" text-anchor="middle">TB1</text>
@@ -213,71 +213,117 @@ text.xref{font-size:7px}
   <rect class="symbol" x="212" y="194.72" width="21.6" height="14.4" />
   <text class="note" x="197.6" y="204.25" text-anchor="middle">8</text>
   <text class="note" x="282.56" y="204.25">spare</text>
-  <rect class="symbol" x="183.2" y="209.12" width="50.4" height="4.32" />
-  <line class="grid" x1="60.8" y1="93.92" x2="60.8" y2="209.12" />
-  <line class="grid" x1="140" y1="93.92" x2="140" y2="209.12" />
-  <line class="grid" x1="183.2" y1="93.92" x2="183.2" y2="209.12" />
-  <line class="grid" x1="212" y1="93.92" x2="212" y2="209.12" />
-  <line class="grid" x1="276.8" y1="93.92" x2="276.8" y2="209.12" />
-  <line class="grid" x1="356" y1="93.92" x2="356" y2="209.12" />
-  <line class="grid" x1="420.8" y1="93.92" x2="420.8" y2="209.12" />
+  <line class="grid" x1="60.8" y1="209.12" x2="420.8" y2="209.12" />
+  <line class="grid" x1="60.8" y1="223.52" x2="420.8" y2="223.52" />
+  <rect class="symbol" x="183.2" y="209.12" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="209.12" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="218.65" text-anchor="middle">9</text>
+  <text class="note" x="134.24" y="218.65" text-anchor="end">PLC1:X1</text>
+  <text class="number" x="161.6" y="218.65" text-anchor="middle">101</text>
+  <text class="number" x="255.2" y="218.65" text-anchor="middle">101</text>
+  <text class="note" x="282.56" y="218.65">LS1:14</text>
+  <text class="xref" x="361.76" y="218.65">(3-09)</text>
+  <circle class="line fill" cx="222.8" cy="216.32" r="1.44" />
+  <line class="line" x1="222.8" y1="216.32" x2="222.8" y2="223.52" />
+  <line class="grid" x1="60.8" y1="223.52" x2="420.8" y2="223.52" />
+  <line class="grid" x1="60.8" y1="246.32" x2="420.8" y2="246.32" />
+  <rect class="symbol" x="183.2" y="223.52" width="28.8" height="22.8" />
+  <rect class="symbol" x="212" y="223.52" width="21.6" height="22.8" />
+  <text class="note" x="197.6" y="237.25" text-anchor="middle">10</text>
+  <text class="note" x="134.24" y="233.05" text-anchor="end">CR1:13</text>
+  <text class="note" x="134.24" y="241.45" text-anchor="end">M1:A1</text>
+  <text class="number" x="161.6" y="233.05" text-anchor="middle">101</text>
+  <text class="number" x="161.6" y="241.45" text-anchor="middle">101</text>
+  <text class="xref" x="361.76" y="237.25">(5-23) (6-10)</text>
+  <circle class="line fill" cx="222.8" cy="234.92" r="1.44" />
+  <line class="line" x1="222.8" y1="223.52" x2="222.8" y2="234.92" />
+  <circle class="line fill" cx="222.8" cy="234.92" r="1.44" />
+  <line class="line" x1="222.8" y1="234.92" x2="222.8" y2="246.32" />
+  <line class="grid" x1="60.8" y1="246.32" x2="420.8" y2="246.32" />
+  <line class="grid" x1="60.8" y1="260.72" x2="420.8" y2="260.72" />
+  <rect class="symbol" x="183.2" y="246.32" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="246.32" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="255.85" text-anchor="middle">11</text>
+  <text class="note" x="134.24" y="255.85" text-anchor="end">TR1:A1</text>
+  <text class="number" x="161.6" y="255.85" text-anchor="middle">101</text>
+  <text class="xref" x="361.76" y="255.85">(8-10)</text>
+  <circle class="line fill" cx="222.8" cy="253.52" r="1.44" />
+  <line class="line" x1="222.8" y1="246.32" x2="222.8" y2="253.52" />
+  <circle class="line fill" cx="222.8" cy="253.52" r="1.44" />
+  <line class="line" x1="222.8" y1="253.52" x2="222.8" y2="260.72" />
+  <line class="grid" x1="60.8" y1="260.72" x2="420.8" y2="260.72" />
+  <line class="grid" x1="60.8" y1="275.12" x2="420.8" y2="275.12" />
+  <rect class="symbol" x="183.2" y="260.72" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="260.72" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="270.25" text-anchor="middle">12</text>
+  <text class="note" x="282.56" y="270.25">spare</text>
+  <circle class="line fill" cx="222.8" cy="267.92" r="1.44" />
+  <line class="line" x1="222.8" y1="260.72" x2="222.8" y2="267.92" />
+  <rect class="symbol" x="183.2" y="275.12" width="50.4" height="4.32" />
+  <line class="grid" x1="60.8" y1="93.92" x2="60.8" y2="275.12" />
+  <line class="grid" x1="140" y1="93.92" x2="140" y2="275.12" />
+  <line class="grid" x1="183.2" y1="93.92" x2="183.2" y2="275.12" />
+  <line class="grid" x1="212" y1="93.92" x2="212" y2="275.12" />
+  <line class="grid" x1="276.8" y1="93.92" x2="276.8" y2="275.12" />
+  <line class="grid" x1="356" y1="93.92" x2="356" y2="275.12" />
+  <line class="grid" x1="420.8" y1="93.92" x2="420.8" y2="275.12" />
  </g>
  <g class="strip" data-strip="X1">
-  <text class="tag" x="208.4" y="249.44" text-anchor="middle">X1</text>
-  <text class="description" x="208.4" y="259.52" text-anchor="middle">Panel</text>
-  <text class="caption" x="134.24" y="273.04" text-anchor="end">INTERIOR</text>
-  <text class="caption" x="161.6" y="273.04" text-anchor="middle">WIRE</text>
-  <text class="caption" x="255.2" y="273.04" text-anchor="middle">WIRE</text>
-  <text class="caption" x="282.56" y="273.04">EXTERIOR</text>
-  <text class="caption" x="361.76" y="273.04">DRAWN AT</text>
-  <rect class="symbol" x="183.2" y="278.24" width="50.4" height="4.32" />
-  <line class="grid" x1="60.8" y1="282.56" x2="420.8" y2="282.56" />
-  <line class="grid" x1="60.8" y1="296.96" x2="420.8" y2="296.96" />
-  <rect class="symbol" x="183.2" y="282.56" width="28.8" height="14.4" />
-  <rect class="symbol" x="212" y="282.56" width="21.6" height="14.4" />
-  <text class="note" x="197.6" y="292.09" text-anchor="middle">1</text>
-  <text class="note" x="134.24" y="292.09" text-anchor="end">CB2:2</text>
-  <text class="number" x="161.6" y="292.09" text-anchor="middle">121</text>
-  <text class="number" x="255.2" y="292.09" text-anchor="middle">121</text>
-  <text class="note" x="282.56" y="292.09">W1:BN</text>
-  <text class="xref" x="361.76" y="292.09">(11-10)</text>
-  <line class="grid" x1="60.8" y1="296.96" x2="420.8" y2="296.96" />
-  <line class="grid" x1="60.8" y1="311.36" x2="420.8" y2="311.36" />
-  <rect class="symbol" x="183.2" y="296.96" width="28.8" height="14.4" />
-  <rect class="symbol" x="212" y="296.96" width="21.6" height="14.4" />
-  <text class="note" x="197.6" y="306.49" text-anchor="middle">2</text>
-  <text class="note" x="134.24" y="306.49" text-anchor="end">CB2:4</text>
-  <text class="number" x="161.6" y="306.49" text-anchor="middle">122</text>
-  <text class="number" x="255.2" y="306.49" text-anchor="middle">122</text>
-  <text class="note" x="282.56" y="306.49">W1:BK</text>
-  <text class="xref" x="361.76" y="306.49">(11-12)</text>
-  <line class="grid" x1="60.8" y1="311.36" x2="420.8" y2="311.36" />
-  <line class="grid" x1="60.8" y1="325.76" x2="420.8" y2="325.76" />
-  <rect class="symbol" x="183.2" y="311.36" width="28.8" height="14.4" />
-  <rect class="symbol" x="212" y="311.36" width="21.6" height="14.4" />
-  <text class="note" x="197.6" y="320.89" text-anchor="middle">3</text>
-  <text class="note" x="134.24" y="320.89" text-anchor="end">CB2:6</text>
-  <text class="number" x="161.6" y="320.89" text-anchor="middle">123</text>
-  <text class="number" x="255.2" y="320.89" text-anchor="middle">123</text>
-  <text class="note" x="282.56" y="320.89">W1:GY</text>
-  <text class="xref" x="361.76" y="320.89">(11-14)</text>
-  <line class="grid" x1="60.8" y1="325.76" x2="420.8" y2="325.76" />
-  <line class="grid" x1="60.8" y1="340.16" x2="420.8" y2="340.16" />
-  <rect class="symbol" x="183.2" y="325.76" width="28.8" height="14.4" />
-  <rect class="symbol" x="212" y="325.76" width="21.6" height="14.4" />
-  <text class="note" x="197.6" y="335.29" text-anchor="middle">PE</text>
-  <text class="note" x="134.24" y="335.29" text-anchor="end">PE</text>
-  <text class="number" x="161.6" y="335.29" text-anchor="middle">PE</text>
-  <text class="number" x="255.2" y="335.29" text-anchor="middle">PE</text>
-  <text class="note" x="282.56" y="335.29">W1:GNYE</text>
-  <text class="xref" x="361.76" y="335.29">(11-18)</text>
-  <rect class="symbol" x="183.2" y="340.16" width="50.4" height="4.32" />
-  <line class="grid" x1="60.8" y1="282.56" x2="60.8" y2="340.16" />
-  <line class="grid" x1="140" y1="282.56" x2="140" y2="340.16" />
-  <line class="grid" x1="183.2" y1="282.56" x2="183.2" y2="340.16" />
-  <line class="grid" x1="212" y1="282.56" x2="212" y2="340.16" />
-  <line class="grid" x1="276.8" y1="282.56" x2="276.8" y2="340.16" />
-  <line class="grid" x1="356" y1="282.56" x2="356" y2="340.16" />
-  <line class="grid" x1="420.8" y1="282.56" x2="420.8" y2="340.16" />
+  <text class="tag" x="208.4" y="315.44" text-anchor="middle">X1</text>
+  <text class="description" x="208.4" y="325.52" text-anchor="middle">Panel</text>
+  <text class="caption" x="134.24" y="339.04" text-anchor="end">INTERIOR</text>
+  <text class="caption" x="161.6" y="339.04" text-anchor="middle">WIRE</text>
+  <text class="caption" x="255.2" y="339.04" text-anchor="middle">WIRE</text>
+  <text class="caption" x="282.56" y="339.04">EXTERIOR</text>
+  <text class="caption" x="361.76" y="339.04">DRAWN AT</text>
+  <rect class="symbol" x="183.2" y="344.24" width="50.4" height="4.32" />
+  <line class="grid" x1="60.8" y1="348.56" x2="420.8" y2="348.56" />
+  <line class="grid" x1="60.8" y1="362.96" x2="420.8" y2="362.96" />
+  <rect class="symbol" x="183.2" y="348.56" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="348.56" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="358.09" text-anchor="middle">1</text>
+  <text class="note" x="134.24" y="358.09" text-anchor="end">CB2:2</text>
+  <text class="number" x="161.6" y="358.09" text-anchor="middle">123</text>
+  <text class="number" x="255.2" y="358.09" text-anchor="middle">123</text>
+  <text class="note" x="282.56" y="358.09">W1:BN</text>
+  <text class="xref" x="361.76" y="358.09">(12-10)</text>
+  <line class="grid" x1="60.8" y1="362.96" x2="420.8" y2="362.96" />
+  <line class="grid" x1="60.8" y1="377.36" x2="420.8" y2="377.36" />
+  <rect class="symbol" x="183.2" y="362.96" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="362.96" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="372.49" text-anchor="middle">2</text>
+  <text class="note" x="134.24" y="372.49" text-anchor="end">CB2:4</text>
+  <text class="number" x="161.6" y="372.49" text-anchor="middle">124</text>
+  <text class="number" x="255.2" y="372.49" text-anchor="middle">124</text>
+  <text class="note" x="282.56" y="372.49">W1:BK</text>
+  <text class="xref" x="361.76" y="372.49">(12-12)</text>
+  <line class="grid" x1="60.8" y1="377.36" x2="420.8" y2="377.36" />
+  <line class="grid" x1="60.8" y1="391.76" x2="420.8" y2="391.76" />
+  <rect class="symbol" x="183.2" y="377.36" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="377.36" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="386.89" text-anchor="middle">3</text>
+  <text class="note" x="134.24" y="386.89" text-anchor="end">CB2:6</text>
+  <text class="number" x="161.6" y="386.89" text-anchor="middle">125</text>
+  <text class="number" x="255.2" y="386.89" text-anchor="middle">125</text>
+  <text class="note" x="282.56" y="386.89">W1:GY</text>
+  <text class="xref" x="361.76" y="386.89">(12-14)</text>
+  <line class="grid" x1="60.8" y1="391.76" x2="420.8" y2="391.76" />
+  <line class="grid" x1="60.8" y1="406.16" x2="420.8" y2="406.16" />
+  <rect class="symbol" x="183.2" y="391.76" width="28.8" height="14.4" />
+  <rect class="symbol" x="212" y="391.76" width="21.6" height="14.4" />
+  <text class="note" x="197.6" y="401.29" text-anchor="middle">PE</text>
+  <text class="note" x="134.24" y="401.29" text-anchor="end">PE</text>
+  <text class="number" x="161.6" y="401.29" text-anchor="middle">PE</text>
+  <text class="number" x="255.2" y="401.29" text-anchor="middle">PE</text>
+  <text class="note" x="282.56" y="401.29">W1:GNYE</text>
+  <text class="xref" x="361.76" y="401.29">(12-18)</text>
+  <rect class="symbol" x="183.2" y="406.16" width="50.4" height="4.32" />
+  <line class="grid" x1="60.8" y1="348.56" x2="60.8" y2="406.16" />
+  <line class="grid" x1="140" y1="348.56" x2="140" y2="406.16" />
+  <line class="grid" x1="183.2" y1="348.56" x2="183.2" y2="406.16" />
+  <line class="grid" x1="212" y1="348.56" x2="212" y2="406.16" />
+  <line class="grid" x1="276.8" y1="348.56" x2="276.8" y2="406.16" />
+  <line class="grid" x1="356" y1="348.56" x2="356" y2="406.16" />
+  <line class="grid" x1="420.8" y1="348.56" x2="420.8" y2="406.16" />
  </g>
 </svg>

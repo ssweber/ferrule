@@ -80,7 +80,8 @@ MEET = {
         ("R1 and PL1", None),
         [6, 3, 4, 7],
         "wire(Or(LS1.no, LS2.no))",
-        "with power(P, ret=N):\n    with wire(Or(LS1.no, LS2.no)):\n        load(R1)\n        load(PL1)",
+        "with power(P, ret=N):\n    with wire(Or(LS1.no, LS2.no)), chain():\n"
+        "        load(R1)\n        load(PL1)",
     ),
     "a load in one header only": (
         "with power(P, ret=N):\n    with wire(LS1.no): load(R1)\n"
@@ -88,7 +89,8 @@ MEET = {
         ("R1", "R2"),
         [4, 2],
         "wire(Or(LS1.no, LS2.no))",
-        "with power(P, ret=N):\n    with wire(Or(LS1.no, LS2.no)):\n        load(R1)\n        load(R2)",
+        "with power(P, ret=N):\n    with wire(Or(LS1.no, LS2.no)), chain():\n"
+        "        load(R1)\n        load(R2)",
     ),
     "a header with a comment for each row": (
         "with power(P, ret=N):\n    comment('one')\n    with wire(LS1.no): load(R1)\n"

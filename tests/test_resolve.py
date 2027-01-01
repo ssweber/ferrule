@@ -159,18 +159,32 @@ from ferrule.resolve import _Resolver, resolve
 from ferrule.view import device_views
 
 
+def _reorder(items: list[Any], change: Callable[[list[Any]], None], block: Any = None) -> None:
+    """Put *items* in the order that *change* gives a list, and so the body of each block in them.
+
+    *items* is the body of *block*, or of a sheet. The rows of each `chain()` of the block stay
+    together and in order, because the drawing depends on that order.
+    """
+    chains = [] if block is None else block.chains
+    starts = {chain.start: items[chain.start : chain.stop] for chain in chains}
+    held = {i for chain in chains for i in chain}
+    units = [starts.get(i, [item]) for i, item in enumerate(items) if i not in held or i in starts]
+    change(units)
+    items[:] = [item for unit in units for item in unit]
+    if block is not None:
+        rows = [unit for unit in units if any(unit is each for each in starts.values())]
+        at = [next(i for i, item in enumerate(items) if item is unit[0]) for unit in rows]
+        block.chains = [range(i, i + len(unit)) for i, unit in zip(at, rows, strict=True)]
+    for item in items:
+        if isinstance(item, PowerBlock | WireBlock):
+            _reorder(item.body, change, item)
+
+
 def reverse(project: RecordedProject) -> RecordedProject:
     """Reverse every order in *project* that the drawing does not depend on, in place."""
-
-    def body(items: list[Any]) -> None:
-        items.reverse()
-        for item in items:
-            if isinstance(item, PowerBlock | WireBlock):
-                body(item.body)
-
     project.sheets.reverse()
     for sheet in project.sheets:
-        body(sheet.body)
+        _reorder(sheet.body, list.reverse)
     project.locations.reverse()
     project.rails.reverse()
     project.devices.reverse()
@@ -184,13 +198,6 @@ def reverse(project: RecordedProject) -> RecordedProject:
 def shuffle(project: RecordedProject, seed: int) -> RecordedProject:
     """Shuffle every order that `reverse` reverses, and deal the rows out to the sheets again."""
     rng = random.Random(seed)
-
-    def body(items: list[Any]) -> None:
-        rng.shuffle(items)
-        for item in items:
-            if isinstance(item, PowerBlock | WireBlock):
-                body(item.body)
-
     rows = [item for sheet in project.sheets for item in sheet.body]
     for sheet in project.sheets:
         sheet.body = []
@@ -198,7 +205,7 @@ def shuffle(project: RecordedProject, seed: int) -> RecordedProject:
         rng.choice(project.sheets).body.append(row)
     rng.shuffle(project.sheets)
     for sheet in project.sheets:
-        body(sheet.body)
+        _reorder(sheet.body, rng.shuffle)
     rng.shuffle(project.locations)
     rng.shuffle(project.rails)
     rng.shuffle(project.devices)
@@ -215,9 +222,8 @@ def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
     Each wire's id is listed with the file and line that ask for the wire.
 
     Each terminal that the build picked is written as its strip, because new
-    picks follow the order of the rows. A wire of a chain is written with
-    the ends that the rows draw, because the chain follows the order of the
-    rows too.
+    picks follow the order of the rows. A wire of a `chain()` is written with its
+    ends, and with those that the rows draw.
     """
     derived = {p.id for p in built.points if p.origin == "derived"}
     picked = {f"{t.strip}:{t.number}": t.strip for t in built.terminals if t.origin == "derived"}
@@ -243,7 +249,8 @@ def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
         ),
         "wires": Counter(
             (
-                frozenset(map(end, w.drawn or (w.start, w.end))),
+                frozenset(map(end, (w.start, w.end))),
+                frozenset(map(end, w.drawn or ())),
                 w.kind,
                 w.point,
                 None if w.point in derived else w.number,
@@ -691,19 +698,17 @@ def test_shuffling_rows_moves_no_terminal_in_the_lock(tmp_path: Path, text: str,
 def test_reordering_rows_moves_no_wire_of_a_locked_chain(
     tmp_path: Path, text: str, seed: int
 ) -> None:
-    """Build each chain drawing, lock it, and build it again reversed (seed 0) or shuffled."""
+    """Build each drawing of test_chain.py, lock it, and build it again reversed (seed 0) or shuffled."""
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
-    ferrule.write_lock(ferrule.build(ferrule.record(path)))
+    write_any_lock(ferrule.build(ferrule.record(path)))
     locked = ferrule.build(ferrule.record(path))
     project = ferrule.record(path)
     mixed = ferrule.build(reverse(project) if seed == 0 else shuffle(project, seed))
-    assert mixed.chains == locked.chains
-    assert all(c.origin == "lock" for c in mixed.chains)
-    assert Counter((w.start, w.end) for w in mixed.wires) == Counter(
-        (w.start, w.end) for w in locked.wires
+    assert Counter((w.start, w.end, w.chain) for w in mixed.wires) == Counter(
+        (w.start, w.end, w.chain) for w in locked.wires
     )
-    assert [f for f in mixed.findings if f.code == "lock-chain"] == []
+    assert not mixed.draft
 
 
 def _lines(*lines: str) -> str:
@@ -792,7 +797,6 @@ def test_declaring_in_another_order_changes_nothing(
             **{key: value for key, value in resolved(found).items() if key != "ids"},
             "wires": Counter((w.id, w.start, w.end, w.kind, w.number) for w in found.wires),
             "terminals": sorted((t.strip, t.number, t.key) for t in found.terminals),
-            "chains": found.chains,
             "findings": Counter((f.code, f.level, f.message, f.hint) for f in found.findings),
         }
 
@@ -1176,16 +1180,18 @@ def test_the_build_never_picks_the_name_of_a_rail_as_a_number(tmp_path: Path, su
 
 
 def test_a_lock_number_with_a_rails_name(tmp_path: Path) -> None:
-    (tmp_path / "ferrule.lock").write_text('[numbers]\n"0vdc" = ["TS2:2"]\n', encoding="utf-8")
+    lock = 'version = 2\n[wires]\n"TS2:2 > R3:A1" = "0vdc"\n'
+    (tmp_path / "ferrule.lock").write_text(lock, encoding="utf-8")
     _, built = build_text(tmp_path, tumbler())
-    finding = found(built.findings, "number-two-points", tmp_path / "ferrule.lock", 2)
-    assert finding.message == "The number 0vdc is also the name of a rail or supply output."
-    assert "ferrule.lock" in finding.hint and "ferrule unlock" in finding.hint
-    assert "in the row" not in finding.hint
+    assert "number-two-points" not in {f.code for f in built.findings}
+    (lost,) = [f for f in built.findings if f.code == "lock-renumbered"]
+    assert lost.message.endswith("the number of that wire is 27. Another wire keeps 0vdc.")
 
 
 def test_a_lock_number_that_a_row_writes_on_another_point(tmp_path: Path) -> None:
-    (tmp_path / "ferrule.lock").write_text('[numbers]\n"2" = ["LS2:14"]\n', encoding="utf-8")
+    (tmp_path / "ferrule.lock").write_text(
+        'version = 2\n[wires]\n"LS2:14 > LT2:X1" = "2"\n', encoding="utf-8"
+    )
     text = (
         "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
         'P, N = Rail.supply("P", neutral="N", volts="24vdc")\nwith Location("M"):\n'
@@ -1195,9 +1201,13 @@ def test_a_lock_number_that_a_row_writes_on_another_point(tmp_path: Path) -> Non
         '        with wire(LS1.no("2")): load(LT1)\n        with wire(LS2.no): load(LT2)\n'
     )
     _, built = build_text(tmp_path, text, "panel.py")
-    (finding,) = [f for f in built.findings if f.code == "number-two-points"]
-    assert "ferrule unlock" in finding.hint
-    assert finding.hint.endswith(". Or write another number in the row")
+    # The row wins, so the wire of the lock gets another number.
+    assert "number-two-points" not in {f.code for f in built.findings}
+    (lost,) = [f for f in built.findings if f.code == "lock-renumbered"]
+    assert lost.message == (
+        "The lock has 2 at LS2:14 and LT2:X1, and the number of that wire is 3. Another wire "
+        "keeps 2."
+    )
 
 
 # ── a part that two rows join or bypass ─────────────────────────────────

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from any_lock import write_any_lock
 from grid_shapes import ORDERS
-from test_build import TUMBLER, caret_text, found
+from test_build import TUMBLER, caret_text
 from test_fitting import (
     AUX,
     BRIDGED,
@@ -108,12 +108,11 @@ def build(path: Path, text: str) -> BuiltProject:
 
 
 def choices(built: BuiltProject) -> dict[str, object]:
-    """Return the numbers, chains, picks and findings of *built*, which the lock must keep."""
+    """Return the numbers, picks and findings of *built*, which the lock must keep."""
     return {
         "wires": sorted((w.start, w.end, w.number or "", w.chain or "") for w in built.wires),
         "points": sorted((p.id, p.name or "") for p in built.points),
         "terminals": sorted((t.key, str(t.number)) for t in built.terminals),
-        "chains": sorted((c.screw, c.path) for c in built.chains),
         "findings": sorted((f.code, f.level, f.message) for f in built.findings),
     }
 
@@ -126,9 +125,8 @@ def test_a_build_that_reads_its_lock_makes_the_same_choices(tmp_path: Path, name
     second = build(path, DRAWINGS[name])
     assert choices(second) == choices(first)
     # The lock holds every choice, so the second build derives none and adds nothing.
-    assert [p.locked for p in second.points if p.origin == "derived"] == []
+    assert [p.name for p in second.points if p.origin == "derived"] == []
     assert [t.key for t in second.terminals if t.origin == "derived"] == []
-    assert [c.screw for c in second.chains if c.origin == "derived"] == []
     assert second.lock_after == second.lock_text
 
 
@@ -145,7 +143,7 @@ with Sheet("S"):
 """
 
 
-@pytest.mark.parametrize("before", [None, "", '[numbers]\n"1" = ["LS1:14"]\n'])
+@pytest.mark.parametrize("before", [None, "", '[wires]\n"LS1:14 > R1:A1" = "1"\n'])
 def test_a_lock_that_changed_after_the_build_read_it_is_left_alone(
     tmp_path: Path, before: str | None
 ) -> None:
@@ -154,18 +152,17 @@ def test_a_lock_that_changed_after_the_build_read_it_is_left_alone(
         lock.write_text(before, encoding="utf-8")
     built = build(tmp_path / "panel.py", TWO_ROWS)
     # A person gives LS2 the number that the build gave LS1.
-    by_hand = '[numbers]\n"1" = ["LS2:14"]\n'
+    by_hand = '[wires]\n"LS2:14 > R2:A1" = "1"\n'
     lock.write_text(by_hand, encoding="utf-8")
     with pytest.raises(ferrule.LockChanged):
         ferrule.write_lock(built)
     assert lock.read_text(encoding="utf-8") == by_hand
     again = build(tmp_path / "panel.py", TWO_ROWS)
     assert ferrule.write_lock(again)
-    numbers = {p.name: printed(p.locked) for p in again.points if p.locked}
-    assert numbers == {"1": ("LS2:14", "R2:A1"), "2": ("LS1:14", "R1:A1")}
+    assert again.lock_wires.items() >= {("LS2:14 > R2:A1", "1"), ("LS1:14 > R1:A1", "2")}
 
 
-@pytest.mark.parametrize("before", [None, "", '[numbers]\n"1" = ["LS1:14"]\n'])
+@pytest.mark.parametrize("before", [None, "", '[wires]\n"LS1:14 > R1:A1" = "1"\n'])
 def test_a_second_write_of_one_build_changes_nothing(tmp_path: Path, before: str | None) -> None:
     lock = tmp_path / "ferrule.lock"
     if before is not None:
@@ -193,7 +190,7 @@ def test_no_command_writes_a_file_when_the_lock_changed_while_it_ran(
     path.write_text(text, encoding="utf-8")
 
     def package(*args: object) -> object:
-        lock.write_bytes(b'[numbers]\n"1" = ["LS2:14"]\n' + comment)
+        lock.write_bytes(b'[wires]\n"LS2:14 > R2:A1" = "1"\n' + comment)
         return cli_package(*args)  # ty: ignore[invalid-argument-type]
 
     cli_package = cli.package
@@ -224,11 +221,11 @@ def test_the_lock_lists_a_blocks_pin_as_the_wire_list_prints_it(
     assert (pin, "R1:A1", "1") in printed([(w.start, w.end, w.number) for w in first.wires])
     assert ferrule.write_lock(first)
     lock = tmp_path / "ferrule.lock"
-    assert f'"1" = ["{pin}", "R1:A1"]\n' in lock.read_text(encoding="utf-8")
+    assert f'"{pin} > R1:A1" = "1"\n' in lock.read_text(encoding="utf-8")
     # A number set by hand on the block's pin reaches its point.
-    lock.write_text(f'[numbers]\n"7" = ["{pin}"]\n', encoding="utf-8")
+    lock.write_text(f'[wires]\n"{pin} > R1:A1" = "7"\n', encoding="utf-8")
     edited = build(path, text)
-    assert edited.findings == []
+    assert edited.errors == edited.warnings == []
     assert edited.point("7").origin == "lock"
 
 
@@ -239,19 +236,7 @@ def test_a_terminal_key_names_a_blocks_pin_as_the_wire_list_prints_it(tmp_path: 
     assert {t.key: str(t.number) for t in first.terminals} == keys
 
 
-def test_a_pin_under_a_blocks_own_tag_is_stale_when_its_host_shows_it(tmp_path: Path) -> None:
-    path = tmp_path / "panel.py"
-    (tmp_path / "ferrule.lock").write_text('[numbers]\n"7" = ["B1:14"]\n', encoding="utf-8")
-    built = build(path, ONE_BLOCK)
-    [stale] = [f for f in built.findings if f.code == "lock-stale"]
-    assert stale.message.startswith("the wire list writes B1's pin 14 as PB1:14, so ")
-    command = f'ferrule unlock "{path}" --table numbers'
-    assert stale.hint == (
-        f'write "PB1:14" in place of B1:14, or delete the entry with {command} "7"'
-    )
-
-
-# The pin names of Card have colons. The lock reads R1:A:1 as the pin 1 of R1:A.
+# The pin names of Card have colons.
 COLON_PINS = (
     "from ferrule import *\n"
     "from ferrule.device import Device\n"
@@ -356,10 +341,8 @@ def test_the_lock_lists_a_pin_name_with_a_colon(tmp_path: Path) -> None:
     ]
     assert ferrule.write_lock(first)
     lock = (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
-    assert lock.endswith(
-        '[numbers]\n"1" = ["LS1:14", "R1:A:1"]\n"2" = ["R1:1:4", "R2:A:1"]\n'
-        '"3" = ["LS2:14", "R3:A1"]\n'
-    )
+    for line in ('"LS1:14 > R1:A:1" = "1"', '"R1:1:4 > R2:A:1" = "2"', '"LS2:14 > R3:A1" = "3"'):
+        assert f"{line}\n" in lock
     again = build(path, COLON_PINS)
     assert sorted((p.name, p.origin) for p in again.points if p.origin != "rail") == [
         ("1", "lock"),
@@ -371,70 +354,6 @@ def test_the_lock_lists_a_pin_name_with_a_colon(tmp_path: Path) -> None:
     moved = COLON_PINS.replace("with wire(LS1.no): load(R1)", "load(R1)")
     third = build(path, moved.replace("wire(LS2.no)", "wire(Or(LS2.no, LS1.no))"))
     assert {w.number for w in third.wires if "R3:A1" in (str(w.start), str(w.end))} == {"3"}
-
-
-def test_a_person_sets_a_number_with_a_pin_name_with_a_colon(tmp_path: Path) -> None:
-    lock = tmp_path / "ferrule.lock"
-    lock.write_text('[numbers]\n"7" = ["R2:A:1"]\n', encoding="utf-8")
-    built = build(tmp_path / "panel.py", COLON_PINS)
-    assert printed(built.point("7").locked) == ("R2:A:1", "R1:1:4")
-    assert {f.code for f in built.findings} == {"name-colon"}
-
-
-def test_an_entry_names_the_screw_of_a_pin_name_with_a_colon(tmp_path: Path) -> None:
-    lock = tmp_path / "ferrule.lock"
-    lock.write_text('[chains]\n"R2:A:1" = ["R1:A2", "R2:A2"]\n', encoding="utf-8")
-    built = build(tmp_path / "panel.py", COLON_PINS)
-    stale = found(built.findings, "lock-chain", lock, 2)
-    # The build knows the screw, and says that it has room.
-    assert stale.frames[0].label == "the screw has room for its wires, so no wire moves"
-
-
-# B1 is a block on PB1, and its pin names have colons. The wire list prints its pin 1:4 as
-# PB1:1:4.
-COLON_BLOCK = ONE_BLOCK.replace(
-    "with MAIN:\n",
-    "\n\n@dataclass(kw_only=True)\n"
-    "class ColonBlock(NOBlock):\n"
-    '    block = Contact(no=("1:3", "1:4"), default=True)\n'
-    "\n\nwith MAIN:\n",
-).replace('NOBlock("B1")', 'ColonBlock("B1")')
-
-
-@pytest.mark.parametrize("pin", ["PB1:1:4", "B1:1:4"], ids=["host's tag", "block's own tag"])
-def test_a_chain_of_a_block_is_named_under_its_hosts_tag(tmp_path: Path, pin: str) -> None:
-    lock = tmp_path / "ferrule.lock"
-    lock.write_text(f'[chains]\n"{pin}" = ["R1:A1", "R1:A2"]\n', encoding="utf-8")
-    built = build(tmp_path / "panel.py", COLON_BLOCK)
-    stale = found(built.findings, "lock-chain", lock, 2)
-    label, hint = {
-        "PB1:1:4": (
-            "the screw has room for its wires, so no wire moves",
-            "each wire of this screw runs as the rows draw it, and `ferrule lock` deletes this "
-            "entry",
-        ),
-        "B1:1:4": (
-            "nothing in the drawing matches this entry",
-            'if the chain starts at another screw, write "PB1:1:4" in place of B1:1:4 before you run '
-            "`ferrule lock`. Otherwise "
-            "`ferrule lock` deletes this entry",
-        ),
-    }[pin]
-    assert (stale.frames[0].label, stale.hint) == (label, hint)
-
-
-def test_a_number_on_a_blocks_pin_with_a_colon(tmp_path: Path) -> None:
-    lock = tmp_path / "ferrule.lock"
-    lock.write_text('[numbers]\n"7" = ["B1:1:4"]\n', encoding="utf-8")
-    built = build(tmp_path / "panel.py", COLON_BLOCK)
-    stale = found(built.findings, "lock-stale", lock, 2)
-    assert stale.frames[0].label == (
-        "the wire list writes B1's pin 1:4 as PB1:1:4, so 7 stays unused"
-    )
-    assert str(stale.hint).startswith('write "PB1:1:4" in place of B1:1:4, or delete the entry ')
-    lock.write_text('[numbers]\n"7" = ["PB1:1:4"]\n', encoding="utf-8")
-    built = build(tmp_path / "panel.py", COLON_BLOCK)
-    assert printed(built.point("7").locked) == ("PB1:1:4", "R1:A1")
 
 
 # R2's coil pin is A:1, and the chain from SS1:14 passes it.
@@ -457,7 +376,7 @@ COLON_CHAIN = (
     '    R3 = ControlRelay("R3").pin(Return, N1).spare("contact")\n'
     'with Sheet("S"):\n'
     "    with power(P):\n"
-    "        with wire(SS1.no):\n"
+    "        with wire(SS1.no), chain():\n"
     "            load(R1)\n"
     "            load(R2)\n"
     "            load(R3)\n"
@@ -467,15 +386,8 @@ COLON_CHAIN = (
 def test_the_lock_keeps_a_chain_through_a_pin_with_a_colon(tmp_path: Path) -> None:
     path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
     first = build(path, COLON_CHAIN)
-    chain = {"SS1:14": ("R1:A1", "R2:A:1", "R3:A1")}
-    assert ferrule.new_chains(first) == chain
-    assert [f.code for f in first.findings] == ["name-colon", "chained"]
+    assert [f.code for f in first.findings] == ["name-colon"]
     assert ferrule.write_lock(first)
-    assert '"SS1:14" = ["R1:A1", "R2:A:1", "R3:A1"]' in lock.read_text(encoding="utf-8")
-    # The chain stays when the rows change places.
-    row = "            load(R1)\n"
-    built = build(path, COLON_CHAIN.replace(row, "") + row)
-    assert printed([(c.screw, c.path, c.origin) for c in built.chains]) == [
-        ("SS1:14", chain["SS1:14"], "lock")
-    ]
+    assert '"R1:A1 > R2:A:1" = "1"\n"R2:A:1 > R3:A1" = "1"\n' in lock.read_text(encoding="utf-8")
+    built = build(path, COLON_CHAIN)
     assert not built.draft and not ferrule.write_lock(built)

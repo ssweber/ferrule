@@ -394,16 +394,16 @@ def test_without_the_marks_the_build_picks_them(tmp_path: Path) -> None:
     assert sorted(map(str, picks(bank).values())) == ["6.1", "6.1", "6.2"]
 
 
-def test_a_lock_entry_on_a_marked_terminal_is_an_error(tmp_path: Path) -> None:
+def test_a_mark_moves_the_wires_that_the_lock_has_there(tmp_path: Path) -> None:
     rows = "with power(P): feed(TB.N)\nwith power(TB.N): load(R1)"
     path, built = build_any(tmp_path, spare("", rows, R1N))
     assert built.findings == []
     ferrule.write_lock(built)
     path.write_text(spare('"6.1"', rows, R1N), encoding="utf-8")
     again = ferrule.build(ferrule.record(path))
-    assert {f.code for f in again.findings} == {"lock-terminal"}
-    hint = ".spare() marks TB:6.1. To let the build pick another terminal, delete the entry with "
-    assert all(f.hint.startswith(hint) for f in again.findings)
+    (changed,) = again.findings
+    assert changed.code == "lock-changed" and "Take out " in changed.message
+    assert "6.1" not in {str(t.number) for t in again.terminals}
 
 
 # ── mistakes in a marking ───────────────────────────────────────────────

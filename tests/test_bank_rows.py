@@ -142,16 +142,16 @@ def test_a_random_bank_draws_a_terminal_beside_a_row_once(tmp_path: Path) -> Non
         (
             "A=Bank(4, wires=4), B=Bank(1, wires=2)",
             "TB.B > N / load(R5) / TB[3] > N / with wire(TB.B, Or(LS1.no, LS2.no)): load(R1)",
-            {"TB:A": "5", "R5:A1": "5", "LS1:13": "2", "LS2:13": "2"},
+            {"R5:A1": "5", "LS1:13": "2", "LS2:13": "5"},
             ("TB:3", "TB:B"),
-            {"strip-too-small", "lock-stale"},
+            {"strip-too-small", "lock-old"},
         ),
         (
             "A=Bank(4), B=Bank(1)",
             "TB[4] > N / with wire(TB.B, LS1.no): load(R1)",
             {"LS1:13": "2"},
             ("TB:4", "TB:5"),
-            set(),
+            {"lock-old"},
         ),
     ],
     ids=["a full bank", "a bank with room"],
@@ -164,7 +164,7 @@ def test_a_wire_that_joins_two_banks_stays_on_both(
     wire: tuple[str, str],
     codes: set[str],
 ) -> None:
-    """The lock puts the other wires of the name on TB:2, a terminal of the bank A."""
+    """The lock puts LS1 on TB:2, a terminal of the bank A."""
     entries = "".join(f'"TB:B {end}" = "{number}"\n' for end, number in lock.items())
     (tmp_path / "ferrule.lock").write_text(f"[terminals]\n{entries}", encoding="utf-8")
     built = again(tmp_path, _text(strip, f"P > N / feed(TB.A) / {rows}"))

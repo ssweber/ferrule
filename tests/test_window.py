@@ -18,7 +18,7 @@ from test_build import caret_text
 from test_resolve import resolved, reverse
 from test_shapes import check_grid
 from ways import WAYS
-from windows import DEVICES, HEAD, PASSED, SECONDARY, WINDOWS, bare, drawing
+from windows import HEAD, PASSED, WINDOWS, bare, drawing
 
 import ferrule
 from ferrule.bom import bom_csv
@@ -251,94 +251,18 @@ def test_a_spare_sensor_needs_no_wire_through_its_window(tmp_path: Path) -> None
     assert reported(build(tmp_path, text)) == []
 
 
-LAMPS = """\
-with power(P), wire(CB1) as p1: pass
-with power(p1, ret=N){}: load(LT1)
-with power(p1, ret=N):
-    load(LT2)
-    load(LT3)
-"""
-
-
-def test_a_chain_leaves_out_the_wire_that_alone_passes_a_window(tmp_path: Path) -> None:
-    chained = build(tmp_path, drawing(LAMPS.format("")))
-    assert {("LT1:X1", "LT2:X1"), ("LT2:X1", "LT3:X1")} <= set(wires_of(chained))
-    # A wire from LT1 to LT2 would bring the current of LT2 and LT3 through the window too.
-    passed = build(tmp_path, drawing(LAMPS.format(", wire(CT1)")))
-    assert reported(passed) == []
-    assert {("CB1:2", "LT1:X1"), ("CB1:2", "LT2:X1"), ("LT2:X1", "LT3:X1")} <= set(wires_of(passed))
-
-
-# The rows after one breaker, by the sensor that the two loads of each pass through.
-SETS = {
-    "CT1": "with power(lamps, ret=N), wire(CT1):\n    load(LT1)\n    load(LT2)\n",
-    "CT3": "with power(lamps, ret=N), wire(CT3):\n    load(LT3)\n    load(LT4)\n",
-    "none": "with power(lamps, ret=N):\n    load(LT3)\n    load(LT4)\n",
-    "one": "with power(lamps, ret=N): load(LT3)\n",
-}
-
-
-@pytest.mark.parametrize("first", [True, False], ids=["CT1 first", "CT1 last"])
-@pytest.mark.parametrize(
-    ("other", "path"),
-    [("CT3", " and to LT3:X1, LT4:X1"), ("none", " and to LT3:X1, LT4:X1"), ("one", "")],
-)
-def test_the_wires_through_the_same_windows_are_a_chain_of_their_own(
-    tmp_path: Path, other: str, path: str, first: bool
-) -> None:
-    rows = [SETS["CT1"], SETS[other]] if first else [SETS[other], SETS["CT1"]]
-    built = build(
-        tmp_path, drawing("with power(P), wire(CB1) as lamps: pass\n" + "".join(rows).rstrip())
-    )
-    assert reported(built) == []
-    wires = {("CB1:2", "LT1:X1"), ("LT1:X1", "LT2:X1"), ("CB1:2", "LT3:X1")}
-    if path:
-        wires.add(("LT3:X1", "LT4:X1"))
-    assert wires <= set(wires_of(built))
-    if first:
-        (chained,) = [f.message for f in built.findings if f.code == "chained"]
-        assert f"CB1:2 is chained to LT1:X1, LT2:X1{path}." in chained
-
-
-def test_the_order_of_the_rows_does_not_decide_which_wires_through_a_window_are_chained(
-    tmp_path: Path,
-) -> None:
-    # LT1 and LT2 accept one wire each, so no chain through CT1 fits. Then no wire moves.
-    small = (
-        'with MAIN: CB1 = Hub("CB1"); LT1, LT2 = Small("LT1"), Small("LT2")\n'
-        'with MAIN: LT3 = PilotLight("LT3"); LT4 = PilotLight("LT4")\n'
-    )
-    types = (
-        "from ferrule.parts import Contact, Load, Pin, Return\n"
-        "class Hub(Device):\n"
-        '    poles = Contact(no=(Pin("1"), Pin("2", wires=3)), default=True)\n'
-        "class Small(Device):\n"
-        '    lamp = Load(Pin("X1", wires=1), Return("X2"), symbol="lamp", default=True)\n'
-    )
-    found = []
-    for sets in (("CT1", "CT3"), ("CT3", "CT1")):
-        rows = "with power(P), wire(CB1) as lamps: pass\n" + "".join(SETS[n] for n in sets)
-        sheet = "".join(f"    {row}\n" for row in rows.splitlines())
-        sensors = "".join(f"{DEVICES[n]}\n" for n in ("CT1", "CT3"))
-        meters = "".join(f"    {SECONDARY[n]}\n" for n in ("CT1", "CT3"))
-        built = build(tmp_path, f'{HEAD}{types}{small}{sensors}with Sheet("S"):\n{sheet}{meters}')
-        found.append((reported(built), set(wires_of(built))))
-    assert found[0] == found[1]
-    assert found[0][0] == ["screw-full"]
-
-
 PARALLEL = {
     "two breakers": (
-        "with power(L1, L2, L3), wire(Or(CB3, CB4), CT2):\n    load(M1)\n    load(M2)",
+        "with power(L1, L2, L3), wire(Or(CB3, CB4), CT2), chain():\n    load(M1)\n    load(M2)",
         {("CB3:2", "MTR1:T1"), ("MTR1:T1", "MTR2:T1")},
     ),
     "two contacts": (
-        "with power(P, ret=N), wire(Or(K1.contact[1], K1.contact[2]), CT1):\n"
+        "with power(P, ret=N), wire(Or(K1.contact[1], K1.contact[2]), CT1), chain():\n"
         "    load(LT1)\n    load(LT2)\n    load(LT3)\nwith power(P, ret=N): load(K1)",
         {("CR1:14", "LT1:X1"), ("LT1:X1", "LT2:X1"), ("LT2:X1", "LT3:X1")},
     ),
     "three contacts": (
-        "with power(P, ret=N), wire(Or(K1.contact[1], K1.contact[2], K1.contact[3]), CT1):\n"
+        "with power(P, ret=N), wire(Or(K1.contact[1], K1.contact[2], K1.contact[3]), CT1), chain():\n"
         "    load(LT1)\n    load(LT2)\nwith power(P, ret=N): load(K1)",
         {
             ("CR1:24", "CR1:14"),
@@ -354,24 +278,9 @@ PARALLEL = {
 def test_the_loads_after_two_parallel_switches_and_a_window_are_chained(
     tmp_path: Path, rows: str, wires: set[tuple[str, str]]
 ) -> None:
-    # The wires between the switches pass no window, so they are no part of the chain of the loads.
     built = build(tmp_path, drawing(rows))
     assert reported(built) == []
     assert wires <= set(wires_of(built))
-
-
-def test_a_chain_does_not_go_on_from_the_far_end_of_a_wire_through_a_window(tmp_path: Path) -> None:
-    rows = (
-        "with power(P, ret=N), wire(CB1):\n    load(LT1)\n    load(LT2)\n    load(LT3)\n"
-        'with power(LT1["X1"], ret=N){}: load(LT4)'
-    )
-    chained = build(tmp_path, drawing(rows.format("")))
-    assert ("LT4:X1", "LT2:X1") in wires_of(chained)
-    # The chain ends at LT1, so only the current of LT4 passes the window.
-    passed = build(tmp_path, drawing(rows.format(", wire(CT1)")))
-    assert reported(passed) == []
-    wires = {("CB1:2", "LT2:X1"), ("LT2:X1", "LT3:X1"), ("LT3:X1", "LT1:X1"), ("LT1:X1", "LT4:X1")}
-    assert wires <= set(wires_of(passed))
 
 
 # ── The findings ──────────────────────────────────────────────────────
@@ -970,7 +879,8 @@ def test_one_loop_before_several_terminals_of_a_bar_has_a_warning(
 )
 def test_a_name_in_an_or_after_a_loop_has_a_warning(tmp_path: Path, rows: str, said: str) -> None:
     built = build(tmp_path, drawing(rows))
-    assert reported(built) == []
+    # In the first drawing, three wires leave from CB1:2.
+    assert set(reported(built)) <= {"screw-full"}
     (found,) = [f for f in package(built).findings if f.level != "info"]
     assert (found.code, found.level) == ("page-mismatch", "warning")
     assert said in found.message

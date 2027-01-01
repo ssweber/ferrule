@@ -256,6 +256,8 @@ def terminal_not_started(model: Model) -> list[Finding]:
     # A statement that a finding left out may start from the terminal.
     started |= {tied(node) for node in col.unresolved & col.terminals}
     started |= {tied(node) for _, node, verb in col.lands if verb == "wire"}
+    # The next row of a `chain()` starts there.
+    started |= {tied(c.a) for c, _ in model.wire_of if c.chain is not None}
     marked = _marked(model)
     started |= {tied(node) for el, node, _ in col.lands if _names(el) in marked}
     found: dict[int, Finding] = {}

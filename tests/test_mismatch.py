@@ -887,23 +887,28 @@ with Location("Main"):
     R = [ControlRelay(f"R{n}").spare("contact") for n in range(1, 6)]
 with Sheet("A"):
     with power(P, ret=N):
-        with wire(LS1.no):
+        with wire(LS1.no), chain():
             for r in R:
                 load(r)
 """
 
 
+# The rows draw the line of LS3 to LS1:14, and its wire ends at LS2:14.
+OR_OF_THREE = CHAIN.replace("wire(LS1.no), chain()", "wire(Or(LS1.no, LS2.no, LS3.no))").replace(
+    "    R = [", '    LS2, LS3 = LimitSwitch("LS2"), LimitSwitch("LS3")\n    R = ['
+)
+
+
 def test_a_wire_has_the_ends_that_the_wire_list_gives(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    built = build_text(tmp_path, CHAIN, "panel.py")[1]
-    wire = next(w for w in built.wires if w.drawn and w.drawn != (w.start, w.end))
+    built = build_text(tmp_path, OR_OF_THREE, "panel.py")[1]
+    (wire,) = (w for w in built.wires if w.drawn and w.drawn != (w.start, w.end))
     assert wire.drawn is not None
-    assert "LS1:14" in map(str, wire.drawn)
-    pin = next(str(end) for end in wire.drawn if str(end) != "LS1:14")
-    _wrong(monkeypatch, lambda found: without_line(found, pin, "W"))
+    assert list(map(str, wire.drawn)) == ["LS3:14", "LS1:14"]
+    _wrong(monkeypatch, lambda found: without_line(found, "LS3:14", "E"))
     (found,) = _mismatches(built)
-    assert f"the wire from {wire.start} to {wire.end} is not drawn" in found.message
+    assert "the wire from LS3:14 to LS2:14 is not drawn" in found.message
 
 
 def test_a_clause_denies_no_wire_of_a_chain(tmp_path: Path) -> None:
@@ -912,8 +917,10 @@ def test_a_clause_denies_no_wire_of_a_chain(tmp_path: Path) -> None:
     (sheet,) = built.sheets
     (found,) = (p.placed.grid for p in package(built).pages)
     said = _clauses([without_line(found, "LS1:14", "E")], built, sheet)
-    (joined,) = [clause for clause in said if clause.startswith("the line that joins ")]
-    assert joined.endswith(" runs to no other pin")
+    assert set(said) == {
+        "the wire from LS1:14 to R1:A1 is not drawn from end to end",
+        "no line leads on from LS1:14",
+    }
 
 
 # P is at the start of the first and of the third block, with one name in each.

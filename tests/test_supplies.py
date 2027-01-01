@@ -574,7 +574,8 @@ def test_a_load_beside_a_sensor_is_caught(tmp_path: Path) -> None:
         "with power(Y, ret=X): load(R2)",
     )
     _, built = build_text(tmp_path, text, "panel.py")
-    found = sorted((f.code, f.message) for f in built.findings if f.code != "chained")
+    # Three rows start at the fuse, and none of them is in a chain().
+    found = sorted((f.code, f.message) for f in built.findings if f.code != "screw-full")
     assert found == [("same-supply", BOTH), ("same-supply", BOTH.replace("R1", "R2"))]
 
 

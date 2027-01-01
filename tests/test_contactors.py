@@ -215,11 +215,11 @@ def test_two_contactors_that_meet_anywhere_get_only_the_warning(tmp_path: Path, 
 
 
 def at_strips(built: BuiltProject) -> list[str]:
-    """Return the wires as `unchained` does, with only the strip where a wire ends on T1, T2 or T3.
+    """Return the wires as `unjoined` does, with only the strip where a wire ends on T1, T2 or T3.
 
     The build picks the terminal of a bank in the order of the rows.
     """
-    return sorted(re.sub(r"\b(T[123]):\S+", r"\1", wire) for wire in unchained(built))
+    return sorted(re.sub(r"\b(T[123]):\S+", r"\1", wire) for wire in unjoined(built))
 
 
 # C1 and C2 each have an overload, and `single_phase=True` puts their second and third poles in
@@ -599,13 +599,8 @@ def test_an_interlock_on_another_pair_covers_nothing(tmp_path: Path) -> None:
 ORDERS = {"approved": APPROVED, "mounted": MOUNTED, "bare": BARE, "three": THREE}
 
 
-def unchained(built: BuiltProject) -> list[str]:
-    """Return the start and end of each wire as the rows draw it.
-
-    A chain starts its wires in the order of the rows. In
-    THREE, each pole of OL1 gets a wire from all three contactors, so the
-    build chains them.
-    """
+def unjoined(built: BuiltProject) -> list[str]:
+    """Return the start and end of each wire as the rows draw it, before the build adds jumpers."""
     return sorted(" ".join(map(str, w.drawn or (w.start, w.end))) for w in built.wires)
 
 
@@ -619,9 +614,8 @@ def test_the_order_of_the_rows_changes_nothing(tmp_path: Path, text: str) -> Non
     for other in (reverse(ferrule.record(path)), shuffle(ferrule.record(path), 1)):
         built = ferrule.build(other, lock=lock)
         assert steady(built) == steady(forward)
-        others = [str(f) for f in built.findings if f.code != "chained"]
-        assert sorted(others) == sorted(str(f) for f in forward.findings if f.code != "chained")
-        assert unchained(built) == unchained(forward)
+        assert sorted(map(str, built.findings)) == sorted(map(str, forward.findings))
+        assert unjoined(built) == unjoined(forward)
 
 
 def test_the_order_of_the_declarations_does_not_change_the_message(tmp_path: Path) -> None:

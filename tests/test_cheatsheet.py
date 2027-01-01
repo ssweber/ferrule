@@ -102,6 +102,7 @@ PIECES = {
     "with power(L1, L2, L3):": 'with Sheet("S"):\n    {} load(motor)',
     "with power(DC_24V, ret=DC_0V):": 'with Sheet("S"):\n    {} load(lamp)',
     "with wire(a, b):": ROW + "    {} load(lamp)",
+    "with chain():": ROW + "    {} load(lamp)",
     "with wire(a) as NAME:": ROW + "    {} ...\n    with power(NAME): load(lamp)",
     "power(NAME)": ROW + "    with wire(a) as NAME: ...\n    with {}: load(lamp)",
     "with wire(a) as (A, B, C):": (
@@ -312,7 +313,6 @@ def test_the_commands_and_their_options_exist() -> None:
     assert [name for _, name, *_ in commands] == ["init", "check", "build", "lock", "unlock"]
     for _, *arguments in commands:
         _parser().parse_args(arguments)
-    # `--table` of `unlock` is for a lock whose drawing doesn't run, and its message says so.
     named = {code for code in codes(text) if code.startswith("--")}
     # The sheet leaves out two options, and `--help` lists them.
     assert named - {"--help"} == options("build") - {"--json", "--nicknames"}

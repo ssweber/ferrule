@@ -31,9 +31,9 @@ name. So is `Panel`, with which a test moves devices and looks at what has power
 `ferrule.record(path)` runs a drawing file and returns what it declared and
 what each block said. `ferrule.build(project)` resolves that record into the
 built project: circuit points, devices, wire numbers, the wire list and the
-findings. `ferrule.new_numbers(built)` lists the numbers that the build
-derived, each with the ends of its wire, and `ferrule.write_lock(built)`
-writes them to `ferrule.lock`, as the command `ferrule lock` does. It does not
+findings. `ferrule.lock_changes(built)` lists the wires that the build adds to
+`ferrule.lock`, takes out of it or renumbers there, and `ferrule.write_lock(built)`
+writes that change, as the command `ferrule lock` does. It does not
 change `built`, so build again before you draw pages without DRAFT.
 """
 
@@ -42,11 +42,9 @@ from importlib.metadata import version
 from ferrule.build import build as build
 from ferrule.built import BuiltProject as BuiltProject
 from ferrule.declare import Cable, Location, Project, Rail
-from ferrule.grammar import And, Or, Sheet, comment, feed, load, power, sense, wire
+from ferrule.grammar import And, Or, Sheet, chain, comment, feed, load, power, sense, wire
 from ferrule.lock import LockChanged as LockChanged
-from ferrule.lock import new_chains as new_chains
-from ferrule.lock import new_numbers as new_numbers
-from ferrule.lock import new_terminals as new_terminals
+from ferrule.lock import lock_changes as lock_changes
 from ferrule.lock import write_lock as write_lock
 from ferrule.panel import Panel as Panel
 from ferrule.parts import Earth, Return, Shield, Supply
@@ -64,6 +62,7 @@ __all__ = [
     "Sheet",
     "power",
     "wire",
+    "chain",
     "load",
     "sense",
     "feed",

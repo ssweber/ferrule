@@ -28,8 +28,6 @@ UNMARKED = "the code goes in the power() of the row, and the caret marks another
 
 CHOICES = {
     ("bad-item", "common of a PLC"): "the reader picks the terminal, or names the wire",
-    ("chained", "five coils"): "the reader picks where each wire of the chain starts",
-    ("chained", "two contactors and a motor"): "the reader starts the row of one contactor again",
     (
         "contact-twice",
         "aux contact that a block can add",
@@ -39,6 +37,7 @@ CHOICES = {
     ("ends-meet", "two switches"): "the code replaces two headers, and the reader moves their rows",
     ("guard-not-in-series", "overload"): BLOCK,
     ("guard-not-in-series", "two contactors"): "the reader picks the place in the rows",
+    ("jumpered", "two contactors and a motor"): "the reader starts the row of one contactor again",
     ("line-count", "too few terminals"): "the reader picks the terminal to add",
     ("mount-misfit", "socket"): "the code is one line of a class that the reader writes",
     ("not-a-block", "wire"): BLOCK,
@@ -56,7 +55,7 @@ CHOICES = {
     ("power-as", "rail"): BLOCK,
     ("ret-two-points", "source"): UNMARKED,
     ("row-outside-sheet", "row"): BLOCK,
-    ("screw-full", "return"): "the reader picks which wire to move",
+    ("screw-full", "five coils"): BLOCK,
     ("symmetric-fed", "contact"): UNMARKED,
     ("unused-point", "point"): "the reader writes the row that the point starts",
     ("wire-outside-power", "limit switch"): BLOCK,
@@ -616,22 +615,3 @@ def test_a_name_that_ferrule_does_not_have_gets_no_line(tmp_path: Path) -> None:
     with pytest.raises(NameError) as raised:
         ferrule.record(path)
     assert not hasattr(raised.value, "__notes__")
-
-
-def test_a_stale_lock_entry_names_the_strip_with_the_longest_tag(tmp_path: Path) -> None:
-    text = HEAD + (
-        "with MAIN:\n"
-        '    first = Strip("TB", T=Terminals(2)).spare(1, 2)\n'
-        '    second = Strip("TB 1", T=Terminals(1), P=Bank(2))\n'
-        '    CR1 = ControlRelay("CR1").spare("contact")\n'
-        'with Sheet("S"):\n    with power(L1, ret=N), wire(second.P): load(CR1)\n'
-    )
-    # The last entry names the bank P, so a row that names a whole strip did not write it.
-    (tmp_path / "ferrule.lock").write_text(
-        '[terminals]\n"TB 1 LS1:13" = "1"\n"TB LS1:13" = "2"\n"TB 1:P LS1:13" = "3"\n',
-        encoding="utf-8",
-    )
-    stale = [f for f in findings_of(tmp_path, text) if f.code == "lock-stale"]
-    hints = {f.where.line: f.hint.split(" in the row")[0] for f in stale}
-    assert (hints[2], hints[3]) == ("write second[1]", "write first[2]")
-    assert hints[4].startswith("if the row is gone, delete the entry with ferrule unlock ")

@@ -14,7 +14,6 @@ from ways import STYLES
 import ferrule
 from ferrule.built import BuiltProject
 from ferrule.grid.page import package
-from ferrule.lock import new_terminals
 from ferrule.style import Style
 
 FEED = "with power(P): feed(TB.F)"
@@ -220,7 +219,8 @@ def test_the_lock_keeps_two_field_wires_on_one_terminal(tmp_path: Path) -> None:
     assert built.errors == []
     # The locked field wires count first, so F3 and F4 get the terminals with none.
     assert landed(built) == {"P": 1, "F1": 2, "F2": 2, "F3": 1, "F4": 3}
-    assert new_terminals(built) == {"TB:F F3:1": "1", "TB:F F4:1": "3"}
+    fresh = {t.key: t.number for t in built.terminals if t.origin == "derived"}
+    assert fresh == {"TB:F F3:1": 1, "TB:F F4:1": 3}
 
 
 def test_a_drawing_with_a_lock_keeps_every_pick(tmp_path: Path) -> None:

@@ -346,7 +346,7 @@ def test_a_connector_that_is_left_out_or_not_a_connector_is_a_finding(
     assert caret_text(found) == caret
 
 
-# ── Chains ────────────────────────────────────────────────────────────
+# ── Extensions and cordsets ───────────────────────────────────────────
 
 
 def test_a_chain_of_an_extension_and_a_cordset_carries_the_wires(tmp_path: Path) -> None:

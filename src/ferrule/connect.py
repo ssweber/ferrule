@@ -113,11 +113,13 @@ class _Mark(int):
     `named` is the place of the `as` name that the line comes from, or
     None. `_connect` sets `Connection.a_as` and `b_as` from it. `windows`
     lists the windows that the line has passed through since it left a pin
-    or a terminal. They go to `Connection.windows`.
+    or a terminal. They go to `Connection.windows`. `chain` is set when a
+    row of a `chain()` starts with the line. It goes to `Connection.chain`.
     """
 
     named: Place | None = None
     windows: tuple[Element, ...] = ()
+    chain: tuple[int, int, int] | None = None
 
 
 class _Screw(_Mark):
@@ -154,7 +156,7 @@ def _marked(line: int) -> _Mark:
             made = _Screw(line)
         case _:
             made = _Mark(line)
-    made.named, made.windows = _as(line), _passed(line)
+    made.named, made.windows, made.chain = _as(line), _passed(line), _chain(line)
     return made
 
 
@@ -170,6 +172,11 @@ def _named(line: _Line, place: Place) -> _Line:
 def _passed(line: _Line) -> tuple[Element, ...]:
     """Return the windows that *line* has passed through since it left a pin or a terminal."""
     return line.windows if isinstance(line, _Mark) else ()
+
+
+def _chain(line: _Line) -> tuple[int, int, int] | None:
+    """Return the `chain` mark of *line*, or None."""
+    return line.chain if isinstance(line, _Mark) else None
 
 
 def _as(line: _Line) -> Place | None:
@@ -197,6 +204,7 @@ class _Collector:
         self.place: Place | None = None
         self.bound_at: dict[int, Place] = {}
         self.order = 0
+        self.chains = 0  # The number of `chain()` blocks so far.
         self.lines: dict[int, list[_Line]] = {}
         self.supplies: dict[tuple[int, str], int] = {}
         # Each call that names a supply output with a colon, with the name (`_supply_name`).
@@ -541,6 +549,7 @@ class _Collector:
             a_as=_as(a),
             b_as=_as(b),
             windows=(*_passed(a), *_passed(b)),
+            chain=_chain(a),
         )
         self.out.connections.append(made)
 
@@ -675,8 +684,19 @@ class _Collector:
 
     # ── rows ────────────────────────────────────────────────────────────
 
-    def _body(self, items: Sequence[_Item], lines: list[_Line]) -> None:
-        for item in items:
+    def _body(
+        self, items: Sequence[_Item], lines: list[_Line], chains: Sequence[range] = ()
+    ) -> None:
+        """Collect *items*, which start from *lines*. *chains* has the places of the rows of each `chain()`."""
+        starts = [lines] * len(items)
+        for rows in chains:
+            self.chains += 1
+            for i in rows:
+                starts[i] = [line if line is None else _marked(line) for line in lines]
+                for k, line in enumerate(starts[i]):
+                    if isinstance(line, _Mark):
+                        line.chain = self.chains, k, i
+        for item, lines in zip(items, starts, strict=True):
             if self._ready(item):
                 self._item(item, lines)
             else:
@@ -724,13 +744,13 @@ class _Collector:
                     site(item.ret_at, f"power() starts {len(starts)} lines, and ret= needs one"),
                     hint=fix,
                 )
-            self._body(item.body, starts)
+            self._body(item.body, starts, item.chains)
         elif isinstance(item, WireBlock):
             self.header = item
             out = self._series(item.header, lines)
             self.header = None
             self._bind(item, out)
-            self._body(item.body, out)
+            self._body(item.body, out, item.chains)
         else:
             self._endpoint(item, lines)
 
@@ -1045,9 +1065,18 @@ class _Collector:
             )
         self.out.used |= {id(el.device) for el in group.sensors}
         self.out.windows += group.sensors
+        in_chain = any(_chain(line) for line in lines)
+        if in_chain:
+            self._report(
+                "window-chain",
+                site(group.where, "a row of a chain() can't start with a sensor"),
+                hint="the wire to a row of a chain() also feeds any rows after it, so the sensor "
+                "would measure them all. Put the sensor in the wire() above the chain or after the "
+                "first device of the row, or take this row out of the chain()",
+            )
         passed: list[_Line] = []
         for k, line in enumerate(lines):
-            el = group.at(k) if fits else None
+            el = group.at(k) if fits and not in_chain else None
             if el is not None and line is not None and self._part(el) is not None:
                 line = _marked(line)
                 line.windows += (el,)

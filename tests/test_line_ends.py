@@ -309,11 +309,13 @@ def recorded(rows: str) -> BuiltProject:
 def drawn(rows: str, style: Style) -> Package:
     """Return the package of a drawing with *rows* (`recorded`).
 
-    Assert that no finding is an error or a warning, and that the pages pass every check.
+    Assert that the pages pass every check, and that no finding is an error or a warning. Only
+    `screw-full` is allowed, because several blocks start at one screw here.
     """
     built = recorded(rows)
     found = package(built, style)
-    said = [f.concise() for f in (*built.findings, *found.findings) if f.level != "info"]
+    findings = (*built.findings, *found.findings)
+    said = [f.concise() for f in findings if f.level != "info" and f.code != "screw-full"]
     assert said == []
     assert page_checks.package_faults(built, found, style) == []
     return found
@@ -392,7 +394,8 @@ def test_each_of_two_as_names_at_one_pin_cites_its_own_arrow(between: str) -> No
     with power(Y, ret=N), wire(LS3.no): load(R3)
 """
     built = recorded(A + rows.format(between or filler(10)))
-    assert [f.code for f in built.findings if f.level != "info"] == ["branch-twice"]
+    codes = [f.code for f in built.findings if f.level != "info"]
+    assert codes == ["screw-full", "branch-twice"]
     first, second = package(built, WAYS["us"]).pages
     ends = [end for end in page_checks.line_ends(first) if end.text in ("X", "Y") and end.words]
     cited = {end.text: end.words for end in ends}

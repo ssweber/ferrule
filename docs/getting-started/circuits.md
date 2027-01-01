@@ -57,7 +57,7 @@ with Sheet("Gate motor"):
     with power(gate_overload.poles):                   load(gate_motor)
 
 with Sheet("Gate control"):
-    with power(DC_24V, ret=DC_0V), wire(stop_button.nc, gate_overload.trip.nc):
+    with power(DC_24V, ret=DC_0V), wire(stop_button.nc, gate_overload.trip.nc), chain():
         with wire(Or(open_button, open_starter.aux), close_starter.aux.nc):   load(open_starter)
         with wire(Or(close_button, close_starter.aux), open_starter.aux.nc):  load(close_starter)
 ```
@@ -67,6 +67,8 @@ with Sheet("Gate control"):
 ![The Gate control sheet, with the stop button and the overload contact ahead of the two coils, and a contact of each contactor in the row of the other](../images/circuits-reversing-control.svg)
 
 Both contactors feed one overload, so each of their rows ends with `feed(gate_overload.poles)`. The row to the motor starts there, with `power(gate_overload.poles)`. `as (A, B, C)` names the three lines after the breaker, and `power(C, B, A)` takes them in the other order. That swaps two phases, and the motor turns the other way.
+
+`chain()` wires the four contacts behind the overload from screw to screw, because most screws accept only two wires. [Core concepts](concepts.md#several-loads-on-one-wire) explains it.
 
 Mount a `MechInterlock` on both contactors, and the page draws the mark between them. The electrical interlock is an NC contact of each contactor, in series with the coil of the other.
 

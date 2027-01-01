@@ -3,8 +3,7 @@
 `resolve()` is the build's second pass. It reads the complete list that
 `collect()` returned, so nothing it decides depends on the order of rows,
 sheets or declarations. Only derived numbers, new terminal picks and the
-chains of step 10 that the lock does not hold follow source order, and a
-finding's line can depend on it. Before the first step, screws.py moves
+wires of a `chain()` follow source order, and a finding's line can depend on it. Before the first step, screws.py moves
 each wire from a named screw to the screw's true start. Only step 7 puts
 the wires back on their screws. The steps:
 
@@ -61,19 +60,17 @@ the wires back on their screws. The steps:
    row can name two terminals of one bank. The wire between them is a wire,
    although it joins no points. Two wires can join the same two ends, where
    one names a terminal of a bank and the other names only the bank. Then the
-   second one is a repeat.
+   second one is a repeat. A later row of a `chain()` asks for a wire
+   from the screw where the row before it lands.
 8. Names: a rail or supply name, else the first number written in the rows,
    else the lock's number, else the next free number in source order
    (numbering.py).
 9. Terminals: a terminal for each wire on a bank that names no terminal of
    the bank. It is the lock's or a new one (terminals.py).
-10. Chains: when a device screw has more wires than it accepts, the wires
-    run from device to device instead, in the order that the lock holds,
-    or else in source order (chain.py). When several devices of one
-    location feed one screw in another, jumpers join them in their own
-    location, in the order that the lock holds, or else in name order. This
-    step changes only the ends of wires, so it comes after the names and
-    the terminals.
+10. Jumpers: when several devices of one location feed one screw in another,
+    jumpers join them in their own location (jumpers.py). This step changes
+    only the ends of wires, so it comes after the names and the terminals.
+11. Lock: the lines that the lock has when it fits these wires (`lock.settle()`).
 
 The result is a Model, which the checks read. Resolution reports nothing.
 """
@@ -87,14 +84,14 @@ from functools import cached_property
 from typing import Any
 
 from ferrule.bonds import is_bond
-from ferrule.chain import chain
 from ferrule.collected import DRAWN, Collected, Connection, Node, Ret, Run
 from ferrule.connect import run_connections
 from ferrule.feeders import may_share
 from ferrule.findings import Where
 from ferrule.groups import UnionFind, name_at, point_at
 from ferrule.ids import NodeId
-from ferrule.lock import Lock
+from ferrule.jumpers import join
+from ferrule.lock import Lock, locked_wires, settle
 from ferrule.meetings import Meetings, meetings
 from ferrule.model import (
     Apart,
@@ -106,7 +103,7 @@ from ferrule.model import (
     ModelWire,
     RetApart,
 )
-from ferrule.numbering import lock_nodes, name_points
+from ferrule.numbering import name_points
 from ferrule.parts import is_contact_set
 from ferrule.places import wire_places
 from ferrule.project import DeviceRec, Element, PinDecl, Point, RecordedProject, Switched
@@ -169,11 +166,14 @@ class _Resolver:
         # What `_meet` finds. The steps after it read no connection that it leaves out.
         self.met = Meetings(collected.connections)
         self.fed_twice: list[tuple[int, Connection, Connection]] = []
+        self.chain_starts: list[tuple[Connection, Connection, int | None]] = []
+        self.chained_past: set[int] = set()
         self.names: set[int] = set()
         self.lost: dict[int, set[str]] = {}
         self.unresolved = set(collected.unresolved)
         self.claims: dict[int, list[Claim]] = {}
         self.tied: dict[int, list[int]] = {}
+        self.links: dict[int, Connection] = {}
         # Many supplies have two + screws that are joined inside, so the two are one source.
         # AutomationDirect's drawing of the PSP24-060S shows two screws for each output.
         self.joined = _same_sources(collected)
@@ -199,7 +199,8 @@ class _Resolver:
         standing = self._stand_joins(standing, groups)
         standing = self._keep_names(standing)
         uf = UnionFind(self.joined, [c for c in standing if not is_bond(col, c)])
-        drawn = self._drawn(standing, uf)
+        drawn = self._chained(self._drawn(standing, uf), uf)
+        self.links = self._links_of_ors(drawn)
         wires_by_root, wire_list, wire_of = self._wires(drawn, uf)
         bonded = {uf.find(n) for c in standing if is_bond(col, c) for n in (c.a, c.b)}
         points, point_of = self._points(uf, wires_by_root, bonded)
@@ -245,7 +246,6 @@ class _Resolver:
             wired=wired,
             drawn_to=drawn_to,
             unresolved=self.unresolved,
-            lock_nodes=lock_nodes(col),
             spared=spared,
         )
         model.joined = self.joined
@@ -259,11 +259,15 @@ class _Resolver:
         model.unfed = self.screws.unfed
         model.wire_of = wire_of
         model.fed_twice = self.fed_twice
+        model.chain_starts = self.chain_starts
+        model.chained_past = self.chained_past
         model.lead_of, model.crowded = self.landed, self.crowded
-        name_points(model)
+        entries, wires = locked_wires(model)
+        name_points(model, entries)
         model.spares = _spares(model, idle | self.idle_leads | open_sides)
-        pick(model)
-        chain(model)
+        pick(model, wires)
+        join(model)
+        settle(model)
         model.places = wire_places(model)
         return model
 
@@ -1138,6 +1142,53 @@ class _Resolver:
         drawn.sort(key=lambda c: c.order)
         return drawn
 
+    def _chained(self, drawn: list[Connection], uf: UnionFind) -> list[Connection]:
+        """Return *drawn* with each later row of a `chain()` started at its own screw.
+
+        The first row of a chain gets its wire from the start of the block, and each later row
+        from the first screw of the row before. The branches of an `Or` that starts a row
+        count as rows here. A chain of one row joins no screws, so its row loses the mark. The
+        steps after this one see only the wire that each row asks for.
+        """
+        found: dict[int, Connection] = {}
+        last: dict[tuple[int, int], Connection] = {}
+        rows = Counter(c.chain[:2] for c in drawn if c.chain is not None)
+        for c in sorted(drawn, key=lambda c: (c.chain or (), c.order)):
+            if c.chain is None:
+                continue
+            if rows[c.chain[:2]] == 1:
+                found[id(c)] = replace(c, chain=None)
+                continue
+            at, wire = last.get(c.chain[:2]), c
+            if at is not None and at.b == c.b:
+                # Both rows land on one screw, so they share the wire.
+                same = {"a_by": at.a_by, "a_as": at.a_as, "screw": at.screw, "first": at.first}
+                wire = replace(c, a=at.a, windows=at.windows, **same)
+            elif at is not None:
+                begin = {"a_by": at.b_by, "a_as": None, "screw": False, "windows": ()}
+                wire = replace(c, a=at.b, first=at.first or at, **begin)
+            found[id(c)] = wire
+            # The end of a bond is on another point, so no wire of this line starts there.
+            if uf.find(c.a) == uf.find(c.b):
+                last[c.chain[:2]] = wire
+        return [found.get(id(c), c) for c in drawn]
+
+    def _links_of_ors(self, drawn: list[Connection]) -> dict[int, Connection]:
+        """Return the wire that each connection between the branches of an `Or` asks for, by its `id()`.
+
+        The rows join each end to the screw that the line leaves from. The wire goes to the end
+        before instead, so no screw gets more than two wires of the `Or`. Connections that
+        a finding left out are not in *drawn*, and the wire goes past their ends.
+        """
+        found: dict[int, Connection] = {}
+        # The end that the next wire goes to, by the `Or` and the end that the rows join it to.
+        last: dict[tuple[int | None, int], int] = {}
+        for c in drawn:
+            if c.kind == "or" and c.b not in self.col.terminals:
+                found[id(c)] = replace(c, b=last.get((c.row_or, c.b), c.b))
+                last[c.row_or, c.b] = last.get((c.row_or, c.a), c.a)
+        return found
+
     def _wires(
         self, standing: list[Connection], uf: UnionFind
     ) -> tuple[
@@ -1146,8 +1197,9 @@ class _Resolver:
         """Return each point root's first wire index, the wires in source order, and `wire_of`.
 
         Each wire comes with the connection that the rows draw, or None when
-        that is the wire itself. They differ when an end of the connection is
-        a mounted plug pin. A plug pin carries no wire, so the wire lands on
+        that is the wire itself. The two differ for a wire between the
+        branches of an `Or` (`_links_of_ors`). They also differ when an end of
+        the connection is a mounted plug pin. A plug pin carries no wire, so the wire lands on
         the socket pin under it. When the flying lead of a pre-made cable
         plugs in at the same place, the wire lands on that lead instead
         (`_leads`). So does a wire that a row lands on the place itself, such
@@ -1158,6 +1210,9 @@ class _Resolver:
         that repeats a wire's ends draws that wire. A row that adds no wire
         (`_fed_rows`) draws the wire of the `.pin()` when that wire starts at
         a terminal or a core and ends on the pin of the row.
+
+        `self.chain_starts` gets each row of a `chain()`, with the connection that its
+        chain starts with and the index of that wire (`_fed_rows`).
         """
         # The socket pin under each mounted plug pin.
         seat: dict[int, int] = {}
@@ -1165,7 +1220,7 @@ class _Resolver:
             if c.kind == "mount":
                 seat.setdefault(c.b, c.a)
         self._leads(standing)
-        repeats, served = self._fed_rows(standing, uf)
+        repeats, served, begins = self._fed_rows(standing, uf)
         found: list[tuple[Connection, _Ends]] = []
         seen: set[tuple[bool, _Ends]] = set()
         names: dict[tuple[int, str], int] = {}
@@ -1177,7 +1232,7 @@ class _Resolver:
                 continue
             if id(c) in repeats:
                 continue
-            wire = _seated(c, self._land_on)
+            wire = _seated(self.links.get(id(c), c), self._land_on)
             landed[id(c)] = wire
             # Two outputs on one point may have one supply name. It is one end of a wire.
             ends = frozenset(names.setdefault(self._end(n, uf), n) for n in (wire.a, wire.b))
@@ -1223,16 +1278,23 @@ class _Resolver:
         drawn = {id(c): index for c, index in wire_of}
         for row, by in served:
             if self.nodes[by.a].kind == "terminal" and id(by) in drawn:
-                wire_of.append((replace(row, a=by.a), drawn[id(by)]))
+                wire_of.append((replace(row, a=by.a, chain=None), drawn[id(by)]))
+        self.chain_starts = [(row, by, drawn.get(id(by))) for row, by in begins]
         return first, wires, wire_of
 
     def _fed_rows(
         self, standing: list[Connection], uf: UnionFind
-    ) -> tuple[set[int], list[tuple[Connection, Connection]]]:
+    ) -> tuple[set[int], list[tuple[Connection, Connection]], list[tuple[Connection, Connection]]]:
         """Return the ids of the rows and `.pin()`s that add no wire at a pin that a `.pin()` feeds.
 
-        The list has each of these rows whose pin also has the wire of the
+        The first list has each of these rows whose pin also has the wire of the
         `.pin()`, with the connection of that `.pin()`.
+
+        The second list has each row of a `chain()`, with the connection that feeds the
+        first row of the chain. That is the first row itself, or the `.pin()` when the row
+        adds no wire. If no row of the chain lands where the wire of that `.pin()` ends, it is
+        the first row itself. The line of every row of the chain starts where that connection
+        does.
 
         A row through a part, or one that ends on a `load()` or a `sense()`,
         names the part, and the build finds the pin, such as V1 of a PLC output
@@ -1271,12 +1333,16 @@ class _Resolver:
 
         def repeat(c: Connection) -> bool:
             at, pin = linked(land(c.a)), land(c.b)
-            feeds = runs.get(pin, [])
-            return at == linked(pin) or any(at == linked(land(p.a)) or same(c, p) for p in feeds)
+            for p in runs.get(pin, []):
+                if at == linked(land(p.a)) or same(c, p):
+                    fed.setdefault(id(c), p)
+            return at == linked(pin) or id(c) in fed
 
         pins: dict[int, list[Connection]] = {}
         rows = []
         repeats: set[int] = set()
+        # The `.pin()` that feeds the pin of each row that adds no wire.
+        fed: dict[int, Connection] = {}
         for c in standing:
             asks_wire = c.kind in ("row", "pin") and land(c.a) != land(c.b) and id(c) not in loops
             if asks_wire and not c.windows and repeat(c):
@@ -1288,6 +1354,7 @@ class _Resolver:
                     rows.append(c)
             elif c.kind != "link":
                 pins.setdefault(land(c.b), []).append(c)
+        chained = [c for c in standing if c.chain is not None]
         standing = [c for c in standing if not is_bond(col, c)]
         asks: list[tuple[Connection, Connection]] = []
         shared: set[int] = set()
@@ -1311,12 +1378,12 @@ class _Resolver:
         rest = [c for c in standing if id(c) not in maybe]
         whole = UnionFind(self.joined, rest)
         tied = UnionFind({}, [c for c in rest if c.kind in _TIES or c.decl and self._between(c)])
-        fed = {(bar(c.a), tied.find(c.b)) for c in rest}
+        tapped = {(bar(c.a), tied.find(c.b)) for c in rest}
         taps = {id(el) for el, _ in col.taps}
-        served = []
+        served: list[tuple[Connection, Connection]] = []
         for c, by in asks:
             named = nodes[c.a].kind in ("rail", "supply")
-            named |= id(c.a_by) in taps and (bar(c.a), tied.find(c.b)) in fed
+            named |= id(c.a_by) in taps and (bar(c.a), tied.find(c.b)) in tapped
             # Another row already draws the wire of the jumper. Without a wire of its own, the line of
             # this row would be a page fault.
             named &= nodes[by.a].kind == "terminal" or land(c.b) not in shared
@@ -1325,9 +1392,26 @@ class _Resolver:
                 self.fed_twice.append((by.b if ends_here else land(c.b), c, by))
                 continue
             repeats.add(id(c))
+            fed[id(c)] = by
             if ends_here:
                 served.append((c, by))
-        return repeats, served
+        # A chain starts with the `.pin()` only when one of its rows lands on the pin where that
+        # wire ends. Otherwise no row draws the wire, and the line runs from the start of the block.
+        ends = {(id(c.first or c), land(c.b)) for c in chained}
+        begins = []
+        for c in chained:
+            first = c.first or c
+            by = fed.get(id(first), first)
+            begins.append((c, by if (id(first), land(by.b)) in ends else first))
+        # A supplied link can already join a row of a `chain()` to the row before. If a `.pin()`
+        # also feeds that pin from the start of the chain, the page draws the wire of the
+        # `.pin()` for the row.
+        links = [(c, by) for c, by in begins if c.first and by.decl and id(c) in repeats]
+        served += [(c, by) for c, by in links if land(c.b) == land(by.b)]
+        self.chained_past = {
+            id(p) for c, by in begins for p in pins.get(land(c.b), ()) if p is not by
+        }
+        return repeats, served, begins
 
     def _between(self, c: Connection) -> bool:
         """Say whether *c* joins two device pins, and neither is a source."""

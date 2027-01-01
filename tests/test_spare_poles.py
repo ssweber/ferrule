@@ -163,9 +163,7 @@ def test_the_order_of_the_file_changes_nothing(tmp_path: Path, name: str) -> Non
     path, built = build_text(tmp_path, DRAWINGS[name][0], "panel.py")
     turned = ferrule.build(reverse(ferrule.record(path)))
     assert not turned.errors
-    # The rows of one point may chain its wires in another order, so the test compares the pins.
-    pins = [{pin for wire in ends(each) for pin in wire} for each in (built, turned)]
-    assert pins[0] == pins[1]
+    assert ends(built) == ends(turned)
 
 
 def test_a_spare_after_the_rows_counts(tmp_path: Path) -> None:

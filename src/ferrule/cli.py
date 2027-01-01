@@ -1,11 +1,11 @@
-"""The `ferrule` command: `ferrule init`, `check FILE`, `build FILE`, `lock FILE` and `unlock FILE POINT`.
+"""The `ferrule` command: `ferrule init`, `check FILE`, `build FILE`, `lock FILE` and `unlock FILE NAME`.
 
 `init` asks a few questions and writes `ferrule.toml` and a first drawing in
 the current folder (`ferrule.init`). Its exit code is 0 when it wrote its
 files, and 1 otherwise.
 
-`unlock` deletes one entry of `ferrule.lock` (`ferrule.unlock`), and writes no
-other file. Its exit code is 0 when it deleted the entry, 1 when it changed
+`unlock` deletes lines of `ferrule.lock` (`ferrule.unlock`), and writes no
+other file. Its exit code is 0 when it deleted a line, 1 when it changed
 nothing, and 2 when the file does not exist.
 
 The other three commands record the drawing file, run the full build and draw every
@@ -31,15 +31,15 @@ Windows, Excel does this with a list that it shows, and Acrobat with a PDF.
 could not write or remove.
 
 `build` never writes `ferrule.lock`. `lock` does what `build` does, and it also
-makes `ferrule.lock` fit the drawing. Until then, the numbers, terminals and
-chains that the build picked can change with each edit. Each page then says DRAFT
+makes `ferrule.lock` fit the drawing. Until then, the numbers and
+terminals that the build picked can change with each edit. Each page then says DRAFT
 above its border and in its title band. `build` prints a line that says how many
-wires, terminals and chains are not locked, and which command locks them
+wires are not locked, and which command locks them
 (`ferrule.lock.draft_note`). The same line starts each list that has rows, except
 the BOM. There the command names only the drawing file, because a person can send a
 list to somebody else. It is no finding, so `--strict` passes with it. The files that `lock` writes
 fit the lock, so they don't say DRAFT. They do only when the lock can't hold something
-that the build picked, such as the terminals of two wires with one key. Then `lock`
+that the build picked, such as a wire at a pin that has the name of a rail. Then `lock`
 prints the line too, and it says what to change.
 
 When the build finds an error, `lock` leaves the lock alone. With both commands,
@@ -90,18 +90,13 @@ from ferrule.grid.page import Package, draw, package
 from ferrule.init import start
 from ferrule.iolist import io_list_csv
 from ferrule.lock import (
-    PICKED,
     LockChanged,
     as_locked,
     draft_note,
+    lock_changes,
     lock_command,
     lock_path,
-    new_chains,
-    new_numbers,
-    new_terminals,
-    not_locked,
     read_lock,
-    removed_numbers,
     reread,
     uv_run,
     write_lock,
@@ -133,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ferrule: {file} is not a file.", file=sys.stderr)
         return 2
     if args.command == "unlock":
-        return _unlock(file, args.point, args.table)
+        return _unlock(file, args.name)
     style = preset(file)
     built = build(_record(file), nicknames=args.nicknames, colors=style.colors)
     drawn, command = built, ""
@@ -170,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _dash_last(argv: list[str]) -> list[str]:
-    """Return *argv* with a POINT such as -K1:13 behind `--`, so that it is not read as an option."""
+    """Return *argv* with a NAME such as -K1:13 behind `--`, so that it is not read as an option."""
     if argv[:1] != ["unlock"] or "--" in argv:
         return argv
     points = [a for a in argv if a.startswith("-") and not a.startswith("--") and a != "-h"]
@@ -192,41 +187,32 @@ def _record(file: Path) -> RecordedProject:
         sys.dont_write_bytecode = writes_bytecode
 
 
-def _unlock(file: Path, point: str, table: str | None) -> int:
-    """Delete the entry of the lock beside *file* that *point* means, and return the exit code."""
+def _unlock(file: Path, name: str) -> int:
+    """Delete the lines of *name* from the lock beside *file*, and return the exit code."""
     path = lock_path(file)
-    name = shown(str(path))
+    lock_name = shown(str(path))
     if not path.is_file():
-        print(f"There is no {name}, so there is nothing to free.")
+        print(f"There is no {lock_name}, so there is nothing to free.")
         return 1
-    before = path.read_bytes()
     lock = read_lock(path)
     if not lock.ok:
         _print_findings(place(lock.findings, reader({str(path): lock.text})), "full")
-        print(f"Did not change {name}. Correct it first.")
+        print(f"Did not change {lock_name}. Correct it first.")
         return 1
-    project = None
-    # The user may need this command because the drawing doesn't run. The lock alone still
-    # says which entry a wire number means. A call of sys.exit() in the drawing raises SystemExit.
-    try:
-        project = _record(file)
-    except (Exception, SystemExit) as err:
-        print(
-            f"{shown(str(file))} stopped with a Python error ({type(err).__name__}: {err}). "
-            "Until it runs, name an entry by its wire number, or with --table and its key."
-        )
-    answer = unlock(str(file), project, lock, before.decode(), point, table)
-    print(answer.message)
-    if answer.lock is None:
+    message, after = unlock(lock, name)
+    print(message)
+    if after is None:
         return 1
     try:
-        if path.read_bytes() != before:
-            print(f"Did not write {name}, because it changed meanwhile. Run the command again.")
+        if read_lock(path).text != lock.text:
+            print(
+                f"Did not write {lock_name}, because it changed meanwhile. Run the command again."
+            )
             return 1
-        path.write_bytes(answer.lock.encode())
+        path.write_bytes(after.encode())
     except PermissionError:
         print(
-            f"Could not write {name}, so nothing changed. "
+            f"Could not write {lock_name}, so nothing changed. "
             "If a program has it open, close it and run the command again."
         )
         return 1
@@ -280,7 +266,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ferrule",
         description="Start a project, check or build a control panel described in a ferrule "
-        "drawing file, lock its numbers, or free one of them.",
+        "drawing file, lock its wires, or free some of them.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     text = (
@@ -293,13 +279,13 @@ def _parser() -> argparse.ArgumentParser:
         (
             "build",
             "Run the build and write the pages as SVG files and as one PDF, the wire, terminal, field connection and "
-            "I/O lists, and the BOM. The pages and the lists say DRAFT until `ferrule lock` has locked the wire "
-            "numbers and the terminals. With an error, the files are marked not clean.",
+            "I/O lists, and the BOM. The pages and the lists say DRAFT until `ferrule lock` has locked the "
+            "wires. With an error, the files are marked not clean.",
         ),
         (
             "lock",
-            "Do what `ferrule build` does, and also write the wire numbers, the terminals and the "
-            "chains to ferrule.lock, so that later edits don't change them. With an error, "
+            "Do what `ferrule build` does, and also write each wire to ferrule.lock, with its two "
+            "ends and its number, so that later edits don't change them. With an error, "
             "the lock stays as it was.",
         ),
     ):
@@ -340,22 +326,16 @@ def _parser() -> argparse.ArgumentParser:
                 "(default: the drawing file's folder)",
             )
     text = (
-        "Delete the entry of a wire number, a terminal or a chain from ferrule.lock, so that the "
-        "next build derives it again. A wire number that you free is never used again."
+        "Delete the lines of a wire number, a pin or a terminal from ferrule.lock, so that the "
+        "next build works out those wires again. A wire number that you free is never used again."
     )
     command = commands.add_parser("unlock", help=text, description=text)
     command.add_argument("file", type=Path, help="the drawing file, such as tumbler.py")
     command.add_argument(
-        "point",
-        metavar="POINT",
-        help="what the drawing prints: a wire number, the name of a point, a pin such as CR1:A1, "
-        "or a terminal such as TB1:3",
-    )
-    command.add_argument(
-        "--table",
-        choices=PICKED,
-        default=None,
-        help="read POINT as the key of an entry in this table of the lock",
+        "name",
+        metavar="NAME",
+        help="a name that the wire list prints: a wire number, a pin such as CR1:A1, a terminal "
+        "such as TB1:3, or a rail",
     )
     return parser
 
@@ -418,14 +398,13 @@ def _lock_is_ready(
             file=stream,
         )
     elif changed:
+        found = lock_changes(built)
         counts = {
-            "new number": new_numbers(built),
-            "removed number": removed_numbers(built),
-            "new terminal": new_terminals(built),
-            "new chain": new_chains(built),
-            "deleted chain": not_locked(built)["old chain"],
+            "new wire": found.put_in,
+            "removed wire": found.taken_out,
+            "renumbered wire": found.renumbered,
         }
-        # With none of these, only the ends of a wire or highest_used changed.
+        # With none of these, only the format or highest_used changed.
         added = ", ".join(count(len(each), noun) for noun, each in counts.items() if each)
         print(f"Wrote {name}{added and f': {added}'}.", file=stream)
     else:

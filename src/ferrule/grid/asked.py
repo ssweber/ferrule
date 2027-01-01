@@ -111,7 +111,7 @@ def users(sheet: BuiltSheet, screws: Screws) -> Users:
             for line in ref.pins
             if line
         ):
-            far = screws.far(into.wire, into.pin)
+            far = screws.begin(into)
             fresh = into.wire not in (drawn | headed if isinstance(item, BuiltEnd) else drawn)
             if not k:
                 first.add(screws.one(into.pin))

@@ -1551,6 +1551,44 @@ def test_a_fixed_set_of_composed_drawings_draws_as_a_package_that_checks_clean()
     run()
 
 
+@pytest.mark.parametrize("style", [STYLE, PRESETS["iec"]], ids=["us", "iec"])
+def test_an_or_of_three_lines_that_ends_at_terminals_draws_clean(style: Style) -> None:
+    """The build leaves out the wires that join the branches at CB7 and CB9.
+
+    The wire from TB:1 joins an end that the build keeps.
+    """
+    breakers = "\n".join(f'    CB{n} = Breaker("CB{n}", poles=3)' for n in range(2, 10))
+    text = f"""\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
+with Location("Main"):
+{breakers}
+    MTR4 = Motor("MTR4").pin(Earth, PE)
+    TB = Strip("TB", T=Terminals(3, wires=4))
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB2) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB4) as T2: ...
+    with power(L1, L2, L3):
+        with wire(CB6) as T3: ...
+    with power(L1, L2, L3):
+        with wire(
+            Or(And(T1, CB3), T2),
+            Or(
+                And(T1, Or(CB5, T3, T1)),
+                And(T2, Or(CB7, And(CB8, CB9))),
+                And(T2, TB[1, 2, 3]),
+            ),
+        ) as Z2: ...
+    with power(Z2): load(MTR4)
+"""
+    check_grid(text, style, always=False)
+
+
 @pytest.mark.parametrize("shard", range(SHARDS))
 @settings(max_examples=MANY // SHARDS, deadline=None, suppress_health_check=SLOW)
 @given(text=drawings())
@@ -1622,7 +1660,7 @@ def _data(items: Iterable[object], key: str) -> list[str]:
 
 def test_a_supply_output_named_like_a_pin_keeps_its_wires_apart_from_the_pins() -> None:
     built = ferrule.build(_record(NAMED_LIKE_A_PIN))
-    assert [f.code for f in built.findings] == ["name-colon"]
+    assert [f.code for f in built.findings] == ["name-colon", "lock-name"]
     to_name = WireId(PinId("PWS1", "+"), SupplyId("R2:A1"))
     to_pin = WireId(PinId("PWS1", "+"), PinId("R2", "A1"), nth=2)
     assert {to_name, to_pin} <= {w.id for w in built.wires}

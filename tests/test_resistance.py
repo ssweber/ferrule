@@ -15,6 +15,7 @@ from crossed import cross
 from test_build import build_text
 
 from ferrule import BuiltProject
+from ferrule.findings import Finding
 
 HEAD = """\
 from ferrule import *
@@ -83,14 +84,19 @@ def build(tmp_path: Path, declared: str, rows: str) -> BuiltProject:
     return build_text(tmp_path, HEAD + "\n".join(lines) + "\n", "panel.py")[1]
 
 
+def told(built: BuiltProject) -> list[Finding]:
+    """Return each error and warning but `screw-full`, because a part adds a wire to a screw."""
+    return [f for f in built.findings if f.level != "info" and f.code != "screw-full"]
+
+
 def said(built: BuiltProject) -> list[tuple[str, str]]:
-    """Return the code and the message of each error and warning."""
-    return sorted((f.code, f.message) for f in built.findings if f.level != "info")
+    """Return the code and the message of each finding of `told`."""
+    return sorted((f.code, f.message) for f in told(built))
 
 
 def levels(built: BuiltProject) -> list[tuple[str, str]]:
-    """Return the code and the level of each error and warning."""
-    return sorted((f.code, f.level) for f in built.findings if f.level != "info")
+    """Return the code and the level of each finding of `told`."""
+    return sorted((f.code, f.level) for f in told(built))
 
 
 def amps(built: BuiltProject) -> dict[str, list[float]]:

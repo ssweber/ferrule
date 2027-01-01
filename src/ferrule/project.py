@@ -1536,7 +1536,7 @@ class WireBlock:
     """`with wire(...)`: the devices that current passes through, in order, and its body.
 
     `points` are the names that `as` gave to the end of the wire. A wire with
-    no `as` has none.
+    no `as` has none. `chains` has the places in `body` of the rows of each `chain()`.
     """
 
     header: list[Element | Lines | Windows | Or | And]
@@ -1545,6 +1545,7 @@ class WireBlock:
     comment: str | None = None
     body: list[PowerBlock | WireBlock | Endpoint] = field(default_factory=list)
     points: tuple[Point, ...] = ()
+    chains: list[range] = field(default_factory=list)
 
 
 @dataclass(eq=False)
@@ -1554,7 +1555,7 @@ class PowerBlock:
     `ret` is the point that `ret=` names, the return rail of the rows in the
     block. `ret_at` is where the call writes that point. It is set whenever
     the call gives `ret=`. `ret` is then None if the value is not a point,
-    and a finding says so.
+    and a finding says so. `chains` has the places in `body` of the rows of each `chain()`.
     """
 
     sources: list[Rail | Point | Element | Lines]
@@ -1564,6 +1565,7 @@ class PowerBlock:
     body: list[PowerBlock | WireBlock | Endpoint] = field(default_factory=list)
     ret: Rail | Point | Element | None = None
     ret_at: Where | None = None
+    chains: list[range] = field(default_factory=list)
 
     @property
     def earth_beside(self) -> list[Rail]:

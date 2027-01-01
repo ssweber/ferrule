@@ -44,16 +44,14 @@ class BuiltPoint:
 
     - `"rail"`: a Rail, or a supply output labeled with its name.
     - `"inline"`: a number written in a row, such as `PB1("1")`.
-    - `"lock"`: an entry in `ferrule.lock`.
+    - `"lock"`: a line of `ferrule.lock`.
     - `"derived"`: a number that this build gave the point.
 
     `pins` lists the device pins on the point, and then its terminals, banks
     and cores, such as TB4:9, TB2:P and CBL3:BN.
     `rails` lists the ids of the rails and supplies on the point. A bond to earth
-    leaves the two points apart, so it adds no name. `locked` lists the ends
-    in the entry that the lock holds for the point after `write_lock()`. It is
-    empty when the lock holds no number for the point, such as one that a rail
-    names. `as_names` lists the names that `with wire(...) as NAME` gave the point.
+    leaves the two points apart, so it adds no name.
+    `as_names` lists the names that `with wire(...) as NAME` gave the point.
 
     `supplies` lists the rails and supplies whose stated voltage reaches the
     point. The voltage reaches it through wires, terminals and the poles of
@@ -74,7 +72,6 @@ class BuiltPoint:
     pins: tuple[NodeId, ...]
     rails: tuple[RailId | SupplyId, ...]
     wired: bool
-    locked: tuple[PinId, ...] = ()
     as_names: tuple[str, ...] = ()
     supplies: tuple[str, ...] = ()
     volts: Voltage | None = None
@@ -120,7 +117,7 @@ class BuiltWire:
     terminals of a bank. The build derives the bars from the terminals
     that the wires use: they chain the terminals of each bank that wires
     end at, in the strip's order, as TB:1 to TB:2 and TB:2 to TB:3. A bar
-    has no number, no sheet and no lock entry, the wire list leaves it out,
+    has no number, no sheet and no line in the lock, the wire list leaves it out,
     and its file and line are the strip's. The bars come
     after every other wire. `point` is the id of the point whose name the wire
     carries. A wire that bonds a source to earth carries the earth point's
@@ -135,23 +132,24 @@ class BuiltWire:
     they point at the declaration with the smallest file and line. The
     order of the rows does not change them. `sheet` is the number of the
     sheet that holds that row or `ret=`, as `BuiltSheet.number` gives it.
-    It is None when only a declaration asks for the wire. `chain` names a screw,
-    such as SS1:2, when the build ran this wire as part of a chain from
-    that screw (`BuiltChain`). `drawn` is
-    then the start and the end of the wire as the rows draw it, as a branch
-    from that screw. A mounted plug pin carries no wire, so a wire that a
-    row draws to one ends at the socket pin that holds it, and `drawn`
-    holds the ends as the row draws them. A pin whose
+    It is None when only a declaration asks for the wire.
+
+    `chain` is True on each wire that a row in a `chain()` of two or more rows
+    asks for. `joined` is True on each wire of devices in one location that the build
+    joined with jumpers, such as two contactors that feed one motor. `drawn` is then
+    the start and the end of the wire as the rows draw it. The rows join each branch
+    of an `Or` to the first one. When the build joins it to the branch before it
+    instead, `drawn` has the ends that the rows draw.
+
+    A mounted plug pin carries no wire. A wire that a row draws to one ends at the
+    socket pin that holds it, and `drawn` holds the ends as the row draws them. A pin whose
     wire runs through a pre-made cable is the exception, such as a CLICK
     card's X1 in a ZIPLink cable. The page draws the cable up to where the
     wire lands. So `drawn` holds the wire's own end, which is the
     module's terminal (`BuiltDevice.cords`). The lead of a
     cordset is not drawn apart from its sensor. So `drawn` holds the
     sensor's pin PX1:BK for a wire that ends at the lead CB:BK of a cordset
-    with a tag of its own. `chain` is None
-    on every wire outside a chain. `drawn` is None on every wire that is in
-    no chain, that no row draws to a mounted plug pin and that ends at no
-    such lead. It is None too
+    with a tag of its own. `drawn` is None on every other wire. It is None too
     when the plug pin prints as the socket pin under it, as a relay's pin
     in a base does, because the row then draws the wire's
     own ends.
@@ -227,7 +225,8 @@ class BuiltWire:
     file: str
     line: int
     point: NodeId | None
-    chain: NodeId | None = None
+    chain: bool = False
+    joined: bool = False
     drawn: tuple[NodeId, NodeId] | None = None
     id: WireId = field(kw_only=True)
     places: tuple[tuple[BuiltPlace, ...], tuple[BuiltPlace, ...]] = ((), ())
@@ -289,40 +288,16 @@ class BuiltTerminal:
     """A terminal that the build picked for one wire on a bank.
 
     `strip` is the strip's tag. `number` is the terminal's number, or the marking
-    that the strip gives it. `key` is the pick's key in the lock. `origin`
-    is `"lock"` when the lock has the pick, `"derived"` when it is new, and
-    `"unkeyed"` when the key names more than one end and cannot be saved. A
-    bank terminal with two wires is listed twice, and terminals of one bank may
-    have the same `number`.
+    that the strip gives it. `key` is the bank and the other end of the wire, such as
+    "TB2:P LS1:13". `origin` is `"lock"` when the lock has the wire on this terminal, and
+    `"derived"` when it does not. A bank terminal with two wires is listed twice, and
+    terminals of one bank may have the same `number`.
     """
 
     strip: str
     number: int | str
     key: str
-    origin: Literal["lock", "derived", "unkeyed"]
-
-
-@dataclass(frozen=True)
-class BuiltChain:
-    """A chain that the build made from a screw (`ferrule.chain`).
-
-    `screw` is the full screw, such as SS1:2, or the screw that devices of
-    another location feed, such as M1:T1. It is the chain's key in the
-    lock. `path` lists the screws that the chain runs through after it, in
-    order. `origin` is one of these:
-
-    - `"lock"`: the chain follows the lock's entry.
-    - `"derived"`: the lock has no entry for the screw, and the build made
-      the chain by the rules of `ferrule.chain`.
-    - `"stale"`: the lock has an entry for the screw that the build could
-      not follow, so the build made the chain by the same rules. A
-      `lock-chain` warning says why, and `ferrule lock` writes this chain in place
-      of the entry.
-    """
-
-    screw: PinId
-    path: tuple[PinId, ...]
-    origin: Literal["lock", "derived", "stale"]
+    origin: Literal["lock", "derived"]
 
 
 @dataclass(frozen=True)
@@ -435,11 +410,18 @@ class BuiltPinAt:
     `PWS1.pos("24vdc")`, it is the wire from the output to its name. It is
     None when the row draws no such wire, such as at a pin that a supplied
     link already reaches.
+
+    `start` is set where a row of a `chain()` of two or more rows comes in. It is the place
+    where the block starts, such as SS1:2. When only a `.pin()` feeds the first row, and its wire
+    ends at a row of the chain, it is the place where that wire starts, such as TB1:1. The page
+    draws each row as a branch of one line from there. The wire of a later row starts at a screw
+    of the row before it, such as R1:A1.
     """
 
     pin: NodeId
     point: NodeId | None
     wire: WireId | None = None
+    start: NodeId | None = None
 
 
 @dataclass(frozen=True)
@@ -634,7 +616,7 @@ class BuiltWindow:
     the sensor and its Window part. `line` is the number of the one line that
     passes, as in `(CT1, ..., ...)`, or None when every line of the row does.
     `wires` has the id of each wire that passes through the window at this
-    place. A wire of a chain counts as the rows draw it (`BuiltWire.drawn`).
+    place. In a chain, that is only the wire to the first row.
     """
 
     device: str
@@ -1554,7 +1536,10 @@ class BuiltProject:
     there was no lock. `write_lock()` compares the file with it. `lock_after`
     is the text of the lock that fits the build, or None when the build can't
     change the lock. `write_lock()` writes it when the build has no error.
-    Neither is a result of the build, so `as_dict()` leaves them out. It has
+    `lock_read` has the lines of the lock that the build read, and `lock_wires` the lines
+    that fit the build: the two ends of each wire, with its number. `ferrule.lock_changes()`
+    compares them. When a wire is still drawn and the lock can't hold it, neither has its line.
+    None of these four is a result of the build, so `as_dict()` leaves them out. It has
     `draft` in place of `draft_note`.
     """
 
@@ -1577,7 +1562,6 @@ class BuiltProject:
     spares: list[NodeId] = field(default_factory=list)
     notes: list[BuiltNote] = field(default_factory=list)
     terminals: list[BuiltTerminal] = field(default_factory=list)
-    chains: list[BuiltChain] = field(default_factory=list)
     sheets: list[BuiltSheet] = field(default_factory=list)
     cables: list[BuiltCable] = field(default_factory=list)
     strips: list[BuiltStrip] = field(default_factory=list)
@@ -1593,6 +1577,8 @@ class BuiltProject:
     draft_note: str = ""
     lock_text: str = field(default="", repr=False, compare=False)
     lock_after: str | None = field(default=None, repr=False, compare=False)
+    lock_read: dict[str, str] = field(default_factory=dict, repr=False, compare=False)
+    lock_wires: dict[str, str] = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def errors(self) -> list[Finding]:
@@ -1615,7 +1601,7 @@ class BuiltProject:
 
     @property
     def draft(self) -> bool:
-        """Whether an edit can still change a number, a terminal or a chain that the build picked."""
+        """Whether an edit can still change a number or a terminal that the build picked."""
         return bool(self.draft_note)
 
     def point(self, name: str) -> BuiltPoint:
@@ -1627,7 +1613,7 @@ class BuiltProject:
 
     def as_dict(self) -> dict[str, Any]:
         """Return the built project as JSON-ready data, with each id as its text."""
-        own = {"findings", "draft_note", "lock_text", "lock_after"}
+        own = {"findings", "draft_note", "lock_text", "lock_after", "lock_read", "lock_wires"}
         data = {f.name: _plain(getattr(self, f.name)) for f in fields(self) if f.name not in own}
         data["draft"] = self.draft
         data["findings"] = [finding_dict(f) for f in self.findings]

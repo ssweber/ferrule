@@ -132,7 +132,7 @@ text.xref{font-size:7px}
   <text class="caption" x="560" y="716">TITLE</text>
   <text class="title" x="560" y="736.33">Cables</text>
   <text class="caption" x="1078" y="716">SHEET</text>
-  <text class="title" x="1078" y="736.33">Sheet 14</text>
+  <text class="title" x="1078" y="736.33">Sheet 15</text>
  </g>
  <g class="cable" data-cable="W1">
   <text class="tag" x="147.86" y="60.8" text-anchor="middle">W1</text>
@@ -146,25 +146,25 @@ text.xref{font-size:7px}
   <circle class="symbol" cx="210.27" cy="110.48" r="1.8" />
   <text class="rail" x="215.07" y="112.81">MTR1:T1</text>
   <line class="line" x1="87.25" y1="110.48" x2="208.47" y2="110.48" />
-  <text class="number" x="111.55" y="107.48" text-anchor="middle">121</text>
+  <text class="number" x="111.55" y="107.48" text-anchor="middle">123</text>
   <text class="pin" x="147.86" y="108.24" text-anchor="middle">BN</text>
-  <text class="xref" x="263.41" y="112.81">(11-10)</text>
+  <text class="xref" x="263.41" y="112.81">(12-10)</text>
   <circle class="symbol" cx="85.44" cy="128.48" r="1.8" />
   <text class="rail" x="80.64" y="130.81" text-anchor="end">X1:2</text>
   <circle class="symbol" cx="210.27" cy="128.48" r="1.8" />
   <text class="rail" x="215.07" y="130.81">MTR1:T2</text>
   <line class="line" x1="87.25" y1="128.48" x2="208.47" y2="128.48" />
-  <text class="number" x="111.55" y="125.48" text-anchor="middle">122</text>
+  <text class="number" x="111.55" y="125.48" text-anchor="middle">124</text>
   <text class="pin" x="147.86" y="126.24" text-anchor="middle">BK</text>
-  <text class="xref" x="263.41" y="130.81">(11-12)</text>
+  <text class="xref" x="263.41" y="130.81">(12-12)</text>
   <circle class="symbol" cx="85.44" cy="146.48" r="1.8" />
   <text class="rail" x="80.64" y="148.81" text-anchor="end">X1:3</text>
   <circle class="symbol" cx="210.27" cy="146.48" r="1.8" />
   <text class="rail" x="215.07" y="148.81">MTR1:T3</text>
   <line class="line" x1="87.25" y1="146.48" x2="208.47" y2="146.48" />
-  <text class="number" x="111.55" y="143.48" text-anchor="middle">123</text>
+  <text class="number" x="111.55" y="143.48" text-anchor="middle">125</text>
   <text class="pin" x="147.86" y="144.24" text-anchor="middle">GY</text>
-  <text class="xref" x="263.41" y="148.81">(11-14)</text>
+  <text class="xref" x="263.41" y="148.81">(12-14)</text>
   <circle class="symbol" cx="85.44" cy="164.48" r="1.8" />
   <text class="rail" x="80.64" y="166.81" text-anchor="end">X1:PE</text>
   <circle class="symbol" cx="210.27" cy="164.48" r="1.8" />
@@ -172,7 +172,7 @@ text.xref{font-size:7px}
   <line class="line" x1="87.25" y1="164.48" x2="208.47" y2="164.48" />
   <text class="number" x="111.55" y="161.48" text-anchor="middle">PE</text>
   <text class="pin" x="147.86" y="162.24" text-anchor="middle">GNYE</text>
-  <text class="xref" x="263.41" y="166.81">(11-18)</text>
+  <text class="xref" x="263.41" y="166.81">(12-18)</text>
   <line class="detail" x1="135.84" y1="109.83" x2="135.84" y2="158.58" />
   <line class="detail" x1="159.87" y1="109.83" x2="159.87" y2="158.58" />
   <path class="detail" d="M 135.84 109.83 A 11.3 11.3 0 0 1 147.15 98.53" />

@@ -226,21 +226,23 @@ def test_the_lock_holds_the_marking(tmp_path: Path) -> None:
     assert ferrule.write_lock(built)
     lock = tmp_path / "ferrule.lock"
     written = lock.read_text(encoding="utf-8")
-    assert '"TB:P LS1:13" = "GND"\n' in written
-    assert '"TB:P LS2:13" = "24V"\n' in written
+    assert '"TB:GND > LS1:13" = "P"\n' in written
+    assert '"TB:24V > LS2:13" = "P"\n' in written
     second = again(tmp_path, text)
     assert second.findings == []
     assert wires(second) == wires(built)
     assert {t.origin for t in second.terminals} == {"lock"}
     assert not ferrule.write_lock(second)
-    # A redline in the lock moves the wires. A name that the strip lacks is an error.
-    lock.write_text(written.replace('LS1:13" = "GND"', 'LS1:13" = "SPARE"'), encoding="utf-8")
+    # A redline in the lock moves the wires. The build picks again for a name that the strip lacks.
+    lock.write_text(written.replace("TB:GND > LS1:13", "TB:SPARE > LS1:13"), encoding="utf-8")
     moved = again(tmp_path, text.replace('"24V"', '"24V", "SPARE"'))
     assert moved.findings == []
     assert picks(moved)["TB:P LS1:13"] == "SPARE"
     broken = again(tmp_path, text)
-    assert [f.code for f in broken.errors] == ["lock-terminal"]
-    assert broken.errors[0].frames[0].label == "the build cannot use terminal SPARE"
+    (changed,) = broken.findings
+    assert changed.message == (
+        "The drawing changes wire P. Take out TB:SPARE > LS1:13. Put in TB:GND > LS1:13."
+    )
 
 
 def test_a_locked_marking_does_not_follow_its_place(tmp_path: Path) -> None:

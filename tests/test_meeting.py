@@ -2,22 +2,22 @@
 
 Two contactors of the panel feed one motor in the field, with no overload after them. The build
 joins the contactors with jumpers in the panel and runs one set of wires to the motor
-(`ferrule.chain`). test_chain.py tests the chain of a screw that has too many wires.
+(`ferrule.jumpers`). test_chain.py tests the wires of a `chain()`.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
 from crossed import cross
 from test_build import build_all
 from test_resolve import reverse, shuffle
-from texts import printed
 
 import ferrule
-from ferrule import chain as chain_module
 from ferrule import resolve as resolve_module
 from ferrule.built import BuiltProject
 from ferrule.grid.nets import check_pages
@@ -196,15 +196,25 @@ MEET: dict[str, tuple[str, Wires]] = {
         ),
         poles("F>M1", "R>F", "R>S") | {(f"S:{pole}", f"M2:{lead}") for pole, lead in POLES},
     ),
-    # Two branches of an Or feed the button, and the button feeds the coil. All three screws of
-    # the panel are in one chain, so one wire goes to the button.
+    # Two branches of an Or feed the button, and the button feeds the coil. The Or joins the
+    # branches one after the other, so one wire goes to the contacts.
     "two branches that end at a button": (
         drawing(
             relays("K1", "K2") + "\n" + COIL,
             switches("PB1"),
             "with power(P), wire(Or(PB1.no, K1, K2)): load(R1)",
         ),
-        {("K1:14", "PB1:14"), ("K2:14", "K1:14"), ("K2:14", "R1:A1")},
+        {("K1:14", "PB1:14"), ("K2:14", "K1:14"), ("PB1:14", "R1:A1")},
+    ),
+    # The Or joins D1 and D2 to K1:14 one after the other, so K1:14 has room for the jumper.
+    "a contact with two more beside it in an Or": (
+        drawing(
+            'K1 = ThreeWires("K1").spare("coil")\nK2 = ThreeWires("K2").spare("coil")',
+            LAMP + "\n" + relays("D1", "D2"),
+            "with power(P), wire(Or(K1, D1, D2)): load(PL1)\n" + ON_K2,
+            THREE_WIRES,
+        ),
+        {("K1:14", "PL1:X1"), ("K2:14", "K1:14"), ("D1:14", "K1:14"), ("D2:14", "D1:14")},
     ),
     # The lamp has a contact beside it in the field. That wire stays on the lamp.
     "a third contact beside the lamp": (
@@ -299,12 +309,21 @@ STAY: dict[str, str] = {
         LAMP + "\n" + PL2,
         "".join(f"with power(P), wire(K{n}):\n    load(PL1)\n    load(PL2)\n" for n in (1, 2)),
     ),
-    # K1 and K2 meet at the lamp, and D1 and D2 meet at K1:14. Both chains would move the wire
-    # between K1:14 and the lamp.
-    "two chains that would move one wire": drawing(
+    # Each screw has room, and the two contacts are joined at the other lamp already. So no two
+    # jumpers join K1:14 and K2:14.
+    "two lamps on two contacts with room": drawing(
+        'K1 = FourWires("K1").spare("coil")\nK2 = FourWires("K2").spare("coil")',
+        LAMP + "\n" + PL2,
+        "".join(f"with power(P), wire(K{n}):\n    load(PL1)\n    load(PL2)\n" for n in (1, 2)),
+        THREE_WIRES.replace("ThreeWires", "FourWires").replace("wires=3", "wires=4"),
+    ),
+    # K1 and K2 meet at the lamp, and D1 and D2 meet at K1:14. The jumpers of both would move the
+    # wire between K1:14 and the lamp.
+    "two meetings that would move one wire": drawing(
         'K1 = ThreeWires("K1").spare("coil")\nK2 = ThreeWires("K2").spare("coil")',
         LAMP + "\n" + relays("D1", "D2"),
-        "with power(P), wire(Or(K1, D1, D2)): load(PL1)\n" + ON_K2,
+        "with power(P), wire(Or(K1, D1)) as A: load(PL1)\n"
+        "with power(P), wire(Or(A, D2)): load(PL1)\n" + ON_K2,
         THREE_WIRES,
     ),
     # One screw feeds two devices. No two devices meet at a screw.
@@ -323,13 +342,13 @@ def on_screws(built: BuiltProject) -> list[tuple[str, str]]:
 
 
 def codes(built: BuiltProject) -> list[str]:
-    """Return the code and the text of each finding but `chained`, sorted."""
-    return sorted(f"{f.code}: {f.message}" for f in built.findings if f.code != "chained")
+    """Return the code and the text of each finding but `jumpered`, sorted."""
+    return sorted(f"{f.code}: {f.message}" for f in built.findings if f.code != "jumpered")
 
 
-def unchained(monkeypatch: pytest.MonkeyPatch) -> None:
+def unjoined(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the build keep every wire where the rows draw it."""
-    monkeypatch.setattr(resolve_module, "chain", lambda model: None)
+    monkeypatch.setattr(resolve_module, "join", lambda model: None)
 
 
 def built_of(tmp_path: Path, text: str) -> BuiltProject:
@@ -352,8 +371,8 @@ def test_other_wires_stay_as_the_rows_draw_them(
 ) -> None:
     built = built_of(tmp_path, STAY[name])
     assert [f for f in built.findings if f.level == "error"] == []
-    assert built.chains == []
-    unchained(monkeypatch)
+    assert not any(w.joined for w in built.wires)
+    unjoined(monkeypatch)
     assert built.wires == built_of(tmp_path, STAY[name]).wires
 
 
@@ -374,12 +393,11 @@ def test_the_order_of_the_rows_changes_no_jumper(
     path, forward = build_all(tmp_path, text)
     other = ferrule.build(order(ferrule.record(path)))
     assert sorted(on_screws(other)) == sorted(on_screws(forward))
-    assert sorted((c.screw, c.path) for c in other.chains) == sorted(
-        (c.screw, c.path) for c in forward.chains
-    )
-    assert [f.code for f in other.findings if f.code == "chained"] == [
-        f.code for f in forward.findings if f.code == "chained"
+    said = [
+        sorted(f.message for f in each.findings if f.code == "jumpered")
+        for each in (other, forward)
     ]
+    assert said[0] == said[1]
 
 
 def ink(text: str) -> list[str]:
@@ -398,7 +416,7 @@ def test_the_points_the_numbers_and_the_pages_stay(
     for sheet in built.sheets:
         grids = [p.placed.grid for p in pages.pages if p.number == sheet.number]
         assert check_pages(grids, built, sheet) == []
-    unchained(monkeypatch)
+    unjoined(monkeypatch)
     plain = built_of(tmp_path, MEET[name][0])
     assert built.points == plain.points
     assert [(w.id, w.number, w.point, w.kind, w.color, w.line) for w in built.wires] == [
@@ -419,68 +437,30 @@ def test_the_points_the_numbers_and_the_pages_stay(
 
 def test_the_finding_says_how_to_give_a_device_its_own_wire(tmp_path: Path) -> None:
     built = built_of(tmp_path, REVERSING)
-    chained = [f for f in built.findings if f.code == "chained"]
-    assert [(f.level, f.problem) for f in chained] == [
-        ("info", "M1:T1 is chained to F:2T1, R:2T1."),
-        ("info", "M1:T2 is chained to F:4T2, R:4T2."),
-        ("info", "M1:T3 is chained to F:6T3, R:6T3."),
+    found = [f for f in built.findings if f.code == "jumpered"]
+    assert [(f.level, f.problem) for f in found] == [
+        ("info", "The build joins F:2T1 and R:2T1 with jumpers, so one wire goes out to M1:T1."),
+        ("info", "The build joins F:4T2 and R:4T2 with jumpers, so one wire goes out to M1:T2."),
+        ("info", "The build joins F:6T3 and R:6T3 with jumpers, so one wire goes out to M1:T3."),
     ]
-    assert chained[0].hint == (
-        "jumpers join the devices that feed M1:T1 from another location, so one wire goes out; "
-        "to give a device a wire of its own, start that wire at the device's "
-        'screw, such as with power(R["2T1"])'
+    assert found[0].hint == (
+        "to give a device a wire of its own, start that wire at the device's screw, such as with "
+        'power(R["2T1"])'
     )
 
 
-# ── the lock ────────────────────────────────────────────────────────────
+def test_a_contactor_that_leaves_a_locked_meeting(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, MEET["three contactors"][0])
+    ferrule.write_lock(built)
+    text = drawing(contactors("F", "S"), MOTOR, THIRD + FORWARD)
+    again = built_of(tmp_path, text)
+    assert set(on_screws(again)) == poles("F>M1", "S>F")
+    kept = again.lock_read.keys() & again.lock_wires.keys()
+    assert "F:2T1 > M1:T1" in kept
+    assert all(again.lock_read[line] == again.lock_wires[line] for line in kept)
 
 
-def test_the_lock_records_the_jumpers_and_can_change_their_order(tmp_path: Path) -> None:
-    path, built = build_all(tmp_path, TWO_CONTACTS)
-    assert ferrule.new_chains(built) == {"PL1:X1": ("K1:14", "K2:14")}
-    assert ferrule.write_lock(built)
-    again = ferrule.build(ferrule.record(path))
-    assert again.wires == built.wires
-    assert [c.origin for c in again.chains] == ["lock"]
-    lock = path.with_name("ferrule.lock")
-    lock.write_text('[chains]\n"PL1:X1" = ["K2:14", "K1:14"]\n', encoding="utf-8")
-    other = ferrule.build(ferrule.record(path))
-    assert set(on_screws(other)) == {("K2:14", "PL1:X1"), ("K1:14", "K2:14")}
-    assert sorted(f.code for f in other.findings) == ["chained", "ends-meet"]
-
-
-def test_a_lock_entry_that_lacks_a_device_is_reported(tmp_path: Path) -> None:
-    (tmp_path / "ferrule.lock").write_text('[chains]\n"PL1:X1" = ["K2:14"]\n', encoding="utf-8")
-    built = built_of(tmp_path, TWO_CONTACTS)
-    assert set(on_screws(built)) == MEET["two contacts and a lamp"][1]
-    (found,) = [f for f in built.findings if f.code == "lock-chain"]
-    assert found.frames[0].label == "the entry does not list the devices of the chain"
-
-
-def test_locked_orders_that_do_not_fit_together_are_reported(tmp_path: Path) -> None:
-    """K2:14 accepts three wires. Each order fits alone, and together they need four there."""
-    text = drawing(
-        relays("K1", "K3") + '\nK2 = ThreeWires("K2").spare("coil")',
-        LAMP + "\n" + PL2,
-        TWO_LAMPS,
-        THREE_WIRES,
-    )
-    plain = built_of(tmp_path, text)
-    lock = tmp_path / "ferrule.lock"
-    first = '[chains]\n"PL1:X1" = ["K2:14", "K1:14"]\n"PL2:X1" = '
-    lock.write_text(f'{first}["K3:14", "K2:14"]\n', encoding="utf-8")
-    built = built_of(tmp_path, text)
-    assert [c.origin for c in built.chains] == ["lock", "lock"]
-    assert ("K2:14", "PL1:X1") in on_screws(built)
-    lock.write_text(f'{first}["K2:14", "K3:14"]\n', encoding="utf-8")
-    built = built_of(tmp_path, text)
-    assert built.wires == plain.wires
-    assert [f.frames[0].label for f in built.findings if f.code == "lock-chain"] == [
-        "the chain no longer fits the screws"
-    ] * 2
-
-
-# ── beside the chain of a full screw ────────────────────────────────────
+# ── beside a full screw and a `chain()` ─────────────────────────────────
 
 # K1:14 feeds three lamps, so it is full. K2 feeds the first lamp too, so the contacts meet there.
 FULL = drawing(
@@ -490,28 +470,37 @@ FULL = drawing(
 )
 
 
-def test_a_meeting_gives_way_to_the_chain_of_a_full_screw(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    built = built_of(tmp_path, FULL)
-    assert printed([c.screw for c in built.chains]) == ["K1:14"]
-    # The full screw gets the same chain as when no devices meet.
-    monkeypatch.setattr(chain_module, "_meeting", lambda *_: [])
-    assert built.wires == built_of(tmp_path, FULL).wires
-
-
-def test_a_full_screw_whose_meeting_does_not_fit_gets_one_chain(tmp_path: Path) -> None:
-    """Three switches beside the lamp and two contacts of the panel feed one screw."""
-    beside = "".join(f"with power(P), wire(LS{n}.no): load(PL1)\n" for n in (1, 2, 3))
-    text = drawing(
-        relays("K1", "K2"), LAMP + "\n" + switches("LS1", "LS2", "LS3"), ON_K2 + beside + ON_K1
-    )
+@pytest.mark.parametrize("block", ["", ", chain()"])
+def test_a_screw_with_no_room_for_a_jumper_keeps_its_wires(tmp_path: Path, block: str) -> None:
+    text = FULL.replace("wire(K1):", f"wire(K1){block}:")
     built = built_of(tmp_path, text)
-    # The contacts go last and in name order, so one wire leaves the panel.
-    assert printed([c.path for c in built.chains]) == [
-        ("LS1:14", "LS2:14", "LS3:14", "K1:14", "K2:14")
-    ]
-    assert sorted(f.code for f in built.findings) == ["chained", "ends-meet"]
+    lamps = ("K1:14", "PL1:X1", "PL2:X1", "PL3:X1")
+    first = pairwise(lamps) if block else ((lamps[0], lamp) for lamp in lamps[1:])
+    assert set(on_screws(built)) == {*first, ("K2:14", "PL1:X1")}
+    assert not any(w.joined for w in built.wires)
+
+
+def test_a_chain_of_one_row_changes_no_wire(tmp_path: Path) -> None:
+    text = re.sub(r"wire\((K\d)\):", r"wire(\1), chain():", TWO_CONTACTS)
+    assert text.count("chain()") == 2
+    plain, built = (on_screws(built_of(tmp_path, each)) for each in (TWO_CONTACTS, text))
+    assert built == plain
+
+
+def lit(*tags: str) -> str:
+    """Return a drawing in which the contact of each relay of *tags* feeds one lamp on the door."""
+    rows = "".join(f"with power(P), wire({tag}): load(PL1)\n" for tag in tags)
+    return drawing(relays(*tags), LAMP, rows)
+
+
+def test_a_device_that_comes_to_a_locked_meeting_goes_last(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, lit("K5", "K7"))
+    ferrule.write_lock(built)
+    locked = {("K5:14", "PL1:X1"), ("K7:14", "K5:14")}
+    assert set(on_screws(built)) == locked
+    again = built_of(tmp_path, lit("K2", "K5", "K7"))
+    assert set(on_screws(again)) == locked | {("K2:14", "K7:14")}
+    assert all("Take out" not in f.message for f in again.findings)
 
 
 # ── the lists ───────────────────────────────────────────────────────────

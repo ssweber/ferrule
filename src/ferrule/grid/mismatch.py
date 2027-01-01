@@ -476,8 +476,8 @@ def _some(names: Iterable[str]) -> str:
 def _wire(wire: BuiltWire) -> str:
     """Return what *wire* is and its two ends, such as "the jumper from CB1:1 to CB1:3".
 
-    The ends are those that the wire list gives. The line of a chained wire
-    can start at another pin (`BuiltWire.drawn`).
+    The ends are those that the wire list gives. The line of the wire can start at another
+    pin (`BuiltWire.drawn`).
     """
     return f"the {wire.kind} from {wire.start} to {wire.end}"
 

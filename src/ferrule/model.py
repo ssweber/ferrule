@@ -14,13 +14,12 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Literal
 
 from ferrule.bonds import is_bond
-from ferrule.chain import Chain, Stale
 from ferrule.collected import Collected, Connection, Label, Node
 from ferrule.feeders import Feeders, Joint, Past, Side
 from ferrule.findings import Where
 from ferrule.ids import NodeId, PinId
+from ferrule.jumpers import Jumpered
 from ferrule.lock import Lock
-from ferrule.numbering import Claim
 from ferrule.places import Ends
 from ferrule.project import DeviceRec, PinDecl, Point, RecordedProject, SpareDecl
 from ferrule.screws import UnfedScrew
@@ -185,11 +184,6 @@ class ModelPoint:
     nodes. `numbers` are the wire numbers written on it, in the order they appear in the files.
     `first_wire` is the index of its first wire.
     `as_names` are the names that `as` gave a line on it.
-    `hits` are the numbers that the lock has for an end on it, and that no
-    other point has, for a point with a wire. The first one comes first by
-    the rules of `ferrule.numbering`. `locked` lists the ends in the entry
-    that the lock has for the point after `ferrule lock`. It is empty when that
-    lock has no number for it.
     """
 
     index: int
@@ -203,8 +197,6 @@ class ModelPoint:
     name: str | None = None
     origin: Origin | None = None
     where: Where | None = None
-    hits: tuple[str, ...] = ()
-    locked: tuple[PinId, ...] = ()
 
     @property
     def wired(self) -> bool:
@@ -230,16 +222,16 @@ class Bond:
 class ModelWire:
     """A connection that is a wire, and the point whose name it carries.
 
-    On each wire of a chain (chain.py), `chain` is the chain's hub, and
-    `drawn` is the connection as the rows draw it, from that screw. A wire
-    that lands on a socket pin in place of the plug pin that the rows name
-    has `drawn` too, with the plug pin. Both are None on
-    every other wire.
+    `joined` is True on each wire of devices that the build joins with
+    jumpers (jumpers.py). `drawn` is then the connection as the rows draw it. A wire that
+    lands on a socket pin in place of the plug pin that the rows name has `drawn` too, with
+    the plug pin. So has a wire that joins an `Or` at another branch than the rows do
+    (`_Resolver._links_of_ors`). It is None on every other wire.
     """
 
     connection: Connection
     point: int
-    chain: int | None = None
+    joined: bool = False
     drawn: Connection | None = None
 
 
@@ -306,8 +298,7 @@ class Model:
     one. `drawn_to` also leaves out the pins that mounting leaves spare when
     those jumpers are set aside, such as the poles of an overload whose
     single-phase jumper is their only wire.
-    `unresolved` holds pin nodes that a finding already covers. `lock_nodes`
-    maps each name that the lock can list to its node (`numbering.lock_nodes`).
+    `unresolved` holds pin nodes that a finding already covers.
     `spared` maps each pin node that `.spare()` names to its declaration.
     `spares` lists the pins left unconnected on purpose. `apart` lists the
     joined pin groups that other connections put on different points.
@@ -324,16 +315,20 @@ class Model:
     connects. `collected` is the drawing without screws (screws.py).
     `picks` are the terminals that the build picked. `joined` maps each
     Source pin that a device joins inside to the first pin of its group,
-    such as the second + screw of a supply to the first. `chains` lists the
-    chains that the build made (chain.py). `stale_chains`
-    maps the screw of each chain entry of the lock that the build could
-    not follow to the reason (`chain.Stale`). `wire_of` lists
+    such as the second + screw of a supply to the first. `jumpered` lists the
+    screws whose devices the build joined with jumpers (jumpers.py). `wire_of` lists
     each connection that draws a wire, with the wire's index in `wires`. A
     connection that repeats the ends of a wire draws that wire. `fed_twice`
     lists each pin that a row feeds from another place than a `.pin()` does,
     with the row and the connection of that `.pin()` (`resolve._Resolver._fed_rows`).
     When a supplied link feeds the pin, that connection is the feed wire of the
-    run, and it ends on another pin. `lead_of`
+    run, and it ends on another pin. `chain_starts` lists each row of a `chain()`, with
+    the connection that its chain starts with, and the index of that wire. The line of each
+    row starts where that connection does. The index is None when the connection adds no
+    wire, as at a pin that a supplied link feeds. `chained_past` holds the `id()` of the
+    connection of each `.pin()` into the pin of such a row, when the chain starts with
+    another connection. When `fed_twice` has that connection too, the line of the row
+    can't draw its wire. `lead_of`
     maps each mounted plug pin whose wire lands on the flying lead of a
     pre-made cable to that lead (`resolve._Resolver._leads`), such as a sensor's BN
     in a field box to the BN lead of the box's home run. In a box whose
@@ -357,11 +352,9 @@ class Model:
     `resistors` holds what `circuit.resistors()` decides.
     `ways` holds the ways through loads that `checks.series` finds, in the same way.
     `highest_used` is the highest wire number so far, which `ferrule lock` records.
-    `numbers` and `removed` are what those tables of the lock have after
-    `ferrule lock`. `claims` lists the ends that each entry of the lock has on each
-    point, also when the point has another number. `unmatched` lists the
-    numbers of the entries with one end that gave no point its number.
-    `ferrule.numbering` fills all five.
+    `lock_read` has the lines of the lock that the build read, `lock_wires` the lines
+    that fit the drawing, and `lock_after` the text of the lock with these. It is None when
+    ferrule can't write that lock. `lock.settle()` fills all four.
     """
 
     project: RecordedProject
@@ -378,7 +371,6 @@ class Model:
     wired: set[int]
     drawn_to: set[int]
     unresolved: set[int]
-    lock_nodes: dict[PinId, int]
     spared: dict[int, SpareDecl]
     spares: list[NodeId] = field(default_factory=list)
     apart: list[Apart] = field(default_factory=list)
@@ -391,10 +383,11 @@ class Model:
     unfed: list[UnfedScrew] = field(default_factory=list)
     picks: Picks = field(default_factory=Picks)
     joined: dict[int, int] = field(default_factory=dict)
-    chains: list[Chain] = field(default_factory=list)
-    stale_chains: dict[PinId, Stale] = field(default_factory=dict)
+    jumpered: list[Jumpered] = field(default_factory=list)
     wire_of: list[tuple[Connection, int]] = field(default_factory=list)
     fed_twice: list[tuple[int, Connection, Connection]] = field(default_factory=list)
+    chain_starts: list[tuple[Connection, Connection, int | None]] = field(default_factory=list)
+    chained_past: set[int] = field(default_factory=set)
     lead_of: dict[int, int] = field(default_factory=dict)
     crowded: list[tuple[int, tuple[int, ...]]] = field(default_factory=list)
     places: list[Ends] = field(default_factory=list)
@@ -410,10 +403,9 @@ class Model:
     resistors: Resistors | None = None
     ways: Ways | None = None
     highest_used: int = 0
-    numbers: dict[str, tuple[PinId, ...]] = field(default_factory=dict)
-    removed: dict[str, tuple[PinId, ...]] = field(default_factory=dict)
-    claims: list[Claim] = field(default_factory=list)
-    unmatched: list[str] = field(default_factory=list)
+    lock_read: dict[str, str] = field(default_factory=dict)
+    lock_wires: dict[str, str] = field(default_factory=dict)
+    lock_after: str | None = None
 
     @cached_property
     def feeders(self) -> Feeders:

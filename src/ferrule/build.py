@@ -26,8 +26,9 @@ the order of their declarations, and `duplicate-tag` reports them. The order
 changes only these:
 
 - A choice among equal answers, until the lock holds it: the derived
-  numbers, the new terminal picks, and the device that each wire of a chain
-  starts at.
+  numbers and the new terminal picks.
+- The screws that the wires of a `chain()` join. Its rows are wired in the order
+  that you write them.
 - Where a thing is drawn: the number of a sheet without `number=` or with the
   number of another sheet, the page that a row lands on, the place of each
   figure on its page, the row that a terminal's zone cites, the row that
@@ -54,7 +55,6 @@ from ferrule.another_panel import panels
 from ferrule.built import (
     BOX,
     BuiltBond,
-    BuiltChain,
     BuiltCord,
     BuiltCords,
     BuiltDevice,
@@ -95,7 +95,7 @@ from ferrule.data import nfpa_colors, with_tolerances
 from ferrule.feeders import interlocks
 from ferrule.findings import Where
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
-from ferrule.lock import draft_note, lock_path, read_lock, text_after
+from ferrule.lock import draft_note, lock_path, read_lock
 from ferrule.model import Model, ModelWire
 from ferrule.motors import motors
 from ferrule.nicknames import Joined, join_nicknames, read_nicknames
@@ -125,7 +125,7 @@ def build(
     nicknames: str | Path | None = None,
     colors: ShopColors | None = None,
 ) -> BuiltProject:
-    """Return the built project for *project*, reading the numbers and terminals in *lock*.
+    """Return the built project for *project*, keeping the wires in *lock*.
 
     *lock* defaults to `ferrule.lock` next to the drawing file. A missing lock
     is an empty one. The build writes nothing: `write_lock()` makes the lock
@@ -218,7 +218,6 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             pins=tuple(model.id(n) for n in p.nodes if nodes[n].kind in ("pin", "terminal")),
             rails=tuple(rail_ids[n] for n in p.rails),
             wired=p.wired,
-            locked=p.locked,
             as_names=p.as_names,
             supplies=tuple(sorted({f.name for f in fed.get(p.index, ())})),
             volts=point_voltage(fed.get(p.index, frozenset())),
@@ -244,6 +243,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
         for load in worked.loads
     ]
     drawing = Drawing(model)
+    chained = {index for c, index in model.wire_of if c.chain is not None}
     wires = [
         BuiltWire(
             number=model.points[w.point].name,
@@ -254,7 +254,8 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             file=asker.where.file,
             line=asker.where.line,
             point=model.points[w.point].id,
-            chain=None if w.chain is None else model.id(w.chain),
+            chain=index in chained,
+            joined=w.joined,
             drawn=_drawn(model, w, drawing.mounted),
             id=wire_id,
             places=(drawing.places(a), drawing.places(b)),
@@ -264,8 +265,8 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             wire_kind=_values(kind),
             mark=_mark(color, *gauge, *kind),
         )
-        for w, wire_id, asker, (a, b), ways, color, gauge, kind in zip(
-            model.wires,
+        for (index, w), wire_id, asker, (a, b), ways, color, gauge, kind in zip(
+            enumerate(model.wires),
             drawing.wire_ids,
             drawing.askers,
             model.places,
@@ -387,8 +388,9 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
         BuiltTerminal(p.strip.tag, p.number, p.key, p.origin)
         for p in sorted(model.picks.all, key=lambda p: (p.strip.tag, name_order(str(p.number))))
     ]
-    stale = {s.hub for s in model.stale_chains.values()}
-    pinned = {id(by) for pin, _, by in model.fed_twice if by.b == pin}
+    # The line of a `chain()` into the pin of a `.pin()` can't draw the wire of the `.pin()` too.
+    passed = model.chained_past
+    pinned = {id(by) for pin, _, by in model.fed_twice if by.b == pin or id(by) in passed}
     built = BuiltProject(
         project=project.name,
         file=project.file,
@@ -454,18 +456,12 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
         spares=[pin for pin in model.spares if pin not in left_out],
         notes=_notes(model, landed, drawing.mounted.users),
         terminals=terminals,
-        chains=[
-            BuiltChain(
-                model.pin_id(c.hub),
-                tuple(model.pin_id(n) for n in c.path),
-                "lock" if c.locked else "stale" if c.hub in stale else "derived",
-            )
-            for c in model.chains
-        ],
         sheets=drawing.sheets(),
         cables=built_cables(project.cables),
         lock_text=model.lock.text,
-        lock_after=text_after(model),
+        lock_after=model.lock_after,
+        lock_read=model.lock_read,
+        lock_wires=model.lock_wires,
         strips=drawing.strips(),
         ties=[
             (a, b)
@@ -687,7 +683,7 @@ def _drawn(model: Model, wire: ModelWire, mounted: Mounted) -> tuple[NodeId, Nod
         return own if mounted.lands.get(row) == own else mounted.leads.get(row, row)
 
     drawn = (end(rows[0], own[0]), end(rows[1], own[1]))
-    return None if wire.chain is None and drawn == own else drawn
+    return drawn if wire.joined or drawn != own else None
 
 
 def _block_parts(rec: DeviceRec) -> list[BuiltPart]:

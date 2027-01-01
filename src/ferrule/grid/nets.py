@@ -1038,7 +1038,7 @@ def check_pages(
             found.append(Fault("false", text, at, pages[k].label, ends=on))
     found += _continued(pages, whole)
     found += _misjoined(pages)
-    found += _misplaced(pages, sheet)
+    found += _misplaced(pages, built, sheet)
     found += [
         Fault("undrawn", f"the line from the name {g.text}", (g.track, g.column), page.label)
         for page in pages
@@ -1049,8 +1049,10 @@ def check_pages(
     return found
 
 
-def _misplaced(pages: Sequence[Grid], sheet: BuiltSheet) -> list[Fault]:
+def _misplaced(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[Fault]:
     """Return a fault for each window of *sheet* with no loop, and for each wire on the wrong side of a loop."""
+    # `mismatches()` leaves out of *built* each wire that the user is told of in another way.
+    known = {wire.id for wire in built.wires}
     asked: dict[tuple[str, str | None], set[WireId]] = {}
     for _, window in windows_of(sheet):
         asked.setdefault((window.device, window.part), set()).update(window.wires)
@@ -1061,7 +1063,7 @@ def _misplaced(pages: Sequence[Grid], sheet: BuiltSheet) -> list[Fault]:
                 drawn = inside.setdefault((glyph.device, glyph.part), set())
                 for line, at in enumerate(cells_of(glyph)):
                     if glyph.loop in (None, line) and (link := page.link(at, "E")) is not None:
-                        drawn.update(link.wires)
+                        drawn |= known.intersection(link.wires)
     found: list[Fault] = []
     for part in sorted(asked.keys() | inside.keys(), key=str):
         wanted, passing = asked.get(part, set()), inside.get(part)

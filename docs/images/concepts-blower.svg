@@ -243,7 +243,7 @@ text.xref{font-size:7px}
   <text class="caption" x="560" y="716">TITLE</text>
   <text class="title" x="560" y="736.33">Blower</text>
   <text class="caption" x="1078" y="716">SHEET</text>
-  <text class="title" x="1078" y="736.33">Sheet 8</text>
+  <text class="title" x="1078" y="736.33">Sheet 9</text>
  </g>
  <g class="point" data-point="PS1:+">
   <g class="wire" data-wire="24vdc&gt;SS1:11">
@@ -306,7 +306,7 @@ text.xref{font-size:7px}
     <text class="rail" x="79.2" y="52.8" text-anchor="middle">PS1 / 24vdc</text>
    </g>
    <g class="layer references" data-glyph="0">
-    <text class="xref" x="79.2" y="61.8" text-anchor="middle">(17-07)</text>
+    <text class="xref" x="79.2" y="61.8" text-anchor="middle">(18-07)</text>
    </g>
   </g>
  </g>
@@ -343,7 +343,7 @@ text.xref{font-size:7px}
     <text class="rail" x="633.6" y="52.8" text-anchor="middle">PS1 / 0vdc</text>
    </g>
    <g class="layer references" data-glyph="7">
-    <text class="xref" x="633.6" y="61.8" text-anchor="middle">(17-09)</text>
+    <text class="xref" x="633.6" y="61.8" text-anchor="middle">(18-09)</text>
    </g>
   </g>
  </g>
@@ -366,7 +366,7 @@ text.xref{font-size:7px}
     <line class="line" x1="309.6" y1="108" x2="568.8" y2="108" />
    </g>
    <g class="layer numbers" data-glyph="5" data-device="M3">
-    <text class="number" x="416.81" y="105" text-anchor="middle">113</text>
+    <text class="number" x="416.81" y="105" text-anchor="middle">115</text>
    </g>
   </g>
   <g class="wire" data-wire="LS2:14&gt;SS1:14">
@@ -388,7 +388,7 @@ text.xref{font-size:7px}
     <line class="line" x1="237.6" y1="180" x2="252" y2="180" />
    </g>
    <g class="layer numbers" data-glyph="3" data-device="LS2">
-    <text class="number" x="237.6" y="177" text-anchor="middle">112</text>
+    <text class="number" x="237.6" y="177" text-anchor="middle">114</text>
    </g>
   </g>
  </g>
@@ -417,7 +417,7 @@ text.xref{font-size:7px}
     <line class="line" x1="309.6" y1="252" x2="568.8" y2="252" />
    </g>
    <g class="layer numbers" data-glyph="6" data-device="PL5">
-    <text class="number" x="416.81" y="249" text-anchor="middle">114</text>
+    <text class="number" x="416.81" y="249" text-anchor="middle">116</text>
    </g>
   </g>
  </g>

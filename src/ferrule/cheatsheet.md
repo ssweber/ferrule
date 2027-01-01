@@ -57,6 +57,7 @@ with Sheet("Control"):
 | `with power(L1, L2, L3):` | where the current starts, with a line for each name |
 | `with power(DC_24V, ret=DC_0V):` | the same, and where the other side of each load goes |
 | `with wire(a, b):` | what the current passes through, in order |
+| `with chain():` | the rows in it are wired from screw to screw, in their order. Without it, each row has a wire of its own from where the block starts |
 | `with wire(a) as NAME:` | a name for the end of the wire. Another row starts there with `power(NAME)` |
 | `with wire(a) as (A, B, C):` | a name for each line |
 | `load(x)` | the row ends at something that uses power: a coil, a lamp, a motor, a power supply |
@@ -90,14 +91,15 @@ with Sheet("Heater"):
     with power(L1, L2), wire(heat_breaker, heat):     load(heater)     # a load on two lines
     with power(DC_24V, ret=DC_0V):
         with wire(lid.no) as LID_CLOSED:              load(lid_relay)
-    with power(LID_CLOSED, ret=DC_0V), wire(bowl):                     # starts behind the lid switch
-        load(heat)                                                     # two loads on one wire
-        load(ready)
+    with power(LID_CLOSED, ret=DC_0V), wire(bowl), chain():            # starts behind the lid switch
+        load(heat)                                                     # a wire from the sensor
+        load(ready)                                                    # a wire from the coil of heat
     with power(DC_0V):                                feed(PE)         # grounds the 0 V
 ```
 
 - `ret=` also connects the 0 V lead of a three-wire sensor, such as `bowl`. When the sensor has a cable, `ret=` names the core, as under "Cables".
 - A contact stands in one row only. To use what comes after it twice, name the point with `as`, or put both rows in its body.
+- Most screws accept two wires. `chain()` goes last in the header, or in a block of its own below `wire()`. It feeds its rows side by side, so it is not a safety chain of contacts in series.
 - When two contacts switch one coil or input, write one row with an `Or`, not two rows.
 - Python's `and`, `or`, `not` and `if` don't work on a device.
 
@@ -313,8 +315,8 @@ A test moves a device and then looks at what has power. Write it for pytest in a
 | `ferrule init` | asks a few questions, and writes `ferrule.toml` and a first drawing |
 | `ferrule check panel.py` | prints each mistake with its line and the fix. Writes nothing |
 | `ferrule build panel.py` | also writes the files below |
-| `ferrule lock panel.py` | does what `build` does, and also keeps the wire numbers and terminals in `ferrule.lock`. Until then, they can change with each edit, and the pages and lists say DRAFT |
-| `ferrule unlock panel.py CR1:A1` | frees the number of a wire, or a terminal such as `TB1:2`, so that the next build picks again |
+| `ferrule lock panel.py` | does what `build` does, and also writes each wire to `ferrule.lock`, with its two ends and its number. Until then, they can change with each edit, and the pages and lists say DRAFT |
+| `ferrule unlock panel.py CR1:A1` | deletes each wire of this name from the lock, so that the next build picks again. The name is a wire number, a pin, or a terminal such as `TB1:2` |
 
 `check`, `build` and `lock` accept `--strict` (warnings count as errors) and `--concise` (one line for each finding). `build` and `lock` also accept `--out` with a folder. `--help` lists the rest.
 

@@ -260,7 +260,7 @@ text.xref{font-size:7px}
     <line class="line" x1="144" y1="100.8" x2="158.4" y2="100.8" />
    </g>
    <g class="layer numbers" data-glyph="1" data-device="PLC1">
-    <text class="number" x="133.2" y="97.8" text-anchor="middle">24vdc</text>
+    <text class="number" x="129.6" y="97.8" text-anchor="middle">24vdc</text>
    </g>
   </g>
   <g class="wire" data-wire="PS1:+&gt;24vdc">
@@ -268,47 +268,47 @@ text.xref{font-size:7px}
     <text class="rail" x="100.8" y="52.8" text-anchor="middle">PS1 / 24vdc</text>
    </g>
    <g class="layer references" data-glyph="0">
-    <text class="xref" x="100.8" y="61.8" text-anchor="middle">(17-07)</text>
+    <text class="xref" x="100.8" y="61.8" text-anchor="middle">(18-07)</text>
    </g>
   </g>
  </g>
  <g class="point" data-point="PS1:-">
   <g class="wire" data-wire="0vdc&gt;CR1:A2">
-   <g class="cell name" data-cell="0,5">
+   <g class="cell name" data-cell="0,7">
     <line class="line" x1="633.6" y1="72" x2="633.6" y2="65.16" />
    </g>
-   <g class="cell part" data-cell="1,3" data-device="CR1">
+   <g class="cell part" data-cell="1,5" data-device="CR1">
     <line class="line" x1="612" y1="100.8" x2="597.6" y2="100.8" />
    </g>
-   <g class="cell wire" data-cell="1,5">
+   <g class="cell wire" data-cell="1,7">
     <line class="line" x1="633.6" y1="72" x2="633.6" y2="100.8" />
     <line class="line" x1="612" y1="100.8" x2="633.6" y2="100.8" />
    </g>
   </g>
   <g class="wire" data-wire="0vdc&gt;SV1:2">
-   <g class="cell name" data-cell="2,5">
+   <g class="cell name" data-cell="2,7">
     <line class="line" x1="633.6" y1="165.6" x2="633.6" y2="158.76" />
    </g>
-   <g class="cell part" data-cell="3,3" data-device="SV1">
+   <g class="cell part" data-cell="3,5" data-device="SV1">
     <line class="line" x1="612" y1="194.4" x2="597.6" y2="194.4" />
    </g>
-   <g class="cell wire" data-cell="3,5">
+   <g class="cell wire" data-cell="3,7">
     <line class="line" x1="633.6" y1="165.6" x2="633.6" y2="194.4" />
     <line class="line" x1="612" y1="194.4" x2="633.6" y2="194.4" />
    </g>
   </g>
   <g class="wire" data-wire="PS1:-&gt;0vdc">
-   <g class="layer labels" data-glyph="6">
+   <g class="layer labels" data-glyph="7">
     <text class="rail" x="633.6" y="52.8" text-anchor="middle">PS1 / 0vdc</text>
    </g>
-   <g class="layer labels" data-glyph="7">
+   <g class="layer labels" data-glyph="8">
     <text class="rail" x="633.6" y="146.4" text-anchor="middle">PS1 / 0vdc</text>
    </g>
-   <g class="layer references" data-glyph="6">
-    <text class="xref" x="633.6" y="61.8" text-anchor="middle">(17-09)</text>
-   </g>
    <g class="layer references" data-glyph="7">
-    <text class="xref" x="633.6" y="155.4" text-anchor="middle">(17-09)</text>
+    <text class="xref" x="633.6" y="61.8" text-anchor="middle">(18-09)</text>
+   </g>
+   <g class="layer references" data-glyph="8">
+    <text class="xref" x="633.6" y="155.4" text-anchor="middle">(18-09)</text>
    </g>
   </g>
  </g>
@@ -317,16 +317,20 @@ text.xref{font-size:7px}
    <g class="cell part" data-cell="1,1" data-device="PLC1">
     <line class="line" x1="237.6" y1="100.8" x2="223.2" y2="100.8" />
    </g>
-   <g class="cell part" data-cell="1,3" data-device="CR1">
-    <line class="line" x1="237.6" y1="100.8" x2="568.8" y2="100.8" />
+   <g class="cell wire" data-cell="1,3">
+    <line class="line" x1="295.2" y1="100.8" x2="266.4" y2="100.8" />
+    <line class="line" x1="237.6" y1="100.8" x2="266.4" y2="100.8" />
    </g>
-   <g class="layer numbers" data-glyph="4" data-device="CR1">
-    <text class="number" x="389.54" y="97.8" text-anchor="middle">105</text>
+   <g class="cell part" data-cell="1,5" data-device="CR1">
+    <line class="line" x1="295.2" y1="100.8" x2="568.8" y2="100.8" />
+   </g>
+   <g class="layer numbers" data-glyph="5" data-device="CR1">
+    <text class="number" x="416.35" y="97.8" text-anchor="middle">105</text>
    </g>
   </g>
  </g>
  <g class="point" data-point="CR1:13">
-  <g class="wire" data-wire="LS1:14&gt;CR1:13">
+  <g class="wire" data-wire="TB1:9&gt;TB1:10">
    <g class="cell arrow" data-cell="2,0">
     <line class="line" x1="100.8" y1="165.6" x2="100.8" y2="158.4" />
    </g>
@@ -334,11 +338,19 @@ text.xref{font-size:7px}
     <line class="line" x1="100.8" y1="165.6" x2="100.8" y2="194.4" />
     <line class="line" x1="144" y1="194.4" x2="100.8" y2="194.4" />
    </g>
-   <g class="cell part" data-cell="3,1" data-device="CR1">
-    <line class="line" x1="144" y1="194.4" x2="172.8" y2="194.4" />
+   <g class="cell screw" data-cell="3,1" data-device="TB1">
+    <line class="line" x1="144" y1="194.4" x2="187.2" y2="194.4" />
    </g>
-   <g class="layer numbers" data-glyph="3" data-device="CR1">
-    <text class="number" x="133.2" y="191.4" text-anchor="middle">101</text>
+  </g>
+  <g class="wire" data-wire="TB1:10&gt;CR1:13">
+   <g class="cell screw" data-cell="3,1" data-device="TB1">
+    <line class="line" x1="237.6" y1="194.4" x2="194.4" y2="194.4" />
+   </g>
+   <g class="cell part" data-cell="3,3" data-device="CR1">
+    <line class="line" x1="237.6" y1="194.4" x2="252" y2="194.4" />
+   </g>
+   <g class="layer numbers" data-glyph="4" data-device="CR1">
+    <text class="number" x="223.2" y="191.4" text-anchor="middle">101</text>
    </g>
   </g>
   <g class="cell arrow" data-cell="2,0">
@@ -353,14 +365,14 @@ text.xref{font-size:7px}
  </g>
  <g class="point" data-point="CR1:14">
   <g class="wire" data-wire="CR1:14&gt;SV1:1">
-   <g class="cell part" data-cell="3,1" data-device="CR1">
-    <line class="line" x1="237.6" y1="194.4" x2="201.6" y2="194.4" />
+   <g class="cell part" data-cell="3,3" data-device="CR1">
+    <line class="line" x1="295.2" y1="194.4" x2="280.8" y2="194.4" />
    </g>
-   <g class="cell part" data-cell="3,3" data-device="SV1">
-    <line class="line" x1="237.6" y1="194.4" x2="568.8" y2="194.4" />
+   <g class="cell part" data-cell="3,5" data-device="SV1">
+    <line class="line" x1="295.2" y1="194.4" x2="568.8" y2="194.4" />
    </g>
-   <g class="layer numbers" data-glyph="5" data-device="SV1">
-    <text class="number" x="389.54" y="191.4" text-anchor="middle">106</text>
+   <g class="layer numbers" data-glyph="6" data-device="SV1">
+    <text class="number" x="416.35" y="191.4" text-anchor="middle">106</text>
    </g>
   </g>
  </g>
@@ -385,28 +397,28 @@ text.xref{font-size:7px}
   </g>
   <g class="layer references" data-glyph="1" data-device="PLC1">
    <rect class="symbol" x="175.52" y="115.47" width="6" height="4" />
-   <text class="xref" x="183.52" y="119.81">(15-07)</text>
+   <text class="xref" x="183.52" y="119.81">(16-07)</text>
   </g>
  </g>
  <g class="part" data-device="CR1" data-part="CR1.coil">
-  <g class="cell part" data-cell="1,3" data-device="CR1">
+  <g class="cell part" data-cell="1,5" data-device="CR1">
    <line class="symbol" x1="568.8" y1="100.8" x2="575.1" y2="100.8" />
    <line class="symbol" x1="591.3" y1="100.8" x2="597.6" y2="100.8" />
    <circle class="symbol" cx="583.2" cy="100.8" r="8.1" />
   </g>
-  <g class="layer labels" data-glyph="4" data-device="CR1">
+  <g class="layer labels" data-glyph="5" data-device="CR1">
    <text class="tag" x="583.2" y="89.7" text-anchor="middle">CR1</text>
   </g>
-  <g class="layer pins" data-glyph="4" data-device="CR1">
+  <g class="layer pins" data-glyph="5" data-device="CR1">
    <text class="pin" x="567.8" y="107.8" text-anchor="end">A1</text>
   </g>
-  <g class="layer pins" data-glyph="4" data-device="CR1">
+  <g class="layer pins" data-glyph="5" data-device="CR1">
    <text class="pin" x="598.6" y="107.8">A2</text>
   </g>
-  <g class="layer labels" data-glyph="4" data-device="CR1">
+  <g class="layer labels" data-glyph="5" data-device="CR1">
    <text class="description" x="583.2" y="116.93" text-anchor="middle">Box stop</text>
   </g>
-  <g class="layer references" data-glyph="4" data-device="CR1">
+  <g class="layer references" data-glyph="5" data-device="CR1">
    <line class="symbol" x1="666.87" y1="100.8" x2="673.89" y2="100.8" />
    <line class="symbol" x1="677.13" y1="100.8" x2="684.15" y2="100.8" />
    <line class="symbol" x1="673.89" y1="97.56" x2="673.89" y2="104.04" />
@@ -416,47 +428,57 @@ text.xref{font-size:7px}
    <text class="xref" x="695.82" y="103.13">(5-23)</text>
   </g>
  </g>
+ <g class="terminal" data-device="TB1" data-terminal="TB1:10">
+  <g class="cell screw" data-cell="3,1" data-device="TB1">
+   <circle class="symbol" cx="190.8" cy="194.4" r="1.8" />
+   <line class="symbol" x1="187.2" y1="194.4" x2="189" y2="194.4" />
+   <line class="symbol" x1="192.6" y1="194.4" x2="194.4" y2="194.4" />
+  </g>
+  <g class="layer pins" data-glyph="3" data-device="TB1">
+   <text class="pin" x="190.8" y="191.6" text-anchor="middle">TB1-10</text>
+  </g>
+ </g>
  <g class="part" data-device="CR1" data-part="CR1.contact">
-  <g class="cell part" data-cell="3,1" data-device="CR1">
-   <line class="symbol" x1="172.8" y1="194.4" x2="184.5" y2="194.4" />
-   <line class="symbol" x1="189.9" y1="194.4" x2="201.6" y2="194.4" />
-   <line class="symbol" x1="184.5" y1="189" x2="184.5" y2="199.8" />
-   <line class="symbol" x1="189.9" y1="189" x2="189.9" y2="199.8" />
+  <g class="cell part" data-cell="3,3" data-device="CR1">
+   <line class="symbol" x1="252" y1="194.4" x2="263.7" y2="194.4" />
+   <line class="symbol" x1="269.1" y1="194.4" x2="280.8" y2="194.4" />
+   <line class="symbol" x1="263.7" y1="189" x2="263.7" y2="199.8" />
+   <line class="symbol" x1="269.1" y1="189" x2="269.1" y2="199.8" />
   </g>
-  <g class="layer labels" data-glyph="3" data-device="CR1">
-   <text class="tag" x="187.2" y="186" text-anchor="middle">CR1</text>
+  <g class="layer labels" data-glyph="4" data-device="CR1">
+   <text class="tag" x="266.4" y="186" text-anchor="middle">CR1</text>
   </g>
-  <g class="layer pins" data-glyph="3" data-device="CR1">
-   <text class="pin" x="171.8" y="201.4" text-anchor="end">13</text>
+  <g class="layer pins" data-glyph="4" data-device="CR1">
+   <text class="pin" x="251" y="201.4" text-anchor="end">13</text>
   </g>
-  <g class="layer pins" data-glyph="3" data-device="CR1">
-   <text class="pin" x="202.6" y="201.4">14</text>
+  <g class="layer pins" data-glyph="4" data-device="CR1">
+   <text class="pin" x="281.8" y="201.4">14</text>
   </g>
-  <g class="layer labels" data-glyph="3" data-device="CR1">
-   <text class="description" x="187.2" y="209.67" text-anchor="middle">Box stop</text>
+  <g class="layer labels" data-glyph="4" data-device="CR1">
+   <text class="description" x="266.4" y="209.67" text-anchor="middle">Box stop</text>
   </g>
-  <g class="layer references" data-glyph="3" data-device="CR1">
-   <text class="xref" x="187.2" y="218.67" text-anchor="middle">(5-10)</text>
+  <g class="layer references" data-glyph="4" data-device="CR1">
+   <text class="xref" x="266.4" y="218.67" text-anchor="middle">(5-10)</text>
   </g>
  </g>
  <g class="part" data-device="SV1" data-part="SV1.coil">
-  <g class="cell part" data-cell="3,3" data-device="SV1">
+  <g class="cell part" data-cell="3,5" data-device="SV1">
    <line class="symbol" x1="568.8" y1="194.4" x2="574.2" y2="194.4" />
    <line class="symbol" x1="592.2" y1="194.4" x2="597.6" y2="194.4" />
    <circle class="symbol" cx="576" cy="194.4" r="1.8" />
    <circle class="symbol" cx="590.4" cy="194.4" r="1.8" />
    <polyline class="symbol" points="577.8,194.4 580.5,194.4 583.2,189 583.2,199.8 585.9,194.4 588.6,194.4" />
   </g>
-  <g class="layer labels" data-glyph="5" data-device="SV1">
+  <g class="layer labels" data-glyph="6" data-device="SV1">
    <text class="tag" x="583.2" y="186" text-anchor="middle">SV1</text>
   </g>
-  <g class="layer pins" data-glyph="5" data-device="SV1">
+  <g class="layer pins" data-glyph="6" data-device="SV1">
    <text class="pin" x="567.8" y="201.4" text-anchor="end">1</text>
   </g>
-  <g class="layer pins" data-glyph="5" data-device="SV1">
+  <g class="layer pins" data-glyph="6" data-device="SV1">
    <text class="pin" x="598.6" y="201.4">2</text>
   </g>
-  <g class="layer labels" data-glyph="5" data-device="SV1">
+  <g class="layer labels" data-glyph="6" data-device="SV1">
    <text class="description" x="583.2" y="209.67" text-anchor="middle">Box stop</text>
   </g>
  </g>

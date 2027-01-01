@@ -488,10 +488,11 @@ class _Ways:
 
         The W side of a screw takes in the wire that its row brings into
         the screw (`Port.wire`), and the wires that the composer lists there
-        because their rows meet at the screw (`ferrule.grid.joined`). Every
-        other line from a screw leaves it on its E side.
+        because their rows meet at the screw (`ferrule.grid.joined`). A wire
+        of a `chain()` may run there at any screw, because the next row starts on
+        that side. Every other line from a screw leaves it on its E side.
         """
         cell = self.cells[node[:2]]
         if side != "W" or cell.token != "screw" or cell.w is None or cell.w.wire is None:
             return True
-        return self.wire.id in (cell.w.wire, *cell.w.wires)
+        return self.wire.chain or self.wire.id in (cell.w.wire, *cell.w.wires)

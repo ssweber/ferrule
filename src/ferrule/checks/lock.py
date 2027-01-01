@@ -1,280 +1,156 @@
-"""Checks on the lock file that the build read."""
+"""Checks on the lock file that the build read.
+
+Each finding about a wire is part of the difference between the lines of the lock and the
+lines that fit the drawing (`ferrule.lock.changes`).
+"""
 
 from __future__ import annotations
 
-from ferrule.chain import NO_MATCH
-from ferrule.checks._common import connection_at, delete_entry
-from ferrule.findings import Finding, Where, count, finding, site
-from ferrule.hints import Code, Hint, Words
-from ferrule.ids import PinId, lock_key
-from ferrule.lock import contents, differing, text_after, updated
+from ferrule.checks._common import connection_at
+from ferrule.findings import Finding, Where, finding, site
+from ferrule.lock import and_list, changes, ends_of, line_of, number_of, splits, unlockable
 from ferrule.model import Model
-from ferrule.project import DeviceRec, RecordedProject
+from ferrule.project import name_order
 
 
 def lock_layout(model: Model) -> list[Finding]:
-    """Report a lock that exists and whose tables the build can't change safely."""
-    lock = model.lock
-    path = lock.path
-    if not lock.ok or path is None or not path.exists():
+    """Report a lock whose lines the build can't change safely."""
+    if not model.lock.ok or model.lock_after is not None:
         return []
-    found = []
-    for table, entries in contents(model).items():
-        if updated(lock.text, {table: entries}) is not None:
-            continue
-        noun = "removed number" if table == "removed" else table[:-1]
-        changes = len(differing(lock.text, table, entries))
-        found.append(
-            finding(
-                "lock-layout",
-                site(
-                    Where(str(path), lock.tables.get(table, 0)),
-                    f"can't write {count(changes, noun)} here",
-                    table,
-                ),
-                hint=f"write the {noun}s as a [{table}] header with one entry on each line under it, "
-                f"such as {_EXAMPLE[table]}",
-            )
+    return [
+        finding(
+            "lock-layout",
+            site(model.lock.where("", "wires"), "can't write the wires here", "wires"),
+            hint="write [wires] as a header with one wire on each line under it, and write "
+            "version and highest_used on lines of their own above it",
         )
-    # An entry for a key that several wires share has a finding of its own (`lock_terminals`).
-    shared = any(key in lock.terminals for key in model.picks.ambiguous)
-    if not found and not shared and text_after(model) is None:
-        highest = model.highest_used
-        found.append(
-            finding(
-                "lock-layout",
-                site(
-                    lock.where("", "highest_used"),
-                    f"can't write the number {highest} here",
-                    "highest_used",
-                ),
-                hint=f'write the line as highest_used = "{highest}", above the tables',
-            )
+    ]
+
+
+def lock_old(model: Model) -> list[Finding]:
+    """Report a lock that ferrule 0.1.0 wrote, with the numbers that the next lock leaves out."""
+    lock, old = model.lock, model.lock.old
+    if old is None or not lock.ok:
+        return []
+    gone = {*old.numbers, *old.removed} - {model.points[w.point].name for w in model.wires}
+    hint = "run `ferrule lock` to write it in the new format, where every number stays"
+    if gone:
+        left = "is on no wire and is" if len(gone) == 1 else "are on no wire and are"
+        hint += (
+            f". {and_list(sorted(gone, key=name_order))} {left} not carried over. If such a wire "
+            "comes back, write its number in the row"
         )
-    return found
+    where = Where(lock.where("", "").file, 1)
+    return [
+        finding("lock-old", site(where, "ferrule 0.1 wrote this lock"), hint=hint, level="info")
+    ]
 
 
-_EXAMPLE = {
-    "numbers": '"27" = ["LS1:14"]',
-    "removed": '"27" = ["LS1:14"]',
-    "terminals": '"TB2:P LS1:13" = "1"',
-    "chains": '"SS1:2" = ["R1:A1", "R2:A1"]',
-}
+def lock_name(model: Model) -> list[Finding]:
+    """Report each end and each number of a wire that a line of the lock can't hold.
 
-
-def lock_chains(model: Model) -> list[Finding]:
-    """Report each chain in the lock that the build could not follow.
-
-    The build then chains the wires by the rows, as if the lock had no
-    entry. When a row has a mistake, its wires are missing, so every chain
-    could seem to have changed. The check then reports nothing.
+    It is an error when such a wire has its number in the lock, because `ferrule lock` would
+    drop the number that is on the markers. An error keeps it from writing the lock.
     """
-    mistakes = [*model.project.findings, *model.collected.findings]
-    if any(f.level == "error" for f in mistakes):
-        return []
-    lock = model.lock
-    made = {lock_key(model.pin_id(chain.hub)): chain for chain in model.chains}
-    found = []
-    for key, stale in sorted(model.stale_chains.items(), key=lambda kv: lock.line("chains", kv[0])):
-        if key in made:
-            path = " and to ".join(", ".join(map(model.text, run)) for run in made[key].runs)
-            hint = (
-                f"the wires go from {key} to {path} instead. `ferrule lock` writes that chain in "
-                "place of this entry. Then change the wires in the panel to match. If you want "
-                "another order, write these screws in your order in this entry"
-            )
-        elif stale.shares is not None:
-            hint = (
-                f"the chain of {model.text(stale.shares)} may pass a screw of this one. To chain "
-                "these wires, put a terminal or a distribution block before the devices. "
-                f"Otherwise each wire runs as the rows draw it, and {_DELETES}"
-            )
-        elif stale.label == NO_MATCH:
-            printed = _printed(model.project, key)
-            name = f'"{printed[1]}"' if printed else "that screw"
-            hint = (
-                f"if the chain starts at another screw, write {name} in place of {key} "
-                "before you run `ferrule lock`. "
-                f"Otherwise {_DELETES}"
-            )
-        else:
-            hint = f"each wire of this screw runs as the rows draw it, and {_DELETES}"
-        found.append(
+    lock, findings = model.lock, []
+    for name, wires in sorted(unlockable(model).items()):
+        why, hint = "two places have that name", "rename one of the two"
+        numbers = {model.points[wire.point].name for wire in wires}
+        if name in numbers and not number_of(name):
+            why = "it has a line break in it, or a blank at its start or end"
+            hint = "write it on one line, with no blank at its start or end"
+        elif splits(name):
+            why, hint = "the name has > in it", "rename it"
+        known = any(line_of(lock.wires, *model.ends(wire)) for wire in wires)
+        if lock.old is not None:
+            known = not numbers.isdisjoint(lock.old.numbers)
+        if known:
+            hint += ". `ferrule lock` waits for that, because it would drop a number of the lock"
+            if lock.old is not None:
+                hint += ". Write the new name in the lock too"
+        findings.append(
             finding(
-                "lock-chain",
-                site(lock.where("chains", key), stale.label, str(key)),
+                "lock-name",
+                *dict.fromkeys(connection_at(wire.connection) for wire in wires),
+                problem=f'The lock can\'t keep the wires at "{name}", because {why}.',
+                hint=hint,
+                level="error" if known else "warning",
+            )
+        )
+    return findings
+
+
+def lock_renumbered(model: Model) -> list[Finding]:
+    """Report each wire of the lock that has another number in the drawing.
+
+    The markers at its ends are then wrong. There is one finding for each old number with
+    its new one.
+    """
+    point_at = {
+        line_of(model.lock_wires, *model.ends(w)): model.points[w.point] for w in model.wires
+    }
+    named = {point.name for point in model.points}
+    found: dict[tuple[str, str], list[str]] = {}
+    for wire, numbers in changes(model.lock_read, model.lock_wires).renumbered.items():
+        found.setdefault(numbers, []).append(wire)
+    findings = []
+    for (old, new), wires in found.items():
+        ends = dict.fromkeys(end for wire in wires for end in ends_of(wire))
+        # Other wires at a rail keep their markers, and the name of a rail is no place.
+        at = and_list([end for end in ends if end not in (old, new)] or [*ends])
+        point = point_at[wires[0]]
+        assert point.first_wire is not None, point.id
+        where = connection_at(model.wires[point.first_wire].connection)
+        hint = f"change the markers at {at} from {old} to {new} once `ferrule lock` has run"
+        if point.origin == "inline":
+            where = point.numbers[0].where
+            hint += f". Or, to keep {old}, remove {new} from the row"
+        elif point.origin == "lock" and old not in named and model.lock.old is None:
+            hint += (
+                f". Or, to have {old} on the whole wire, write it in the lock on each line "
+                f"that has {new}"
+            )
+        stays = f" Another wire keeps {old}." if old in named else ""
+        findings.append(
+            finding(
+                "lock-renumbered",
+                where,
+                site(model.lock.where("wires", wires[0]), token=old),
+                problem=f"The lock has {old} at {at}, and the number of that wire is {new}.{stays}",
                 hint=hint,
                 level="warning",
             )
         )
-    return found
+    return findings
 
 
-_DELETES = "`ferrule lock` deletes this entry"
+def lock_changed(model: Model) -> list[Finding]:
+    """Report each number of the lock that lost or gained wires, as the work in the panel.
 
-
-def lock_terminals(model: Model) -> list[Finding]:
-    """Report the terminals in the lock that the build cannot use, and the entries that match nothing.
-
-    When a row has a mistake, its wires are missing, so an entry can seem to
-    match nothing. The check then reports only the first kind.
+    A mistake in the drawing can leave out rows. Their wires would seem to be gone, so the
+    check then reports nothing.
     """
-    lock = model.lock
-    hints = {
-        key: "write a marking of the bank that still has room. Or, to let the build pick a "
-        f"terminal, {delete_entry(model, 'terminals', key)}"
-        for key in model.picks.wrong_banks
-    }
-    hints |= {
-        key: f".spare() marks {terminal}. To let the build pick another terminal, "
-        f"{delete_entry(model, 'terminals', key)}"
-        for key, terminal in model.picks.marked.items()
-    }
-    found = [
-        finding(
-            "lock-terminal",
-            site(
-                lock.where("terminals", key),
-                f"the build cannot use terminal {lock.terminals[key]}",
-                key,
-            ),
-            hint=hint,
-        )
-        for key, hint in hints.items()
-    ]
-    for key, wires in sorted(model.picks.ambiguous.items()):
-        locked = key in lock.terminals
-        places = dict.fromkeys(connection_at(w.connection) for w in wires)
-        frames = [site(place, "this wire uses the key") for place in places]
-        if locked:
-            where = lock.where("terminals", key)
-            frames.insert(0, site(where, "this entry matches several wires", key))
-        found.append(
-            finding(
-                "lock-terminal",
-                *frames,
-                problem=f'Several wires have the lock key "{key}", so the build '
-                + (
-                    "cannot tell which one the entry is for."
-                    if locked
-                    else "can't lock their terminals."
-                ),
-                hint="rename one end to give each wire a different key, or name the terminals in the rows"
-                + (f", and {delete_entry(model, 'terminals', key)}" if locked else ""),
-                level="error" if locked else "warning",
-            )
-        )
     mistakes = [*model.project.findings, *model.collected.findings]
     if model.meets or any(f.level == "error" for f in mistakes):
-        return found
-    for key in model.picks.stale:
-        number = lock.terminals[key]
-        where = lock.where("terminals", key)
-        delete = delete_entry(model, "terminals", key)
-        if key in model.picks.named:
-            found.append(
+        return []
+    changed = changes(model.lock_read, model.lock_wires)
+    first: dict[str, str] = {}
+    for wire, number in model.lock_read.items():
+        first.setdefault(number, wire)
+    findings = []
+    for number, line in first.items():
+        said = ""
+        for what, wires in (("Take out", changed.taken_out), ("Put in", changed.put_in)):
+            if on := [wire for wire, n in wires.items() if n == number]:
+                said += f" {what} {and_list(on)}."
+        if said:
+            findings.append(
                 finding(
-                    "lock-stale",
-                    site(where, "a row names the terminal of this wire now", key),
-                    hint=f"the build no longer picks this terminal, so {delete}",
-                    level="warning",
+                    "lock-changed",
+                    site(model.lock.where("wires", line), token=line),
+                    problem=f"The drawing changes wire {number}.{said}",
+                    hint="`ferrule lock` writes this change in the lock",
+                    level="info",
                 )
             )
-            continue
-        old, new = _moved_end(model, key)
-        hint: Words = (
-            f"if the row is gone, {delete}. If the row changed, replace {old} in this entry with "
-            f"the new end of the wire{new}, to keep terminal {number}. If that wire has another "
-            "entry, delete that one"
-        )
-        strip = _strip_key(model, key)
-        if strip is not None:
-            # An older build picked a terminal for a row that named the whole strip.
-            place = f"[{number}]" if str(number).isdigit() else f'["{number}"]'
-            hint = Hint(
-                "write ",
-                Code(strip.code, place),
-                f" in the row, because a row names a terminal, and {delete}",
-            )
-        found.append(
-            finding(
-                "lock-stale",
-                site(where, "nothing in the drawing matches this entry", key),
-                hint=hint,
-                level="warning",
-            )
-        )
-    return found
-
-
-def _moved_end(model: Model, key: str) -> tuple[str, str]:
-    """Return the end that the stale entry *key* names, and an example of the end to write there.
-
-    The example is the end of the wire on the same bank that has a new terminal, or none.
-    It is "" when the bank has no such wire. With several, only the person knows which one
-    belongs to the entry, so it is "" then too.
-    """
-    banks = [
-        (model.collected.pin(s._rec, bank.name), f"{s._rec.tag}:{bank.name} ")
-        for s in model.project.strips
-        for bank in s._banks
-    ]
-    fits = [(node, name) for node, name in banks if key.startswith(name)]
-    if not fits:
-        return "the old end", ""
-    bank, name = max(fits, key=lambda each: len(each[1]))
-    new = [wire for (wire, _), pick in model.picks.banks.items() if pick.origin == "derived"]
-    new += [wire for wires in model.picks.no_room.values() for wire in wires]
-    ends = [(wire.connection.a, wire.connection.b) for wire in new]
-    far = [b if a == bank else a for a, b in ends if bank in (a, b)]
-    return key.removeprefix(name), f", such as {model.text(far[0])}" if len(far) == 1 else ""
-
-
-def _strip_key(model: Model, key: str) -> DeviceRec | None:
-    """Return the strip whose tag *key* starts with, as no bank's key does, or None.
-
-    A key such as "TB4 LS1:14 X1:A1" names the whole strip TB4. A bank's
-    key starts with the strip and the bank: "TB4:P LS1:13". A tag can start
-    with another one and a space, so the longest tag decides: "TB 1:P LS1:13"
-    names a bank of the strip TB 1, and not the strip TB.
-    """
-    strips = [s for s in model.project.strips if key.startswith((f"{s.tag} ", f"{s.tag}:"))]
-    strip = max(strips, key=lambda s: len(s.tag), default=None)
-    return strip._rec if strip is not None and key.startswith(f"{strip.tag} ") else None
-
-
-def lock_miss(model: Model, end: PinId) -> tuple[str, str]:
-    """Return why the drawing has no wire at the only end of a number's entry, and how to fix it.
-
-    The reason reads "LS9 has no pin 2", for example, and the fix is to write
-    an end of the wire that should have the number. For the end "B1:14" of a
-    block that shows its pins under PB1's tag, the fix is to write "PB1:14".
-    """
-    project = model.project
-    tag, name = end.tag, end.pin
-    other = f"write an end of the wire in place of {end}"
-    if end in model.lock_nodes:
-        return f"{end} has no wire", other
-    if printed := _printed(project, end):
-        pin, text = printed
-        return f"the wire list writes {pin} as {text}", f'write "{text}" in place of {end}'
-    if all(rec.tag != tag for rec in project.devices):
-        tags = {*(s.tag for s in project.strips), *(c.tag for c in project.cables)}
-        if tag in tags:
-            return f"{tag} has no {name}", other
-        return f"no device {tag} is declared", other
-    return f"{tag} has no pin {name}", other
-
-
-def _printed(project: RecordedProject, end: PinId) -> tuple[str, str] | None:
-    """Return the pin that a person wrote as *end*, and how the wire list prints it, or None.
-
-    A block that shows its pins under its host's tag has a tag of its own, such as
-    B1 on PB1. For the end "B1:14", the result is "B1's pin 14" and "PB1:14".
-    """
-    for rec in project.devices:
-        # The name of a pin can have a colon, so compare the whole text.
-        pin = next((pin for pin in rec.pins if f"{rec.tag}:{pin}" == str(end)), None)
-        if pin is not None:
-            return f"{rec.tag}'s pin {pin}", rec.pin_text(pin)
-    return None
+    return findings

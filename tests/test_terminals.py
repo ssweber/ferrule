@@ -16,7 +16,6 @@ import ferrule
 from ferrule.built import BuiltProject
 from ferrule.cli import main
 from ferrule.ids import BankId, PinId, RailId, TerminalId
-from ferrule.lock import new_terminals
 
 R3N = R3.replace(".spare", ".pin(Return, N1).spare")
 DEVICES = f"{LS1}\n{LS2}\n{R1N}\n{R2N}\n{R3N}"
@@ -119,7 +118,7 @@ def test_names_with_a_space(tmp_path: Path) -> None:
     assert not ferrule.write_lock(built)
 
 
-def test_a_lock_key_matches_a_whole_wire_across_all_strips(tmp_path: Path) -> None:
+def test_an_old_lock_key_matches_a_whole_wire_across_all_strips(tmp_path: Path) -> None:
     # The key can be split after TB:P or after TB:P X:Q. The longer prefix
     # belongs to a different strip, which at first has no wire.
     text = """from ferrule import *
@@ -135,8 +134,11 @@ with Sheet("S"):
     assert not first.errors
     assert [(t.strip, t.number, t.origin) for t in first.terminals] == [("TB", 2, "lock")]
     _, both = build_any(tmp_path, text + "    with power(N): feed(B.Q)\n")
-    assert [f.code for f in both.errors] == ["lock-terminal"]
-    assert {t.strip for t in both.terminals if t.origin == "unkeyed"} == {"TB", "TB:P X"}
+    # The old lock can mean either of the two wires, and both of the terminals exist.
+    assert [(t.strip, t.number, t.origin) for t in both.terminals] == [
+        ("TB", 2, "lock"),
+        ("TB:P X", 2, "lock"),
+    ]
 
 
 # ── a bank ──────────────────────────────────────────────────────────────
@@ -170,13 +172,13 @@ def test_two_wires_with_one_lock_spelling_each_use_a_place(
     assert not built.errors
     assert len(built.terminals) == size
     assert [f.code for f in built.warnings].count("strip-too-small") == 2 - size
-    (warning,) = [f for f in built.warnings if f.code == "lock-terminal"]
-    assert "TB:P R1:A1" in warning.problem
+    (warning,) = [f for f in built.warnings if f.code == "lock-name"]
+    assert '"R1:A1"' in warning.problem and "two places have that name" in warning.problem
     assert {frame.where.line for frame in warning.frames} == {8, 9}
     # The lock has no way to name just one, even when the other found no room.
-    assert new_terminals(built) == {}
+    assert not any("R1:A1" in wire for wire in built.lock_wires)
     ferrule.write_lock(built)
-    assert "TB:P R1:A1" not in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    assert "R1:A1" not in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
     if size == 2:
         ends = {end for w in built.wires if w.kind == "wire" for end in (w.start, w.end)}
         assert {
@@ -199,41 +201,13 @@ MIXED_KEYS = (
 def test_a_unique_pick_on_the_same_bank_still_round_trips(tmp_path: Path) -> None:
     path, built = build_any(tmp_path, MIXED_KEYS)
     assert not built.errors
-    assert new_terminals(built) == {"TB:P R2:A1": "3"}
+    assert "TB:3 > R2:A1" in built.lock_wires
     assert ferrule.write_lock(built)
     again = ferrule.build(ferrule.record(path))
     assert not again.errors
     assert [(t.key, t.number) for t in again.terminals if t.origin == "lock"] == [("TB:P R2:A1", 3)]
     assert again.wires == built.wires
     assert not ferrule.write_lock(again)
-
-
-def test_a_lock_entry_for_two_bank_wires_cannot_choose_between_them(tmp_path: Path) -> None:
-    lock = tmp_path / "ferrule.lock"
-    original = '[terminals]\n"TB:P R1:A1" = "2"\n'
-    lock.write_text(original, encoding="utf-8")
-    _, built = build_any(tmp_path, MIXED_KEYS)
-    (error,) = built.errors
-    assert error.code == "lock-terminal" and caret_text(error) == "TB:P R1:A1"
-    assert error.hint.endswith(
-        f'and delete the entry with ferrule unlock "{built.file}" --table terminals "TB:P R1:A1"'
-    )
-    assert "lock-stale" not in {f.code for f in built.findings}
-    assert len(built.terminals) == 3 and all(t.origin != "lock" for t in built.terminals)
-    assert new_terminals(built) == {"TB:P R2:A1": "3"}
-    assert not ferrule.write_lock(built)
-    assert lock.read_text(encoding="utf-8") == original
-
-
-def test_a_wrong_entry_for_one_wire_does_not_stop_the_other_picks(tmp_path: Path) -> None:
-    lock = tmp_path / "ferrule.lock"
-    lock.write_text('[terminals]\n"TB:P R2:A1" = "9"\n', encoding="utf-8")
-    text = MIXED_KEYS.replace('Rail.supply("R1:A1"', 'Rail.supply("P"')
-    _, built = build_any(tmp_path, text)
-    assert [f.code for f in built.errors] == ["lock-terminal"]
-    # The build writes no lock after an error, but the pick is in the lock that fits it.
-    assert '"TB:P R1:A1"' in str(built.lock_after)
-    assert not ferrule.write_lock(built)
 
 
 def test_two_wires_on_each_terminal_of_a_bank(tmp_path: Path) -> None:
@@ -288,51 +262,18 @@ def test_a_full_bank(tmp_path: Path) -> None:
 # ── the lock ────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize(
-    "entry", ['"TB:P P" = "3"', '"TB:P R1:A1" = "2"\n"TB:P R2:A1" = "2"\n"TB:P P" = "2"']
-)
-def test_a_bank_terminal_in_the_lock_that_cannot_be_used(tmp_path: Path, entry: str) -> None:
+def test_a_terminal_in_the_lock_with_no_room(tmp_path: Path) -> None:
+    lock_of(tmp_path, BANK)
     lock = tmp_path / "ferrule.lock"
-    lock.write_text(f"[terminals]\n{entry}\n", encoding="utf-8")
-    _, built = build_text(tmp_path, BANK, "panel.py")
-    (error,) = built.errors
-    assert error.code == "lock-terminal"
-    assert caret_text(error) == "TB:P P"
-
-
-@pytest.mark.parametrize(
-    "line",
-    ['"TB:P P" = ""', '"TB:P P" = 1.5', '"TB:P P" = true', '"TB:P" = "1"', "x = 0"],
-)
-def test_a_terminal_in_the_lock_that_is_not_one(tmp_path: Path, line: str) -> None:
-    lock = tmp_path / "ferrule.lock"
-    lock.write_text(f"[terminals]\n{line}\n", encoding="utf-8")
-    _, built = build_text(tmp_path, BANK, "panel.py")
-    found(built.findings, "lock-value", lock, 2)
-    assert not ferrule.write_lock(built)
-
-
-def test_an_entry_for_a_strip_matches_nothing(tmp_path: Path) -> None:
-    # A row never names a whole strip, so an entry keyed by the strip alone keys no wire.
-    lock = tmp_path / "ferrule.lock"
-    lock.write_text('[terminals]\n"TB LS1:14 R1:A1" = "1"\n', encoding="utf-8")
-    _, built = build_text(tmp_path, BANK, "panel.py")
-    stale = found(built.findings, "lock-stale", lock, 2)
-    assert stale.frames[0].label == "nothing in the drawing matches this entry"
-    assert stale.hint == (
-        "write TB[1] in the row, because a row names a terminal, and delete the entry with "
-        f'ferrule unlock "{built.file}" --table terminals "TB LS1:14 R1:A1"'
+    text = lock.read_text(encoding="utf-8").replace('"TB:1 > R1:A1"', '"TB:2 > R1:A1"')
+    lock.write_text(text, encoding="utf-8")
+    built = again(tmp_path, BANK)
+    # TB:2 accepts two wires, and the lock has three there. The last of them goes elsewhere.
+    (changed,) = built.findings
+    assert (changed.code, changed.level) == ("lock-changed", "info")
+    assert changed.message == (
+        "The drawing changes wire P. Take out TB:2 > R3:A1. Put in TB:1 > R3:A1."
     )
-    assert [f.code for f in built.findings] == ["lock-stale"]
-
-
-def test_a_lock_that_cannot_take_new_terminals(tmp_path: Path) -> None:
-    lock = tmp_path / "ferrule.lock"
-    lock.write_text('terminals = { "TB:P P" = "2" }\n', encoding="utf-8")
-    _, built = build_text(tmp_path, BANK, "panel.py")
-    finding = found(built.findings, "lock-layout", lock, 1)
-    assert finding.frames[0].label == "can't write 7 terminals here"
-    assert picks(built)["TB:P P"] == 2
 
 
 def test_lock_writes_the_terminals_only_without_errors(
@@ -345,9 +286,9 @@ def test_lock_writes_the_terminals_only_without_errors(
     assert not lock.exists()
     path.write_text(BANK, encoding="utf-8")
     assert main(["lock", str(path)]) == 0
-    assert "8 new terminals." in capsys.readouterr().out
+    assert "8 new wires." in capsys.readouterr().out
     text = lock.read_text(encoding="utf-8")
-    assert text.endswith('"TB:N R3:A2" = "4"\n')
+    assert text.endswith('"TB:4 > R3:A2" = "N1"\n')
     assert main(["lock", str(path)]) == 0
     assert lock.read_text(encoding="utf-8") == text
 

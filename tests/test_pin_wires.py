@@ -47,10 +47,9 @@ def has(screw: str, wires: int, accepts: int = 2) -> str:
 
 
 OWN = 'contact = Contact(no=("1", {pin}), default=True)'
-# The rows name the screw D1:2, so the build keeps all their wires on it and does not chain
-# them. test_chain.py tests the chain.
+# The rows name the screw D1:2.
 FROM_OWN = 'with power(P): feed(D1)\nwith power(D1["2"]):\n'
-# Rows from a named point. A Port pin holds no loose wire, so the build chains none of them.
+# Rows from a named point.
 FROM_X = "with power(P):\n    with wire(D1) as X: ...\nwith power(X):\n"
 
 
@@ -212,13 +211,14 @@ def test_the_warning_shows_the_wires_and_says_how_to_fix_it(tmp_path: Path) -> N
         "R3",
     ]
     assert finding.hint == (
-        'move a wire to a terminal, start one of the wires at another screw, such as R1["A1"], '
+        "put these rows in a chain() block, which wires them from screw to screw, "
+        'land the wires on a Bank, start one of the wires at another screw, such as R1["A1"], '
         'or write Pin("2", wires=3) in the type Own if the screw accepts that many'
     )
 
 
 def test_the_hint_names_no_screw_when_none_has_room(tmp_path: Path) -> None:
-    # Each relay's coil input accepts one wire, so no wire can start there.
+    # Each relay's coil input accepts one wire, so no wire can start there, and no chain can go on.
     text = own('"2"').replace(
         "MAIN = ",
         '@dataclass(kw_only=True)\nclass OneWire(ControlRelay):\n    a1 = Pin("A1", wires=1)\n'
@@ -229,7 +229,7 @@ def test_the_hint_names_no_screw_when_none_has_room(tmp_path: Path) -> None:
     _, built = build_any(tmp_path, text)
     (finding,) = built.findings
     assert finding.hint == (
-        'move a wire to a terminal, or write Pin("2", wires=3) in the type Own if the screw '
+        'land the wires on a Bank, or write Pin("2", wires=3) in the type Own if the screw '
         "accepts that many"
     )
 

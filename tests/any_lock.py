@@ -2,8 +2,8 @@
 
 `write_lock()` writes nothing for a build with an error. The build works out
 the lock for such a drawing too, in `BuiltProject.lock_after`. A test of the
-rules for the numbers, terminals and chains can so use a drawing with a mistake
-in it, such as a device that an edit left unused.
+rules for the numbers and terminals can so use a drawing with a mistake in it,
+such as a device that an edit left unused.
 """
 
 from __future__ import annotations

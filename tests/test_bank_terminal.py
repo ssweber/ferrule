@@ -291,26 +291,27 @@ def test_a_named_wire_takes_its_room_first(tmp_path: Path) -> None:
     assert ("P", "TB:1") in ends(built)
 
 
-def test_a_named_wire_takes_the_room_of_a_lock_entry(tmp_path: Path) -> None:
+def test_a_named_wire_takes_the_room_of_a_locked_wire(tmp_path: Path) -> None:
+    lock_of(tmp_path, loads("A=Bank(2)", 2).replace("feed(TB.A)", "feed(TB[2])"))
     lock = tmp_path / "ferrule.lock"
-    lock.write_text('[terminals]\n"TB:A R1:A1" = "1"\n"TB:A R2:A1" = "1"\n', encoding="utf-8")
-    text = loads("A=Bank(2)", 2).replace("feed(TB.A)", "feed(TB[1])")
-    _, built = build_any(tmp_path, text)
-    (error,) = built.errors
-    assert (error.code, error.where.file, error.where.line) == ("lock-terminal", str(lock), 3)
+    text = lock.read_text(encoding="utf-8").replace('"TB:2 > R2:A1"', '"TB:1 > R2:A1"')
+    lock.write_text(text, encoding="utf-8")
+    built = again(tmp_path, loads("A=Bank(2)", 2).replace("feed(TB.A)", "feed(TB[1])"))
     assert ("P", "TB:1") in ends(built)
+    # The second wire finds no room on TB:1 any more, and the finding says where it goes.
+    assert picks(built) == {"TB:A R1:A1": 1, "TB:A R2:A1": 2}
+    (changed,) = built.findings
+    assert (changed.code, changed.message) == (
+        "lock-changed",
+        "The drawing changes wire P. Take out P > TB:2 and TB:1 > R2:A1. Put in P > TB:1 and "
+        "TB:2 > R2:A1.",
+    )
 
 
 # ── the lock ────────────────────────────────────────────────────────────
 
 
-def test_the_lock_has_no_entry_for_a_named_wire(tmp_path: Path) -> None:
-    text = loads("A=Bank(2)", 2).replace("feed(TB.A)", "feed(TB[2])")
-    assert lock_of(tmp_path, text) == {"TB:A R1:A1": 1, "TB:A R2:A1": 2}
-    assert "TB:A P" not in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
-
-
-def test_an_entry_for_a_wire_that_a_row_now_names(tmp_path: Path) -> None:
+def test_a_wire_that_a_row_now_names(tmp_path: Path) -> None:
     text = loads("A=Bank(2)", 3)
     assert lock_of(tmp_path, text) == {
         "TB:A P": 1,
@@ -318,15 +319,9 @@ def test_an_entry_for_a_wire_that_a_row_now_names(tmp_path: Path) -> None:
         "TB:A R2:A1": 2,
         "TB:A R3:A1": 2,
     }
-    # The entry for P takes no room, so the others keep their terminals.
     built = again(tmp_path, text.replace("feed(TB.A)", "feed(TB[1])"))
-    (warning,) = built.findings
-    assert warning.code == "lock-stale"
-    assert warning.frames[0].label == "a row names the terminal of this wire now"
-    assert warning.hint == (
-        "the build no longer picks this terminal, so delete the entry with "
-        f'ferrule unlock "{built.file}" --table terminals "TB:A P"'
-    )
+    # The row names the terminal that the lock has, so nothing changes.
+    assert built.findings == [] and not built.draft
     assert picks(built) == {"TB:A R1:A1": 1, "TB:A R2:A1": 2, "TB:A R3:A1": 2}
 
 

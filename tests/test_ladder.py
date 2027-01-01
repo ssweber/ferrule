@@ -295,12 +295,13 @@ def test_the_line_after_an_or_of_three_branches_is_in_the_group_of_its_wire(
     scene = ladder_sheet(built, built.sheets[0].number)
     wires = by_ref(scene, "wire")
     assert set(wires) == {str(w.id) for w in built.wires}
-    # The wire that leaves the `Or` lands on CR1.contact and runs from the first branch's end. The
-    # ids name the ends as the row draws them, although the chain moves where the wires start.
+    # The wire that leaves the `Or` lands on CR1.contact and runs from the first branch's end.
+    # Each other branch is joined to the one before it, and the ids name the ends as the row
+    # draws them.
     leaves = next(w for w in built.wires if w.end == PinId("CR1", "13"))
     assert str(leaves.id) == "LS1:14>CR1:13"
-    joins = {str(w.id) for w in built.wires if str(w.id).endswith(">LS1:14")}
-    assert joins == {"LS2:14>LS1:14", "LS3:14>LS1:14"}
+    joins = {str(w.id): str(w.end) for w in built.wires if str(w.id).endswith(">LS1:14")}
+    assert joins == {"LS2:14>LS1:14": "LS1:14", "LS3:14>LS1:14": "LS2:14"}
     # The line into CR1.contact ends where its symbol starts, and it is in the wire's group.
     part = lines_in(by_ref(scene, "part")["CR1.contact"])
     starts = {end for line in part for end in ((line.x1, line.y1), (line.x2, line.y2))}
@@ -329,7 +330,7 @@ def test_a_wire_that_a_page_joins_through_two_names_of_its_point_has_its_lines(
     wires = by_ref(scene, "wire")
     assert set(wires) == {str(w.id) for w in built.wires}
     joins = {"LS2:14>R5:A1", "LS8:14>LS2:14"}
-    assert {str(w.id) for w in built.wires if w.drawn} >= joins
+    assert joins <= set(wires)
 
     # The line into R5 ends where the coil starts, and it is in the group of LS2:14>R5:A1.
     def ends(lines: list[Line]) -> set[tuple[float, float]]:

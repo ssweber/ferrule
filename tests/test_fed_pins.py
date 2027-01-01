@@ -723,12 +723,11 @@ with MAIN: CD = Card("CD").pin(("V1", "V2"), K1["13"], jumpered=True).spare("Y1"
 )
 """Two rows into V2 of a card, which a supplied jumper links to V1. The first starts at the feed of V1."""
 
-WRONG_PAGE = {"a sensor", "a terminal in the row, and a bank that feeds more"}
+WRONG_PAGE = {"a terminal in the row, and a bank that feeds more"}
 """The cases of `TWICE` that also have a `page-mismatch`.
 
-In the first, the wire of the `.pin()` and the loop of the sensor don't fit. In
-the second, no row of the page starts at TB1, which feeds another bank too.
-Both faults go away when the pin has one feed.
+No row of the page starts at TB1, which feeds another bank too. The fault goes away when
+the pin has one feed.
 """
 
 

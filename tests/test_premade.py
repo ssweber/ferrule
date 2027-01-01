@@ -211,8 +211,9 @@ def test_a_cordset_on_a_machine_sensor_is_in_the_cable_column(tmp_path: Path) ->
     assert ("Machine", "LS1:BK", "LS1:BK", "R1:A1", "Main") in rows
 
 
-def test_a_cordset_lead_takes_one_wire_and_the_build_chains_the_next(tmp_path: Path) -> None:
-    # A flying lead lands once. The second load's wire leaves the first load instead.
+def test_a_cordset_lead_takes_one_wire_and_a_chain_goes_on_from_the_first_load(
+    tmp_path: Path,
+) -> None:
     text = span(
         'R2 = ControlRelay("R2").spare("contact")',
         'LS1 = CylSwitch("LS1").mount(M8Cord())',
@@ -220,8 +221,11 @@ def test_a_cordset_lead_takes_one_wire_and_the_build_chains_the_next(tmp_path: P
     )
     _, built = build_all(tmp_path, text)
     assert [(f.code, f.level, f.problem) for f in built.findings] == [
-        ("chained", "info", "LS1:BK is chained to R1:A1, R2:A1.")
+        ("screw-full", "warning", "LS1:BK has 2 wires, and the screw accepts 1.")
     ]
+    assert {("LS1:BK", "R1:A1"), ("LS1:BK", "R2:A1")} <= ends(built)
+    _, built = build_all(tmp_path, text.replace("with wire(LS1):", "with wire(LS1), chain():"))
+    assert not built.findings
     assert {("LS1:BK", "R1:A1"), ("R1:A1", "R2:A1")} <= ends(built)
 
 

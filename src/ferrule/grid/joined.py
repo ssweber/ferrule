@@ -141,10 +141,10 @@ def rows_joined(built: BuiltProject, number: int, apart: bool = False) -> BuiltP
     *apart*, each row stays a row of its own. In both cases a row can end
     at the terminals that an earlier row goes on from (`_cut_short`).
 
-    The build can chain the screws of two contactors, so that one set of
-    wires goes out to the motor. `BuiltWire.drawn` then holds the ends of
-    each wire as two rows draw it. A joined row draws the screws of the
-    chain, so there the wire has its own ends. The pin after the joint
+    The build can join the screws of two contactors with jumpers. One set of
+    wires then goes out to the motor, and `BuiltWire.drawn` holds the ends of
+    each wire as two rows draw it. A joined row draws the jumpers
+    themselves, so there the wire has its own ends. The pin after the joint
     names the wire that ends at it, whichever row that wire comes from.
     """
     (sheet,) = (each for each in built.sheets if each.number == number)
@@ -197,7 +197,7 @@ def meeting_wires(built: BuiltProject, sheet: BuiltSheet) -> dict[WireId, tuple[
 
 
 def _own(wire: BuiltWire) -> tuple[NodeId, NodeId]:
-    """Return the ends of *wire* itself, also when the rows draw it to another screw of its chain."""
+    """Return the ends of *wire* itself, also when the rows draw it to another screw."""
     return (wire.start, wire.end)
 
 

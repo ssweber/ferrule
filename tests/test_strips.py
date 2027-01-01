@@ -157,16 +157,15 @@ GOOD = {
 }
 
 
-# An Or brings three wires to M1:14 in these drawings. Two of the wires come
-# from terminals, so the build can't chain them.
-FULL_SCREWS = {
-    "or, nested": ["M1:14"],
-    "or, nested in an And": ["M1:14"],
-}
-# Three branches of an Or leave LS1:14 in these drawings, so the build chains them.
-CHAINED = {
-    "or, nested": ["LS1:14 is chained to START:13, LS2:13, M1:13."],
-    "or, three ends": ["LS1:14 is chained to START:13, M1:13, LS2:13."],
+# Three branches of an Or leave LS1:14 in the first two of these drawings. In the first and the
+# last, two terminals and a contact meet, and the terminal in the middle gets a third wire.
+FULL = {
+    "or, nested": [
+        "LS1:14 has 3 wires, and the screw accepts 2.",
+        "TB:2 has 3 wires, and the terminal accepts 2.",
+    ],
+    "or, three ends": ["LS1:14 has 3 wires, and the screw accepts 2."],
+    "or, nested in an And": ["TB:2 has 3 wires, and the terminal accepts 2."],
 }
 
 # Two rows end at one coil in this drawing, each through a terminal of its own.
@@ -176,11 +175,10 @@ ENDS_MEET = {"at the coil"}
 @pytest.mark.parametrize("name", GOOD)
 def test_builds_without_other_findings(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, GOOD[name], "panel.py")
-    full = [f"{screw} has 3 wires, and the screw accepts 2." for screw in FULL_SCREWS.get(name, [])]
     findings = without_ratings(built.findings)
     if name in ENDS_MEET:
         findings.remove(next(f for f in findings if f.code == "ends-meet"))
-    assert sorted(f.message for f in findings) == sorted(full + CHAINED.get(name, []))
+    assert sorted(f.message for f in findings) == FULL.get(name, [])
 
 
 def test_bank_wires_have_the_name_of_the_supply(tmp_path: Path) -> None:
@@ -213,10 +211,9 @@ def test_a_comb_makes_no_wire(tmp_path: Path) -> None:
     assert wires(built) == {("P", "TB:1", "P"), ("TB:3", "R1:A1", "P"), ("N1", "R1:A2", "N1")}
 
 
-def test_the_lock_lists_each_terminal_of_a_wire(tmp_path: Path) -> None:
+def test_the_lock_lists_a_wire_between_two_terminals(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, CHAIN, "panel.py")
-    # The first wire of the point runs between two terminals.
-    assert ferrule.new_numbers(built) == {"1": ("TB:1", "TB:2", "R1:A1", "LS1:14")}
+    assert "TB:1 > TB:2" in built.lock_wires
 
 
 def test_an_or_of_two_points_on_terminals_is_no_meeting(tmp_path: Path) -> None:
@@ -257,15 +254,14 @@ SEAL_WIRES = "LS1:14 START:13, START:14 TB:4, LS1:14 TB:3, TB:3 M1:13, TB:4 M1:1
 OR_WIRES = {
     "seal-in": SEAL_WIRES,
     "seal-in, other order": SEAL_WIRES,
-    # The three branches leave from LS1:14, so the build chains them in branch order.
-    "nested": "LS1:14 START:13, START:14 TB:4, START:13 LS2:13, LS2:14 TB:2, LS2:13 M1:13, TB:4 M1:14, "
+    # The ends of the branches are joined one after the other, the terminals last.
+    "nested": "LS1:14 START:13, START:14 TB:4, LS1:14 LS2:13, LS2:14 TB:2, LS1:14 M1:13, TB:4 TB:2, "
     "TB:2 M1:14, M1:14 M1:A1",
     "bank": "LS1:14 START:13, START:14 TB:7, LS1:14 M1:13, TB:7 M1:14, M1:14 M1:A1",
     # The row leaves from TB[4], which accepts three wires.
     "room on one": "LS1:14 START:13, START:14 TB:2, LS1:14 M1:13, M1:14 TB:4, TB:2 TB:4, TB:4 M1:A1",
     # Three terminals meet in a chain, so none has more than three wires.
-    # The build also chains the three branches that leave from LS1:14.
-    "three ends": "LS1:14 START:13, START:14 TB:4, M1:13 LS2:13, LS2:14 TB:3, START:13 M1:13, M1:14 TB:2, "
+    "three ends": "LS1:14 START:13, START:14 TB:4, LS1:14 LS2:13, LS2:14 TB:3, LS1:14 M1:13, M1:14 TB:2, "
     "TB:4 TB:3, TB:3 TB:2, TB:2 M1:A1",
 }
 
@@ -285,20 +281,6 @@ OR_BRANCHES = [
 ]
 
 
-def unchained(built: BuiltProject) -> list[str]:
-    """Return the wires of or_wires, each with the ends that the rows draw.
-
-    A chain starts its wires in the order of the branches.
-    The ends that the rows draw must not depend on that order.
-    """
-    pairs = or_wires(built)
-    return sorted(
-        " ".join(sorted(map(str, w.drawn or (w.start, w.end))))
-        for w in built.wires
-        if frozenset((str(w.start), str(w.end))) in pairs
-    )
-
-
 @pytest.mark.parametrize("branches", OR_BRANCHES, ids=" ".join)
 def test_the_order_of_the_branches_changes_no_wire(
     tmp_path: Path, branches: tuple[str, ...]
@@ -307,7 +289,7 @@ def test_the_order_of_the_branches_changes_no_wire(
     results = []
     for order in (branches, branches[::-1]):
         _, built = build_text(tmp_path, or_row(*order, more=more), "panel.py")
-        results.append((unchained(built), steady(built)))
+        results.append((or_wires(built), steady(built)))
     assert results[0] == results[1]
 
 

@@ -33,7 +33,6 @@ from test_strips import (
 from texts import without_apart, without_ratings
 
 from ferrule.built import BuiltProject
-from ferrule.lock import new_terminals
 
 CABLES = """\
 CBL1 = Cable("CBL1", cores=24, ends=(PANEL, FIELD))
@@ -1170,7 +1169,7 @@ def test_the_lock_prints_the_marking(tmp_path: Path) -> None:
     row = "with power(P): feed(TB.P)\nwith power(TB.P):\n    with wire(C.BU_WH, LS1.no): load(R1)"
     devices = f'TB = Strip("TB", P=Bank(2))\n{LS1}\n{R1N}'
     _, built = build_any(tmp_path, drawing(devices, row, cable))
-    assert list(new_terminals(built)) == ["TB:P P", "TB:P C:BU/WH"]
+    assert "TB:1 > C:BU/WH" in built.lock_wires
 
 
 @pytest.mark.parametrize(

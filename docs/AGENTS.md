@@ -36,6 +36,7 @@ Use American spelling: color, gray, center, labeled.
 - List the contacts of a device as words: `aux="NO NC"`. Write two changeover contacts as `DPDT`, not as `SPDT SPDT`.
 - Connect several pins with one dict: `.pin({...})`.
 - Declare incoming power with `Rail.supply(...)` and its `volts=`, with all the lines of one supply in one call. Declare earth with `Rail.earth(...)`.
+- Put `chain()` last in the header of its block: `with power(DC_24V, ret=DC_0V), wire(jam.no), chain():`. Write it as a block of its own only below a `wire()` that has other rows too.
 - Name a terminal `TB1[5]`, a bank `TB1.P`, a bank from terminal 2 on `TB1["2.."]`, or a run `TB1["5..7"]`.
 - Only eight keys of `ferrule.toml` are for users: `style`, `sheet_size`, `sheet_layout`, `circuits`, `border`, `comments`, `draw_spares` and the table `wire_colors`.
 

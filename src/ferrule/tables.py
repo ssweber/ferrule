@@ -22,7 +22,7 @@ def csv_text(
     It says that the list is not clean and counts the errors. When a clean build is
     a draft, that row says what is not locked (`BuiltProject.draft_note`). A list with
     no rows has nothing that can still change, so it has no such row. *picks* is False for a
-    list that never prints a number, a terminal or a chain.
+    list that never prints a number or a terminal.
     """
     rows = [*rows]
     out = io.StringIO()

@@ -21,7 +21,7 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 - `AGENTS.md` and `docs/decisions.md` are the contract. Read them before writing code. If the
   code needs a ruling to change, the builder stops and says so in its hand-back. Once Sam
   agrees, the branch changes the line in `docs/decisions.md`. Nobody changes a ruling silently.
-- The vocabulary is fifteen words. A new word in the language needs the rule in
+- The vocabulary is sixteen words. A new word in the language needs the rule in
   `docs/decisions.md`, "Language", and Sam's agreement.
 - `examples/tumbler/tumbler.py` is the answer key. Code changes to fit it, not the other way
   round. A change to that file needs a reason in the hand-back.

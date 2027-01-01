@@ -232,26 +232,3 @@ def tag_of(node: NodeId) -> str | None:
             return None
         case _:
             assert_never(node)
-
-
-def pin_key(text: str) -> PinId | None:
-    """Return the pin that *text* in the lock names, such as `PinId("LS1", "2")` for "LS1:2".
-
-    The pin is the text after the last colon, so a tag may hold a colon.
-    `str()` of the pin is *text* again. Return None when *text* has no
-    colon, because then it names no pin.
-    """
-    tag, colon, pin = text.rpartition(":")
-    return PinId(tag, pin) if colon else None
-
-
-def lock_key(pin: PinId) -> PinId:
-    """Return the name that the lock has for *pin*.
-
-    The lock writes the text of an id, and `pin_key()` reads the text back. So the
-    pin A:1 of R1 is the pin 1 of R1:A there. Compare an entry of the lock with
-    these names, and never with the ids of the drawing.
-    """
-    found = pin_key(str(pin))
-    assert found is not None, pin
-    return found

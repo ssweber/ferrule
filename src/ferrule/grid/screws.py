@@ -167,10 +167,11 @@ class Screws:
         """Return the id that stands for every place of the jumper bar that *pin* is on, or *pin*."""
         return self.bar_of.get(pin, pin)
 
-    def near(self, pin: NodeId) -> set[NodeId]:
-        """Return each place on the jumper bar of *pin*, and on each bar that a wire joins to it."""
-        bar = self.one(pin)
-        return {bar}.union(*(self.on_bar.get(each, {each}) for each in {bar} | self.wired[bar]))
+    def near(self, pin: BuiltPinAt) -> set[NodeId]:
+        """Return each place on the jumper bar of *pin*, and on each bar that a wire or the row joins to it."""
+        bar = self.one(pin.pin)
+        bars = {bar} | self.wired[bar] | ({self.one(pin.start)} if pin.start else set())
+        return {bar}.union(*(self.on_bar.get(each, {each}) for each in bars))
 
     def exact(self, pin: NodeId) -> NodeId:
         """Return *pin* when it is a terminal or a bank, and the place of any other pin (`one`).
@@ -250,6 +251,14 @@ class Screws:
         """Return both ends of *wire*, as the rows draw the wire, or none when the build has no such wire."""
         found = self.wires.get(wire)
         return () if found is None else (found.drawn or (found.start, found.end))
+
+    def begin(self, pin: BuiltPinAt, lands: NodeId | None = None) -> NodeId | None:
+        """Return the place where the line that a row draws into *pin* starts, or None.
+
+        That is the other end of its wire, but for a row of a `chain()` (`BuiltPinAt.start`).
+        The wire can end at *lands*, where the pre-made cable of the pin lands.
+        """
+        return pin.start or self.far(pin.wire, pin.pin) or self.far(pin.wire, lands or pin.pin)
 
     def far(self, wire: WireId | None, pin: NodeId) -> NodeId | None:
         """Return the end of *wire* that is not *pin*, as the rows draw the wire, or None."""
@@ -381,7 +390,7 @@ class Screws:
             for pin in (pin for part in parts for pin in pins(part)):
                 if pin.point is None or pin.point != point:
                     continue
-                far = self.far(pin.wire or self.wire_to(pin.pin, point), pin.pin)
+                far = pin.start or self.far(pin.wire or self.wire_to(pin.pin, point), pin.pin)
                 if far is not None and self.tag(far) == tag:
                     found.add(far)
         return found

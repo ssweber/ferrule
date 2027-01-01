@@ -48,7 +48,8 @@ def parsed(text: str) -> ast.Module | None:
         warnings.simplefilter("ignore", SyntaxWarning)
         try:
             return ast.parse(textwrap.dedent(text))
-        except SyntaxError:
+        except (SyntaxError, UnicodeEncodeError):
+            # A text with half of a surrogate pair in it can't be encoded.
             return None
 
 

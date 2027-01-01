@@ -190,24 +190,24 @@ PASSED = {
         "with power(P, ret=N), wire(<<CT1, >>Or(K1.contact[1], And(TB3.P, K1.contact[2]))):"
         " load(LT1)" + COIL
     ),
-    # A chain moves the wires of these. The current through the window is the same.
+    # Jumpers or a chain() move the wires of these. The current through the window is the same.
     "two contactors that meet at a motor": (
         "with power(L1, L2, L3), wire(CB3) as (A, B, C):\n    with wire(FWD<<, CT2>>): load(M1)\n"
         "with power(C, B, A):\n    with wire(REV<<, CT2>>): load(M1)\n"
         "with power(P, ret=N):\n"
         "    with wire(REV.aux.nc): load(FWD)\n    with wire(FWD.aux.nc): load(REV)"
     ),
-    "three loads after a full screw": (
-        "with power(P, ret=N), wire(CB1<<, CT1>>):\n    load(LT1)\n    load(LT2)\n    load(LT3)"
+    "three loads in a chain": (
+        "with power(P, ret=N), wire(CB1<<, CT1>>), chain():\n    load(LT1)\n    load(LT2)\n    load(LT3)"
     ),
-    "three contacts after a full screw": (
-        "with power(P, ret=N), wire(CB1, <<CT1, >>"
+    "three contacts in a chain": (
+        "with power(P, ret=N), wire(CB1<<, CT1>>), chain(), wire("
         "Or(K1.contact[1], K1.contact[2], K1.contact[3])): load(LT1)" + COIL
     ),
     "a wire of its own beside a chain": (
         "with power(P), wire(CB1) as lamps: pass\n"
         'with power(CB1["2"], ret=N)<<, wire(CT1)>>: load(LT1)\n'
-        "with power(lamps, ret=N):\n    load(LT2)\n    load(LT3)\n    load(LT4)"
+        "with power(lamps, ret=N), chain():\n    load(LT2)\n    load(LT3)\n    load(LT4)"
     ),
     "two loads from a bank": (
         "with power(P): feed(TB3.P)\nwith power(TB3.P, ret=N):\n"

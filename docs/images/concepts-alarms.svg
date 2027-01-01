@@ -244,7 +244,7 @@ text.xref{font-size:7px}
   <text class="caption" x="560" y="716">TITLE</text>
   <text class="title" x="560" y="736.33">Alarms</text>
   <text class="caption" x="1078" y="716">SHEET</text>
-  <text class="title" x="1078" y="736.33">Sheet 9</text>
+  <text class="title" x="1078" y="736.33">Sheet 10</text>
  </g>
  <g class="point" data-point="PS1:+">
   <g class="wire" data-wire="24vdc&gt;PLC1:V1">
@@ -267,7 +267,7 @@ text.xref{font-size:7px}
     <text class="rail" x="79.2" y="52.8" text-anchor="middle">PS1 / 24vdc</text>
    </g>
    <g class="layer references" data-glyph="0">
-    <text class="xref" x="79.2" y="61.8" text-anchor="middle">(17-07)</text>
+    <text class="xref" x="79.2" y="61.8" text-anchor="middle">(18-07)</text>
    </g>
   </g>
  </g>
@@ -300,7 +300,7 @@ text.xref{font-size:7px}
     <text class="rail" x="633.6" y="52.8" text-anchor="middle">PS1 / 0vdc</text>
    </g>
    <g class="layer references" data-glyph="9">
-    <text class="xref" x="633.6" y="61.8" text-anchor="middle">(17-09)</text>
+    <text class="xref" x="633.6" y="61.8" text-anchor="middle">(18-09)</text>
    </g>
   </g>
  </g>
@@ -313,7 +313,7 @@ text.xref{font-size:7px}
     <line class="line" x1="194.4" y1="100.8" x2="568.8" y2="100.8" />
    </g>
    <g class="layer numbers" data-glyph="5" data-device="R5-8">
-    <text class="number" x="366.44" y="97.8" text-anchor="middle">115</text>
+    <text class="number" x="366.44" y="97.8" text-anchor="middle">117</text>
    </g>
   </g>
  </g>
@@ -326,7 +326,7 @@ text.xref{font-size:7px}
     <line class="line" x1="194.4" y1="136.8" x2="568.8" y2="136.8" />
    </g>
    <g class="layer numbers" data-glyph="6" data-device="R5-8">
-    <text class="number" x="366.44" y="133.8" text-anchor="middle">116</text>
+    <text class="number" x="366.44" y="133.8" text-anchor="middle">118</text>
    </g>
   </g>
  </g>
@@ -401,7 +401,7 @@ text.xref{font-size:7px}
     <line class="line" x1="194.4" y1="230.4" x2="568.8" y2="230.4" />
    </g>
    <g class="layer numbers" data-glyph="7" data-device="AS1">
-    <text class="number" x="366.44" y="227.4" text-anchor="middle">117</text>
+    <text class="number" x="366.44" y="227.4" text-anchor="middle">119</text>
    </g>
   </g>
  </g>
@@ -414,7 +414,7 @@ text.xref{font-size:7px}
     <line class="line" x1="194.4" y1="273.6" x2="568.8" y2="273.6" />
    </g>
    <g class="layer numbers" data-glyph="8" data-device="PL6">
-    <text class="number" x="366.44" y="270.6" text-anchor="middle">118</text>
+    <text class="number" x="366.44" y="270.6" text-anchor="middle">120</text>
    </g>
   </g>
  </g>
@@ -447,7 +447,7 @@ text.xref{font-size:7px}
   </g>
   <g class="layer references" data-glyph="1" data-device="PLC1">
    <rect class="symbol" x="132.32" y="151.47" width="6" height="4" />
-   <text class="xref" x="140.32" y="155.81">(15-07)</text>
+   <text class="xref" x="140.32" y="155.81">(16-07)</text>
   </g>
  </g>
  <g class="part" data-device="R5-8" data-part="R5-8.coil[1]">
@@ -472,7 +472,7 @@ text.xref{font-size:7px}
    <line class="symbol" x1="677.13" y1="97.56" x2="677.13" y2="104.04" />
    <text class="pin" x="664.87" y="102.8" text-anchor="end">13</text>
    <text class="pin" x="686.15" y="102.8">9</text>
-   <text class="xref" x="695.82" y="103.13">(9-28)</text>
+   <text class="xref" x="695.82" y="103.13">(10-28)</text>
   </g>
  </g>
  <g class="part" data-device="R5-8" data-part="R5-8.coil[2]">
@@ -497,7 +497,7 @@ text.xref{font-size:7px}
    <line class="symbol" x1="677.13" y1="133.56" x2="677.13" y2="140.04" />
    <text class="pin" x="664.87" y="138.8" text-anchor="end">14</text>
    <text class="pin" x="686.15" y="138.8">10</text>
-   <text class="xref" x="695.82" y="139.13">(9-34)</text>
+   <text class="xref" x="695.82" y="139.13">(10-34)</text>
   </g>
  </g>
  <g class="part" data-device="R5-8" data-part="R5-8.ch[1]">
@@ -517,7 +517,7 @@ text.xref{font-size:7px}
    <text class="pin" x="159.4" y="237.4">9</text>
   </g>
   <g class="layer references" data-glyph="3" data-device="R5-8">
-   <text class="xref" x="144" y="245.67" text-anchor="middle">(9-10)</text>
+   <text class="xref" x="144" y="245.67" text-anchor="middle">(10-10)</text>
   </g>
  </g>
  <g class="part" data-device="AS1" data-part="AS1.horn">
@@ -557,7 +557,7 @@ text.xref{font-size:7px}
    <text class="pin" x="159.4" y="280.6">10</text>
   </g>
   <g class="layer references" data-glyph="4" data-device="R5-8">
-   <text class="xref" x="144" y="288.87" text-anchor="middle">(9-15)</text>
+   <text class="xref" x="144" y="288.87" text-anchor="middle">(10-15)</text>
   </g>
  </g>
  <g class="part" data-device="PL6" data-part="PL6.lamp">

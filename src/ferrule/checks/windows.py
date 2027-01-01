@@ -105,8 +105,8 @@ def sensor_current(model: Model) -> list[Finding]:
     passing: dict[int, tuple[Element, dict[int, set[int]]]] = {}
     for c, index in model.wire_of:
         wire = model.wires[index]
-        # A later wire of a chain starts at a screw past the window (chain.py).
-        if wire.chain in (None, wire.connection.a, wire.connection.b):
+        # A wire that starts at another screw than the row draws starts past the window.
+        if wire.connection.windows or not wire.joined:
             for el in c.windows:
                 points = passing.setdefault(id(el), (el, {}))[1]
                 points.setdefault(wire.point, set()).add(index)

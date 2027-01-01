@@ -77,9 +77,13 @@ def drawing(end: str, sheets: tuple[str, ...]) -> str:
 
 
 def built_of(text: str) -> BuiltProject:
-    """Return the build of *text*, which has no error and no warning."""
+    """Return the build of *text*, which has no error and no warning but `screw-full`.
+
+    Up to three blocks start at the screw LS1:14, and each has a wire of its own.
+    """
     built = ferrule.build(shapes._record(text))
-    assert [f.concise() for f in built.findings if f.level != "info"] == []
+    said = [f.concise() for f in built.findings if f.level != "info" and f.code != "screw-full"]
+    assert said == []
     return built
 
 
@@ -92,7 +96,7 @@ def test_the_sheets_of_a_name_that_a_ret_takes_check_clean(
     text = drawing(end, sheets)
     shapes.check_grid(text, style)
     built = built_of(text)
-    assert [f.concise() for f in package(built, style).findings] == []
+    assert [f.concise() for f in package(built, style).findings if f.code != "screw-full"] == []
     for sheet in built.sheets:
         assert leg_faults(composed(built, sheet, style), built) == [], sheet.title
 

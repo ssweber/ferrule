@@ -442,9 +442,7 @@ def _opened(
     screws, cords = Screws(built), drawn_cords(built)
 
     def begun(pin: BuiltPinAt) -> set[NodeId]:
-        far = screws.far(pin.wire, pin.pin)
-        if far is None and pin.pin in cords:
-            far = screws.far(pin.wire, cords[pin.pin].lands)
+        far = screws.begin(pin, cords[pin.pin].lands if pin.pin in cords else None)
         return set() if far is None else {far}
 
     blocks = tuple(opened(block, screws, begun, table) for block in sheet.blocks)
@@ -1858,7 +1856,7 @@ class _Composer:
         return None if not feed.straight and self._route(screw, feed.names) else screw
 
     def _fars(self, found: Sequence[BuiltPinAt], point: NodeId | None) -> set[NodeId]:
-        """Return the other end of the wire that a row draws to each pin of *found* on *point*.
+        """Return the place where the line that a row draws to each pin of *found* on *point* starts.
 
         The wire of a pin on a pre-made cable can end where the cable
         lands: at a terminal, such as ZL1:X1 for PLC1:X1, or at the pin of
@@ -1868,10 +1866,8 @@ class _Composer:
         for pin in found:
             if not _same(pin.point, point):
                 continue
-            far = self.screws.far(pin.wire, pin.pin)
             cords = self.chains.get(pin.pin)
-            if far is None and cords is not None:
-                far = self.screws.far(pin.wire, cords.lands)
+            far = self.screws.begin(pin, cords.lands if cords is not None else None)
             if far is not None:
                 ends.add(far)
         return ends
@@ -1910,7 +1906,7 @@ class _Composer:
         elif isinstance(source, BuiltPartRef) and not any(map(tag_of, given)):
             on = on | self.screws.on(source.device, at.point)
         return _same(at.point, pin.point) and any(
-            place in on or self._route(place, at.names) for place in self.screws.near(pin.pin)
+            place in on or self._route(place, at.names) for place in self.screws.near(pin)
         )
 
     def _cross(self, at: _At, pin: BuiltPinAt) -> None:

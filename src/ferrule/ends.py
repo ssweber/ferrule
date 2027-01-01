@@ -18,7 +18,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal, assert_never
 
-from ferrule.built import BuiltCable, BuiltDevice, BuiltProject, BuiltStrip, BuiltWire
+from ferrule.built import BuiltCable, BuiltDevice, BuiltProject, BuiltStrip, BuiltWire, row_refs
 from ferrule.ids import (
     BankId,
     CoreId,
@@ -62,9 +62,18 @@ class Ends:
         for wire in built.wires:
             for node in {wire.start, wire.end}:
                 self._at.setdefault(node, []).append(wire)
-            start, end = (wire.drawn if wire.chain else None) or (wire.start, wire.end)
-            self._asked.setdefault(start, []).append((end, wire))
-            self._asked.setdefault(end, []).append((start, wire))
+            if not wire.chain:
+                start, end = (wire.drawn if wire.joined else None) or (wire.start, wire.end)
+                self._asked.setdefault(start, []).append((end, wire))
+                self._asked.setdefault(end, []).append((start, wire))
+        # Several rows can ask for one wire of a `chain()`, so each row says where its line starts.
+        # The loop above lists the wire of a `.pin()` that feeds the first row.
+        wires = {wire.id: wire for wire in built.wires}
+        for sheet in built.sheets:
+            for at in (at for ref, _ in row_refs(sheet, {}) for line in ref.pins for at in line):
+                if at.start is not None and at.wire is not None and wires[at.wire].chain:
+                    self._asked.setdefault(at.start, []).append((at.pin, wires[at.wire]))
+                    self._asked.setdefault(at.pin, []).append((at.start, wires[at.wire]))
         sources = {
             PinId(d.tag, pin)
             for d in built.devices
@@ -166,10 +175,10 @@ class Ends:
         wire to the ZIPLink module's terminal ZL1:12 is at PLC1:X1, so the
         I/O list finds the device that the channel reads.
 
-        The build can start a wire of a chain at another device
-        (`ferrule.chain`). The wire counts here at the ends that the rows
-        draw. So when two switches feed PLC1:X1 and a jumper joins them, the
-        I/O list still finds both.
+        A wire into a row of a `chain()` can start at the device of the row before it. So can a
+        wire of devices that the build joins with jumpers (`ferrule.jumpers`). The wire counts here
+        at the two ends that the rows draw. So when two switches feed PLC1:X1 and a jumper joins
+        them, the I/O list still finds both.
         """
         return [pair for end in [node, *self.tied(node)] for pair in self._asked.get(end, [])]
 

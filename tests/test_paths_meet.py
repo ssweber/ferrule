@@ -356,11 +356,10 @@ def test_many_paths_are_cut_short(tmp_path: Path) -> None:
         "\n".join(map(switch, tags)),
     )
     _, built = build_text(tmp_path, drawing, "panel.py")
-    # The seven branches of the Or meet on STOP:12 and LS1:14. The build chains their wires
-    # from switch to switch, so neither screw is full.
-    chained = sorted(f.problem.split(" is")[0] for f in built.findings if f.code == "chained")
-    assert chained == ["LS1:14", "STOP:12"]
-    (meet,) = [f for f in built.findings if f.code != "chained"]
+    # The seven branches of the Or, and the seal-in branch, start at STOP:12.
+    (full,) = [f for f in built.findings if f.code == "screw-full"]
+    assert full.message == "STOP:12 has 8 wires, and the screw accepts 2."
+    (meet,) = [f for f in built.findings if f.code != "screw-full"]
     assert meet.message.startswith("More than 5 paths from STOP:12 lead to TB1:4: LS")
     assert meet.message.endswith(" / TB1:3, M1.aux")
 
@@ -646,15 +645,14 @@ ONE_OR = {
 }
 
 
-# In the nested Or, three branches start at STOP:12. The build chains the wire to LS1:13 from
-# START:13, so STOP:12 has two wires.
-CHAINED = {"a nested Or": ["STOP:12 is chained to START:13, LS1:13."]}
+# In the nested Or, three branches start at STOP:12.
+FULL = {"a nested Or": ["STOP:12 has 3 wires, and the screw accepts 2."]}
 
 
 @pytest.mark.parametrize("name", ONE_OR)
 def test_the_branches_of_one_or_get_no_warning(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, ONE_OR[name], "panel.py")
-    assert [f.problem for f in without_ratings(built.findings)] == CHAINED.get(name, [])
+    assert [f.problem for f in without_ratings(built.findings)] == FULL.get(name, [])
 
 
 @pytest.mark.parametrize("name", ONE_OR_BRANCHES)
@@ -670,4 +668,4 @@ def test_the_order_of_the_branches_changes_nothing(tmp_path: Path, name: str) ->
         ends = {tuple(picked.get(end, end) for end in w[:2]) for w in wires(built)}
         results.append((ends, steady(built)))
     assert results[0] == results[1]
-    assert [f.split()[0] for f in results[0][1]] == ["chained"] * len(CHAINED.get(name, []))
+    assert results[0][1] == FULL.get(name, [])

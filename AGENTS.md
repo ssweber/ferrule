@@ -13,7 +13,7 @@ The docstring of a module says what the module does. `docs/grid.md` explains how
 ## Principles
 
 - **Reads like the drawing.** A sheet file passes the glance test. Detail lives one level down (declarations, lock), never missing.
-- **Fifteen words.** `Sheet power wire as load sense feed`, pin verbs `.pin() .spare()`, the device verb `.mount()`, `.no .nc` on a contact, and from pyrung `Or And comment`. A new word needs the rule in `docs/decisions.md`, "Language", and Sam's agreement.
+- **Sixteen words.** `Sheet power wire chain as load sense feed`, pin verbs `.pin() .spare()`, the device verb `.mount()`, `.no .nc` on a contact, and from pyrung `Or And comment`. A new word needs the rule in `docs/decisions.md`, "Language", and Sam's agreement.
 - **Never guess a connection.** Every pin connected somewhere, or an error whose message says how to fix it.
 - **Library computes, agent judges.** Calculations return facts; choosing parts is not library code.
 - **Uniform over clever.** One way to do each thing.
@@ -27,7 +27,7 @@ The docstring of a module says what the module does. `docs/grid.md` explains how
 - **Findings, not exceptions.** Every mistake, grammar included, becomes a finding with `file:line` and a fix; only Python errors stop a run.
 - **Parse once, at the edge.** Each input becomes a typed object, or a finding, where the recorder takes it in. Code past that point trusts the type and never checks the value again. Parsing goes all the way to the type that a calculation reads. `None` means only "not stated". A stated value that a calculation can't use is an `Unusable` with the reason, and each caller handles it with `match` and `assert_never`.
 - **No runtime dependencies in the core.** Rendering and exports can have optional extras.
-- **Split a file when part of it can stand alone as a module with one job.** `chain.py` is one step of the resolve pass, in a file of its own. A long file alone is not a reason to split.
+- **Split a file when part of it can stand alone as a module with one job.** `jumpers.py` is one step of the resolve pass, in a file of its own. A long file alone is not a reason to split.
 - **Work in small vertical steps against Tumbler.** Tests compare derived output to what the PDF shows, except in the places that `examples/tumbler/README.md` lists: mistakes in the PDF, and places where the control box of the machine is wired in another way.
 - **Sample a cross product in `make test`.** When a test runs on hundreds of combinations of several lists of cases, `make test` runs it on a fixed sample of the combinations. The sample has each value of a long list, such as a list of drawings, at least once. It has every pair of values of two short lists. The other combinations run under the `hypothesis` marker (`make test-hypothesis`). Build the cases with `cross()` in `tests/crossed.py`, or pick the sample with `covering()` there.
 

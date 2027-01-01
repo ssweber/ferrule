@@ -26,12 +26,15 @@ from ferrule.checks.details import two_details
 from ferrule.checks.devices import device_rules, stack_depth, unguarded
 from ferrule.checks.headers import branch_twice, or_always_closed, or_jumpered
 from ferrule.checks.inrush import coil_inrush
-from ferrule.checks.lock import lock_chains, lock_layout, lock_terminals
+from ferrule.checks.lock import (
+    lock_changed,
+    lock_layout,
+    lock_name,
+    lock_old,
+    lock_renumbered,
+)
 from ferrule.checks.motors import contactor_hp, motor_phases, overload_range
 from ferrule.checks.names import (
-    lock_contradicts,
-    lock_renumbered,
-    lock_stale,
     name_two_points,
     number_no_wire,
     number_on_rail,
@@ -39,9 +42,10 @@ from ferrule.checks.names import (
 )
 from ferrule.checks.nesting import not_tapped
 from ferrule.checks.pins import (
-    chained,
+    chain_lead,
     contact_twice,
     device_unused,
+    jumpered,
     link_left_out,
     mount_location,
     not_started,
@@ -123,21 +127,21 @@ CHECKS: tuple[Check, ...] = (
     spare_wired,
     terminal_full,
     screw_full,
-    chained,
+    chain_lead,
+    jumpered,
     strip_too_small,
     bar_cut,
-    lock_terminals,
-    lock_chains,
+    lock_name,
+    lock_old,
     conflicting_pins,
     pin_fed_twice,
     rets_apart,
     joined_apart,
-    lock_stale,
     two_names,
     two_details,
     number_on_rail,
-    lock_contradicts,
     lock_renumbered,
+    lock_changed,
     number_no_wire,
     name_two_points,
     two_sources,

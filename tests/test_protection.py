@@ -576,7 +576,8 @@ def test_two_places_that_state_one_gauge_give_one_wire_gauge_error(tmp_path: Pat
             'write gauge="14 AWG", or use a FU1 rated 7 A or less',
         )
     ]
-    assert built.findings[0].frames[0].lines == ('with wire(R1("6", gauge="18 AWG")): load(SV2)',)
+    gauge = next(f for f in built.findings if f.code == "wire-gauge")
+    assert gauge.frames[0].lines == ('with wire(R1("6", gauge="18 AWG")): load(SV2)',)
 
 
 def test_pins_on_one_point_with_one_gauge_give_one_wire_gauge_error(tmp_path: Path) -> None:

@@ -83,7 +83,7 @@ makes a pin that has the function. In a declaration, `.pin(Return, DC_0V)` conne
 device that has it.""",
         "ferrule",
         (
-            *("Sheet", "power", "wire", "load", "sense", "feed", "comment", "Or", "And"),
+            *("Sheet", "power", "wire", "chain", "load", "sense", "feed", "comment", "Or", "And"),
             *("Return", "Supply", "Earth", "Shield"),
             *("Project", "Location", "Rail", "Strip", "Bank", "Terminals", "Comb", "Cable"),
             "tolerance_of",

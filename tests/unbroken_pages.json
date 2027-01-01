@@ -983,7 +983,7 @@
   ],
   "a right rail in a row drawn on the rail of its block, which ends at an arrow down below its last tap, Hypothesis": [
    "c5f1be0800018f76",
-   "aba895262751209c",
+   "46b7594897b84b17",
    "8c2d9b4c6ec15507"
   ],
   "a right rail on a pin of a row past the frame that ends at an arrow, from Hypothesis": [
@@ -1031,7 +1031,7 @@
    "d4ce6501ebbce464",
    "efc8183558e5c004",
    "61cae9eaf733f121",
-   "943a2eef92ed4f89",
+   "7b8200c4b0cd34bd",
    "b4cf5372d7cbfc21"
   ],
   "a row set aside on the 6 pt grid for references that the layout does not print, Hypothesis": [
@@ -2055,7 +2055,7 @@
    "f761965615187d62"
   ],
   "a wire of its own beside a chain": [
-   "6e6adb90589a19b1"
+   "955f495753fd377f"
   ],
   "a wire that the build names at two places, seed 274": [
    "f68e06e9e1958c6e"
@@ -2079,7 +2079,7 @@
    "2acd99a09e60e678"
   ],
   "a wire that the build names at two places, seed 865": [
-   "627ef380a1275d0f",
+   "cd9261bae625888c",
    "a5e60cd9ee09c8bc"
   ],
   "a wire that the build names at two places, seed 905": [
@@ -3153,11 +3153,11 @@
   "three contactors, the second turned": [
    "d8f91d8ea7e07f87"
   ],
-  "three contacts after a full screw": [
-   "f08eb1ddc9f59e24"
+  "three contacts in a chain": [
+   "7d719fd02e49ead8"
   ],
-  "three loads after a full screw": [
-   "c38b622a29fcff8f"
+  "three loads in a chain": [
+   "3ac64d30530cc751"
   ],
   "three nested rets": [
    "3c3803805831f303"
@@ -5153,7 +5153,7 @@
    "89dffaf77d3b6632"
   ],
   "a wire of its own beside a chain": [
-   "a0007d8ae325b6b7"
+   "9e1e781877ea5dbd"
   ],
   "a wire that the build names at two places, seed 274": [
    "da19cb0d9716ce52"
@@ -6186,11 +6186,11 @@
   "three contactors, the second turned": [
    "093da753a7835713"
   ],
-  "three contacts after a full screw": [
-   "0b1f8872c54b30a9"
+  "three contacts in a chain": [
+   "bee9115bf2908fbe"
   ],
-  "three loads after a full screw": [
-   "de505b48c2031bcd"
+  "three loads in a chain": [
+   "c635b604cbf58477"
   ],
   "three nested rets": [
    "0dddc8d48cb3fcb8"
@@ -8182,7 +8182,7 @@
    "936de793f5ff6d5b"
   ],
   "a wire of its own beside a chain": [
-   "db284a9eda5e59a6"
+   "ab102753be228906"
   ],
   "a wire that the build names at two places, seed 274": [
    "beff53f313af7cc3"
@@ -9215,11 +9215,11 @@
   "three contactors, the second turned": [
    "5eceb47f3ef9ddaa"
   ],
-  "three contacts after a full screw": [
-   "6434e88bce2d93dd"
+  "three contacts in a chain": [
+   "1d09449900ecaf12"
   ],
-  "three loads after a full screw": [
-   "0bdb33baed6ae7fa"
+  "three loads in a chain": [
+   "e77a17e5946d1ec4"
   ],
   "three nested rets": [
    "99c3dac259d411ca"

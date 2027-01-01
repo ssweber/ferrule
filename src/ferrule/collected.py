@@ -181,6 +181,10 @@ class Connection:
     It is None on every other connection. `ground` is the `feed(PE)` that
     lands a row on an earth rail, and `b` is then the rail. `windows`
     lists the elements that name the windows that the wire passes through.
+    `chain` is set when a row in a `chain()` starts with this connection. It has the
+    number of the block, that of the line in the row, and the place of the row in the file.
+    The collector leaves `a` at the start of the block. The resolver starts each later row at the
+    screw of the row before, and `first` is then the connection of the first row.
     """
 
     kind: Kind
@@ -203,6 +207,8 @@ class Connection:
     a_as: Place | None = None
     b_as: Place | None = None
     windows: tuple[Element, ...] = ()
+    chain: tuple[int, int, int] | None = None
+    first: Connection | None = None
 
 
 @dataclass(frozen=True)

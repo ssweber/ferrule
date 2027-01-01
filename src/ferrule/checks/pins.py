@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import math
+from collections import Counter
 from collections.abc import Set
 from dataclasses import dataclass
 
@@ -26,14 +28,14 @@ from ferrule.checks.grounding import (
     lines_to_ground,
     shorts_on_earth,
 )
-from ferrule.checks.headers import bank_for_each, chained_or, or_jumpers
 from ferrule.checks.strips import open_mates
-from ferrule.collected import Connection
+from ferrule.collected import Connection, Node
 from ferrule.connect import side_code, side_name, side_text
 from ferrule.feeders import Past, supply_of
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.groups import groups
 from ferrule.hints import Code, Hint, Words, code_list, spread
+from ferrule.ids import CoreId
 from ferrule.markings import NOTE_HINT
 from ferrule.model import Meet, Model, OtherStart
 from ferrule.mount import pair
@@ -41,6 +43,7 @@ from ferrule.parts import Contact, Input, Through
 from ferrule.project import (
     DeviceRec,
     Element,
+    PowerBlock,
     RecordedProject,
     connect_earth,
     name_order,
@@ -232,8 +235,7 @@ def _unconnected(project: RecordedProject, rec: DeviceRec, name: str) -> Finding
 def screw_full(model: Model) -> list[Finding]:
     """Warn about each device screw that has more wires than it accepts.
 
-    It counts the wires of the wire list, after the build has chained what
-    it can (chain.py). So a supplied link is no wire. It does not count a
+    It counts the wires of the wire list. So a supplied link is no wire. It does not count a
     wire that the wire list starts at a supply's name, such as 24vdc, on
     that supply's screw. A pin of a Port holds no loose wire, so this check
     skips it.
@@ -254,12 +256,26 @@ def screw_full(model: Model) -> list[Finding]:
         kind, label = pin.function or "Pin", json.dumps(name, ensure_ascii=False)
         # You can't edit a type that ferrule ships, so the hint names a subclass of it.
         where = f"a subclass of {rec.type}" if rec.shipped else f"the type {rec.type}"
-        other = _screw_with_room(model, node, on)
+        # One wire that starts at another screw is enough only for a screw with one wire too many.
+        one_over = len(wires) == pin.accepts + 1
+        land, room = "wires", _screws_with_room(model, node, on) if one_over else []
         start = (
-            ""
-            if other is None
-            else Hint("start one of the wires at another screw, such as ", other, ", ")
+            Hint("start one of the wires at another screw, such as ", _code(room[0]), ", ")
+            if room
+            else ""
         )
+        returns = {c.b if c.a == node else c.a for c in wires if c.kind == "ret"}
+        if returns:
+            # A chain() wires no returns.
+            land, start = "returns", ""
+            pins = [nodes[n] for n in returns if nodes[n].kind == "pin"]
+            others = [n for n in pins if room and n.device is not room[0].device]
+            if others:
+                last = max(others, key=lambda n: n.key)
+                assert last.device is not None and last.pin is not None
+                pin_text = json.dumps(last.device.written(last.pin), ensure_ascii=False)
+                call = Code(last.device.row_code, f".pin({pin_text}, ", _code(room[0]), ")")
+                start = Hint("write a jumper, such as ", call, " for one of them, ")
         found.append(
             finding(
                 "screw-full",
@@ -268,7 +284,8 @@ def screw_full(model: Model) -> list[Finding]:
                 problem=f"{model.text(node)} has {len(wires)} wires, and the screw accepts "
                 f"{pin.accepts}.",
                 hint=Hint(
-                    "move a wire to a terminal, ",
+                    *_way_out(model, node, wires),
+                    f"land the {land} on a Bank, ",
                     start,
                     "or write ",
                     Code(f"{kind}({label}, wires={len(wires)})"),
@@ -280,66 +297,115 @@ def screw_full(model: Model) -> list[Finding]:
     return found
 
 
-def chained(model: Model) -> list[Finding]:
-    """Report each screw whose wires the build chained, with the screws of the chain in order.
+def _way_out(model: Model, node: int, wires: list[Connection]) -> tuple[Words, ...]:
+    """Return the words of a hint that say which `chain()` leaves the screw *node* room for *wires*.
 
-    The screw is full, or devices of another location feed it (chain.py).
+    There are none when no `chain()` can do that in each order of its rows.
+    """
+    rec, pin = model.collected.nodes[node].device, model.collected.nodes[node].pin
+    assert rec is not None and pin is not None
+    over = len(wires) - rec.pins[pin].accepts
+    rows = [c for c in wires if c.kind == "row" and c.a == node and c.chain is None]
+    drawn = [c for c, _ in model.wire_of if c.kind == "row" and c.place is not None]
+    count = Counter(end for w in model.wires for end in {w.connection.a, w.connection.b})
 
-    Together with the `or-jumpered` findings, which name the chains between the
-    branches of an `Or`, these findings list every chain in the project.
-    Each one points at the row of the first wire that the chain moved. A chain
-    between the branches of an `Or` points at that `Or`, and its hint gives
-    each branch a wire of its own.
+    def fits(links: list[Connection], others: list[Connection]) -> bool:
+        # A chain leaves one of the wires of *links* on the screw. *others* has every wire of
+        # the rows. If a row also lands on this device, a chain could put its wire back on the
+        # full screw.
+        return len(links) > over and not any(
+            c.windows
+            or model.collected.nodes[c.b].device is rec
+            or loose(model, c.b)
+            or count[c.b] >= _accepts(model, c.b)
+            for c in others
+        )
+
+    for block in model.project._blocks:
+        # A power() can't be in a chain().
+        places = {row.where for row in block.body if not isinstance(row, PowerBlock)}
+        here = [c for c in rows if c.place is not None and c.place.where in places]
+        started = {c.place.where for c in here if c.place is not None}
+        inside = [c for c in drawn if c.place is not None and c.place.where in started]
+        # The rows of a loop stand on one line of the file.
+        if sum(row.where in started for row in block.body) > 1 and fits(here, inside):
+            which = "these rows"
+            if len(here) < sum(c.a == node for c in wires):
+                which = f"the rows to {joined([model.text(c.b) for c in here])}"
+            how = " block, which wires them from screw to screw, "
+            return (f"put {which} in a ", Code("chain()"), how)
+    for group in {c.row_or for c in rows if c.row_or is not None}:
+        inside = [c for c in drawn if c.row_or == group]
+        if fits([c for c in rows if c.row_or == group], inside):
+            code = Code("with wire(...), chain(), wire(Or(...)): ...")
+            return ("start the Or in a ", Code("chain()"), " of its own, as in ", code, ", ")
+    return ()
+
+
+def loose(model: Model, node: int) -> bool:
+    """Say whether *node* is a factory lead or the core of a cable. Neither has a screw."""
+    at = model.collected.nodes[node]
+    return isinstance(at.id, CoreId) or (at.device is not None and at.pin in at.device.conductors)
+
+
+def chain_lead(model: Model) -> list[Finding]:
+    """Warn about each wire of a `chain()` that starts at a factory lead or the core of a cable."""
+    return [
+        finding(
+            "chain-lead",
+            connection_at(c),
+            problem=f"The chain() starts a wire at {model.text(c.a)}, which has no "
+            "screw for a second wire.",
+            hint="take the row that lands there out of the chain(), or start that row with a Bank",
+            level="warning",
+        )
+        for c, _ in model.wire_of
+        if c.first is not None
+        and loose(model, c.a)
+        # `screw_full` reports a lead that accepts one wire.
+        and _accepts(model, c.a) > 1
+    ]
+
+
+def _accepts(model: Model, node: int) -> float:
+    """Return how many wires the screw or the terminal *node* accepts. A bank has no limit."""
+    at = model.collected.nodes[node]
+    if at.device is not None and at.pin is not None:
+        return at.device.pins[at.pin].accepts
+    return model.collected.limits.get(node, math.inf)
+
+
+def jumpered(model: Model) -> list[Finding]:
+    """Report the devices of one location that the build joins with jumpers (jumpers.py).
+
+    Each finding is for one screw in another location that the devices feed. It points at the
+    row of the first wire that moved.
     """
     found = []
-    jumpered = {screw for _, _, screws, _ in or_jumpers(model) for screw in screws}
-    for chain in model.chains:
-        if chain.hub in jumpered:
-            continue
-        start = model.collected.nodes[chain.hub if chain.feeder is None else chain.feeder]
+    for each in model.jumpered:
+        hub, start = model.text(each.hub), model.collected.nodes[each.feeder]
         assert start.device is not None and start.pin is not None
-        screw = Code("power(", start.device.screw_code(start.pin), ")")
-        at = connection_at(chain.first.connection)
-        around = chained_or(model, chain.hub, chain.path) if chain.feeder is None else None
-        if around is not None:
-            group, after = around
-            at = group.where
-            on = [c.b for c, _ in model.wire_of if c.a == chain.hub]
-            fix = bank_for_each(model, group, after, on) or "end each branch of this Or at a Bank"
-            hint = Hint("if you'd rather not chain these wires, ", fix)
-        elif chain.feeder is None:
-            hint = Hint(
-                "if you'd rather not chain these wires, put a terminal or a distribution "
-                "block before these devices, or start each wire at the screw with ",
-                screw,
-                "; the screw then gets a screw-full warning",
-            )
-        else:
-            hint = Hint(
-                f"jumpers join the devices that feed {model.text(chain.hub)} from another "
-                "location, so one wire goes out; to give a device a wire of its own, start "
-                "that wire at the device's screw, such as with ",
-                screw,
-            )
-        path = " and to ".join(", ".join(map(model.text, run)) for run in chain.runs)
+        joins = " and ".join(joined([*map(model.text, run)]) for run in each.runs)
         found.append(
             finding(
-                "chained",
-                at,
-                problem=f"{model.text(chain.hub)} is chained to {path}.",
-                hint=hint,
+                "jumpered",
+                connection_at(each.first.connection),
+                problem=f"The build joins {joins} with jumpers, so one wire goes out to {hub}.",
+                hint=Hint(
+                    "to give a device a wire of its own, start that wire at the device's screw, "
+                    "such as with ",
+                    Code("power(", start.device.screw_code(start.pin), ")"),
+                ),
                 level="info",
             )
         )
     return found
 
 
-def _screw_with_room(model: Model, node: int, on: dict[int, list[Connection]]) -> Code | None:
-    """Return how a row names a screw that a wire from *node* reaches and that has room for one more.
+def _screws_with_room(model: Model, node: int, on: dict[int, list[Connection]]) -> list[Node]:
+    """Return the screws that a wire from *node* reaches and that have room for one more.
 
-    The screw is written as in `power(R1["A1"])`. Of several screws, the
-    first in the order of the devices counts, so the hint does not depend on
-    the order of the rows.
+    They are in the order of the devices, so the hint does not depend on the order of the rows.
     """
     nodes = model.collected.nodes
     found = []
@@ -350,11 +416,13 @@ def _screw_with_room(model: Model, node: int, on: dict[int, list[Connection]]) -
             continue
         if len(on[far.index]) + 1 <= rec.pins[name].accepts:
             found.append(far)
-    if not found:
-        return None
-    far = min(found, key=lambda n: n.key)
-    assert far.device is not None and far.pin is not None
-    return far.device.screw_code(far.pin)
+    return sorted(found, key=lambda n: n.key)
+
+
+def _code(screw: Node) -> Code:
+    """Return how a row names *screw*, as in `power(R1["A1"])`."""
+    assert screw.device is not None and screw.pin is not None
+    return screw.device.screw_code(screw.pin)
 
 
 def link_left_out(model: Model) -> list[Finding]:

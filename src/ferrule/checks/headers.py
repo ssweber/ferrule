@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Sequence
-from itertools import dropwhile, zip_longest
+from itertools import zip_longest
 
 from ferrule.checks._common import joined
 from ferrule.declare import Rail
@@ -176,10 +176,8 @@ def or_jumpers(model: Model) -> Iterator[tuple[Or, object, list[int], dict[int, 
 
     No location says that it is a panel. So a jumper in a location with a
     strip of its own does not count, and neither does one between contacts
-    that something in a panel moves, as in `ferrule.chain`. The lead of a
-    cordset has no screw for a jumper. A chain has the `chained` finding
-    instead, unless it passes the screws of the `Or` first and then only the
-    ends of the wires that go on.
+    that something in a panel moves, as in `ferrule.jumpers`. The lead of a
+    cordset has no screw for a jumper.
     """
     nodes = model.collected.nodes
     strips = {strip._rec.tag: strip.location.name for strip in model.project.strips}
@@ -226,18 +224,8 @@ def or_jumpers(model: Model) -> Iterator[tuple[Or, object, list[int], dict[int, 
             for far in met.get(screw, []):
                 if far not in screws and places(far) == here and on_screw(far):
                     screws.append(far)
-        chains = [chain.path for chain in model.chains if chain.hub in screws]
-        past = {n for path in chains for n in dropwhile(screws.__contains__, path)}
         if here - set(strips.values()) and away and len(screws) > len(hubs):
-            if past <= away.keys():
-                yield group, after, screws, away
-
-
-def chained_or(model: Model, hub: int, path: Iterable[int]) -> tuple[Or, object] | None:
-    """Return the outermost `Or` that joins a screw of *path* to *hub*, and the item after it, or None."""
-    wires = [c for c, _ in model.wire_of if c.b == hub and c.a in path]
-    joins = {id(c.joins) for c in wires if c.joins is not None}
-    return next(((group, after) for group, after in _ors(model) if id(group) in joins), None)
+            yield group, after, screws, away
 
 
 def bank_for_each(model: Model, group: Or, after: object, ends: Iterable[int]) -> Hint | None:

@@ -1,4 +1,4 @@
-"""The block grammar: Sheet, power, wire, load, sense, feed, comment, Or and And.
+"""The block grammar: Sheet, power, wire, chain, load, sense, feed, comment, Or and And.
 
 Each block pushes a record onto the project's stack while its body runs.
 `load()`, `sense()` and `feed()` attach to the innermost block. A mistake in how a row
@@ -255,6 +255,27 @@ class _Block:
         self.where = where()
         self._entered = False
         current()._called.append(self)
+
+    def _no_end(self, frame: Any) -> Any:
+        """Report an `as` on a block that has no end to name, and return stand-ins for its names."""
+        project = current()
+        target = with_target(project, frame)
+        if target is None or target is NOT_FOUND:
+            # A later row that uses a name which ferrule can't read gets a finding of its own.
+            return None
+        name = ast.unparse(target)  # ty: ignore[invalid-argument-type]
+        names = getattr(target, "elts", [target])
+        # wire() takes no star and no names in names.
+        plain = name if all(isinstance(n, ast.Name) for n in names) else "(A, B, C)"
+        project.report(
+            f"{self.kind}-as",
+            site(self.where, f"{self.kind}() has no end to name", name),
+            hint=Hint(
+                f"remove `as {name}`, or name the end of a wire: ",
+                Code(f"with wire(...) as {plain}: ..."),
+            ),
+        )
+        return _stand_ins(target)
 
 
 class Sheet(_Block):
@@ -610,20 +631,7 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
     def __enter__(self) -> Any:
         self._entered = True
         project = current()
-        target = with_target(project, sys._getframe(1))
-        if target is not None and target is not NOT_FOUND:
-            name = ast.unparse(target)  # ty: ignore[invalid-argument-type]
-            names = getattr(target, "elts", [target])
-            # wire() takes no star and no names in names.
-            plain = name if all(isinstance(n, ast.Name) for n in names) else "(A, B, C)"
-            project.report(
-                "power-as",
-                site(self.where, "power() has no end to name", name),
-                hint=Hint(
-                    f"remove `as {name}`, or name the end of a wire: ",
-                    Code(f"with wire(...) as {plain}: ..."),
-                ),
-            )
+        stand_ins = self._no_end(sys._getframe(1))
         parent = project._stack[-1] if project._stack else None
         if project._locations:
             _in_location(project, "power()", self.where)
@@ -671,8 +679,7 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
                 )
         _open(project, parent, block, spoils)
         self._block = block
-        # A later row that uses a name which ferrule can't read gets a finding of its own.
-        return None if target is NOT_FOUND else _stand_ins(target)
+        return stand_ins
 
     def __exit__(self, exc_type: object, *exc: object) -> None:
         project = current()
@@ -817,6 +824,87 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
             )
 
 
+class chain(_Block):  # noqa: N801 (a word of the drawing language)
+    """`with wire(K1.contact), chain():` wires the rows of its body from screw to screw.
+
+    The first row gets the wire from where the block starts. Each later row gets its wire
+    from the first screw of the row before. Without `chain()`, each row has a wire
+    of its own from the start.
+
+    The rows go in the body of the `power()` or `wire()` around the block, which notes their
+    places in `chains`. So everything that reads the rows finds them there.
+    """
+
+    kind = "chain"
+
+    def __init__(self, *items: Any) -> None:
+        super().__init__()
+        self._items = items
+
+    def __enter__(self) -> Any:
+        self._entered = True
+        project = current()
+        parent = project._stack[-1] if project._stack else None
+        if self._items:
+            project.report(
+                "chain-items",
+                site(self.where, "chain() takes nothing in its parentheses"),
+                hint=Hint("write the rows in its body: ", Code("with chain(): ...")),
+            )
+            leave_out(project, self._items)
+        if isinstance(parent, PowerBlock | WireBlock):
+            self._block = parent
+        else:
+            project.refuse(
+                RecordError(
+                    "chain-outside-power",
+                    self.where,
+                    "not inside a power block, so nothing says where the circuit starts",
+                    Hint("put it in one: ", Code("with power(...), chain(): ...")),
+                )
+            )
+            # Its rows record nothing.
+            self._block = WireBlock([], self.where, project.next_seq())
+            project._spoiled.add(self._block)
+        self._start = len(self._block.body)
+        # An empty body counts here, also when the block around it has other rows.
+        self._tried = self._block in project._tried
+        project._tried.discard(self._block)
+        project._stack.append(self._block)
+        return self._no_end(sys._getframe(1))
+
+    def __exit__(self, exc_type: object, *exc: object) -> None:
+        project, block = current(), self._block
+        project._stack.pop()
+        if exc_type is not None:
+            return
+        rows = range(self._start, len(block.body))
+        if not project._stack or project._stack[-1] is not block:
+            _close(project, block)
+        elif not rows and block not in project._tried:
+            project.report(
+                "open-wire",
+                site(self.where, "empty body, so the chain wires nothing"),
+                hint="add the rows that it wires from screw to screw, or remove the block",
+            )
+            project._tried.add(block)
+        if self._tried:
+            project._tried.add(block)
+        # The rows of a chain() inside this one are rows of this one, and it has checked them.
+        inner = [each for each in block.chains if each.start >= self._start]
+        for i in rows:
+            row = block.body[i]
+            if isinstance(row, PowerBlock) and not any(i in each for each in inner):
+                project.report(
+                    "chain-power",
+                    site(row.where, "a power() in a chain() starts from a place of its own"),
+                    hint="move it out of the chain(), or write the row with wire() or load()",
+                )
+        block.chains = [each for each in block.chains if each not in inner]
+        if rows:
+            block.chains.append(rows)
+
+
 def _open(
     project: RecordedProject,
     parent: SheetBlock | PowerBlock | WireBlock | None,
@@ -949,7 +1037,10 @@ def finish(project: RecordedProject) -> None:
             project.report(
                 "not-a-block",
                 site(block.where, "called without `with`, so it records nothing"),
-                hint=Hint("write it as a block: ", Code(f"with {block.kind}(...): ...")),
+                hint=Hint(
+                    "write it as a block: ",
+                    Code(f"with {block.kind}({'' if isinstance(block, chain) else '...'}): ..."),
+                ),
             )
     project.findings += project._clashes
     project._clashes = []

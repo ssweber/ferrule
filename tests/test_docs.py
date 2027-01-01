@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from difflib import ndiff
 from pathlib import Path
 
 import pytest
@@ -46,16 +47,17 @@ PICTURES = {
     "quickstart-control.svg": (QUICKSTART, "pump.page-3.svg", "0 0 766 205"),
     "concepts-outputs.svg": (CONCEPTS, "conveyor.page-5.svg", "0 0 766 225"),
     "concepts-fan.svg": (CONCEPTS, "conveyor.page-6.svg", "0 0 766 355"),
-    "concepts-exhaust.svg": (CONCEPTS, "conveyor.page-7.svg", "0 0 766 310"),
-    "concepts-blower.svg": (CONCEPTS, "conveyor.page-8.svg", "0 0 766 295"),
-    "concepts-alarms.svg": (CONCEPTS, "conveyor.page-9.svg", "0 0 766 355"),
-    "concepts-oven.svg": (CONCEPTS, "conveyor.page-10.svg", "0 0 766 225"),
-    "concepts-ground.svg": (CONCEPTS, "conveyor.page-11.svg", "0 0 766 235"),
-    "concepts-pump.svg": (CONCEPTS, "conveyor.page-12.svg", "0 0 766 280"),
-    "concepts-strips.svg": (CONCEPTS, "conveyor.page-13.svg", "0 0 766 360"),
-    "concepts-cable.svg": (CONCEPTS, "conveyor.page-14.svg", "0 0 766 235"),
-    "concepts-device.svg": (CONCEPTS, "conveyor.page-15.svg", "0 0 766 290"),
-    "concepts-picture.svg": (CONCEPTS, "conveyor.page-16.svg", "0 0 1224 792"),
+    "concepts-chain.svg": (CONCEPTS, "conveyor.page-7.svg", "0 0 766 385"),
+    "concepts-exhaust.svg": (CONCEPTS, "conveyor.page-8.svg", "0 0 766 310"),
+    "concepts-blower.svg": (CONCEPTS, "conveyor.page-9.svg", "0 0 766 295"),
+    "concepts-alarms.svg": (CONCEPTS, "conveyor.page-10.svg", "0 0 766 355"),
+    "concepts-oven.svg": (CONCEPTS, "conveyor.page-11.svg", "0 0 766 225"),
+    "concepts-ground.svg": (CONCEPTS, "conveyor.page-12.svg", "0 0 766 235"),
+    "concepts-pump.svg": (CONCEPTS, "conveyor.page-13.svg", "0 0 766 280"),
+    "concepts-strips.svg": (CONCEPTS, "conveyor.page-14.svg", "0 0 766 360"),
+    "concepts-cable.svg": (CONCEPTS, "conveyor.page-15.svg", "0 0 766 235"),
+    "concepts-device.svg": (CONCEPTS, "conveyor.page-16.svg", "0 0 766 290"),
+    "concepts-picture.svg": (CONCEPTS, "conveyor.page-17.svg", "0 0 1224 792"),
     "circuits-transformer.svg": (CIRCUITS, "circuits.page-2.svg", "0 0 766 285"),
     "circuits-reversing.svg": (CIRCUITS, "circuits.page-3.svg", "0 0 766 245"),
     "circuits-reversing-control.svg": (CIRCUITS, "circuits.page-4.svg", "0 0 766 330"),
@@ -214,7 +216,7 @@ def test_the_concepts_page_shows_what_print_shows(
     name, text = drawing_of(CONCEPTS)
     save(tmp_path, name, text)
     main(["check", str(tmp_path / name)])
-    (shown,) = blocks(CONCEPTS, "text")
+    shown, _ = blocks(CONCEPTS, "text")
     assert capsys.readouterr().out.startswith(shown)
 
 
@@ -261,12 +263,30 @@ def test_the_drawing_of_each_page_builds(
     assert set(named) <= written
     # The page shows entries of the lock.
     lock = (tmp_path / "ferrule.lock").read_text(encoding="utf-8").splitlines()
-    shown = [text for text in blocks(page, "toml") if text.startswith("[numbers]")]
+    shown = [text for text in blocks(page, "toml") if text.startswith("[wires]")]
     assert {line for text in shown for line in text.splitlines()} <= {*lock}
     for drawn, (shown_on, _, _) in PICTURES.items():
         if shown_on == page:
             kept = (DOCS / "images" / drawn).read_text(encoding="utf-8")
             assert kept == picture(tmp_path, drawn), "run `uv run python tests/test_docs.py`"
+
+
+def test_the_list_of_work_after_a_deleted_relay(tmp_path: Path) -> None:
+    name, text = drawing_of(CONCEPTS)
+    save(tmp_path, name, text)
+    lock = tmp_path / "ferrule.lock"
+    assert main(["lock", str(tmp_path / name)]) == 0
+    before = lock.read_text(encoding="utf-8").splitlines()
+    _, rows = blocks(CONCEPTS, "text")
+    # The page leaves out the declaration of CR1 and shows the sheet with the edit.
+    text = re.sub(r"^ *stop_relay .*\n", "", text, flags=re.M)
+    text = re.sub(r'^with Sheet\("Outputs"\):\n(    .*\n)+', lambda _: rows, text, flags=re.M)
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    assert main(["lock", str(tmp_path / name)]) == 0
+    after = lock.read_text(encoding="utf-8").splitlines()
+    changed = [line for line in ndiff(before, after) if line[0] in "+-"]
+    (shown,) = blocks(CONCEPTS, "diff")
+    assert sorted(shown.splitlines()) == sorted(line[0] + line[2:] for line in changed)
 
 
 def test_the_tests_of_the_testing_page_pass_and_one_fails_as_it_shows(tmp_path: Path) -> None:

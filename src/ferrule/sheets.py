@@ -142,8 +142,8 @@ class Drawing:
                 for name in col.effective[id(decl)]:
                     self.pinned[id(decl.target)].add(model.pin_id(col.pin(decl.device, name)))
         # The wires that end on each whole bank, by the id of the element that names it,
-        # with the bank's node and the wire's index, in the order of `model.wires`. A wire of
-        # a chain is read as the rows draw it too.
+        # with the bank's node and the wire's index, in the order of `model.wires`. A wire that
+        # the build moved is read as the rows draw it too.
         self.on_bank: dict[int, list[tuple[ModelWire, int, int]]] = defaultdict(list)
         for index, wire in enumerate(model.wires):
             ends = dict.fromkeys(
@@ -170,6 +170,12 @@ class Drawing:
         self.joins: dict[tuple[int, int], int] = {}
         self.named: dict[tuple[int, NodeId], int] = {}
         self.passed: dict[int, set[int]] = defaultdict(set)
+        # `begins` has the same keys as `lands`, for the rows of a `chain()`. It maps each to the
+        # place where the line of the chain starts.
+        self.begins: dict[tuple[int, int], NodeId] = {}
+        for c, start, index in model.chain_starts:
+            at = model.id(start.a) if index is None else self.end_at(index, start.a)
+            self.begins[id(c.element), c.b] = self.mounted.leads.get(at, at)
         for c, index in model.wire_of:
             for el in c.windows:
                 self.passed[id(el)].add(index)
@@ -394,6 +400,7 @@ class Drawing:
                         leads.get(at := self.model.id(node), at),
                         self.point_id(node),
                         self.wire_to(el, node, el.labels[i] if i < len(el.labels) else None),
+                        self.begins.get((id(el), node)),
                     )
                     for node in path
                 )
@@ -424,16 +431,13 @@ class Drawing:
             line: list[BuiltPinAt] = []
             for node in path:
                 index = self.lands.get((id(el), node))
-                lands: NodeId | None = None
-                if index is not None:
-                    c = model.wires[index].connection
-                    shared = (end for end in (c.a, c.b) if model.collected.bars.get(end) == node)
-                    lands = model.end_id(model.wires[index], next(shared, node))
+                lands = None if index is None else self.end_at(index, node)
                 drawn = next((p.terminal for p in picks), lands or model.id(node))
                 # Only the terminal that the row's wire lands on has the wire.
                 landed = index is not None and lands == drawn
                 wire = self.wire_ids[index] if landed and index is not None else None
-                line.append(BuiltPinAt(drawn, self.point_id(node), wire))
+                begin = self.begins.get((id(el), node))
+                line.append(BuiltPinAt(drawn, self.point_id(node), wire, begin))
             pins.append(tuple(line))
         return BuiltBankRef(
             device=el.device.tag,
@@ -445,6 +449,12 @@ class Drawing:
             pins=tuple(pins),
             picks=tuple(picks),
         )
+
+    def end_at(self, index: int, node: int) -> NodeId:
+        """Return the id of the end of wire *index* on *node*. On a bank, that is the wire's terminal."""
+        wire, bars = self.model.wires[index], self.model.collected.bars
+        ends = (wire.connection.a, wire.connection.b)
+        return self.model.end_id(wire, next((n for n in ends if bars.get(n) == node), node))
 
     def wire_to(self, el: Element, node: int, label: str | None) -> WireId | None:
         """Return the id of the wire that the row draws to the pin *node* that *el* names.
@@ -671,7 +681,8 @@ def row_ways(model: Model) -> list[tuple[RowWay | None, RowWay | None]]:
         # The contacts in a `.pin()` are connections of a row's kind, on no sheet.
         if c.sheet is not None and c.kind in _WAYS:
             for node, way in zip((c.a, c.b), _WAYS[c.kind], strict=True):
-                if isinstance(model.id(node), CoreId):
+                # No line leaves the start of a later row of a `chain()` for that row.
+                if isinstance(model.id(node), CoreId) and not (c.first and node == c.a):
                     found[index][node].add(way)
 
     def one(ways: set[RowWay]) -> RowWay | None:

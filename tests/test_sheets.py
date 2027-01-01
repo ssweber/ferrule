@@ -446,7 +446,7 @@ def test_the_json_of_the_built_project_prints_each_id_as_its_text() -> None:
     assert found == {
         "L1": [("L1", "R1:A1>L1")],
         "pins": ("R1:A1", None),
-        "at": {"pin": "R1:A1", "point": "R1:A1", "wire": "R1:A1>L1"},
+        "at": {"pin": "R1:A1", "point": "R1:A1", "wire": "R1:A1>L1", "start": None},
     }
     assert type(found["L1"][0]) is _Pair
     assert json.loads(json.dumps(found))["at"]["wire"] == "R1:A1>L1"

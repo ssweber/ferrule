@@ -54,9 +54,9 @@ Ends = tuple[frozenset[Place], frozenset[Place]]
 def wire_places(model: Model) -> list[Ends]:
     """Return the places of the two ends of each wire of *model*, in the order of `model.wires`.
 
-    The ends are those that the rows draw: `ModelWire.drawn` on a wire of a
-    chain, and the wire's own connection on any other wire. The order of
-    the rows does not change the result.
+    The ends are those that the rows draw: `ModelWire.drawn` on a wire that
+    has it, and the wire's own connection on any other wire. The order of the
+    rows does not change the result.
     """
     col = model.collected
     drawn = _Drawn(col)

@@ -860,7 +860,7 @@ with Sheet("S"):
 """,
     ),
     (
-        "chained",
+        "screw-full",
         "five coils",
         """\
 with MAIN:
@@ -876,7 +876,7 @@ with Sheet("S"):
 """,
     ),
     (
-        "chained",
+        "jumpered",
         "two contactors and a motor",
         """\
 PE = Rail.earth("PE")
@@ -887,20 +887,6 @@ with FIELD: MTR1 = Motor("MTR1").pin(Earth, PE)
 with Sheet("S"):
     with power(L1, L2, L3), wire(F.poles): load(MTR1)
     with power(L3, L2, L1), wire(R.poles): load(MTR1)
-""",
-    ),
-    (
-        "chained",
-        "a start circuit",
-        """\
-with MAIN:
-    TB = Strip("TB", A=Bank(6))
-    CR1 = ControlRelay("CR1")
-with FIELD:
-    PB1 = Pushbutton("PB1", contacts="NO")
-    PB2 = Pushbutton("PB2", contacts="NO")
-with Sheet("S"):
-    with power(L1, ret=N), wire(Or(PB1, PB2, CR1.contact), TB.A): load(CR1)
 """,
     ),
     (

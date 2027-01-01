@@ -54,7 +54,7 @@ with Sheet("Power"):
 )
 ROWS = """\
 with Sheet("Control"):
-    with power(DC_24V, ret=DC_0V), wire(FU1("10")):
+    with power(DC_24V, ret=DC_0V), wire(FU1("10")), chain():
         with wire(LS1.no("1")): load(R1)
         with wire(LS2.no("14", color="ORG")): load(R2)
         with wire(LS3.no("3")): load(R3)

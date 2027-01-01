@@ -725,8 +725,12 @@ def test_the_steps_of_the_build_grow_slowly_with_the_number_of_starters(
 
 
 def warned(built: BuiltProject) -> dict[tuple[str, str], int]:
-    """Return how many findings of each code and level *built* has, without the infos."""
-    return dict(Counter((f.code, f.level) for f in built.findings if f.level != "info"))
+    """Return how many findings of each code and level *built* has, without the infos.
+
+    `screw-full` is left out, because all the starters start at the screws of one contactor.
+    """
+    found = (f for f in built.findings if f.level != "info" and f.code != "screw-full")
+    return dict(Counter((f.code, f.level) for f in found))
 
 
 def about(built: BuiltProject, start: str) -> list[Finding]:

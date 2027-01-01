@@ -11,7 +11,7 @@ from itertools import permutations
 from pathlib import Path
 
 import pytest
-from test_build import caret_text, codes, found
+from test_build import codes, found
 from test_ret import LS1, R1, panel
 from test_strips import GOOD as STRIP_GOOD
 from test_strips import LS2, MISTAKE_TEXTS, TWO_CIRCUIT_TEXTS, build_any, wires
@@ -19,7 +19,7 @@ from test_terminals import GOOD as PICK_GOOD
 from test_terminals import again, lock_of, picks
 
 import ferrule
-from ferrule.built import BuiltWire
+from ferrule.built import BuiltProject, BuiltWire
 from ferrule.wirelist import wire_list
 
 
@@ -378,16 +378,20 @@ def test_the_wires_of_a_bank_are_not_those_of_its_separate_terminals(tmp_path: P
 # ── the lock ────────────────────────────────────────────────────────────
 
 
-def locked(tmp_path: Path, *entries: str) -> Path:
-    path = tmp_path / "ferrule.lock"
-    lines = [f'"TB:A {entry}' for entry in entries]
-    path.write_text("\n".join(["[terminals]", *lines, ""]), encoding="utf-8")
-    return path
+def locked(tmp_path: Path, **terminals: str) -> None:
+    """Write a lock with the terminal of the wire to the coil of each relay in *terminals*."""
+    lines = "".join(f'"TB:{mark} > {tag}:A1" = "P"\n' for tag, mark in terminals.items())
+    text = f"version = 2\n\n[wires]\n{lines}"
+    (tmp_path / "ferrule.lock").write_text(text, encoding="utf-8")
+
+
+def about_lock(built: BuiltProject) -> list[str]:
+    return [f.message for f in built.findings if f.code.startswith("lock-")]
 
 
 def test_the_lock_holds_the_marking(tmp_path: Path) -> None:
     assert lock_of(tmp_path, GOOD["dots"])["TB:A R5:A1"] == "3.1"
-    assert '"TB:A R5:A1" = "3.1"\n' in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    assert '"TB:3.1 > R5:A1" = "P"\n' in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
 
 
 def test_rows_in_another_order_keep_the_lock(tmp_path: Path) -> None:
@@ -403,39 +407,37 @@ def test_rows_in_another_order_keep_the_lock(tmp_path: Path) -> None:
     assert not ferrule.write_lock(built)
 
 
-def test_entries_with_one_marking_use_as_many_places_as_it_has(tmp_path: Path) -> None:
+def test_wires_with_one_marking_use_as_many_places_as_it_has(tmp_path: Path) -> None:
     # Four wires fit on the two terminals marked U, so the others go to V.
-    entries = [f'R{i}:A1" = "U"' for i in (1, 2, 3)]
-    locked(tmp_path, *entries)
+    locked(tmp_path, R1="U", R2="U", R3="U")
     _, built = build_any(tmp_path, GOOD["repeat apart"])
-    assert built.findings == []
     assert on_a(built, 5) == ["V", "U", "U", "U", "V", "U"]
-    lock = locked(tmp_path, *entries, 'R4:A1" = "U"', 'R5:A1" = "U"')
+    assert not any("Take out" in message for message in about_lock(built))
+    locked(tmp_path, R1="U", R2="U", R3="U", R4="U", R5="U")
     _, built = build_any(tmp_path, GOOD["repeat apart"])
-    (error,) = built.errors
-    assert (error.code, caret_text(error)) == ("lock-terminal", "TB:A R5:A1")
-    assert error.hint.startswith("write a marking of the bank that still has room")
-    assert error.where.line == 6
-    assert error.where.file == str(lock)
+    # The wire that comes last in the lock finds no room there.
+    (message,) = about_lock(built)
+    assert "Take out TB:U > R5:A1. Put in " in message and "TB:V > R5:A1" in message
 
 
-def test_an_entry_that_matches_nothing_uses_a_place(tmp_path: Path) -> None:
-    locked(tmp_path, 'R9:A1" = "3"')
+def test_the_terminal_of_a_wire_that_is_gone_is_free(tmp_path: Path) -> None:
+    locked(tmp_path, R9="3")
     _, built = build_any(tmp_path, loads("A=Bank([3, 3])", 3))
-    assert sorted(f.code for f in built.findings) == ["lock-stale", "strip-too-small"]
+    assert {f.code for f in built.findings} == {"lock-changed"}
 
 
 @pytest.mark.parametrize("value", ["1", "B"])
 def test_a_marking_that_the_bank_does_not_have(tmp_path: Path, value: str) -> None:
-    locked(tmp_path, f'R1:A1" = "{value}"')
+    locked(tmp_path, R1=value)
     _, built = build_any(tmp_path, loads("A=Bank([3, 3])", 2))
-    assert [f.code for f in built.errors] == ["lock-terminal"]
+    (message,) = about_lock(built)
+    assert f"Take out TB:{value} > R1:A1. Put in " in message and "TB:3 > R1:A1" in message
 
 
 def test_fewer_wires_than_the_lock_has(tmp_path: Path) -> None:
     lock_of(tmp_path, GOOD["wires"])
     built = again(tmp_path, GOOD["wires"].replace("wires=4", "wires=3"))
-    assert {f.code for f in built.errors} == {"lock-terminal"}
+    assert built.errors == [] and "Take out TB:" in about_lock(built)[0]
 
 
 def test_a_marking_keeps_its_wires_when_the_list_changes(tmp_path: Path) -> None:
@@ -451,7 +453,7 @@ def test_a_number_and_its_text_are_one_marking(tmp_path: Path) -> None:
         _, built = build_any(tmp_path, loads(items, 3))
         assert built.findings == []
         assert len({type(t.number) for t in built.terminals}) == 1
-        results.append((wires(built), ferrule.new_terminals(built)))
+        results.append((wires(built), built.lock_wires))
     assert results[0] == results[1] == results[2]
 
 

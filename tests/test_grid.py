@@ -2185,6 +2185,56 @@ def _clean(text: str, removals: bool = True, sample: int | None = None) -> None:
     assert problems(ferrule.build(shapes._record(text)), removals, sample) == []
 
 
+# In each of these, branches of an `Or` end at TB[1] and at a name. The inner branches bring
+# circuits together that may not meet, and the build leaves out the wires that join them.
+OR_AT_TERMINAL = {
+    "two names": """\
+    with power(P, ret=N1):
+        with wire(LS1.no) as X1: load(R2)
+    with power(P, ret=N1):
+        with wire(LS2.no) as X2: load(R3)
+    with power(P, ret=N1):
+        load(R1)
+    with power(P, ret=N1):
+        with wire(Or(And(X1, Or(X2, LS3.no, And(LS4.no, LS5.no))), And(X1, TB[1]))) as Z1: ...
+    with power(Z1, ret=N1): load(R4)
+""",
+    "an Or ahead": """\
+    with power(P, ret=N1):
+        with wire(LS1.no) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS4.no) as X2: load(R2)
+    with power(P, ret=N1):
+        with wire(Or(X1, X1), R1.contact):
+            with wire(Or(Or(And(LS2.no, LS3.no), X2), And(X1, TB[1]))) as Z1: ...
+    with power(P, ret=N1):
+        load(R4)
+    with power(Z1, ret=N1): load(R3)
+""",
+}
+
+
+@pytest.mark.parametrize("name", OR_AT_TERMINAL)
+def test_an_or_that_ends_at_a_terminal_and_a_name_composes_to_a_grid_that_checks_clean(
+    name: str,
+) -> None:
+    rows = OR_AT_TERMINAL[name]
+    relays = [
+        f'    R{n} = ControlRelay("R{n}")'
+        + ("" if f"R{n}.contact" in rows else '.spare("contact")')
+        for n in range(1, 5)
+    ]
+    used = [n for n in range(1, 6) if f"LS{n}." in rows]
+    _clean(
+        "from ferrule import *\nfrom ferrule.hardware.generic import *\n\n"
+        'P, N1 = Rail.supply("P", "N1")\nwith Location("Main"):\n'
+        + "\n".join([*relays, *(f'    LS{n} = LimitSwitch("LS{n}")' for n in used)])
+        + '\n    TB = Strip("TB", T=Terminals(1, wires=4))\nwith Sheet("S"):\n'
+        + rows,
+        sample=SAMPLE,
+    )
+
+
 def test_a_fixed_set_of_composed_drawings_composes_to_grids_that_check_clean() -> None:
     # Hypothesis's pytest plugin puts the `hypothesis` marker on every test that `given`
     # decorates, and the usual run leaves that marker out. So `given` decorates a function
