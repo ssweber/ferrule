@@ -67,6 +67,10 @@ def about_lock(built: BuiltProject) -> list[Finding]:
     return [f for f in built.findings if f.code.startswith("lock-")]
 
 
+def warned(built: BuiltProject) -> list[Finding]:
+    return [f for f in built.findings if f.code == "lock-renamed"]
+
+
 def renames(built: BuiltProject) -> dict[str, list[str]]:
     """Return the tag of the lock in each warning, with the tags that it can be now."""
     found = {}
@@ -122,12 +126,11 @@ STRIP = ("with wire(LS1.no, TB[1]): load(R1)", "with wire(LS2.no, TB[2]): load(R
 
 def test_the_warning(tmp_path: Path) -> None:
     built = edited(tmp_path, drawing(*ROWS), drawing(*ROWS, R1="CR1"))
-    # This is all that the build says about the lock.
-    (warning,) = about_lock(built)
+    (warning,) = warned(built)
     assert (warning.code, warning.level, warning.problem, warning.hint) == (
         "lock-renamed",
         "warning",
-        "The drawing has no R1, which has 4 wires in the lock. The wires of CR1 fit them.",
+        "The drawing has no R1, which has 4 wires in the lock. CR1 has the same wire numbers.",
         f"if R1 is CR1 now, replace `R1:` with `CR1:` in {LOCK}. Do that before you run "
         "`ferrule lock`, and the wires keep their numbers and terminals. If R1 is gone, leave the "
         "lock as it is",
@@ -144,7 +147,7 @@ def test_the_hint_names_the_lock_that_the_build_read(tmp_path: Path) -> None:
     lock, path = tmp_path / "other.lock", tmp_path / "panel.py"
     ferrule.write_lock(build(path, drawing(*ROWS)), lock)
     path.write_text(drawing(*ROWS, R1="CR1"), encoding="utf-8")
-    (warning,) = about_lock(ferrule.build(ferrule.record(path), lock=lock))
+    (warning,) = warned(ferrule.build(ferrule.record(path), lock=lock))
     assert "replace `R1:` with `CR1:` in other.lock. Do" in warning.hint
 
 
@@ -174,8 +177,8 @@ def test_the_wires_keep_their_numbers(
     # back, and the next build then finds the other one.
     done = 0
     while done < len(tags):
-        warnings = about_lock(built)
-        assert {w.code for w in warnings} == {"lock-renamed"}
+        warnings = warned(built)
+        assert warnings
         built = follow(built, *(w.hint for w in warnings))
         done += len(warnings)
     assert done == len(tags) and about_lock(built) == [] and not built.draft
@@ -185,7 +188,7 @@ def test_the_wires_keep_their_numbers(
 
 def test_a_tag_in_quotes_is_written_as_in_the_lock(tmp_path: Path) -> None:
     built = edited(tmp_path, drawing(*ROWS, R1='R "1"'), drawing(*ROWS, R1="CR1"))
-    (warning,) = about_lock(built)
+    (warning,) = warned(built)
     assert 'if R "1" is CR1 now, replace `R \\"1\\":` with `CR1:`' in warning.hint
     assert about_lock(follow(built, warning.hint)) == []
 
@@ -193,7 +196,7 @@ def test_a_tag_in_quotes_is_written_as_in_the_lock(tmp_path: Path) -> None:
 @pytest.mark.parametrize("other", ["CR1", "cr1", "R1 R1"])
 def test_another_tag_that_ends_like_the_old_one(tmp_path: Path, other: str) -> None:
     built = edited(tmp_path, drawing(*STRIP, R2=other), drawing(*STRIP, R1="K1", R2=other))
-    (warning,) = about_lock(built)
+    (warning,) = warned(built)
     assert 'replace `"R1:` with `"K1:` and `> R1:` with `> K1:` in' in warning.hint
     assert about_lock(follow(built, warning.hint)) == []
 
@@ -201,7 +204,7 @@ def test_another_tag_that_ends_like_the_old_one(tmp_path: Path, other: str) -> N
 def test_two_hints_in_either_order(tmp_path: Path) -> None:
     # The first hint can put SR1 in the lock, which has the text of the second one in it.
     built = edited(tmp_path, drawing(*STRIP), drawing(*STRIP, R1="K1", R2="SR1"))
-    hints = {old: f.hint for old, f in zip(renames(built), about_lock(built), strict=True)}
+    hints = {old: f.hint for old, f in zip(renames(built), warned(built), strict=True)}
     assert hints.keys() == {"R1", "R2"}
     assert about_lock(follow(built, hints["R2"], hints["R1"])) == []
 
@@ -222,13 +225,23 @@ def test_a_tag_that_changed_together_with_its_wires(tmp_path: Path, after: list[
     assert "R1:" in about_lock(built)[0].message
 
 
-def test_the_changes_of_other_wires_are_still_listed(tmp_path: Path) -> None:
-    rows = (*ROWS, "with wire(LS3.no): load(LT3)")
-    after = (*ROWS, "with wire(LS3.no): load(R3)")
-    built = edited(tmp_path, drawing(*rows), drawing(*after, R1="CR1"))
-    assert [f.message for f in about_lock(built) if f.code == "lock-changed"] == [
-        "The drawing changes wire 4. Take out LS3:14 > LT3:X1. Put in LS3:14 > R3:A1."
-    ]
+def test_every_changed_wire_is_still_listed(tmp_path: Path) -> None:
+    rows = [f"with wire(LS{n}.no): load(LT{n})" for n in (1, 2, 3)]
+    after = [rows[0], rows[2].replace("LT3", "LT4")]
+    built = edited(tmp_path, drawing(*rows), drawing(*after))
+    assert renames(built) == {"LT3": ["LT4"]}
+    # LT3 can be gone, and LT2 is on the same rail. A person has to know of both.
+    said = " ".join(f.message for f in about_lock(built) if f.code == "lock-changed")
+    for end in ("LT2:X1", "LT2:X2", "LT3:X1", "LT3:X2"):
+        assert re.search(rf"Take out [^.]*{end}", said), end
+
+
+def test_both_ends_of_a_wire_with_only_rails_beside_them(tmp_path: Path) -> None:
+    # All that the lock shares with the drawing is the rails, as after any new row.
+    row = "with wire(LS1.no): load(R1)"
+    built = edited(tmp_path, drawing(row), drawing(row, LS1="S1", R1="K1"))
+    assert renames(built) == {}
+    assert {f.code for f in about_lock(built)} == {"lock-changed"}
 
 
 # ── more than one tag fits ────────────────────────────────────────
@@ -236,9 +249,9 @@ def test_the_changes_of_other_wires_are_still_listed(tmp_path: Path) -> None:
 
 def test_two_new_tags_that_fit_one_old_tag(tmp_path: Path) -> None:
     built = edited(tmp_path, drawing(*TWO_COILS[:2]), drawing(*TWO_COILS, R1="K1", R2="K2"))
-    (warning,) = about_lock(built)
+    (warning,) = warned(built)
     assert warning.problem == (
-        "The drawing has no R1, which has 2 wires in the lock. The wires of K1 and K2 fit them."
+        "The drawing has no R1, which has 2 wires in the lock. K1 and K2 each have the same wire numbers."
     )
     assert warning.hint.startswith(
         f"if R1 is K1 now, replace `R1:` with `K1:` in {LOCK}. Or, if R1 is K2 now, replace "
@@ -251,7 +264,6 @@ def test_two_new_tags_that_fit_one_old_tag(tmp_path: Path) -> None:
 def test_one_new_tag_that_fits_two_old_tags(tmp_path: Path) -> None:
     built = edited(tmp_path, drawing(*TWO_COILS), drawing(*TWO_COILS[:2], R1="K1"))
     assert renames(built) == {"R1": ["K1"], "R2": ["K1"]}
-    assert len(about_lock(built)) == 2
 
 
 def test_two_coils_in_parallel_that_both_changed(tmp_path: Path) -> None:
@@ -263,6 +275,27 @@ def test_the_tag_with_more_wires_in_common_is_the_only_one(tmp_path: Path) -> No
     rows = (*TWO_COILS, "with wire(R1.contact[1].no): load(LT1)")
     built = edited(tmp_path, drawing(*rows), drawing(*rows, R1="K1", R2="K2"))
     assert renames(built) == {"R1": ["K1"], "R2": ["K2"]}
+
+
+def test_a_strip_and_a_cable_that_both_changed(tmp_path: Path) -> None:
+    before = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", "N", volts="24vdc")
+PANEL, FIELD = Location("Panel"), Location("Field")
+with PANEL:
+    TB1 = Strip("TB1", T=Terminals(8, wires=4))
+    R1 = ControlRelay("R1").spare("contact")
+with FIELD: LS1 = LimitSwitch("LS1")
+W1 = Cable("W1", cores=2, ends=(PANEL, FIELD))
+with Sheet("Rows"):
+    with power(P, ret=N):
+        with wire(TB1[1], W1[1], LS1.no, W1[2], TB1[2]): load(R1)
+"""
+    after = before.replace('"TB1"', '"X1"').replace('"W1"', '"CBL7"')
+    built = edited(tmp_path, before, after)
+    # Both have the same numbers at terminals 1 and 2, so the hint names both tags.
+    assert renames(built) == {"TB1": ["CBL7", "X1"], "W1": ["CBL7", "X1"]}
 
 
 # ── another device ────────────────────────────────────────────────
@@ -303,7 +336,7 @@ def test_another_device_in_the_same_place_looks_like_a_new_tag(tmp_path: Path) -
     after = [*FUSED[:3], FUSED[3].replace("3", "4")]
     built = edited(tmp_path, drawing(*FUSED), drawing(*after))
     assert renames(built) == {"LS3": ["LS4"]}
-    (warning,) = [f for f in built.findings if f.code == "lock-renamed"]
+    (warning,) = warned(built)
     assert warning.hint.startswith("if LS3 is LS4 now, ")
     assert warning.hint.endswith("If LS3 is gone, leave the lock as it is")
 
@@ -369,7 +402,7 @@ def test_new_tags_in_any_drawing(tmp_path: Path, name: str, seed: int) -> None:
     new = rng.choice(["NEW", f"C{old}"])
     built = build(path, text.replace(f'("{old}"', f'("{new}"'))
     assert renames(built) == {old: [new]}
-    (warning,) = about_lock(built)
+    (warning,) = warned(built)
     again = follow(built, warning.hint)
     assert about_lock(again) == [] and again.lock_after == again.lock_text
     assert numbers(again, {new: old}) == numbers(first, {})
