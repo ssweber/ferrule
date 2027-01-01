@@ -7,6 +7,7 @@ lines that fit the drawing (`ferrule.lock.changes`).
 from __future__ import annotations
 
 from ferrule.checks._common import connection_at
+from ferrule.checks.renamed import renamed, renamed_finding
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.lock import and_list, changes, ends_of, line_of, number_of, splits, unlockable
 from ferrule.model import Model
@@ -127,6 +128,8 @@ def lock_renumbered(model: Model) -> list[Finding]:
 def lock_changed(model: Model) -> list[Finding]:
     """Report each number of the lock that lost or gained wires, as the work in the panel.
 
+    A device with a new tag has a `lock-renamed` warning too. Its wires are still listed, because
+    it can also be another device.
     A mistake in the drawing can leave out rows. Their wires would seem to be gone, so the
     check then reports nothing.
     """
@@ -137,7 +140,8 @@ def lock_changed(model: Model) -> list[Finding]:
     first: dict[str, str] = {}
     for wire, number in model.lock_read.items():
         first.setdefault(number, wire)
-    findings = []
+    now = renamed(model)
+    findings = [renamed_finding(model, old, now) for old in now]
     for number, line in first.items():
         said = ""
         for what, wires in (("Take out", changed.taken_out), ("Put in", changed.put_in)):

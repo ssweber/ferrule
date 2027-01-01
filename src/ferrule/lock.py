@@ -570,7 +570,7 @@ def updated(text: str, wires: Mapping[str, str], highest: int) -> str | None:
     for wire, number in wires.items():
         if wire not in same:
             behind = _comment(rows[at["wires", wire]]) if ("wires", wire) in at else ""
-            new.setdefault(number, []).append(f"{_quote(wire)} = {_quote(number)}{behind}")
+            new.setdefault(number, []).append(f"{toml_text(wire)} = {toml_text(number)}{behind}")
     # The lines of a number go after its last line, also when that line goes.
     last = {str(number): at.get(("wires", wire), start) for wire, number in had.items()}
     gone = {at.get(("wires", wire), start) for wire in had.keys() - same}
@@ -626,7 +626,8 @@ def _comment(row: str) -> str:
     return row[len(value) :]
 
 
-def _quote(text: str) -> str:
+def toml_text(text: str) -> str:
+    """Return *text* in quotes, as the lock writes it."""
     out = []
     for char in text:
         if char in '"\\':
