@@ -44,7 +44,7 @@ class BuiltPoint:
 
     - `"rail"`: a Rail, or a supply output labeled with its name.
     - `"inline"`: a number written in a row, such as `PB1("1")`.
-    - `"lock"`: a line of `ferrule.lock`.
+    - `"lock"`: a line of the drawing's lock.
     - `"derived"`: a number that this build gave the point.
 
     `pins` lists the device pins on the point, and then its terminals, banks

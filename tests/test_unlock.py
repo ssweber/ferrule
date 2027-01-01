@@ -43,8 +43,8 @@ WIRES = {
 @pytest.fixture
 def lock(tmp_path: Path) -> Path:
     """Return the lock that a build of PANEL wrote."""
-    save(tmp_path / "ferrule.lock", PANEL)
-    return tmp_path / "ferrule.lock"
+    save(tmp_path / "panel.ferrule.lock", PANEL)
+    return tmp_path / "panel.ferrule.lock"
 
 
 def save(lock: Path, drawing: str) -> dict[str, str | None]:
@@ -85,7 +85,7 @@ def test_a_name_frees_each_line_that_has_it(
     assert unlock(lock, name) == 0
     after = {path.name: path.read_bytes() for path in lock.parent.iterdir()}
     # The command writes no other file.
-    assert {n for n in before | after if before.get(n) != after.get(n)} == {"ferrule.lock"}
+    assert {n for n in before | after if before.get(n) != after.get(n)} == {"panel.ferrule.lock"}
     assert wires(lock) == {wire: n for wire, n in WIRES.items() if wire not in gone}
     noun = "wire" if len(gone) == 1 else "wires"
     first, *lines = capsys.readouterr().out.splitlines()

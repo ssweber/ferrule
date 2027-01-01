@@ -64,7 +64,7 @@ class Panel:
 
     def __init__(self, folder: Path, capsys: pytest.CaptureFixture[str]) -> None:
         self.folder, self.capsys = folder, capsys
-        self.lock, self.path = folder / "ferrule.lock", folder / "panel.py"
+        self.lock, self.path = folder / "panel.ferrule.lock", folder / "panel.py"
         (folder / "ferrule.toml").write_text('style = "us"\n', encoding="utf-8")
 
     def run(self, command: str, text: str | None = None, *options: str, code: int = 0) -> str:
@@ -178,13 +178,13 @@ def test_before_the_lock_the_numbers_follow_the_rows(panel: Panel) -> None:
 
 def test_lock_writes_the_files_of_a_build_that_reads_the_lock(panel: Panel) -> None:
     out = panel.run("lock", drawing(1, 2))
-    assert "ferrule.lock: 6 new wires.\n" in out
+    assert "panel.ferrule.lock: 6 new wires.\n" in out
     assert "DRAFT" not in out and not panel.draft()
     locked = panel.files()
     out = panel.run("build")
     assert "DRAFT" not in out and "Wrote" not in out
     assert panel.files() == locked
-    assert "ferrule.lock already fits the drawing.\n" in panel.run("lock")
+    assert "panel.ferrule.lock already fits the drawing.\n" in panel.run("lock")
     assert panel.files() == locked
 
 
@@ -256,7 +256,7 @@ def test_a_number_that_a_row_wrote_never_comes_back_on_another_wire(
 
 def test_a_build_with_an_error_locks_nothing(panel: Panel) -> None:
     out = panel.run("lock", drawing(1, 2).replace(", ret=N", ""), code=1)
-    assert "ferrule.lock. Fix the errors, and run `ferrule lock " in out
+    assert "panel.ferrule.lock. Fix the errors, and run `ferrule lock " in out
     assert not panel.lock.exists()
     # The place above the border says NOT CLEAN, and the title band still says DRAFT.
     for page in panel.pages():
@@ -301,7 +301,7 @@ def test_the_command_can_name_a_file_that_starts_with_a_dash(
     Path("-panel.py").write_text(drawing(1), "utf-8")
     command = ferrule.lock.lock_command("-panel.py", out=Path("-pkg"))
     assert command == "ferrule lock ./-panel.py --out ./-pkg"
-    assert main(shlex.split(command)[1:]) == 0 and panel.lock.exists()
+    assert main(shlex.split(command)[1:]) == 0 and Path("-panel.ferrule.lock").exists()
 
 
 @pytest.mark.parametrize("name", ["$HOME.py", 'a"b.py', "a`b.py", ""])
@@ -345,11 +345,11 @@ def test_the_lock_never_says_that_it_fits_when_it_cannot_be_written(panel: Panel
     split = text.replace('highest_used = "1"', 'highest_used = """\n1"""')
     panel.lock.write_text(split, "utf-8")
     # The lock needs no change yet.
-    assert "ferrule.lock already fits the drawing.\n" in panel.run("lock")
+    assert "panel.ferrule.lock already fits the drawing.\n" in panel.run("lock")
     before = panel.lock.read_bytes()
     out = panel.run("lock", drawing(1, 2), code=1)
     line = before.splitlines().index(b"[wires]") + 1
-    assert f"ferrule.lock:{line}" in out and "error[lock-layout]" in out, out
+    assert f"panel.ferrule.lock:{line}" in out and "error[lock-layout]" in out, out
     assert "Fix the errors" in out and "already fits" not in out
     assert panel.lock.read_bytes() == before
     out = panel.run("build", None, "--json", code=1)
@@ -366,7 +366,7 @@ def test_lock_freezes_the_wires_of_an_edited_chain(panel: Panel) -> None:
     # They are the wire from R3 to R4 and the one at the return of R4.
     assert panel.note("2 wires are not locked") in out and panel.draft()
     out = panel.run("lock")
-    assert "ferrule.lock: 2 new wires.\n" in out and not panel.draft()
+    assert "panel.ferrule.lock: 2 new wires.\n" in out and not panel.draft()
     locked = tomllib.loads(panel.lock.read_text("utf-8"))["wires"]
     path = ("LS1:14", "R1:A1", "R2:A1", "R3:A1", "R4:A1")
     assert {f"{a} > {b}" for a, b in pairwise(path)} <= locked.keys()

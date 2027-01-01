@@ -480,8 +480,8 @@ def _add_picture(
 ) -> None:
     """Read the picture file that *text* names in a `show=`, and add it to *files*. A mistake is a finding.
 
-    The path starts at the folder of the drawing file, where `ferrule.lock`
-    and `ferrule.toml` are too.
+    The path starts at the folder of the drawing file, where the drawing's
+    lock and `ferrule.toml` are too.
     """
     quoted = json.dumps(text, ensure_ascii=False)
     written = arg.text or quoted

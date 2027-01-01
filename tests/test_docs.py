@@ -202,11 +202,11 @@ def test_the_steps_of_the_quickstart_work_in_order(
     assert "Each page and `pump.wires.csv` say DRAFT" in page
     assert "DRAFT: " in (tmp_path / "pump.wires.csv").read_text("utf-8").splitlines()[0]
     assert all(">DRAFT<" in path.read_text("utf-8") for path in pages)
-    assert not (tmp_path / "ferrule.lock").exists()
+    assert not (tmp_path / "pump.ferrule.lock").exists()
     assert main(lock) == 0
     files = [*pages, *tmp_path.glob("pump.*.csv")]
     assert not any("DRAFT" in path.read_text("utf-8") for path in files)
-    assert (tmp_path / "ferrule.lock").exists()
+    assert (tmp_path / "pump.ferrule.lock").exists()
     drawn = "quickstart-control.svg"
     assert picture(tmp_path, drawn) == (DOCS / "images" / drawn).read_text(encoding="utf-8")
 
@@ -258,12 +258,10 @@ def test_the_drawing_of_each_page_builds(
     assert main(["lock", "--strict", name]) == 0, capsys.readouterr().out
     written = {path.name for path in tmp_path.iterdir()}
     # Each file that the page says ferrule writes.
-    named = re.findall(
-        rf"`({name.removesuffix('.py')}\.[\w-]+\.\w+|ferrule\.lock)`", page.read_text("utf-8")
-    )
+    named = re.findall(rf"`({name.removesuffix('.py')}\.[\w-]+\.\w+)`", page.read_text("utf-8"))
     assert set(named) <= written
     # The page shows entries of the lock.
-    lock = (tmp_path / "ferrule.lock").read_text(encoding="utf-8").splitlines()
+    lock = ((tmp_path / name).with_suffix(".ferrule.lock")).read_text(encoding="utf-8").splitlines()
     shown = [text for text in blocks(page, "toml") if text.startswith("[wires]")]
     assert {line for text in shown for line in text.splitlines()} <= {*lock}
     for drawn, (shown_on, _, _) in PICTURES.items():
@@ -275,7 +273,7 @@ def test_the_drawing_of_each_page_builds(
 def test_the_list_of_work_after_a_deleted_relay(tmp_path: Path) -> None:
     name, text = drawing_of(CONCEPTS)
     save(tmp_path, name, text)
-    lock = tmp_path / "ferrule.lock"
+    lock = (tmp_path / name).with_suffix(".ferrule.lock")
     assert main(["lock", str(tmp_path / name)]) == 0
     before = lock.read_text(encoding="utf-8").splitlines()
     _, rows = blocks(CONCEPTS, "text")

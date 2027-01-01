@@ -72,7 +72,7 @@ with panel:
 
 `P` and `G` are banks: each has four terminals jumpered together, so they are one point. `T` is four separate terminals. A row names a bank, `TB1.P`, and the build picks the terminal. Or a row names the terminal itself, `TB1[5]`. A row never names the whole strip `TB1`. For a row of three lines, the run `TB1["5..7"]` names terminals 5 to 7, as `TB1[5, 6, 7]` does. A sheet can also [show the strip as a table](#a-strip-as-a-table).
 
-To choose where the build starts in a bank, leave the end of the run open. `TB1["2.."]` names the bank that holds terminal 2. With `ret=TB1["2.."]`, the first return of the block lands on 2 and the next ones on 3 and 4. After the last terminal of the bank, the build goes on at the first. When you write `TB1["2.."]` again, the count goes on where it stopped. A wire that is already in `ferrule.lock` keeps its terminal. To count again, delete its line with `ferrule unlock`.
+To choose where the build starts in a bank, leave the end of the run open. `TB1["2.."]` names the bank that holds terminal 2. With `ret=TB1["2.."]`, the first return of the block lands on 2 and the next ones on 3 and 4. After the last terminal of the bank, the build goes on at the first. When you write `TB1["2.."]` again, the count goes on where it stopped. A wire that is already in `conveyor.ferrule.lock` keeps its terminal. To count again, delete its line with `ferrule unlock`.
 
 ## Your own devices
 
@@ -583,7 +583,7 @@ Each build picks the wire numbers and the terminals again, so they follow the dr
 ferrule lock conveyor.py
 ```
 
-This writes the same files as `ferrule build`, without DRAFT, and it writes the wires to `ferrule.lock`. Each line of the lock is one wire in the panel: its two ends, and the number on its markers. These are the wires with the number 101:
+This writes the same files as `ferrule build`, without DRAFT, and it writes the wires to `conveyor.ferrule.lock`. Each line of the lock is one wire in the panel: its two ends, and the number on its markers. These are the wires with the number 101:
 
 ```toml
 [wires]
@@ -594,7 +594,7 @@ This writes the same files as `ferrule build`, without DRAFT, and it writes the 
 "TB1:11 > TR1:A1" = "101"
 ```
 
-Keep the lock with the drawing file, and give each drawing a folder of its own. From then on, a wire that stays in the drawing keeps its number and its terminals.
+Keep the lock with its drawing file. From then on, a wire that stays in the drawing keeps its number and its terminals. If you have an older `ferrule.lock`, rename it to `conveyor.ferrule.lock` if it belongs to this drawing. When you rename a drawing, rename its lock too. If the drawing has no lock and another lock in the folder has no drawing, `ferrule lock` writes nothing, and `ferrule build` and `ferrule check` warn.
 
 Say you delete the relay `CR1`, and output `Y1` switches the valve itself:
 
@@ -604,7 +604,7 @@ with Sheet("Outputs"):
         with wire(plc.y[1]):                      load(stop_valve)
 ```
 
-`ferrule build` prints what changes, and the pages say DRAFT again. `ferrule lock` then writes the changes to the lock. If you keep the folder in git, `git diff ferrule.lock` shows them. They are the list of work in the panel. Take out each wire with a minus, and put in each wire with a plus. When a line with a minus and a line with a plus have the same two ends, the wire stays. Change its markers. The diff of this edit has no such wire:
+`ferrule build` prints what changes, and the pages say DRAFT again. `ferrule lock` then writes the changes to the lock. If you keep the folder in git, `git diff conveyor.ferrule.lock` shows them. They are the list of work in the panel. Take out each wire with a minus, and put in each wire with a plus. When a line with a minus and a line with a plus have the same two ends, the wire stays. Change its markers. The diff of this edit has no such wire:
 
 ```diff
 -"TB1:10 > CR1:13" = "101"

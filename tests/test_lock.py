@@ -147,7 +147,7 @@ with Sheet("S"):
 def test_a_lock_that_changed_after_the_build_read_it_is_left_alone(
     tmp_path: Path, before: str | None
 ) -> None:
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     if before is not None:
         lock.write_text(before, encoding="utf-8")
     built = build(tmp_path / "panel.py", TWO_ROWS)
@@ -164,7 +164,7 @@ def test_a_lock_that_changed_after_the_build_read_it_is_left_alone(
 
 @pytest.mark.parametrize("before", [None, "", '[wires]\n"LS1:14 > R1:A1" = "1"\n'])
 def test_a_second_write_of_one_build_changes_nothing(tmp_path: Path, before: str | None) -> None:
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     if before is not None:
         lock.write_text(before, encoding="utf-8")
     built = build(tmp_path / "panel.py", TWO_ROWS)
@@ -186,7 +186,7 @@ def test_no_command_writes_a_file_when_the_lock_changed_while_it_ran(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
+    path, lock = tmp_path / "panel.py", tmp_path / "panel.ferrule.lock"
     path.write_text(text, encoding="utf-8")
 
     def package(*args: object) -> object:
@@ -196,7 +196,7 @@ def test_no_command_writes_a_file_when_the_lock_changed_while_it_ran(
     cli_package = cli.package
     monkeypatch.setattr(cli, "package", package)
     assert cli.main([command, str(path)]) == 1
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["ferrule.lock", "panel.py"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["panel.ferrule.lock", "panel.py"]
     said = (
         "changed while ferrule read the drawing, so ferrule wrote no file. Run the command again."
     )
@@ -220,7 +220,7 @@ def test_the_lock_lists_a_blocks_pin_as_the_wire_list_prints_it(
     assert first.findings == []
     assert (pin, "R1:A1", "1") in printed([(w.start, w.end, w.number) for w in first.wires])
     assert ferrule.write_lock(first)
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     assert f'"{pin} > R1:A1" = "1"\n' in lock.read_text(encoding="utf-8")
     # A number set by hand on the block's pin reaches its point.
     lock.write_text(f'[wires]\n"{pin} > R1:A1" = "7"\n', encoding="utf-8")
@@ -340,7 +340,7 @@ def test_the_lock_lists_a_pin_name_with_a_colon(tmp_path: Path) -> None:
         ("3", "derived"),
     ]
     assert ferrule.write_lock(first)
-    lock = (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    lock = (tmp_path / "panel.ferrule.lock").read_text(encoding="utf-8")
     for line in ('"LS1:14 > R1:A:1" = "1"', '"R1:1:4 > R2:A:1" = "2"', '"LS2:14 > R3:A1" = "3"'):
         assert f"{line}\n" in lock
     again = build(path, COLON_PINS)
@@ -384,7 +384,7 @@ COLON_CHAIN = (
 
 
 def test_the_lock_keeps_a_chain_through_a_pin_with_a_colon(tmp_path: Path) -> None:
-    path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
+    path, lock = tmp_path / "panel.py", tmp_path / "panel.ferrule.lock"
     first = build(path, COLON_CHAIN)
     assert [f.code for f in first.findings] == ["name-colon"]
     assert ferrule.write_lock(first)

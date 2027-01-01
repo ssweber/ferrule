@@ -123,7 +123,7 @@ def test_a_spare_terminal_takes_no_return(tmp_path: Path) -> None:
 
 def test_the_lock_keeps_the_terminals_of_the_returns(tmp_path: Path) -> None:
     lock = '[terminals]\n"TB1:N 0vdc" = "5"\n"TB1:N R1:A2" = "6"\n"TB1:N R2:A2" = "6"\n'
-    (tmp_path / "ferrule.lock").write_text(lock, encoding="utf-8")
+    (tmp_path / "panel.ferrule.lock").write_text(lock, encoding="utf-8")
     _, built = build_any(tmp_path, panel(BANK, "TB1.N", 3))
     assert built.errors == []
     # R3 is not in the lock, so it takes the first terminal with no return.
@@ -270,7 +270,7 @@ def test_two_rows_of_a_block_that_each_draw_their_one_terminal_are_a_fault(
     (sheet,) = ladders(built)
     page = composed(built, sheet, style)
     lock = "".join(f'"TB:N LS{n}:13" = "{to}"\n' for n, to in enumerate((1, 2, 2, 4), 1))
-    (tmp_path / "ferrule.lock").write_text(f"[terminals]\n{lock}", encoding="utf-8")
+    (tmp_path / "panel.ferrule.lock").write_text(f"[terminals]\n{lock}", encoding="utf-8")
     _, shared = build_any(tmp_path, text)
     old, new = (WireId(TerminalId("TB", n), PinId("LS3", "13")) for n in ("3", "2"))
     cells: dict[tuple[int, int], Cell] = {}

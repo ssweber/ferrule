@@ -315,12 +315,12 @@ A test moves a device and then looks at what has power. Write it for pytest in a
 | `ferrule init` | asks a few questions, and writes `ferrule.toml` and a first drawing |
 | `ferrule check panel.py` | prints each mistake with its line and the fix. Writes nothing |
 | `ferrule build panel.py` | also writes the files below |
-| `ferrule lock panel.py` | does what `build` does, and also writes each wire to `ferrule.lock`, with its two ends and its number. Until then, they can change with each edit, and the pages and lists say DRAFT |
+| `ferrule lock panel.py` | does what `build` does, and also writes each wire to `panel.ferrule.lock`, with its two ends and its number. Until then, they can change with each edit, and the pages and lists say DRAFT |
 | `ferrule unlock panel.py CR1:A1` | deletes each wire of this name from the lock, so that the next build picks again. The name is a wire number, a pin, or a terminal such as `TB1:2` |
 
 `check`, `build` and `lock` accept `--strict` (warnings count as errors) and `--concise` (one line for each finding). `build` and `lock` also accept `--out` with a folder. `--help` lists the rest.
 
-`build` writes `panel.package.pdf`, a file `panel.page-2.svg` for each page, and the lists `panel.wires.csv`, `panel.field.csv`, `panel.terminals.csv`, `panel.io.csv` and `panel.bom.csv`. Keep `ferrule.lock` with the drawing.
+`build` writes `panel.package.pdf`, a file `panel.page-2.svg` for each page, and the lists `panel.wires.csv`, `panel.field.csv`, `panel.terminals.csv`, `panel.io.csv` and `panel.bom.csv`. Keep `panel.ferrule.lock` with the drawing. Rename an older `ferrule.lock` to that name if it belongs to this drawing.
 
 ## ferrule.toml
 

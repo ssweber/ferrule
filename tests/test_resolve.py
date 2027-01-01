@@ -1181,7 +1181,7 @@ def test_the_build_never_picks_the_name_of_a_rail_as_a_number(tmp_path: Path, su
 
 def test_a_lock_number_with_a_rails_name(tmp_path: Path) -> None:
     lock = 'version = 2\n[wires]\n"TS2:2 > R3:A1" = "0vdc"\n'
-    (tmp_path / "ferrule.lock").write_text(lock, encoding="utf-8")
+    (tmp_path / "tumbler.ferrule.lock").write_text(lock, encoding="utf-8")
     _, built = build_text(tmp_path, tumbler())
     assert "number-two-points" not in {f.code for f in built.findings}
     (lost,) = [f for f in built.findings if f.code == "lock-renumbered"]
@@ -1189,7 +1189,7 @@ def test_a_lock_number_with_a_rails_name(tmp_path: Path) -> None:
 
 
 def test_a_lock_number_that_a_row_writes_on_another_point(tmp_path: Path) -> None:
-    (tmp_path / "ferrule.lock").write_text(
+    (tmp_path / "panel.ferrule.lock").write_text(
         'version = 2\n[wires]\n"LS2:14 > LT2:X1" = "2"\n', encoding="utf-8"
     )
     text = (

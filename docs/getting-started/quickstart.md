@@ -136,7 +136,7 @@ Each page and `pump.wires.csv` say DRAFT, because the wire numbers still change 
 uv run ferrule lock pump.py
 ```
 
-This writes the numbers to `ferrule.lock`, and the pages and lists again, without DRAFT. Keep the lock with `pump.py`, and wires keep their numbers from now on. [Core concepts](concepts.md#lock-the-wire-numbers) says what happens when you change a locked drawing.
+This writes the numbers to `pump.ferrule.lock`, and the pages and lists again, without DRAFT. Keep the lock with `pump.py`, and wires keep their numbers from now on. [Core concepts](concepts.md#lock-the-wire-numbers) says what happens when you change a locked drawing.
 
 ## Next steps
 

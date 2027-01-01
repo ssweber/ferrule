@@ -382,7 +382,7 @@ def locked(tmp_path: Path, **terminals: str) -> None:
     """Write a lock with the terminal of the wire to the coil of each relay in *terminals*."""
     lines = "".join(f'"TB:{mark} > {tag}:A1" = "P"\n' for tag, mark in terminals.items())
     text = f"version = 2\n\n[wires]\n{lines}"
-    (tmp_path / "ferrule.lock").write_text(text, encoding="utf-8")
+    (tmp_path / "panel.ferrule.lock").write_text(text, encoding="utf-8")
 
 
 def about_lock(built: BuiltProject) -> list[str]:
@@ -391,7 +391,9 @@ def about_lock(built: BuiltProject) -> list[str]:
 
 def test_the_lock_holds_the_marking(tmp_path: Path) -> None:
     assert lock_of(tmp_path, GOOD["dots"])["TB:A R5:A1"] == "3.1"
-    assert '"TB:3.1 > R5:A1" = "P"\n' in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    assert '"TB:3.1 > R5:A1" = "P"\n' in (tmp_path / "panel.ferrule.lock").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_rows_in_another_order_keep_the_lock(tmp_path: Path) -> None:
@@ -667,7 +669,7 @@ def test_the_lock_and_the_wire_list_leave_the_bars_out(tmp_path: Path) -> None:
     assert built.errors == []
     assert set(bars(built)) == {"TB:1>TB:2", "TB:2>TB:3", "TB:3>TB:4"}
     ferrule.write_lock(built)
-    lock = (path.parent / "ferrule.lock").read_text(encoding="utf-8")
+    lock = (path.parent / "panel.ferrule.lock").read_text(encoding="utf-8")
     listed = wire_list(built)
     for name, bar in bars(built).items():
         assert name not in lock

@@ -212,7 +212,7 @@ def test_a_panel_wire_on_a_named_terminal_leaves_it_to_a_field_wire(tmp_path: Pa
 
 
 def test_the_lock_keeps_two_field_wires_on_one_terminal(tmp_path: Path) -> None:
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     text = '[terminals]\n"TB:F F1:1" = "2"\n"TB:F F2:1" = "2"\n"TB:F P" = "1"\n'
     lock.write_text(text, encoding="utf-8")
     _, built = build_any(tmp_path, drawing("F=Bank(4)", "F1 F2 F3 F4"))
@@ -225,11 +225,11 @@ def test_the_lock_keeps_two_field_wires_on_one_terminal(tmp_path: Path) -> None:
 
 def test_a_drawing_with_a_lock_keeps_every_pick(tmp_path: Path) -> None:
     before = lock_of(tmp_path, drawing("F=Bank(4)", "F1 C1 F2"))
-    lock = (tmp_path / "ferrule.lock").read_bytes()
+    lock = (tmp_path / "panel.ferrule.lock").read_bytes()
     built = again(tmp_path, drawing("F=Bank(4)", "F2 F1 C1", feed_last=True))
     assert picks(built) == before
     assert not ferrule.write_lock(built)
-    assert (tmp_path / "ferrule.lock").read_bytes() == lock
+    assert (tmp_path / "panel.ferrule.lock").read_bytes() == lock
 
 
 def test_a_field_wire_shares_a_terminal_of_its_bank_before_it_goes_to_a_joined_one(

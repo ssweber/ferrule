@@ -4,7 +4,7 @@
 the current folder (`ferrule.init`). Its exit code is 0 when it wrote its
 files, and 1 otherwise.
 
-`unlock` deletes lines of `ferrule.lock` (`ferrule.unlock`), and writes no
+`unlock` deletes lines of the drawing's lock (`ferrule.unlock`), and writes no
 other file. Its exit code is 0 when it deleted a line, 1 when it changed
 nothing, and 2 when the file does not exist.
 
@@ -30,8 +30,8 @@ Windows, Excel does this with a list that it shows, and Acrobat with a PDF.
 `build` writes the other files and prints a line for each file that it
 could not write or remove.
 
-`build` never writes `ferrule.lock`. `lock` does what `build` does, and it also
-makes `ferrule.lock` fit the drawing. Until then, the numbers and
+`build` never writes the drawing's lock. `lock` does what `build` does, and it
+also makes that lock fit the drawing, unless an orphaned lock may belong to it. Until then, the numbers and
 terminals that the build picked can change with each edit. Each page then says DRAFT
 above its border and in its title band. `build` prints a line that says how many
 wires are not locked, and which command locks them
@@ -92,11 +92,13 @@ from ferrule.init import start
 from ferrule.iolist import io_list_csv
 from ferrule.lock import (
     LockChanged,
+    LockOrphaned,
     as_locked,
     draft_note,
     lock_changes,
     lock_command,
     lock_path,
+    orphan_findings,
     read_lock,
     reread,
     uv_run,
@@ -130,6 +132,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "unlock":
         return _unlock(file, args.name)
+    if args.command == "lock" and (orphans := orphan_findings(file)):
+        _print_findings(orphans, args.form)
+        return 1
     style = preset(file)
     built = build(_record(file), nicknames=args.nicknames, colors=style.colors)
     drawn, command = built, ""
@@ -192,6 +197,9 @@ def _unlock(file: Path, name: str) -> int:
     """Delete the lines of *name* from the lock beside *file*, and return the exit code."""
     path = lock_path(file)
     lock_name = shown(str(path))
+    if orphans := orphan_findings(file):
+        _print_findings(orphans, "full")
+        return 1
     if not path.is_file():
         print(f"There is no {lock_name}, so there is nothing to free.")
         return 1
@@ -285,7 +293,7 @@ def _parser() -> argparse.ArgumentParser:
         ),
         (
             "lock",
-            "Do what `ferrule build` does, and also write each wire to ferrule.lock, with its two "
+            "Do what `ferrule build` does, and also write each wire to the drawing's lock, with its two "
             "ends and its number, so that later edits don't change them. With an error, "
             "the lock stays as it was.",
         ),
@@ -327,7 +335,7 @@ def _parser() -> argparse.ArgumentParser:
                 "(default: the drawing file's folder)",
             )
     text = (
-        "Delete the lines of a wire number, a pin or a terminal from ferrule.lock, so that the "
+        "Delete the lines of a wire number, a pin or a terminal from the drawing's lock, so that the "
         "next build works out those wires again. A wire number that you free is never used again."
     )
     command = commands.add_parser("unlock", help=text, description=text)
@@ -373,12 +381,17 @@ def _lock_is_ready(
     lock = lock_path(file)
     name = shown(str(lock))
     try:
+        if command == "lock" and (orphans := orphan_findings(file)):
+            raise LockOrphaned("\n".join(f.message for f in orphans))
         # A build with an error could lock numbers on points that the error left wrong.
         if command == "build" or built.errors:
             reread(built, lock)
             changed = False
         else:
-            changed = write_lock(built, lock)
+            changed = write_lock(built)
+    except LockOrphaned as err:
+        print(f"{err} Ferrule wrote no file. Run the command again.", file=stream)
+        return False
     except LockChanged:
         print(
             f"{name} changed while ferrule read the drawing, so ferrule wrote no file. "

@@ -129,7 +129,9 @@ with Location("Main"):
 with Sheet("S"):
     with power(P): feed(A.P)
 """
-    (tmp_path / "ferrule.lock").write_text('[terminals]\n"TB:P X:Q N" = "2"\n', encoding="utf-8")
+    (tmp_path / "panel.ferrule.lock").write_text(
+        '[terminals]\n"TB:P X:Q N" = "2"\n', encoding="utf-8"
+    )
     _, first = build_any(tmp_path, text)
     assert not first.errors
     assert [(t.strip, t.number, t.origin) for t in first.terminals] == [("TB", 2, "lock")]
@@ -178,7 +180,7 @@ def test_two_wires_with_one_lock_spelling_each_use_a_place(
     # The lock has no way to name just one, even when the other found no room.
     assert not any("R1:A1" in wire for wire in built.lock_wires)
     ferrule.write_lock(built)
-    assert "R1:A1" not in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    assert "R1:A1" not in (tmp_path / "panel.ferrule.lock").read_text(encoding="utf-8")
     if size == 2:
         ends = {end for w in built.wires if w.kind == "wire" for end in (w.start, w.end)}
         assert {
@@ -264,7 +266,7 @@ def test_a_full_bank(tmp_path: Path) -> None:
 
 def test_a_terminal_in_the_lock_with_no_room(tmp_path: Path) -> None:
     lock_of(tmp_path, BANK)
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     text = lock.read_text(encoding="utf-8").replace('"TB:1 > R1:A1"', '"TB:2 > R1:A1"')
     lock.write_text(text, encoding="utf-8")
     built = again(tmp_path, BANK)
@@ -280,7 +282,7 @@ def test_lock_writes_the_terminals_only_without_errors(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "panel.py"
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     path.write_text(BANK.replace("        load(R3)\n", ""), encoding="utf-8")
     assert main(["lock", str(path)]) == 1
     assert not lock.exists()

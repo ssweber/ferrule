@@ -76,7 +76,7 @@ def save(folder: Path, *rows: str) -> BuiltProject:
 
 def locked(folder: Path) -> dict[str, str]:
     """Return the lines of the lock in *folder*."""
-    lock = folder / "ferrule.lock"
+    lock = folder / "panel.ferrule.lock"
     return tomllib.loads(lock.read_text(encoding="utf-8"))["wires"] if lock.exists() else {}
 
 
@@ -86,7 +86,7 @@ def numbered(folder: Path) -> dict[str, str]:
 
 
 def edit(folder: Path, old: str, new: str) -> None:
-    lock = folder / "ferrule.lock"
+    lock = folder / "panel.ferrule.lock"
     text = lock.read_text(encoding="utf-8")
     assert text.count(old) == 1, text
     lock.write_text(text.replace(old, new), encoding="utf-8")
@@ -197,8 +197,8 @@ def test_two_wires_that_are_joined(tmp_path: Path) -> None:
     # When a person undoes the edit before `ferrule lock`, nothing changed.
     assert about_lock(check(tmp_path, *parts)) == []
     # The second hint works.
-    text = (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
-    (tmp_path / "ferrule.lock").write_text(text.replace('= "1"', '= "2"'), encoding="utf-8")
+    text = (tmp_path / "panel.ferrule.lock").read_text(encoding="utf-8")
+    (tmp_path / "panel.ferrule.lock").write_text(text.replace('= "1"', '= "2"'), encoding="utf-8")
     assert about_lock(save(tmp_path, *whole), "lock-renumbered") == []
     assert numbered(tmp_path) == dict.fromkeys(WHOLE_LINES, "2")
 
@@ -323,7 +323,7 @@ def test_a_device_that_moves_takes_no_number_along(tmp_path: Path) -> None:
 
 def test_the_name_of_a_rail_is_no_number_of_another_wire(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    (tmp_path / "ferrule.lock").write_text(
+    (tmp_path / "panel.ferrule.lock").write_text(
         'version = 2\n\n[wires]\n"LS1:14 > R1:A1" = "1"\n"LS2:14 > R2:A1" = "7"\n', "utf-8"
     )
     text = drawing("load(R1)", "with wire(LS2.no): load(R2)").replace('supply("P"', 'supply("7"')
@@ -374,11 +374,11 @@ def test_the_two_ends_of_a_line_can_stand_the_other_way_round(tmp_path: Path) ->
 def test_a_build_with_an_error_writes_no_lock_and_names_no_wire_as_gone(tmp_path: Path) -> None:
     row = "with wire(LS1.no): load(R1)"
     save(tmp_path, row)
-    text = (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    text = (tmp_path / "panel.ferrule.lock").read_text(encoding="utf-8")
     # LS1 is no load, so its row has no wires.
     built = save(tmp_path, row.replace("R1", "LS1"))
     assert built.errors and about_lock(built) == []
-    assert (tmp_path / "ferrule.lock").read_text(encoding="utf-8") == text
+    assert (tmp_path / "panel.ferrule.lock").read_text(encoding="utf-8") == text
 
 
 @pytest.mark.parametrize(
@@ -399,7 +399,7 @@ def test_a_build_with_an_error_writes_no_lock_and_names_no_wire_as_gone(tmp_path
 def test_a_line_that_the_build_cannot_read(
     tmp_path: Path, line: str, label: str, hint: str
 ) -> None:
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     text = f"version = 2\n[wires]\n{line}\n"
     lock.write_text(text, encoding="utf-8")
     built = save(tmp_path, "with wire(LS1.no): load(R1)")
@@ -415,7 +415,7 @@ def test_a_line_that_the_build_cannot_read(
     [("3", "lock-version"), ("1", "lock-value"), ('"2"', "lock-value"), ("true", "lock-value")],
 )
 def test_a_version_that_this_ferrule_does_not_know(tmp_path: Path, version: str, code: str) -> None:
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     text = f'version = {version}\nother = 1\n\n[wires]\n"LS1:14 > R1:A1" = "7"\n'
     lock.write_text(text, encoding="utf-8")
     built = save(tmp_path, "with wire(LS1.no): load(R1)")
@@ -438,10 +438,10 @@ def test_an_edit_of_one_wire_changes_one_line(tmp_path: Path) -> None:
     save(tmp_path, *rows)
     line = "'LS2:14 > R2:A1'  =  \"2\"   # the pump\n"
     edit(tmp_path, '"LS2:14 > R2:A1" = "2"\n', f"# on the left\n{line}")
-    before = (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    before = (tmp_path / "panel.ferrule.lock").read_text(encoding="utf-8")
     # The rows are in another order, and one of them has another load.
     save(tmp_path, rows[2], "with wire(LS2.no):", "    load(R4)", "    load(R2)", rows[0])
-    after = (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    after = (tmp_path / "panel.ferrule.lock").read_text(encoding="utf-8")
     # A new line goes after the last one of its number.
     added = f'{line}"LS2:14 > R4:A1" = "2"\n'
     assert after == before.replace(line, added).replace(
@@ -449,7 +449,7 @@ def test_an_edit_of_one_wire_changes_one_line(tmp_path: Path) -> None:
     )
     # The comment behind a line goes with it.
     save(tmp_path, rows[2], rows[0])
-    assert "the pump" not in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    assert "the pump" not in (tmp_path / "panel.ferrule.lock").read_text(encoding="utf-8")
 
 
 def test_a_renumbered_line_keeps_its_comment() -> None:
@@ -481,7 +481,7 @@ def test_a_layout_that_ferrule_cannot_change_stays(text: str) -> None:
 
 
 def test_a_number_that_stands_twice(tmp_path: Path) -> None:
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     lock.write_text('[wires]\n"A > B" = "1"\n"A > B" = "2"\n', encoding="utf-8")
     built = save(tmp_path, "with wire(LS1.no): load(R1)")
     (twice,) = [f for f in built.findings if f.code == "lock-syntax"]
@@ -505,7 +505,7 @@ def test_a_number_that_stands_twice(tmp_path: Path) -> None:
 def test_the_hint_for_a_lock_that_a_merge_broke(
     tmp_path: Path, text: str, line: int, hint: str
 ) -> None:
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     lock.write_text(text, encoding="utf-8")
     built = save(tmp_path, "with wire(LS1.no): load(R1)")
     (wrong,) = [f for f in built.findings if f.code.startswith("lock-")]
@@ -563,7 +563,7 @@ def test_no_lock_stops_a_command(
     text: str | None,
     said: str,
 ) -> None:
-    path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
+    path, lock = tmp_path / "panel.py", tmp_path / "panel.ferrule.lock"
     path.write_text(drawing("with wire(LS1.no): load(R1)"), encoding="utf-8")
     if text is None:
         lock.mkdir()
@@ -589,7 +589,7 @@ def test_only_a_line_feed_ends_a_line_of_the_lock(
     assert numbered(tmp_path) == {"LS1:14 > R1:A1": "1"}
     assert cli.main(["unlock", str(tmp_path / "panel.py"), "1"]) == 0
     assert "Freed 1 wire." in capsys.readouterr().out
-    assert comment in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    assert comment in (tmp_path / "panel.ferrule.lock").read_text(encoding="utf-8")
 
 
 def test_the_two_findings_name_every_wire_and_every_marker(tmp_path: Path) -> None:
@@ -631,7 +631,7 @@ def test_the_lock_command_counts_the_wires(
     ):
         path.write_text(drawing(*rows), encoding="utf-8")
         assert cli.main(["lock", str(path)]) == 0
-        assert f"ferrule.lock{said}" in capsys.readouterr().out
+        assert f"panel.ferrule.lock{said}" in capsys.readouterr().out
 
 
 # ── names that the lock can and can't hold ────────────────────────
@@ -684,7 +684,7 @@ NO_NUMBERS = {"line break", "return", "U+2028", "blank"}
 @pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize("odd", ODD)
 def test_ferrule_reads_back_each_line_that_it_writes(tmp_path: Path, kind: str, odd: str) -> None:
-    path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
+    path, lock = tmp_path / "panel.py", tmp_path / "panel.ferrule.lock"
     # A name that is no core and no terminal needs no marking that the other names could repeat.
     plain = {name: f"{i}0{i}" for i, name in enumerate(KINDS, 3)}
     path.write_text(NAMES.format(**plain | {kind: ODD[odd]}), encoding="utf-8")

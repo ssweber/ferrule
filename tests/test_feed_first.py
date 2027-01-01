@@ -99,7 +99,7 @@ def test_the_feed_of_a_return_bank_comes_first_too(tmp_path: Path, feed_last: bo
 
 
 def test_the_lock_a_named_terminal_and_a_spare_come_before_the_feed(tmp_path: Path) -> None:
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     lock.write_text(FULL, encoding="utf-8")
     assert landed(again(tmp_path, gates("F=Bank(4)")))["P"] == 2
     lock.write_text('[terminals]\n"TB:F P" = "3"\n', encoding="utf-8")

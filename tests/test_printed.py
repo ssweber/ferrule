@@ -752,7 +752,7 @@ def test_a_print_after_every_statement_changes_nothing(
         project, out = recorded(tmp_path, text)
         built = ferrule.build(project)
         pages = package(built)
-        lock = tmp_path / "ferrule.lock"
+        lock = tmp_path / "panel.ferrule.lock"
         write_any_lock(built)
         written = lock.read_text(encoding="utf-8")
         lock.unlink()

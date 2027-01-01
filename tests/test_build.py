@@ -549,7 +549,7 @@ def test_lock_writes_the_lock_and_a_build_after_it_changes_nothing(tmp_path: Pat
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler(), encoding="utf-8")
     assert main(["lock", str(path)]) == 0
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "tumbler.ferrule.lock"
     files = [lock, *(tmp_path / f"tumbler.{name}.csv" for name in LISTS)]
     first = [file.read_bytes() for file in files]
     assert b'"TS2:2 > R3:A1" = "27"' in first[0]
@@ -708,7 +708,7 @@ def test_build_with_an_error_writes_the_lists_marked_not_clean(
     assert "[unconnected-pin] error\n" in out
     assert "LS4:BU (Return) is unconnected\n" in out
     assert "tumbler.package.pdf, marked not clean.\n" in out
-    assert "ferrule.lock" not in out
+    assert "tumbler.ferrule.lock" not in out
     for name in LISTS:
         assert f"tumbler.{name}.csv, marked not clean.\n" in out
         lines = (tmp_path / f"tumbler.{name}.csv").read_text(encoding="utf-8").splitlines()
@@ -726,7 +726,7 @@ def test_build_with_an_error_and_out_writes_the_marked_list_there(tmp_path: Path
     out = tmp_path / "out"
     path.write_text(tumbler((135, ".pin(Return, TB2.N)", "")), encoding="utf-8")
     assert main(["build", "--out", str(out), str(path)]) == 1
-    assert not (tmp_path / "ferrule.lock").exists()
+    assert not (tmp_path / "tumbler.ferrule.lock").exists()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["out", "tumbler.py"]
     text = (out / "tumbler.wires.csv").read_text(encoding="utf-8")
     assert text.startswith(
@@ -738,7 +738,7 @@ def test_lock_with_errors_leaves_the_lock_alone_and_counts_the_errors(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "panel.py"
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     path.write_text(rows(1, 2, 3), encoding="utf-8")
     assert main(["lock", str(path)]) == 0
     before = lock.read_bytes()
@@ -758,7 +758,7 @@ def test_lock_with_errors_leaves_the_lock_alone_and_counts_the_errors(
     assert lock.read_bytes() == before
     # `uv run pytest` sets a variable that puts "uv run" before the command.
     said = capsys.readouterr().err.replace("`uv run ", "`")
-    assert "ferrule.lock. Fix the errors, and run `ferrule lock " in said
+    assert "panel.ferrule.lock. Fix the errors, and run `ferrule lock " in said
     lines = (tmp_path / "panel.wires.csv").read_text(encoding="utf-8").splitlines()
     assert lines[0] == "NOT CLEAN: the build found 2 errors. This output may be wrong."
     assert ("4", "LS4:14", "R4:A1") in {tuple(line.split(",")[:3]) for line in lines}
@@ -786,7 +786,7 @@ def test_lock_with_only_warnings_writes_as_a_clean_build(
     assert out[0].endswith(":18:10: warning[empty-power]: feeds nothing")
     assert out[1] == "0 errors, 1 warning."
     assert main(["lock", "--strict", str(path)]) == 1
-    assert (tmp_path / "ferrule.lock").exists()
+    assert (tmp_path / "panel.ferrule.lock").exists()
     text = (tmp_path / "panel.wires.csv").read_text(encoding="utf-8")
     assert text.startswith("Wire,From,To,Color,Gauge,Kind,Sheet,Source\n")
 
@@ -922,7 +922,7 @@ def test_a_removed_row_leaves_its_number_unused(tmp_path: Path) -> None:
     second = build_and_write(path, rows(2, 3))
     # LS1's row is gone, and LS3 gets 3, not 1.
     assert numbers(second) == {"LS2:14": "2", "LS3:14": "3"}
-    lock = (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    lock = (tmp_path / "panel.ferrule.lock").read_text(encoding="utf-8")
     assert "LS1:14" not in lock and 'highest_used = "3"\n' in lock
     # `ferrule lock` said that the wire is out of the panel, so it gets another number.
     third = build_and_write(path, rows(1, 2, 3))
@@ -953,7 +953,7 @@ def test_a_number_that_a_row_dropped_never_goes_to_another_wire(
 
 
 def test_a_number_that_a_person_edited_in_the_lock_is_never_used_again(tmp_path: Path) -> None:
-    path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
+    path, lock = tmp_path / "panel.py", tmp_path / "panel.ferrule.lock"
     build_and_write(path, rows(1))
     text = lock.read_text(encoding="utf-8")
     lock.write_text(text.replace('R1:A1" = "1"', 'R1:A1" = "1A"'), encoding="utf-8")
@@ -961,7 +961,7 @@ def test_a_number_that_a_person_edited_in_the_lock_is_never_used_again(tmp_path:
 
 
 def test_a_person_frees_a_number_by_two_lines_of_the_lock(tmp_path: Path) -> None:
-    path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
+    path, lock = tmp_path / "panel.py", tmp_path / "panel.ferrule.lock"
     build_and_write(path, rows(1, 2))
     text = lock.read_text(encoding="utf-8").replace('"LS2:14 > R2:A1" = "2"\n', "")
     lock.write_text(text, encoding="utf-8")
@@ -979,7 +979,7 @@ def test_a_derived_number_follows_the_highest_written_one(tmp_path: Path) -> Non
 def test_a_hand_edit_that_contradicts_the_sheets(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     build_and_write(path, rows(1, 2).replace("wire(LS1.no)", 'wire(LS1.no("40"))'))
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     text = lock.read_text(encoding="utf-8").replace('R1:A1" = "40"', 'R1:A1" = "7"')
     lock.write_text(text.replace('R1:A2" = "DC_0V"', 'R1:A2" = "8"'), encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
@@ -989,7 +989,7 @@ def test_a_hand_edit_that_contradicts_the_sheets(tmp_path: Path) -> None:
     assert finding.message == (
         "The lock has 7 at LS1:14 and R1:A1, and the number of that wire is 40."
     )
-    assert [Path(f.where.file).name for f in finding.frames] == ["panel.py", "ferrule.lock"]
+    assert [Path(f.where.file).name for f in finding.frames] == ["panel.py", "panel.ferrule.lock"]
     assert finding.hint == (
         "change the markers at LS1:14 and R1:A1 from 7 to 40 once `ferrule lock` has run. Or, to "
         "keep 7, remove 40 from the row"
@@ -1015,7 +1015,7 @@ def test_a_number_written_on_a_locked_point(tmp_path: Path) -> None:
 def test_a_hand_edit_renumbers_a_point(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     build_and_write(path, rows(1, 2))
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     lock.write_text(
         lock.read_text(encoding="utf-8").replace('R2:A1" = "2"', 'R2:A1" = "9"'),
         encoding="utf-8",
@@ -1027,7 +1027,7 @@ def test_a_hand_edit_renumbers_a_point(tmp_path: Path) -> None:
 
 def test_a_lock_that_cannot_be_read_is_left_alone(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     lock.write_text('[numbers]\n"LS1:14" = \n', encoding="utf-8")
     built = build_and_write(path, rows(1))
     finding = found(built.findings, "lock-syntax", lock, 2)
@@ -1050,7 +1050,7 @@ def test_a_lock_that_is_not_utf_8_is_left_alone(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], text: bytes, line: int
 ) -> None:
     path = tmp_path / "panel.py"
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     lock.write_bytes(text)
     built = build_and_write(path, rows(1))
     finding = found(built.findings, "lock-syntax", lock, line)
@@ -1080,7 +1080,7 @@ def test_an_old_list_that_is_not_utf_8_is_replaced(
 
 def test_a_lock_value_that_is_not_a_number(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     lock.write_text('[wires]\n"LS1:14 > R1:A1" = true\n', encoding="utf-8")
     built = build_and_write(path, rows(1))
     finding = found(built.findings, "lock-value", lock, 2)
@@ -1119,7 +1119,7 @@ def test_a_second_project_declaration_is_an_error(tmp_path: Path) -> None:
 
 def test_an_unknown_lock_key_is_a_warning_and_the_numbers_still_read(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     lock.write_text('# kept\nlater = "x"\n\n[wires]\n"LS1:14 > R1:A1" = "7"\n', encoding="utf-8")
     built = build_and_write(path, rows(1, 2, 3))
     assert [f.code for f in built.findings if f.level == "warning"] == ["lock-unknown"]
@@ -1132,7 +1132,7 @@ def test_an_unknown_lock_key_is_a_warning_and_the_numbers_still_read(tmp_path: P
 @pytest.mark.parametrize("header", ["[other]", "[other.inner]", "[[other]]", '["other"]'])
 def test_an_unknown_lock_table_is_reported_at_its_header(tmp_path: Path, header: str) -> None:
     path = tmp_path / "panel.py"
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     text = f'[wires]\n"LS1:14 > R1:A1" = "7"\n\n{header}\nx = 1\n'
     lock.write_text(text, encoding="utf-8")
     built = build_and_write(path, rows(1, 2, 3))
@@ -1145,7 +1145,7 @@ def test_an_unknown_lock_table_is_reported_at_its_header(tmp_path: Path, header:
 )
 def test_new_lines_go_under_any_header(tmp_path: Path, header: str) -> None:
     path = tmp_path / "panel.py"
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     first = '"LS1:14 > R1:A1" = "1"  # kept too\n'
     lock.write_text(f"# set by hand\n{header}\n{first}\n[later]\n", encoding="utf-8")
     build_and_write(path, rows(1))
@@ -1167,7 +1167,7 @@ def test_new_lines_go_under_any_header(tmp_path: Path, header: str) -> None:
 )
 def test_a_lock_the_build_cannot_add_to_is_left_alone(tmp_path: Path, text: str) -> None:
     path = tmp_path / "panel.py"
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     lock.write_text(text, encoding="utf-8")
     path.write_text(rows(1, 2), encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
@@ -1181,7 +1181,7 @@ def test_a_lock_the_build_cannot_add_to_is_left_alone(tmp_path: Path, text: str)
 
 def test_a_lock_entry_the_build_skips_is_never_written_twice(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     text = '# set by hand\n[wires]\n"LS1:14 > R1:A1" = true\n'
     lock.write_text(text, encoding="utf-8")
     built = build_and_write(path, rows(1, 2))
@@ -1192,7 +1192,7 @@ def test_a_lock_entry_the_build_skips_is_never_written_twice(tmp_path: Path) -> 
 
 def test_a_lock_saved_with_a_byte_order_mark(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     lock.write_text('# set by hand\n[wires]\n"LS1:14 > R1:A1" = "7"\n', encoding="utf-8-sig")
     built = build_and_write(path, rows(1, 2, 3))
     assert built.errors == built.warnings == []

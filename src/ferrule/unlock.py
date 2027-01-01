@@ -1,4 +1,4 @@
-"""Delete lines of `ferrule.lock`, so that each build works those wires out again.
+"""Delete lines of the drawing's lock, so that each build works those wires out again.
 
 `ferrule unlock FILE NAME` deletes each line that has NAME as its number or as one of
 its two ends. NAME is a name that the wire list prints: a wire number, a pin, a

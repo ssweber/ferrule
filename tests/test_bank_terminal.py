@@ -293,7 +293,7 @@ def test_a_named_wire_takes_its_room_first(tmp_path: Path) -> None:
 
 def test_a_named_wire_takes_the_room_of_a_locked_wire(tmp_path: Path) -> None:
     lock_of(tmp_path, loads("A=Bank(2)", 2).replace("feed(TB.A)", "feed(TB[2])"))
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     text = lock.read_text(encoding="utf-8").replace('"TB:2 > R2:A1"', '"TB:1 > R2:A1"')
     lock.write_text(text, encoding="utf-8")
     built = again(tmp_path, loads("A=Bank(2)", 2).replace("feed(TB.A)", "feed(TB[1])"))

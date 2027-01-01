@@ -224,7 +224,7 @@ def test_the_lock_holds_the_marking(tmp_path: Path) -> None:
     text = ON_A_BANK
     _, built = build_any(tmp_path, text)
     assert ferrule.write_lock(built)
-    lock = tmp_path / "ferrule.lock"
+    lock = tmp_path / "panel.ferrule.lock"
     written = lock.read_text(encoding="utf-8")
     assert '"TB:GND > LS1:13" = "P"\n' in written
     assert '"TB:24V > LS2:13" = "P"\n' in written
@@ -306,7 +306,7 @@ def test_a_wire_stays_on_its_marking_when_the_list_changes(
     ferrule.write_lock(before)
     after = again(tmp_path, TIE.replace(old, new))
     assert (after.findings, wires(after)) == ([], wires(before))
-    (tmp_path / "ferrule.lock").unlink()
+    (tmp_path / "panel.ferrule.lock").unlink()
     _, fresh = build_any(tmp_path, TIE.replace(old, new))
     assert (fresh.findings, wires(fresh)) == ([], wires(before))
 

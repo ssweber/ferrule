@@ -192,6 +192,12 @@ def test_input_that_python_cannot_decode_writes_nothing(
         ("bottling_line_2.py", "mine", (), "This folder already has a file bottling_line_2.py,"),
         ("pump.py", "mine", ("Pump",), "This folder already has a file pump.py,"),
         ("ferrule.lock", "mine", (), "This folder already has a file ferrule.lock,"),
+        (
+            "bottling_line_2.ferrule.lock",
+            "mine",
+            (),
+            "This folder already has a file bottling_line_2.ferrule.lock,",
+        ),
     ],
 )
 def test_a_file_that_is_there_stops_the_command(

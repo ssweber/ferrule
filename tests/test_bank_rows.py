@@ -166,7 +166,7 @@ def test_a_wire_that_joins_two_banks_stays_on_both(
 ) -> None:
     """The lock puts LS1 on TB:2, a terminal of the bank A."""
     entries = "".join(f'"TB:B {end}" = "{number}"\n' for end, number in lock.items())
-    (tmp_path / "ferrule.lock").write_text(f"[terminals]\n{entries}", encoding="utf-8")
+    (tmp_path / "panel.ferrule.lock").write_text(f"[terminals]\n{entries}", encoding="utf-8")
     built = again(tmp_path, _text(strip, f"P > N / feed(TB.A) / {rows}"))
     assert wire in _wires(built)
     assert ("TB:2", "LS1:13") in _wires(built)

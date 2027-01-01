@@ -32,8 +32,8 @@ name. So is `Panel`, with which a test moves devices and looks at what has power
 what each block said. `ferrule.build(project)` resolves that record into the
 built project: circuit points, devices, wire numbers, the wire list and the
 findings. `ferrule.lock_changes(built)` lists the wires that the build adds to
-`ferrule.lock`, takes out of it or renumbers there, and `ferrule.write_lock(built)`
-writes that change, as the command `ferrule lock` does. It does not
+the drawing's lock, takes out of it or renumbers there, and
+`ferrule.write_lock(built)` writes that change, as the command `ferrule lock` does. It does not
 change `built`, so build again before you draw pages without DRAFT.
 """
 

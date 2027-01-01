@@ -144,7 +144,7 @@ def test_the_order_of_two_blocks_moves_no_wire_of_the_one_with_a_start(
 
 
 def test_a_terminal_in_the_lock_stays(tmp_path: Path) -> None:
-    (tmp_path / "ferrule.lock").write_text(
+    (tmp_path / "panel.ferrule.lock").write_text(
         '[terminals]\n"TB:N R1:A2" = "8"\n"TB:N R2:A2" = "6"\n', encoding="utf-8"
     )
     # R3 goes to the first terminal from 6 on that has no wire of this name.

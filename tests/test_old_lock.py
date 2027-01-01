@@ -36,7 +36,7 @@ def old(folder: Path, name: str) -> Path:
         drawing = (REPO / drawing).read_text(encoding="utf-8")
     path = folder / "panel.py"
     path.write_text(drawing, encoding="utf-8")
-    (folder / "ferrule.lock").write_text(case["lock"], encoding="utf-8")
+    (folder / "panel.ferrule.lock").write_text(case["lock"], encoding="utf-8")
     return path
 
 
@@ -136,7 +136,7 @@ def test_an_old_chain_with_a_screw_that_left_moves_no_wire(tmp_path: Path) -> No
     path = tmp_path / "panel.py"
     path.write_text(MOVED, encoding="utf-8")
     plain = {wire.rpartition(" = ")[0] for wire in wires(ferrule.build(ferrule.record(path)))}
-    (tmp_path / "ferrule.lock").write_text(MOVED_LOCK, encoding="utf-8")
+    (tmp_path / "panel.ferrule.lock").write_text(MOVED_LOCK, encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
     # 0.1.0 followed no such entry, and drew the wires as without a lock.
     assert {wire.rpartition(" = ")[0] for wire in wires(built)} == plain
@@ -146,7 +146,7 @@ def test_an_old_chain_with_a_screw_that_left_moves_no_wire(tmp_path: Path) -> No
 def test_the_hint_for_an_old_lock_names_no_line_that_it_lacks(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     path.write_text(MOVED, encoding="utf-8")
-    (tmp_path / "ferrule.lock").write_text(
+    (tmp_path / "panel.ferrule.lock").write_text(
         '[numbers]\n"1" = ["R1:A1"]\n"50" = ["LS3:14", "R5:A1"]\n', encoding="utf-8"
     )
     built = ferrule.build(ferrule.record(path))
@@ -204,7 +204,7 @@ NAMED_LOCK = """\
 
 
 def test_a_strip_with_an_arrow_in_its_name_keeps_its_terminals(tmp_path: Path) -> None:
-    path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
+    path, lock = tmp_path / "panel.py", tmp_path / "panel.ferrule.lock"
 
     def build(tag: str) -> BuiltProject:
         path.write_text(NAMED.format(tag=tag), encoding="utf-8")

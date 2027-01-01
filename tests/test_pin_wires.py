@@ -474,7 +474,7 @@ def test_the_number_changes_no_wire_point_number_or_lock(tmp_path: Path) -> None
         path, built = build_text(folder, own(pin), "panel.py")
         ferrule.write_lock(built)
         points = {(p.name, p.origin, frozenset(p.pins)) for p in built.points}
-        lock = path.with_name("ferrule.lock").read_text(encoding="utf-8")
+        lock = path.with_name("panel.ferrule.lock").read_text(encoding="utf-8")
         results.append((wires(built), points, lock))
     assert results[0] == results[1] == results[2]
 

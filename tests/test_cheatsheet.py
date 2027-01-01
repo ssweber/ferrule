@@ -241,7 +241,7 @@ def test_the_blocks_are_a_drawing_that_builds(
     # The sheet names each kind of file that the build writes.
     written = {re.sub(r"page-[\d.]+\.svg", "page-2.svg", path.name) for path in tmp_path.iterdir()}
     named = {code for code in codes(section("Commands")) if code.startswith("panel.")}
-    assert written - {"panel.py", "ferrule.toml", "ferrule.lock"} == named
+    assert written - {"panel.py", "ferrule.toml"} == named - {"panel.ferrule.lock"}
 
 
 @pytest.mark.parametrize(("declaration", "row", "pins"), contacts())

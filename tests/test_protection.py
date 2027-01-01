@@ -75,7 +75,7 @@ def build(
     path = tmp_path / "panel.py"
     path.write_text(drawing(devices, sheet), encoding="utf-8")
     if lock is not None:
-        (tmp_path / "ferrule.lock").write_text(lock, encoding="utf-8")
+        (tmp_path / "panel.ferrule.lock").write_text(lock, encoding="utf-8")
     return ferrule.build(ferrule.record(path))
 
 

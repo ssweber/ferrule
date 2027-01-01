@@ -1,4 +1,4 @@
-"""Read and write `ferrule.lock`, the TOML file next to the drawing file.
+"""Read and write the TOML lock file next to the drawing, such as pump.ferrule.lock.
 
 The lock lists the wires that are in the panel. Each line is one wire: its two
 ends, and the number on its markers:
@@ -72,6 +72,7 @@ if TYPE_CHECKING:
     from ferrule.model import Model, ModelWire
 
 LOCK_NAME = "ferrule.lock"
+LOCK_SUFFIX = ".ferrule.lock"
 VERSION = 2
 
 _HEADER = """\
@@ -216,7 +217,34 @@ def _quoted(text: str) -> str | None:
 
 def lock_path(drawing: str | Path) -> Path:
     """Return the path of the lock that belongs to the drawing file *drawing*."""
-    return Path(drawing).resolve().parent / LOCK_NAME
+    return Path(drawing).resolve().with_suffix(LOCK_SUFFIX)
+
+
+def orphan_findings(drawing: str | Path) -> list[Finding]:
+    """When the drawing has no lock, name every lock whose drawing is missing."""
+    named = lock_path(drawing)
+    if named.exists():
+        return []
+    folder = named.parent
+    legacy = folder / LOCK_NAME
+    orphans = [legacy] if legacy.exists() else []
+    for path in folder.glob(f"*{LOCK_SUFFIX}"):
+        owner = path.with_name(path.name[: -len(LOCK_SUFFIX)] + ".py")
+        if path.is_file() and not owner.is_file():
+            orphans.append(path)
+    return [
+        finding(
+            "lock-orphan",
+            Where(str(path), 0),
+            problem=(
+                f"{path.name} has no drawing. Rename it to {named.name} if it belongs "
+                "to this drawing, or delete it if it doesn't."
+            ),
+            hint="",
+            level="warning",
+        )
+        for path in sorted(orphans)
+    ]
 
 
 def read_lock(path: str | Path | None) -> Lock:
@@ -493,6 +521,10 @@ class LockChanged(Exception):
     """
 
 
+class LockOrphaned(LockChanged):
+    """Raised when a default lock would discard the numbers of an orphaned lock."""
+
+
 def reread(built: BuiltProject, path: Path) -> Lock:
     """Read the lock at *path* again before ferrule writes a file.
 
@@ -516,8 +548,9 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     does not have, and corrects each number that changed (`lock_changes`).
     It also raises `highest_used` in the file to that of *built*.
 
-    *path* defaults to `ferrule.lock` next to the drawing file. Pass the lock
-    that the build read, if it read another one. A missing lock is created.
+    *path* defaults to the lock named after the drawing file, such as
+    `pump.ferrule.lock`. Pass the lock that the build read, if it read another
+    one. A missing lock is created unless an orphaned lock may belong to it.
     The file is left alone when the build found an error, because the error can
     leave a wire on the wrong point or out of the drawing. It is also left
     alone when it can't be read, when the build has nothing to change, and when the
@@ -531,6 +564,12 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     if built.errors or path is None and built.file is None:
         return False
     target = Path(path) if path is not None else lock_path(built.file or "")
+    if path is None and built.file is not None:
+        orphans = orphan_findings(built.file) or [
+            f for f in built.findings if f.code == "lock-orphan"
+        ]
+        if orphans:
+            raise LockOrphaned("\n".join(f.message for f in orphans))
     lock = reread(built, target)
     if built.lock_after is None or built.lock_after == lock.text:
         return False

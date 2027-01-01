@@ -95,7 +95,7 @@ from ferrule.data import nfpa_colors, with_tolerances
 from ferrule.feeders import interlocks
 from ferrule.findings import Where
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
-from ferrule.lock import draft_note, lock_path, read_lock
+from ferrule.lock import draft_note, lock_path, orphan_findings, read_lock
 from ferrule.model import Model, ModelWire
 from ferrule.motors import motors
 from ferrule.nicknames import Joined, join_nicknames, read_nicknames
@@ -127,8 +127,9 @@ def build(
 ) -> BuiltProject:
     """Return the built project for *project*, keeping the wires in *lock*.
 
-    *lock* defaults to `ferrule.lock` next to the drawing file. A missing lock
-    is an empty one. The build writes nothing: `write_lock()` makes the lock
+    *lock* defaults to the lock named after the drawing file, such as
+    `pump.ferrule.lock`. A missing lock is an empty one; a warning names
+    any orphaned lock that may belong to the drawing. The build writes nothing: `write_lock()` makes the lock
     fit the drawing.
 
     *nicknames* is the path of a CLICK nickname file, or None for none
@@ -144,8 +145,10 @@ def build(
     drawing doesn't say which supply stays live when the main switch is off,
     the build adds an info that asks.
     """
+    orphans = []
     if lock is None and project.file is not None:
         lock = lock_path(project.file)
+        orphans = orphan_findings(project.file)
     read = read_lock(lock)
     collected = collect(project)
     model = resolve(project, collected, read)
@@ -177,7 +180,7 @@ def build(
         project.names,
     )
     # A source used in several rows can repeat a finding word for word.
-    unique = list(dict.fromkeys(findings))
+    unique = list(dict.fromkeys([*findings, *orphans]))
     built.findings = sorted(unique, key=lambda f: (f.where.file, f.where.line))
     return built
 
