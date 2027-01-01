@@ -1318,8 +1318,8 @@ class _Collector:
         places = group.places
         twice = "" if group.reported else self._twice(group)
         wrong = len(lines) != len(places) and not _any_dead(lines)
-        # After an empty power(), one dead line stands for any number of lines, so the hint
-        # can't count them.
+        # One dead line can stand for any number of lines, as after an empty power(), so the
+        # hint can't count them.
         if not group.reported and (twice or wrong) and lines != [None]:
             brings = _count(len(lines), "line")
             takes = f"takes {_count(len(places), 'line')}, and the row brings {len(lines)}"
