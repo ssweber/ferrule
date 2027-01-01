@@ -148,7 +148,7 @@ class Placed:
             mid, at, reach = self.columns[column].mid, self.tracks[track].at, self.style.grid
             after = self.grid.cells.get((track, column + 1))
             if after is not None and after.glyph is not None:
-                # The slant goes on over the lead of the symbol, and ends at its ink.
+                # The slant goes on over the lead of the symbol, and never past its ink.
                 sym, line = self.glyphs[after.glyph], after.line or 0
                 if pin := sym.pin("in", line):
                     reach = min(reach, self.flow.along(pin.x, pin.y) - mid + sym.lead(line))

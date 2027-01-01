@@ -1412,9 +1412,10 @@ def slanted(placed: Placed) -> list[tuple[int, int]]:
 
     A line of a glyph runs from the side of its cell to a pin of its
     symbol. The line slants when the placement puts the track of the cell
-    off the line of the pin.
+    off the line of the pin. A link of a `chain()` slants on purpose (`Cell.slant`).
     """
-    return [at for box, _, at in wires(placed) if box.w > 1e-6 and box.h > 1e-6]
+    cells = placed.grid.cells
+    return [at for box, _, at in wires(placed) if min(box.w, box.h) > 1e-6 and not cells[at].slant]
 
 
 def check_grid(text: str, style: Style = STYLE, *, always: bool = True) -> None:

@@ -1599,11 +1599,11 @@ class _Composer:
         return _At(pin.point, track, g, pins=frozenset({pin.pin}), ink=(_Ink(draw),))
 
     def _right(self, column: int, ats: Iterable[_At | None]) -> int:
-        """Return the first column from *column* on that stands right of the start of each of *ats*."""
+        """Return the first column from *column* on that stands right of the start of each of *ats*, or of its lane."""
         for at in ats:
             if at is not None:
-                start = at.column
-                after = start + 1 if isinstance(start, int) else self._symbol_column(start[0] + 1)
+                c = at.column
+                after = c + 1 if isinstance(c, int) else self._symbol_column(c[0] + 1 - at.link)
                 column = max(column, after)
         return column
 

@@ -1699,11 +1699,12 @@ class _Placer:
             past, own = (column - 1 - lane) * st.lane + self.off[index], self._across(index, line)
             for entry, box in ((e.entry, box) for e in laid.get(index, ()) for box in e.boxes):
                 a0, a1, c0, c1 = self.flow.spans(box)
-                slanted = "S" in cell.sides and c1 > own
+                # Only a text within a grid unit of the line of the row can touch the slant.
+                slanted = "S" in cell.sides and c1 > own and c0 < own + st.grid
                 if isinstance(at := self.entries[entry].at, AtWire) and at.pin == "in":
                     if at.line == line and "W" not in cell.sides:
                         near = max(near, self._snap(2 * (a1 - a0 + st.lead)))
-                elif slanted or ("N" in cell.sides and c0 < own):
+                elif ("S" in cell.sides and c1 > own) or ("N" in cell.sides and c0 < own):
                     beside.append((-a1 - past, -a0 - past + slanted * st.grid))
         for box in boxes:
             # A lane from one box to another, or to no box, stands outside them.

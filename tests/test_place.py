@@ -153,6 +153,8 @@ def reached(found: Placed, track: int, column: int) -> list[tuple[float, float]]
 
     The symbol of the cell's glyph is left out, because the symbol of a
     glyph of several lines is drawn whole in the cell of its first line.
+    The slant of a link of a `chain()` is left out too (`Cell.slant`). It
+    runs on over the lead of the symbol in the next cell.
     """
     held = found.grid.cells[track, column]
     own = () if held.glyph is None else found.glyphs[held.glyph].shapes
@@ -160,6 +162,8 @@ def reached(found: Placed, track: int, column: int) -> list[tuple[float, float]]
     ends: list[tuple[float, float]] = []
     for shape in cell(found, track, column):
         if not isinstance(shape, Line) or shape in own:
+            continue
+        if held.slant and shape.x1 != shape.x2 and shape.y1 != shape.y2:
             continue
         assert shape.role == "line"
         ends += [(shape.x1, shape.y1), (shape.x2, shape.y2)]
@@ -205,7 +209,11 @@ def reaches_its_open_sides(found: Placed, track: int, column: int) -> None:
     for end in ends:
         at_side = any(close(end, side) for side in open_sides)
         assert at_side or (tight and close(end, middle)), (track, column, held)
+    pins = () if held.glyph is None else found.glyphs[held.glyph].pins
     for side in open_sides:
+        if any(close(side, (pin.x, pin.y)) for pin in pins):
+            # The lane of a `chain()` can stand right at the pin, so the line between has no length.
+            continue
         # A line that runs from the middle to a side at the same place has no length.
         if (box.w > 0 and box.h > 0) or (tight and not close(side, middle)):
             assert any(close(end, side) for end in ends), (track, column, held)
