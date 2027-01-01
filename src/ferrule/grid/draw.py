@@ -125,7 +125,13 @@ def _owned(
         across, along = _hop(placed, track, column)
         return [(of("NS"), across), (of("EW"), along)]
     if found.glyph is None:
-        return [(of(found.sides), _wire(placed, track, column, found))]
+        arms: dict[Owner, list[Shape]] = {}
+        for side, arm in placed.arms(track, column) if found.slant else ():
+            # The row and the link of a `chain()` are two wires, and the line of the row can be long.
+            wire = owned.leads.get((track, column, side))
+            owner = of(found.sides) if wire is None else ("wire", wire)
+            arms.setdefault(owner, []).extend(_line(*arm))
+        return [*arms.items()] or [(of(found.sides), _wire(placed, track, column, found))]
     pieces: list[tuple[Owner, list[Shape]]] = []
     for side, shapes in _leads(placed, track, column):
         wire = owned.leads.get((track, column, side))
@@ -327,7 +333,7 @@ def _line(a: tuple[float, float], b: tuple[float, float]) -> list[Shape]:
 
 
 def _wire(placed: Placed, track: int, column: int, found: Cell) -> list[Shape]:
-    shapes = [line for a, b in placed.arms(track, column) for line in _line(a, b)]
+    shapes = [line for _, arm in placed.arms(track, column) for line in _line(*arm)]
     if len(found.sides) > 2 and not found.slant:
         shapes.append(Circle(*placed.middle(track, column), placed.style.dot, "line", fill=True))
     return shapes

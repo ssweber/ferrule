@@ -84,7 +84,9 @@ room before its line and room after it.
 
 A lane is a column where lines turn, join or cross, and that holds no
 symbol and no name. It has half of `Style.lane` before those lines and half
-after them. It can spare one of the two halves when the next column on that
+after them. The last lane with the links of a `chain()` stands nearer to the
+symbols after it, mostly right at their pins (`_Placer._near`). Any other
+lane can spare one of the two halves when the next column on that
 side holds symbols and none of them stands on a track of the lane
 (`_Placer._spare`). A lane with a crossing keeps both halves, because the
 hop needs them. When a page is too long along its lines, `_fitting()`
@@ -99,7 +101,8 @@ or its lists and comments, are too long for that place (`_Placer._stretch`).
 In any other style, the column where the rows end stands halfway along
 the page or further. A wire number gets its room at the middle of its run:
 the straight line into a glyph, back to the pin, the corner or the hop
-where it starts. The numbers of the lines of one glyph stand one over
+where it starts. Before the links of a `chain()`, the run ends at the first of
+their lanes. The numbers of the lines of one glyph stand one over
 the other, at the middle of the shortest of those runs. They stay one over
 the other when the numbers of the page line up.
 An arrow to another sheet stands in the column of the loads too. Where
@@ -339,7 +342,9 @@ def trial(
     `_fitting()` can place a page in several ways. In each of them, a page that
     is past the room early is past it at the end, because the bands only grow. After
     `_Placer.__init__` sets them, every write to the sizes of the columns
-    and the tracks is a `max()` or adds an amount that is not negative. Each
+    and the tracks is a `max()` or adds an amount that is not negative. One
+    write moves room from one side of the links of a `chain()` to the other
+    (`_Placer._size_columns`), and the sum of the sizes does not shrink. Each
     round of `_spaced()` starts with gaps that are no narrower.
     The loop over the free room sets them back only to the sizes that
     they have after the last check. The sizes start again once for the boxes
@@ -763,7 +768,9 @@ class _Placer:
         # The first of the lanes with the links of a `chain()`, by the column of the symbols there.
         links = {column for (_, column), cell in grid.cells.items() if cell.slant}
         self.outer: dict[int, int] = {}
-        for column in {glyph.column for glyph in grid.glyphs if glyph.column - 1 in links}:
+        # A name can stand in a lane, such as the arrow of a page cut. A symbol never does.
+        drawn = {glyph.column for glyph in grid.glyphs if glyph.kind not in NAME_KINDS}
+        for column in drawn & {lane + 1 for lane in links}:
             self.outer[column] = 1 + next(n for n in range(column - 2, -2, -1) if n not in links)
         self.syms = [self._symbol(index) for index in range(len(grid.glyphs))]
         for entry in entries:
@@ -1149,9 +1156,7 @@ class _Placer:
                 raise LookupError(f"{glyph.text}: the symbol set has no symbol {glyph.symbol!r}")
             if glyph.parts:
                 return spread(glyph, self._ys(index), self.looks[index])
-            found = symbol(glyph, self.looks[index])
-            if glyph.column in self.outer:
-                found = found.chained(st)
+            found = symbol(glyph, self.looks[index], glyph.column in self.outer)
             return found.grounded(st) if index in self.joined else found
         if offsets is None:
             if glyph.across:

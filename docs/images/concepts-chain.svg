@@ -386,21 +386,25 @@ text.xref{font-size:7px}
    </g>
    <g class="cell wire" data-cell="1,3">
     <line class="line" x1="172.8" y1="100.8" x2="568.8" y2="100.8" />
-    <line class="line" x1="568.8" y1="122.4" x2="568.8" y2="104.4" />
-    <line class="line" x1="568.8" y1="104.4" x2="576" y2="100.8" />
    </g>
    <g class="layer numbers" data-glyph="4" data-device="PL7">
     <text class="number" x="367.18" y="97.8" text-anchor="middle">110</text>
    </g>
   </g>
   <g class="wire" data-wire="PL7:X1&gt;PL8:X1">
+   <g class="cell wire" data-cell="1,3">
+    <line class="line" x1="568.8" y1="122.4" x2="568.8" y2="104.4" />
+    <line class="line" x1="568.8" y1="104.4" x2="576" y2="100.8" />
+   </g>
    <g class="cell wire" data-cell="2,3">
     <line class="line" x1="568.8" y1="122.4" x2="568.8" y2="144" />
-    <line class="line" x1="568.8" y1="180" x2="568.8" y2="147.6" />
-    <line class="line" x1="568.8" y1="147.6" x2="576" y2="144" />
    </g>
   </g>
   <g class="wire" data-wire="PL8:X1&gt;CR5:A1">
+   <g class="cell wire" data-cell="2,3">
+    <line class="line" x1="568.8" y1="180" x2="568.8" y2="147.6" />
+    <line class="line" x1="568.8" y1="147.6" x2="576" y2="144" />
+   </g>
    <g class="cell wire" data-cell="3,3">
     <line class="line" x1="568.8" y1="180" x2="568.8" y2="201.6" />
    </g>
@@ -429,10 +433,12 @@ text.xref{font-size:7px}
     <line class="line" x1="165.6" y1="302.4" x2="165.6" y2="324" />
     <line class="line" x1="172.8" y1="324" x2="165.6" y2="324" />
    </g>
+   <g class="cell wire" data-cell="6,3">
+    <line class="line" x1="172.8" y1="324" x2="568.8" y2="324" />
+   </g>
   </g>
   <g class="wire" data-wire="PL9:X1&gt;PL10:X1">
    <g class="cell wire" data-cell="6,3">
-    <line class="line" x1="172.8" y1="324" x2="568.8" y2="324" />
     <line class="line" x1="568.8" y1="360" x2="568.8" y2="327.6" />
     <line class="line" x1="568.8" y1="327.6" x2="576" y2="324" />
    </g>

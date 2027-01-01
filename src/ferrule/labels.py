@@ -289,11 +289,19 @@ class Labels:
             tuple(max(0.0, last) for _, _, _, last in spans),
         )
 
-    def slots(self, drawing: Drawing, style: Style) -> tuple[Slot, ...]:
-        """Return the slot of each text that *drawing* prints when the sheet draws no stub."""
+    def slots(self, drawing: Drawing, style: Style, chained: bool = False) -> tuple[Slot, ...]:
+        """Return the slot of each text that *drawing* prints when the sheet draws no stub.
+
+        *chained* is True when the links of a `chain()` run right before the symbol. They then run
+        between the names of its first pins and its whole stack, when the stack stands before it.
+        """
         names = [*self._names(drawing, style), *self._positions(drawing, style)]
         stack = _stack_before if self.stack_before else _over_and_under
-        return (*stack(drawing, names, self.sides(style.labels), style), *names)
+        found = stack(drawing, names, self.sides(style.labels), style)
+        if chained and self.stack_before and drawing.names == "outside":
+            found = tuple(slot.moved(0, style.types["tag"].size) for slot in found)
+            names = [s.moved(0, -style.text_gap) if s.pin == "in" else s for s in names]
+        return (*found, *names)
 
     def stub(
         self, drawing: Drawing, name: StubName, slots: Sequence[Slot], style: Style

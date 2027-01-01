@@ -25,6 +25,7 @@ import page_drawings
 import pytest
 import test_shapes as shapes
 from crossed import cross
+from page_checks import line_faults
 from terminal_faults import unexpected
 from test_build import build_text
 from test_cables import MISTAKE_DRAWINGS
@@ -329,6 +330,7 @@ def sound(found: Placed) -> None:
             assert box.x >= 0 and box.y >= 0, text
             assert box.x + box.w <= found.width and box.y + box.h <= found.height, text
     assert overlaps(found) == [], found.grid.label
+    assert line_faults(found) == []
 
 
 @WAYS

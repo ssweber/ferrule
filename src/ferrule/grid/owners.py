@@ -41,7 +41,8 @@ class Owners:
     """The wire and the point of each line of a page.
 
     `cells` maps each net of a wire or a crossing cell to the id of the wire
-    that it draws, and `leads` each lead of a glyph's cell. `names` maps
+    that it draws, and `leads` each lead of a glyph's cell and each side of a
+    cell with `Cell.slant`. `names` maps
     the net of a name that draws a wire by itself to that wire. `points`
     maps each net of a cell to the id of its point.
     """
@@ -90,6 +91,7 @@ def owners(grid: Grid) -> Owners:
         if wires:
             found.cells[node] = shortest(wires)
     for (track, column, side), link in links.items():
-        if grid.cells[track, column].glyph is not None and link.wires:
+        cell = grid.cells[track, column]
+        if (cell.glyph is not None or cell.slant) and link.wires:
             found.leads[track, column, side] = shortest(link.wires)
     return found

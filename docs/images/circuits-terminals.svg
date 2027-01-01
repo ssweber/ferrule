@@ -927,10 +927,12 @@ text.xref{font-size:7px}
    <g class="cell part" data-cell="12,7" data-device="OL3">
     <line class="line" x1="352.8" y1="403.2" x2="338.4" y2="403.2" />
    </g>
+   <g class="cell wire" data-cell="12,11">
+    <line class="line" x1="352.8" y1="403.2" x2="381.6" y2="403.2" />
+   </g>
   </g>
   <g class="wire" data-wire="PB5:13&gt;PB6:13">
    <g class="cell wire" data-cell="12,11">
-    <line class="line" x1="352.8" y1="403.2" x2="381.6" y2="403.2" />
     <line class="line" x1="381.6" y1="439.2" x2="381.6" y2="405.9" />
     <line class="line" x1="381.6" y1="405.9" x2="387" y2="403.2" />
    </g>

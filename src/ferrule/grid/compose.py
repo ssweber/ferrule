@@ -1599,10 +1599,11 @@ class _Composer:
         return _At(pin.point, track, g, pins=frozenset({pin.pin}), ink=(_Ink(draw),))
 
     def _right(self, column: int, ats: Iterable[_At | None]) -> int:
-        """Return the first column from *column* on that stands right of the start of each of *ats*, or of its lane."""
+        """Return the first column from *column* on that stands right of the start of each of *ats*."""
         for at in ats:
             if at is not None:
                 c = at.column
+                # The lane of a link stands right before the column that the link goes to.
                 after = c + 1 if isinstance(c, int) else self._symbol_column(c[0] + 1 - at.link)
                 column = max(column, after)
         return column
@@ -2015,13 +2016,21 @@ class _Composer:
             named = tuple(name for name in row.points if self._goes_on(name, row))
             if named:
                 items.append(_Arrows(named))
-        rows = [each for each in body if any(pin.start for pin in _firsts((each,), (), 0))]
-        if all(
-            isinstance(each, BuiltEnd)
-            and self.chains.keys().isdisjoint(pin.pin for pin in _entries(each.item))
-            for each in rows
-        ):
-            self.last |= {*map(id, rows)}
+        chained: list[list[_Body]] = []
+        for each in body:
+            pin = next((pin for pin in _firsts((each,), (), 0) if pin.start), None)
+            if pin is not None:
+                # The wire of the first row of a chain comes from where the chain starts.
+                if self.screws.far(pin.wire, self._wire_end(pin).pin) == pin.start or not chained:
+                    chained.append([])
+                chained[-1].append(each)
+        for rows in chained:
+            if all(
+                isinstance(each, BuiltEnd)
+                and self.chains.keys().isdisjoint(pin.pin for pin in _entries(each.item))
+                for each in rows
+            ):
+                self.last |= {*map(id, rows)}
         first = items[0] if items else None
         below = top + tall
         self.headers.append((column, below))

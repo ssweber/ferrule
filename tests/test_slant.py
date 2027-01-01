@@ -6,10 +6,12 @@ kind of row. test_chain.py tests the wires.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from page_checks import line_faults
 from test_chain import CHAINED, STAR, drawing, page_faults
 from test_strips import build_any
 from ways import WAYS
@@ -18,18 +20,18 @@ from ferrule.built import BuiltProject
 from ferrule.grid.draw import cell as drawn
 from ferrule.grid.layers import AtLead
 from ferrule.grid.overlaps import overlaps
-from ferrule.grid.page import package
+from ferrule.grid.page import draw, package
 from ferrule.grid.placed import Placed
-from ferrule.scene import Circle, Line
+from ferrule.scene import Circle, Group, Item, Line
 from ferrule.style import Style
 
 STYLES = pytest.mark.parametrize("way", WAYS)
 LOADS = "with power(P), wire(LS1.no), chain():\n"
-MOTORS = (
+MAINS = (
     'L1, L2, L3, PE = *Rail.supply("L1", "L2", "L3", volts="480vac"), Rail.earth("PE")\n'
     'C1 = Contactor("C1").spare("coil")\n'
-    'M1, M2, M3 = (Motor(f"M{n}").pin(Earth, PE) for n in (1, 2, 3))'
 )
+MOTORS = MAINS + 'M1, M2, M3 = (Motor(f"M{n}").pin(Earth, PE) for n in (1, 2, 3))'
 THREE = MOTORS + '\nC2, C3 = (Contactor(f"C{n}").spare("coil") for n in (2, 3))'
 FIELD = (
     'FIELD = Location("Field")\nwith FIELD:\n'
@@ -81,6 +83,20 @@ KINDS = {
         "with power(L1, L2, L3), wire(C1), chain():\n    load(M1)\n    load(M2)\n    load(M3)",
         6,
         MOTORS,
+    ),
+    "motors with a description": Kind(
+        "with power(L1, L2, L3), wire(C1), chain():\n    load(M4)\n    load(M5)",
+        3,
+        MAINS + 'M4 = Motor("M4", "Infeed belt").pin(Earth, PE)\n'
+        'M5 = Motor("M5", "Outfeed belt").pin(Earth, PE)',
+    ),
+    "switches with a spring": Kind(
+        "with power(P), chain():\n    with wire(SS1.jog): load(R1)\n"
+        "    with wire(SS2.jog): load(R2)",
+        1,
+        "SS1, SS2 = (Selector(\n"
+        '    f"SS{n}", "Jog", positions="OFF JOG", contacts="JOG", spring="JOG"\n'
+        ") for n in (1, 2))",
     ),
     "contactors": Kind(
         "with power(L1, L2, L3), chain():\n    with wire(C1): load(M1)\n"
@@ -146,6 +162,23 @@ def dots(page: Placed) -> list[tuple[int, int]]:
     ]
 
 
+def joins(page: Placed, track: int, column: int) -> None:
+    """Assert that the slant of a cell runs from the lane of the link to the line of the row."""
+    _, (turn, end) = page.arms(track, column)[-1]
+    lane, row = page.columns[column].mid, page.tracks[track]
+    assert page.flow.along(*turn) == pytest.approx(lane)
+    assert row.at < page.flow.across(*turn) < row.end
+    assert page.flow.across(*end) == pytest.approx(row.at)
+    assert lane < page.flow.along(*end) <= lane + page.style.grid + 1e-6
+    # The line of the row goes on from the lane, to the slant's end or past it.
+    after = page.grid.cells[track, column + 1]
+    if after.glyph is not None:
+        pin = page.glyphs[after.glyph].pin("in", after.line or 0)
+        assert pin is not None
+        lead = page.glyphs[after.glyph].lead(after.line or 0)
+        assert page.flow.along(*end) <= page.flow.along(pin.x, pin.y) + lead + 1e-6
+
+
 @STYLES
 @pytest.mark.parametrize("kind", KINDS)
 def test_each_link_has_a_slant_and_no_dot(tmp_path: Path, kind: str, way: str) -> None:
@@ -156,11 +189,13 @@ def test_each_link_has_a_slant_and_no_dot(tmp_path: Path, kind: str, way: str) -
     assert len(slants(page)) == case.links
     assert set(slants(page)).isdisjoint(dots(page))
     assert overlaps(page) == []
+    assert line_faults(page) == []
     for at in slants(page):
         bent = [
             s for s in drawn(page, *at) if isinstance(s, Line) and s.x1 != s.x2 and s.y1 != s.y2
         ]
         assert len(bent) == 1, at
+        joins(page, *at)
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -180,7 +215,7 @@ def test_the_slant_ends_at_the_symbol(tmp_path: Path, way: str) -> None:
         assert pin is not None
         start = page.flow.along(pin.x, pin.y)
         assert page.columns[column].mid == pytest.approx(start)
-        _, end = page.arms(track, column)[-1]
+        _, (_, end) = page.arms(track, column)[-1]
         assert page.flow.along(*end) == pytest.approx(start + min(coil.lead(0), page.style.grid))
 
 
@@ -253,6 +288,80 @@ def test_a_page_can_end_between_two_links(tmp_path: Path, way: str, first: str) 
         assert set(slants(page)).isdisjoint(dots(page))
         assert overlaps(page) == []
     assert page_faults(built) == []
+
+
+TWO_CHAINS = (
+    "with power(L1, L2, L3), chain():\n    with wire(C1): load(M1)\n    with wire(C2): load(M2)\n"
+    "with power(P), chain():\n"
+    + "\n".join(f"    with wire(S[{n}].no): load(B[{n}])" for n in range(30)),
+    MAINS + 'C2 = Contactor("C2").spare("coil")\n'
+    'M1, M2 = (Motor(f"M{n}").pin(Earth, PE) for n in (1, 2))\n'
+    'B = [ControlRelay(f"B{n}").pin(Return, N1).spare("contact") for n in range(30)]\n'
+    'S = [LimitSwitch(f"S{n}") for n in range(30)]',
+)
+TWELVE_MOTORS = (
+    "with power(L1, L2, L3), wire(C1), chain():\n"
+    + "\n".join(f"    load(W[{n}])" for n in range(12)),
+    MAINS + 'W = [Motor(f"W{n}").pin(Earth, PE) for n in range(12)]',
+)
+
+
+@STYLES
+@pytest.mark.parametrize(
+    ("rows", "pins"), [TWO_CHAINS, TWELVE_MOTORS], ids=["two chains", "twelve motors"]
+)
+def test_a_page_cut_keeps_the_lanes_of_three_lines_apart(
+    tmp_path: Path, rows: str, pins: str, way: str
+) -> None:
+    """The arrow of the cut stands in a lane of the links, and a lane is no column of symbols."""
+    built = build(tmp_path, rows, pins)
+    assert built.errors == []
+    pages = sheet(built, WAYS[way])
+    assert len(pages) > 1
+    for page in pages:
+        assert line_faults(page) == []
+        assert overlaps(page) == []
+        for at in slants(page):
+            joins(page, *at)
+    assert [f for f in package(built, WAYS[way]).findings if f.code.startswith("page")] == []
+    assert page_faults(built) == []
+
+
+@STYLES
+def test_each_chain_of_a_block_stands_where_its_own_rows_do(tmp_path: Path, way: str) -> None:
+    rows = LOADS.replace(", chain()", "") + (
+        "    with chain():\n        load(R1)\n        load(R2)\n"
+        "    with chain():\n        with wire(LS2.no): load(R4)\n        load(R5)"
+    )
+    built = build(tmp_path, rows)
+    (page,) = sheet(built, WAYS[way])
+    first, second = sorted(slants(page))
+    glyph = page.grid.cells[first[0], first[1] + 1].glyph
+    assert glyph is not None and page.grid.glyphs[glyph].text == "R1"
+    assert second[1] < first[1]
+    assert line_faults(page) == []
+    assert page_faults(built) == []
+
+
+def test_the_group_of_a_link_holds_no_line_of_its_row(tmp_path: Path) -> None:
+    """The long run to R2 is the wire from the rail, and not the link to R3."""
+    rows = (
+        "with power(P), chain():\n    load(R1)\nwith power(P), chain():\n    load(R2)\n    load(R3)"
+    )
+    built = build(tmp_path, rows)
+    (page,) = [p for p in package(built, WAYS["us"]).pages if p.label == "2"]
+    found: dict[str, float] = {}
+
+    def walk(items: Iterable[Item], wire: str) -> None:
+        for item in items:
+            if isinstance(item, Group):
+                walk(item.items, dict(item.data).get("wire", wire))
+            elif isinstance(item, Line) and item.role == "line":
+                long = abs(item.x2 - item.x1) + abs(item.y2 - item.y1)
+                found[wire] = found.get(wire, 0.0) + long
+
+    walk(draw(built, page).items, "")
+    assert found["P>R2:A1"] > page.placed.width / 2 > 2 * found["R2:A1>R3:A1"]
 
 
 @STYLES

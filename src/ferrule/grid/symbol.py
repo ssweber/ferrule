@@ -24,7 +24,7 @@ from ferrule.labels import as_read, labels_of
 from ferrule.style import Style
 
 
-def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
+def symbol(glyph: Glyph, style: Style, chained: bool = False) -> symbols.Symbol:
     """Return the symbol of *glyph* in *style*, with its slots where `style.labels` says.
 
     Its lines run the way that `Style.circuits` says. The glyph must name a symbol: a name,
@@ -35,6 +35,7 @@ def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
     When a line comes to the glyph from the left, every symbol has pin "in".
     A thermocouple has none where a block starts from it. A load where two
     lines or more end, such as a coil on L1 and L2, has no lead on its right.
+    *chained* is as in `ferrule.labels.Labels.slots()`.
     """
     assert glyph.symbol is not None
     if glyph.parts:
@@ -56,6 +57,7 @@ def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
             _terminals(glyph),
             glyph.loop,
             ends,
+            chained,
         )
 
     found = drawn(any(last is not None for _, last in glyph.pins))

@@ -135,15 +135,15 @@ class Placed:
             case "E":
                 return self.xy(col.end, row.at)
 
-    def arms(self, track: int, column: int) -> list[_Ends]:
-        """Return the two ends of each line in a cell of bare wire.
+    def arms(self, track: int, column: int) -> list[tuple[Side, _Ends]]:
+        """Return the two ends of each line in a cell of bare wire, with the side that it comes from.
 
         Each line runs from an open side to the middle. In a cell with `Cell.slant`, the line from
         the S side turns to the line of the row with a slant, a grid unit along and half as far across.
         """
         cell, middle = self.grid.cells[track, column], self.middle(track, column)
         sides = cell.sides.replace("S", "") if cell.slant else cell.sides
-        found = [(self.side(track, column, s), middle) for s in SIDES if s in sides]
+        found = [(s, (self.side(track, column, s), middle)) for s in SIDES if s in sides]
         if cell.slant:
             mid, at, reach = self.columns[column].mid, self.tracks[track].at, self.style.grid
             after = self.grid.cells.get((track, column + 1))
@@ -153,7 +153,8 @@ class Placed:
                 if pin := sym.pin("in", line):
                     reach = min(reach, self.flow.along(pin.x, pin.y) - mid + sym.lead(line))
             turn = self.xy(mid, at + reach / 2)
-            found += [(self.side(track, column, "S"), turn), (turn, self.xy(mid + reach, at))]
+            found.append(("S", (self.side(track, column, "S"), turn)))
+            found.append(("S", (turn, self.xy(mid + reach, at))))
         return found
 
     def box(self, track: int, column: int) -> Box:
@@ -250,7 +251,7 @@ def wires(placed: Placed) -> list[tuple[Box, int | None, tuple[int, int]]]:
             ends.append((placed.side(*at, "N"), placed.side(*at, "S")))
             ends.append((placed.side(*at, "W"), placed.side(*at, "E")))
         elif cell.glyph is None:
-            ends += placed.arms(*at)
+            ends += [arm for _, arm in placed.arms(*at)]
         else:
             glyph = placed.grid.glyphs[cell.glyph]
             sym = placed.glyphs[cell.glyph]
