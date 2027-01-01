@@ -11,21 +11,22 @@ import site
 import sys
 import sysconfig
 import types
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
+from contextvars import ContextVar
 from itertools import chain
 from pathlib import Path
 
 from ferrule.carets import keys_twice, place, reader
-from ferrule.context import _active, current
-from ferrule.declare import Cable, Location, Rail
+from ferrule.context import _active, current, where
+from ferrule.declare import Location, Rail
 from ferrule.device import Device, Ref
+from ferrule.findings import shown
 from ferrule.grammar import finish
 from ferrule.hints import Names, Unrecorded, is_name, py_name
 from ferrule.markings import Places, StartRef
 from ferrule.names import bindings
 from ferrule.project import Point, RecordedProject, file_key, labels_code
 from ferrule.relays import RelayRef
-from ferrule.strips import Strip
 
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -43,42 +44,60 @@ STAR_MODULES = (
 )
 """The modules whose `__all__` lists names for a drawing file to import."""
 
+# The files that `record()` runs now, the outermost first. A drawing can record another one.
+_running: ContextVar[tuple[str, ...]] = ContextVar("ferrule_running", default=())
+
 
 def record(path: str | os.PathLike[str], *, source: str | None = None) -> RecordedProject:
     """Run the drawing file at *path* into a fresh project and return the project.
 
     *source* replaces the file's text and keeps its name for `file:line`, so a
-    test can record a file with one line changed. Modules that the file
-    imports from its own folder (other sheet files) run again for each record.
-    A mistake in the drawing becomes a finding in `project.findings`, with
-    its source line and caret filled in. Only a Python error stops the run.
-    The project keeps the names that each file binds once it has run, so that
-    a hint names a device as the file does.
+    test can record a file with one line changed. A mistake in the drawing
+    becomes a finding in `project.findings`, with its source line and caret
+    filled in. Only a Python error stops the run. The project keeps the names
+    that each file binds once it has run, so that a hint names a device as the
+    file does.
+
+    Python runs an imported file only once. So `record()` first takes each
+    module that can be a file of a drawing out of `sys.modules`
+    (`_drawing_modules`). Then the files that the drawing imports run again. A
+    module that declares nothing runs again too, because it can import a
+    sheet. So the record doesn't see a value that a test patched in such a
+    module. Afterwards the caller has the modules that it had before. All
+    threads share `sys.modules`, so don't record in two threads at once.
+
+    A file that the drawing imports can't record that drawing while Python
+    imports it, because it would run again for each record, without end.
     """
     file = Path(path).resolve()
+    if str(file) in _running.get():
+        at = where()
+        raise RuntimeError(
+            f"Recording {file.name} runs {shown(at.file)}, line {at.line}, which records {file.name} "
+            f"again, and so on without end. Make that call after the import: in a function, or in a "
+            f"file that {file.name} doesn't import. In a script, put it under "
+            '`if __name__ == "__main__":`'
+        )
     text = file.read_text(encoding="utf-8-sig") if source is None else source.lstrip("﻿")
     project = RecordedProject(file.stem, str(file))
     project._sources[str(file)] = text
     folder = str(file.parent)
-    inside = _norm(folder) + os.sep
     module = types.ModuleType(file.stem)
     module.__file__ = str(file)
-    previous = sys.modules.get(file.stem)
-    token = _active.set(project)
+    loaded = dict(sys.modules)
+    aside = _drawing_modules(loaded, current())
+    stay = loaded.keys() - aside
+    token, outer = _active.set(project), _running.set((*_running.get(), str(file)))
     # The folder comes first, also when a test run has the folders of other drawings on the path.
     sys.path.insert(0, folder)
-    saved: dict[str, types.ModuleType] = {}
-    links: list[tuple[types.ModuleType, str, object]] = []
-    before: set[str] | None = None
     try:
-        # A sheet file imported earlier, outside record(), would not run again.
-        saved, links = _forget_modules(_drawing_modules(inside), sys.modules)
-        before = set(sys.modules)
+        for name in aside:
+            del sys.modules[name]
         sys.modules[file.stem] = module
         exec(compile(text, str(file), "exec"), module.__dict__)
         finish(project)
         _read(project, module, str(file), text)
-        for name in sorted(set(sys.modules) - before - {file.stem}):
+        for name in sorted(sys.modules.keys() - stay - {file.stem}):
             sheet = sys.modules[name]
             at = getattr(sheet, "__file__", None) or ""
             # A finding can point at a file that the drawing shares with others, outside its folder.
@@ -92,61 +111,51 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
         raise
     finally:
         _active.reset(token)
-        # Forget the sheet files this record imported, so that the next record runs them.
+        _running.reset(outer)
         try:
-            if before is not None:
-                new = set(sys.modules) - before
-                forget = {
-                    name
-                    for name in new
-                    if name == file.stem or _own(sys.modules[name]).startswith(inside)
-                }
-                _forget_modules(forget, new)
+            new = {name: sys.modules[name] for name in sys.modules.keys() - stay}
+            for name in {file.stem, *_drawing_modules(new, project)}:
+                gone = sys.modules.pop(name, None)
+                parent, _, child = name.rpartition(".")
+                # A package that stays has its new module as an attribute, and would import that.
+                space = getattr(loaded[parent], "__dict__", {}) if parent in stay else {}
+                if gone is not None and space.get(child) is gone:
+                    del space[child]
         finally:
-            sys.modules.update(saved)
-            for parent, child, value in links:
-                vars(parent)[child] = value
+            sys.modules.update(loaded)
             sys.path.remove(folder)
-            if previous is not None:
-                sys.modules[file.stem] = previous
     project.findings = place(project.findings, reader(project._sources), project.names)
     return project
 
 
-def record_again(file: str) -> RecordedProject:
-    """Record the drawing *file* again, and leave `sys.modules` as the test had it.
+def _drawing_modules(
+    modules: Mapping[str, types.ModuleType], project: RecordedProject
+) -> list[str]:
+    """Return the names of the *modules* that can be files of a drawing.
 
-    Python runs only the files that it has forgotten, so this forgets each module that can be a
-    file of the drawing. Those that the drawing imports then run.
+    Those are each module that is not installed, and each installed one that
+    declared something in *project*. A package keeps its modules as
+    attributes, so all modules with the same top package go together. It never
+    returns `__main__`, a debugger, a module of Python, or an installed package
+    that only imports others that declare something.
     """
-    loaded = dict(sys.modules)
-    _forget()
-    try:
-        return record(file)
-    finally:
-        _forget()
-        sys.modules.update(loaded)
-
-
-def _forget() -> None:
-    """Take out of `sys.modules` what is not installed, and each installed package that declares something.
-
-    An installed package that only imports others that declare something stays.
-    """
-    plain = current()
-    made = (plain.devices, plain.rails, plain.strips, plain.cables, plain.sheets)
-    said = (plain.pin_decls, plain.spare_decls, plain.findings)
-    declares = {x.where.file for x in chain(*made, *said)}
-    # A package keeps its modules as attributes, so all of it goes. A debugger has to stay,
-    # because it imports more of itself when it stops at a line of the drawing.
-    tops = {
-        name.partition(".")[0]
-        for name, module in list(sys.modules.items())
-        if (_own(module) or getattr(module, "__file__", None) in declares)
-        and not name.startswith(("debugpy", "pydev", "_pydev"))
-    }
-    for name in [x for x in list(sys.modules) if x.partition(".")[0] in tops]:
-        del sys.modules[name]
+    made = (project.locations, project.devices, project.rails, project.strips, project.cables)
+    said = (project.sheets, project.pin_decls, project.spare_decls, project.findings)
+    places = [x.where for x in chain(*made, *said)] + [x.at for x in project.mounts]
+    declares = {x.file for x in (project.declared_at, *places) if x}
+    tops = set()
+    for name, module in modules.items():
+        top = name.partition(".")[0]
+        # `breakpoint()` in a drawing can import `__main__`, and a debugger imports more of itself.
+        # The prefixes are narrow, so that a drawing can have a file called pydevices.py.
+        if top.startswith(("__main__", "debugpy", "pydevd", "pydev_", "pydevconsole", "_pydev")):
+            continue
+        file = getattr(module, "__dict__", {}).get("__file__")
+        # `dataclasses.replace(LS1, tag="LS2")` declares a device in a file of Python. A second
+        # `dataclasses` would not know the fields of the device types.
+        if _own(module) or (file in declares and top not in sys.stdlib_module_names):
+            tops.add(top)
+    return [name for name in modules if name.partition(".")[0] in tops]
 
 
 def _read(project: RecordedProject, module: types.ModuleType, file: str, text: str) -> None:
@@ -157,9 +166,7 @@ def _read(project: RecordedProject, module: types.ModuleType, file: str, text: s
     while it ran.
 
     `record()` calls this for the drawing file and for each module that the
-    drawing imports. It leaves out a module of an installed package. It also
-    leaves out a module outside the drawing's folder that Python has imported
-    before, such as in an earlier `record()` of the same process.
+    drawing imports. It leaves out a module of an installed package.
     """
     try:
         tree = ast.parse(text)
@@ -243,50 +250,19 @@ def _import_line(name: str | None) -> str | None:
     return None
 
 
-def _forget_modules(
-    names: Iterable[str], candidates: Iterable[str]
-) -> tuple[dict[str, types.ModuleType], list[tuple[types.ModuleType, str, object]]]:
-    """Forget the named modules and their children from *candidates*.
-
-    A parent that stays must not serve a forgotten module in a `from` import.
-    """
-    roots = set(names)
-    children = tuple(name + "." for name in roots)
-    forget = {name for name in candidates if name in roots or name.startswith(children)}
-    removed = {name: sys.modules.pop(name) for name in forget}
-    links = []
-    for name, module in removed.items():
-        parent_name, _, child = name.rpartition(".")
-        parent = sys.modules.get(parent_name)
-        if parent is not None and child in vars(parent):
-            value = vars(parent)[child]
-            links.append((parent, child, value))
-            if module is not None and value is module:
-                del vars(parent)[child]
-    return removed, links
-
-
-def _drawing_modules(inside: str) -> list[str]:
-    """Return the modules in the folder *inside* that hold declarations: sheet files imported before."""
-    found = []
-    for name, module in list(sys.modules.items()):
-        if _own(module).startswith(inside) and any(
-            isinstance(value, Device | Location | Rail | Strip | Cable)
-            for value in vars(module).values()
-        ):
-            found.append(name)
-    return found
-
-
-def _own(module: types.ModuleType) -> str:
-    """Return the path of *module*, or "" when it belongs to Python, ferrule or an installed package."""
+def _own(module: types.ModuleType) -> bool:
+    """Return whether *module* has a path that is not in Python, ferrule or an installed package."""
     # A package with no `__init__.py` has no file, only folders. Some modules import on `getattr()`.
     known = getattr(module, "__dict__", {})
     file = known.get("__file__") or next(iter(known.get("__path__") or ()), None)
-    path = _norm(file) if file else ""
+    return bool(file) and not _installed(file)
+
+
+@functools.cache
+def _installed(file: str) -> bool:
+    path = _norm(file)
     # `uv run --with` adds the packages of a second environment, which is under none of the roots.
-    installed = any(path.startswith(root + os.sep) for root in _installed_roots())
-    return "" if installed or "site-packages" in path else path
+    return "site-packages" in path or any(path.startswith(r + os.sep) for r in _installed_roots())
 
 
 @functools.cache

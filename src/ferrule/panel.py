@@ -37,7 +37,7 @@ from ferrule.movers import trips
 from ferrule.parts import Contact, Input, Load, Source, Transform
 from ferrule.positions import Turn, closes_of, row_name
 from ferrule.project import DeviceRec, family_of
-from ferrule.record import record_again
+from ferrule.record import record
 from ferrule.relays import RelayRef
 from ferrule.resolve import resolve
 from ferrule.volts import has_lines, points_of
@@ -61,7 +61,7 @@ class Panel:
                 "For line.py, write `import line`, and then Panel(line). If the drawing has a "
                 "device with the name of its file, write `import line as drawing`"
             )
-        project = record_again(file)
+        project = record(file)
         errors = [x for x in build(project).findings if x.level == "error"]
         if errors:
             each = "\n\n".join(x.render(shown) for x in errors)

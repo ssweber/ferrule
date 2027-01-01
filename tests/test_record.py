@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import gc
 import importlib
 import sys
@@ -9,6 +10,7 @@ import typing
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 from typing import Any, TypeVar, assert_type
 
 import pytest
@@ -227,58 +229,355 @@ def test_record_forgets_a_shared_namespace_package(
     assert {"sheets", "sheets.one", "sheets.shared", "sheets.shared.helper"}.isdisjoint(sys.modules)
 
 
-@pytest.mark.parametrize("package_declares", [True, False])
-def test_record_reloads_preimported_sheet(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, package_declares: bool
+@pytest.fixture
+def outside(tmp_path: Path) -> Iterator[ferrule.RecordedProject]:
+    """Give the imports of the test a project, and forget the files of *tmp_path* after the test."""
+    before = set(sys.modules)
+    project = ferrule.RecordedProject("outside")
+    token = _active.set(project)
+    yield project
+    _active.reset(token)
+    spaces = {name: vars(sys.modules[name]) for name in set(sys.modules) - before}
+    paths = {x: [y.get("__file__") or "", *y.get("__path__", ())] for x, y in spaces.items()}
+    for name in paths:
+        if any(path.startswith(str(tmp_path)) for path in paths[name]):
+            del sys.modules[name]
+
+
+def write(folder: Path, files: dict[str, str]) -> Path:
+    """Write *files* in *folder*, and return the path of its panel.py."""
+    for name, text in files.items():
+        path = folder / f"{name}.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return folder / "panel.py"
+
+
+DEVICE = """\
+from ferrule import Location
+from ferrule.hardware.generic import LimitSwitch
+with Location("Main"):
+    LS = LimitSwitch("PANEL")
+"""
+IN_A_LIST = DEVICE.replace('LimitSwitch("PANEL")', '[LimitSwitch("PANEL")]')
+SHEET = 'from ferrule import Sheet\nwith Sheet("PANEL"): ...\n'
+# Each entry is written twice, once for each panel. The name of the panel replaces PANEL. Each panel
+# has one sheet and one device. The last word is the module that a test imports before it records.
+LAYOUTS: dict[str, tuple[dict[str, str], str]] = {
+    "the package imports its sheets": (
+        {
+            "panel": "import sheets\n",
+            "sheets/__init__": "from . import one\n",
+            "sheets/one": DEVICE + SHEET,
+        },
+        "sheets",
+    ),
+    "the package gives its sheet another name": (
+        {
+            "panel": "import sheets\n",
+            "sheets/__init__": "from . import one as first\n",
+            "sheets/one": DEVICE + SHEET,
+        },
+        "sheets.one",
+    ),
+    "a sheet reads its devices through a module": (
+        {
+            "panel": "import sheets.one\n",
+            "sheets/one": "import devices as d\n" + SHEET,
+            "devices": DEVICE,
+        },
+        "sheets.one",
+    ),
+    "a flat sheet has no device": (
+        {"panel": "import devices\nimport control\n", "devices": DEVICE, "control": SHEET},
+        "control",
+    ),
+    "flat devices": (
+        {"panel": "from devices import *\n" + SHEET, "devices": DEVICE},
+        "devices",
+    ),
+    "the devices are in a list": (
+        {"panel": "import devices\n" + SHEET, "devices": IN_A_LIST},
+        "devices",
+    ),
+    "the package has no __init__.py": (
+        {
+            "panel": "from devices import *\nfrom sheets import one\n",
+            "sheets/one": SHEET,
+            "devices": DEVICE,
+        },
+        "sheets.one",
+    ),
+    "the package has an empty __init__.py": (
+        {"panel": "import sheets.one\n", "sheets/__init__": "", "sheets/one": DEVICE + SHEET},
+        "sheets.one",
+    ),
+    "the drawing takes its sheet from the package": (
+        {"panel": "from sheets import one\n", "sheets/__init__": "", "sheets/one": DEVICE + SHEET},
+        "sheets.one",
+    ),
+    "the package declares the device": (
+        {
+            "panel": "import sheets.power.one\n",
+            "sheets/__init__": DEVICE,
+            "sheets/power/one": SHEET,
+        },
+        "sheets.power.one",
+    ),
+    "the test imports the drawing": (
+        {"panel": "from devices import *\n" + SHEET, "devices": DEVICE},
+        "panel",
+    ),
+}
+
+
+@pytest.mark.parametrize("order", [("pump", "valve"), ("valve", "pump")], ids="-".join)
+@pytest.mark.parametrize("name", LAYOUTS)
+def test_a_record_depends_only_on_the_files_of_the_drawing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    outside: ferrule.RecordedProject,
+    name: str,
+    order: tuple[str, str],
 ) -> None:
-    package = tmp_path / "preimported_sheets"
-    package.mkdir()
-    declarations = (
-        "from ferrule import Location\nfrom ferrule.hardware.generic import LimitSwitch\n"
-        'with Location("Main"):\n    LS1 = LimitSwitch("LS1")\n'
-    )
-    sheet = 'from ferrule import Sheet\nwith Sheet("A"): ...\n'
-    main = tmp_path / "panel.py"
-    if package_declares:
-        (package / "__init__.py").write_text(declarations, encoding="utf-8")
-        (package / "power").mkdir()
-        (package / "power/one.py").write_text(sheet, encoding="utf-8")
-        main.write_text("import preimported_sheets.power.one\n", encoding="utf-8")
-        name = "preimported_sheets.power.one"
-    else:
-        (package / "__init__.py").touch()
-        (package / "one.py").write_text(declarations + sheet, encoding="utf-8")
-        main.write_text("from preimported_sheets import one\n", encoding="utf-8")
-        name = "preimported_sheets.one"
-    monkeypatch.syspath_prepend(tmp_path)
-    path = list(sys.path)
-    outside = ferrule.RecordedProject("outside")
-    token = _active.set(outside)
-    try:
-        original = importlib.import_module(name)
-        parent = sys.modules["preimported_sheets"]
-        owner = sys.modules[name.rpartition(".")[0]]
-        device = vars(parent if package_declares else original)["LS1"]
-        for source in (None, f"import {name}"):
-            project = ferrule.record(main, source=source)
-            assert [s.title for s in project.sheets] == ["A"]
-            assert [d.tag for d in project.devices] == ["LS1"]
-            assert sys.modules[name] is original
-            assert sys.modules["preimported_sheets"] is parent
-            assert vars(owner)["one"] is original
-            assert vars(parent if package_declares else original)["LS1"] is device
-            if package_declares:
-                assert sys.modules["preimported_sheets.power"] is vars(parent)["power"] is owner
+    files, first = LAYOUTS[name]
+    mains = {
+        panel: write(tmp_path / panel, {x: y.replace("PANEL", panel) for x, y in files.items()})
+        for panel in order
+    }
+    monkeypatch.syspath_prepend(tmp_path / "pump")
+    path, before = list(sys.path), set(sys.modules)
+    importlib.import_module(first)
+    loaded = dict(sys.modules)
+    spaces = {x: dict(vars(loaded[x])) for x in loaded.keys() - before}
+    assert spaces
+
+    def found(panel: str, more: str = "") -> tuple[list[str | None], list[str]]:
+        """Record *panel*, with *more* at its end, and check that nothing else is different."""
+        text = mains[panel].read_text(encoding="utf-8") + more
+        try:
+            project = ferrule.record(mains[panel], source=text)
+        finally:
+            both = loaded.keys() | sys.modules.keys()
+            assert [x for x in both if loaded.get(x) is not sys.modules.get(x)] == []
+            assert {x: vars(loaded[x]) for x in spaces} == spaces
             assert sys.path == path
             assert _active.get() is outside
-        with pytest.raises(RuntimeError, match="bad drawing"):
-            ferrule.record(main, source=f'import {name}\nraise RuntimeError("bad drawing")')
-        assert sys.modules[name] is vars(owner)["one"] is original
-    finally:
-        _active.reset(token)
-        for module_name in list(sys.modules):
-            if module_name == "preimported_sheets" or module_name.startswith("preimported_sheets."):
-                sys.modules.pop(module_name)
+        return [s.title for s in project.sheets], [d.tag for d in project.devices]
+
+    for panel in order * 2:
+        assert found(panel) == ([panel], [panel])
+    a, b = order
+    nested = (
+        f"import ferrule\nfor x in ferrule.record({str(mains[b])!r}).sheets:\n"
+        '    with ferrule.Sheet(f"{x.title} in it"): ...\n'
+    )
+    assert found(a, nested) == ([a, f"{b} in it"], [a])
+    with pytest.raises(RuntimeError, match="bad drawing"):
+        found(a, 'raise RuntimeError("bad drawing")\n')
+
+
+@pytest.mark.parametrize("folder", ["lib", "site-packages"])
+def test_record_runs_the_devices_of_a_shared_package_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    outside: ferrule.RecordedProject,
+    folder: str,
+) -> None:
+    """The test imported the package, and only the drawing imports the devices in it."""
+    places = 'from ferrule import Location\nFIELD = Location("Field")\n'
+    write(tmp_path / folder, {"shop/__init__": "", "shop/devices": DEVICE, "places": places})
+    text = "from places import FIELD\nfrom shop import devices\n"
+    mains = [write(tmp_path / panel, {"panel": text}) for panel in ("pump", "valve")]
+    monkeypatch.syspath_prepend(tmp_path / folder)
+    importlib.import_module("places")
+    shop = importlib.import_module("shop")
+    names = dict(vars(shop))
+    for main in mains * 2:
+        project = ferrule.record(main)
+        assert [d.tag for d in project.devices] == ["PANEL"]
+        assert [x.name for x in project.locations] == ["Field", "Main"]
+        assert sys.modules["shop"] is shop
+        assert vars(shop) == names
+        assert "shop.devices" not in sys.modules
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'Project("Pump", company="ACME")\n',
+        "import devices as d\nd.K1.mount(d.OL1)\n",
+    ],
+    ids=["only the project", "only a mount"],
+)
+def test_record_runs_an_installed_file_again_for_each_declaration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outside: ferrule.RecordedProject, text: str
+) -> None:
+    write(tmp_path / "site-packages", {"shop": "from ferrule import Project\n" + text})
+    devices = (
+        "from ferrule import Location\nfrom ferrule.hardware.generic import Contactor, Overload\n"
+        'with Location("Main"):\n    K1, OL1 = Contactor("K1"), Overload("OL1")\n'
+    )
+    main = write(tmp_path / "pump", {"panel": "import devices, shop\n", "devices": devices})
+    monkeypatch.syspath_prepend(tmp_path / "site-packages")
+    monkeypatch.syspath_prepend(tmp_path / "pump")
+    importlib.import_module("shop")
+    for _ in range(2):
+        project = ferrule.record(main)
+        assert (project.declared_at is None) == ("Project(" not in text)
+        assert len(project.mounts) == text.count("mount")
+
+
+RECORDS = 'from pathlib import Path\nimport ferrule\nMAIN = Path(__file__).parent / "panel.py"\n'
+AT_ONCE = RECORDS + "PROJECT = ferrule.record(MAIN)\n"
+LATER = RECORDS + "def project(): return ferrule.record(MAIN)\n"
+USES_IT = "from plant import *\nfrom plant.devices import *\n" + SHEET
+
+
+@pytest.mark.parametrize(
+    "files, first",
+    [
+        ({"plant/__init__": AT_ONCE, "plant/panel": USES_IT}, "plant"),
+        ({"plant/__init__": DEVICE + AT_ONCE, "plant/panel": USES_IT}, "plant"),
+        (
+            {"plant/__init__": "from plant import devices\n" + AT_ONCE, "plant/panel": USES_IT},
+            "plant",
+        ),
+        (
+            {"plant/__init__": "", "plant/run": AT_ONCE, "plant/panel": "import plant.run\n"},
+            "plant.run",
+        ),
+        ({"plant/__init__": "", "run": AT_ONCE, "panel": "import plant\nimport run\n"}, "run"),
+        (
+            {"run": AT_ONCE.replace(")\n", ', source="import run")\n'), "panel": SHEET},
+            "run",
+        ),
+        (
+            {
+                "run": AT_ONCE,
+                "panel": AT_ONCE.replace("panel.py", "other.py"),
+                "other": "import run\n",
+            },
+            "run",
+        ),
+    ],
+    ids=[
+        "a package",
+        "a package with a device",
+        "a package that imports its devices",
+        "a module of a package",
+        "a helper",
+        "other source",
+        "by way of another drawing",
+    ],
+)
+def test_record_says_that_a_drawing_records_itself_without_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    outside: ferrule.RecordedProject,
+    files: dict[str, str],
+    first: str,
+) -> None:
+    write(tmp_path, {"plant/devices": DEVICE, **files})
+    monkeypatch.syspath_prepend(tmp_path)
+    path = list(sys.path)
+    with pytest.raises(
+        RuntimeError, match=r"Recording panel\.py runs .*, line \d+, which records"
+    ) as e:
+        importlib.import_module(first)
+    assert "after the import: in a function" in str(e.value)
+    assert first not in sys.modules
+    assert sys.path == path
+    assert _active.get() is outside
+
+
+def test_record_in_a_function_of_the_package_of_the_drawing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outside: ferrule.RecordedProject
+) -> None:
+    """This is what the error tells the user to write."""
+    write(
+        tmp_path / "plant",
+        {"__init__": "from plant import devices\n" + LATER, "devices": DEVICE, "panel": USES_IT},
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+    plant = importlib.import_module("plant")
+    devices = plant.devices
+    for _ in range(2):
+        project = plant.project()
+        assert [s.title for s in project.sheets] == ["PANEL"]
+        assert [d.tag for d in project.devices] == ["PANEL"]
+        assert sys.modules["plant"] is plant
+        assert plant.devices is devices is sys.modules["plant.devices"]
+
+
+def test_record_in_a_test_module_that_python_still_imports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outside: ferrule.RecordedProject
+) -> None:
+    """The drawing doesn't import the test, so the test can record it at its top level."""
+    use = "from devices import *\n"
+    write(tmp_path, {"devices": DEVICE, "panel": use + SHEET, "test_it": use + AT_ONCE})
+    monkeypatch.syspath_prepend(tmp_path)
+    project = importlib.import_module("test_it").PROJECT
+    assert [s.title for s in project.sheets] == ["PANEL"]
+    assert [d.tag for d in project.devices] == ["PANEL"]
+
+
+def test_record_from_a_sheet_with_the_name_of_another_sheet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outside: ferrule.RecordedProject
+) -> None:
+    """The sheet of the valve runs while the pump is recorded, and the pump has its own."""
+    texts = {"panel": "import sheets.one\n", "sheets/one": SHEET}
+    pump = write(tmp_path / "pump", {x: y.replace("PANEL", "pump") for x, y in texts.items()})
+    texts["sheets/one"] = (
+        f"import ferrule\nfor x in ferrule.record({str(pump)!r}).sheets:\n"
+        "    with ferrule.Sheet(x.title): ...\n"
+    )
+    valve = write(tmp_path / "valve", texts)
+    assert [s.title for s in ferrule.record(valve).sheets] == ["pump"]
+
+
+def test_record_runs_no_module_of_python_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outside: ferrule.RecordedProject
+) -> None:
+    """A second `dataclasses` would not know the fields of the types that ferrule made."""
+    text = (
+        "import dataclasses\nfrom ferrule.device import Device\nfrom ferrule.parts import Load\n"
+        '@dataclasses.dataclass(kw_only=True)\nclass Mine(Device):\n    coil = Load("A1", "A2")\n'
+        + DEVICE
+        + '    LS2 = dataclasses.replace(LS, tag="LS2")\n    K1 = Mine("K1")\n'
+    )
+    main = write(tmp_path, {"panel": text})
+    monkeypatch.syspath_prepend(tmp_path)
+    importlib.import_module("panel")
+    # The call of the type is in `dataclasses`, so that file declared LS2.
+    assert dataclasses.__file__ in [d.where.file for d in outside.devices]
+    assert [d.tag for d in ferrule.record(main).devices] == ["PANEL", "LS2", "K1"]
+
+
+def test_record_with_modules_that_a_test_made(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outside: ferrule.RecordedProject
+) -> None:
+    """One is a script, one has no `__dict__` and one is None. The drawing imports the script."""
+
+    class Bare:
+        __slots__ = ()
+
+    main = write(
+        tmp_path,
+        {"panel": "import __main__, devices\nimport sheets.one\n", "devices": DEVICE}
+        | {"sheets/one": SHEET},
+    )
+    script = ModuleType("__main__")
+    script.__file__ = str(tmp_path / "script.py")
+    monkeypatch.syspath_prepend(tmp_path)
+    importlib.import_module("sheets.one")
+    made = {"__main__": script, "sheets": Bare(), "sheets.two": None}
+    with monkeypatch.context() as patch:
+        for name in made:
+            patch.setitem(sys.modules, name, made[name])
+        project = ferrule.record(main)
+        assert [s.title for s in project.sheets] == ["PANEL"]
+        assert {name: sys.modules[name] for name in made} == made
 
 
 def test_record_during_test_module_import(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -586,16 +885,20 @@ def test_record_forgets_only_what_it_imported(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     main = tmp_path / "main.py"
-    main.write_text("import helper_pkg\nfrom decl import *\n", encoding="utf-8")
+    main.write_text(
+        "import helper_pkg\nfrom decl import *\nassert helper_pkg.VALUE == 1\n", encoding="utf-8"
+    )
     sys.path.insert(0, str(tmp_path / "lib"))
     sys.path.insert(0, str(tmp_path))
     try:
         import decl  # records into the ambient project
         import helper_pkg
 
+        # A module that declares nothing runs again too, so the record has the value of its file.
+        helper_pkg.VALUE = 2
         project = ferrule.record(main)
-        # A module that declares nothing stays, as an installed ferrule must.
         assert sys.modules["helper_pkg"] is helper_pkg
+        assert helper_pkg.VALUE == 2
         # A sheet file imported before runs again, into the record's project.
         assert [d.tag for d in project.devices] == ["LS1"]
         assert sys.modules["decl"] is decl

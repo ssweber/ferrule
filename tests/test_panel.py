@@ -17,7 +17,7 @@ import pytest
 
 from ferrule import Panel
 from ferrule.cli import main
-from ferrule.record import record_again
+from ferrule.record import record
 
 HEAD = """\
 from ferrule import *
@@ -373,7 +373,7 @@ def test_an_installed_file_is_not_left_out(
         STAR + "from devices import *\nimport shop\n" + ROW.format("", ""),
         devices=LAMP + '    extra = ControlRelay("K9")\n' * ("extra" in text),
     )
-    ran = record_again(str(line.__file__))
+    ran = record(str(line.__file__))
     assert ran.cables or ran.spare_decls or ran.findings
 
 
