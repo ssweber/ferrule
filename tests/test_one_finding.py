@@ -212,7 +212,6 @@ SAMPLE = set(covering([(drawing, kind(name)) for drawing, name, _ in FOUND], lon
 # Each mistake that gives several findings, with their codes. A fix takes an entry out, and no
 # change adds one.
 DOUBLED: dict[tuple[str, str], str] = {
-    ("a relay in a socket", "power(P, ret=N) with ret=5"): "bad-item unconnected-pin",
     ("a relay in a socket", "R1.nope in load(R1)"): "unconnected-pin unconnected-pin unknown-part",
     (
         "a relay in a socket",
@@ -297,7 +296,6 @@ DOUBLED: dict[tuple[str, str], str] = {
         "a part that power() starts from",
         "power(CB1, ret=N) with no start",
     ): "not-started power-empty",
-    ("a relay in a socket", "power(P, ret=N) with no start"): "power-empty unconnected-pin",
     ("a named point", "power(X, ret=N) with no start"): "power-empty unconnected-pin unused-point",
     (
         "a terminal with a return",
@@ -395,6 +393,25 @@ def test_a_pin_that_is_open_for_another_reason_keeps_its_finding(
     assert [f.code for f in built.findings].count("no-default") == 1
     pins = [f.message.split(" ")[0] for f in built.findings if f.code == "unconnected-pin"]
     assert sorted(pins) == still
+
+
+@pytest.mark.parametrize(
+    ("devices", "row"),
+    [
+        (f'{RELAY}.spare("contact")', "power(ret=N): load(R1)"),
+        (f'{RELAY}.spare("contact")', "power(5, ret=N): load(R1)"),
+        (f'{RELAY}.spare("contact")', "power(P, ret=5): load(R1)"),
+        ('with PANEL: TB = Strip("TB", T=Terminals(3))', "power(): feed((TB[1], TB[1], TB[2]))"),
+        ('with PANEL: LT1 = PilotLight("LT1")', "power(ret=N), wire(()): load(LT1)"),
+    ],
+)
+def test_a_power_with_a_mistake_is_the_only_error_of_its_row(
+    tmp_path: Path, devices: str, row: str
+) -> None:
+    text = f'{HEAD}{devices}\nwith Sheet("S"):\n    with {row}\n'
+    _, built = build_all(tmp_path, text)
+    (only,) = [f for f in built.findings if f.level == "error"]
+    assert only.code == ("bad-item" if "5" in row else "power-empty")
 
 
 def test_a_row_that_means_the_contact_hides_the_open_coil_until_it_says_so(tmp_path: Path) -> None:

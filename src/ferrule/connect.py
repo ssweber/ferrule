@@ -1318,7 +1318,9 @@ class _Collector:
         places = group.places
         twice = "" if group.reported else self._twice(group)
         wrong = len(lines) != len(places) and not _any_dead(lines)
-        if not group.reported and (twice or wrong):
+        # After an empty power(), one dead line stands for any number of lines, so the hint
+        # can't count them.
+        if not group.reported and (twice or wrong) and lines != [None]:
             brings = _count(len(lines), "line")
             takes = f"takes {_count(len(places), 'line')}, and the row brings {len(lines)}"
             label = twice or (takes if places else f"names no place, and the row brings {brings}")
@@ -1329,6 +1331,8 @@ class _Collector:
                 out.used.add(id(el.device))
                 self._fail(el, self._part(el), [], 0)
             return [None] * len(lines)
+        if not places:
+            return lines
         if len(lines) != len(places):
             lines = [None] * len(places)
         return [
@@ -1367,9 +1371,6 @@ class _Collector:
         The hint names only places that the row writes. *grouped* says that
         the row writes them as one item.
         """
-        if count == 0:
-            # The power() has no starting point, which is reported.
-            return
         # Terminals of one bank are one place, written as the row first names it.
         first: dict[tuple[int, str], Element] = {}
         for el in places:
@@ -1746,7 +1747,7 @@ class _Collector:
             for node in nodes:
                 if target is None:
                     # A finding already says why the block has no return rail.
-                    out.unresolved.add(node)
+                    self._unresolved([node])
                 elif target != node:
                     self.order += 1
                     where = block.ret_at or block.where
