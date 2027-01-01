@@ -273,10 +273,10 @@ class Symbol:
 
     def lead(self, line: int) -> float:
         """Return how long the straight lead at pin "in" of line *line* is, or 0 without one."""
-        pin = self.pin("in", line)
-        lines = [s for s in self.shapes if isinstance(s, Line) and (s.x1 == s.x2 or s.y1 == s.y2)]
+        pin, lines = self.pin("in", line), [s for s in self.shapes if isinstance(s, Line)]
         at = [s for s in lines if pin and (s.x1, s.y1) == (pin.x, pin.y)]
-        return max((math.dist((s.x1, s.y1), (s.x2, s.y2)) for s in at), default=0.0)
+        straight = (abs(s.x2 - s.x1 + s.y2 - s.y1) for s in at if s.x1 == s.x2 or s.y1 == s.y2)
+        return max(straight, default=0.0)
 
     def reslotted(self, slots: tuple[Slot, ...], earth: Stub | None, ret: Stub | None) -> Symbol:
         """Return the symbol with *slots*, and with *earth* and *ret* as its stubs.

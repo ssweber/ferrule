@@ -35,6 +35,9 @@ from ferrule.grid.layers import (
 from ferrule.scene import Box, Shape, Text
 from ferrule.style import Style
 
+# The two ends of a straight line on the page.
+_Ends = tuple[tuple[float, float], tuple[float, float]]
+
 
 @dataclass(frozen=True)
 class Band:
@@ -132,19 +135,17 @@ class Placed:
             case "E":
                 return self.xy(col.end, row.at)
 
-    def arms(
-        self, track: int, column: int
-    ) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    def arms(self, track: int, column: int) -> list[_Ends]:
         """Return the two ends of each line in a cell of bare wire.
 
         Each line runs from an open side to the middle. In a cell with `Cell.slant`, the line from
-        the S side turns to the line of the row with a slant.
+        the S side turns to the line of the row with a slant, a grid unit along and half as far across.
         """
         cell, middle = self.grid.cells[track, column], self.middle(track, column)
         sides = cell.sides.replace("S", "") if cell.slant else cell.sides
         found = [(self.side(track, column, s), middle) for s in SIDES if s in sides]
         if cell.slant:
-            mid, at, reach = self.columns[column].mid, self.tracks[track].at, self.style.slant
+            mid, at, reach = self.columns[column].mid, self.tracks[track].at, self.style.grid
             after = self.grid.cells.get((track, column + 1))
             if after is not None and after.glyph is not None:
                 # The slant goes on over the lead of the symbol, and ends at its ink.
@@ -244,7 +245,7 @@ def wires(placed: Placed) -> list[tuple[Box, int | None, tuple[int, int]]]:
     """
     found: list[tuple[Box, int | None, tuple[int, int]]] = []
     for at, cell in sorted(placed.grid.cells.items()):
-        ends: list[tuple[tuple[float, float], tuple[float, float]]] = []
+        ends: list[_Ends] = []
         if cell.token == "crossing":
             ends.append((placed.side(*at, "N"), placed.side(*at, "S")))
             ends.append((placed.side(*at, "W"), placed.side(*at, "E")))

@@ -760,13 +760,11 @@ class _Placer:
         self.looks = [style] * len(grid.glyphs)
         # The glyphs whose earth pin a ground row runs up to, by their indices.
         self.joined = {glyph.joins for glyph in grid.glyphs}
-        # The first of the lanes that hold the links of a `chain()`, side by side, by the column of
-        # the symbols after them.
+        # The first of the lanes with the links of a `chain()`, by the column of the symbols there.
         links = {column for (_, column), cell in grid.cells.items() if cell.slant}
         self.outer: dict[int, int] = {}
         for column in {glyph.column for glyph in grid.glyphs if glyph.column - 1 in links}:
-            before = range(column - 1, -2, -1)
-            self.outer[column] = 1 + next(lane for lane in before if lane not in links)
+            self.outer[column] = 1 + next(n for n in range(column - 2, -2, -1) if n not in links)
         self.syms = [self._symbol(index) for index in range(len(grid.glyphs))]
         for entry in entries:
             if entry.layer == "stubs" and isinstance(entry.at, AtPort):
@@ -1667,9 +1665,8 @@ class _Placer:
         self._fit_columns(laid)
         self._part(columns=True)
         for column, outer in self.outer.items():
-            near = self._near(column, laid)
-            rest = self.after[column - 1] + self.before[column] - near
-            self.before[outer] += max(rest, 0.0)
+            near, room = self._near(column, laid), self.after[column - 1] + self.before[column]
+            self.before[outer] += max(room - near, 0.0)
             self.after[column - 1], self.before[column] = 0.0, near
         self._fit_numbers(laid)
         self._wrap_comments()
@@ -1687,19 +1684,17 @@ class _Placer:
         The slant ends at the ink of the symbol. The lane stands further back when the lead is
         short, and where an arrow, a text, a wire mark or a hop is in its way.
         """
-        st, cells = self.st, self.grid.cells
-        arrows = (-self.off[i] for i, each in enumerate(self.grid.glyphs) if each.column == column)
-        near = max(0.0, *arrows)
+        st, grid, lanes = self.st, self.grid, range(self.outer[column], column)
+        near = max(0.0, *(-self.off[i] for i, g in enumerate(grid.glyphs) if g.column == column))
         beside: list[tuple[float, float]] = []
-        for (track, lane), cell in cells.items():
-            to = cells.get((track, column))
-            if not self.outer[column] <= lane < column or not {"N", "S"} & {*cell.sides}:
-                continue
-            if to is None or to.glyph is None:
+        for (track, lane), cell in grid.cells.items():
+            to = grid.cells.get((track, column))
+            if to is None or to.glyph is None or lane not in lanes or {*cell.sides} <= {"E", "W"}:
                 continue
             index, line = to.glyph, to.line or 0
             lead = 0 if cell.token == "crossing" else self.off[index] + self.syms[index].lead(line)
-            near = max(near, st.grid * round((st.slant - lead) / st.grid))
+            # A lead of half a slant or more has room for the slant, which then ends at the ink.
+            near = max(near, st.grid * round(1 - lead / st.grid))
             past, own = (column - 1 - lane) * st.lane + self.off[index], self._across(index, line)
             for entry, box in ((e.entry, box) for e in laid.get(index, ()) for box in e.boxes):
                 a0, a1, c0, c1 = self.flow.spans(box)
@@ -1708,7 +1703,7 @@ class _Placer:
                     if at.line == line and "W" not in cell.sides:
                         near = max(near, self._snap(2 * (a1 - a0 + st.lead)))
                 elif slanted or ("N" in cell.sides and c0 < own):
-                    beside.append((-a1 - past, -a0 - past + slanted * st.slant))
+                    beside.append((-a1 - past, -a0 - past + slanted * st.grid))
         for first, last in sorted(beside):
             if first - st.clear_gap + TOUCH < near < last + st.clear_gap:
                 near = self._snap(last + st.clear_gap)
@@ -1975,7 +1970,7 @@ class _Placer:
         """
         glyph = self.grid.glyphs[index]
         into = out = 0.0
-        outer = self.outer.get(glyph.column, 0)
+        outer = self.outer.get(glyph.column, -1)
         if self._run_start(index, line) < outer:
             # A number stands before the links of a `chain()`.
             into = self.off[index] + self._between(outer, glyph.column)
