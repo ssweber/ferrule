@@ -75,6 +75,7 @@ import json
 import re
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import TextIO
 
@@ -200,7 +201,7 @@ def _unlock(file: Path, name: str) -> int:
         print(f"Did not change {lock_name}. Correct it first.")
         return 1
     message, after = unlock(lock, name)
-    print(message)
+    print(message.replace("`ferrule ", f"`{uv_run()}ferrule "))
     if after is None:
         return 1
     try:
@@ -341,6 +342,8 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _print_findings(findings: list[Finding], form: str) -> None:
+    run = f"`{uv_run()}ferrule "
+    findings = [replace(f, hint=f.hint.replace("`ferrule ", run)) for f in findings]
     if form == "json":
         print(json.dumps([finding_dict(f) for f in findings], indent=2))
         return

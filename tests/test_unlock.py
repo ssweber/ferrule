@@ -152,13 +152,19 @@ def test_a_lock_that_the_command_cannot_edit_stays(
     assert lock.read_text(encoding="utf-8") == text
 
 
+@pytest.mark.parametrize("uv", [True, False])
 def test_the_command_needs_a_lock_in_the_new_format(
-    lock: Path, capsys: pytest.CaptureFixture[str]
+    lock: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, uv: bool
 ) -> None:
+    # `uv run` sets this variable. The message then names the command as the user types it.
+    monkeypatch.delenv("UV_RUN_RECURSION_DEPTH", raising=False)
+    if uv:
+        monkeypatch.setenv("UV_RUN_RECURSION_DEPTH", "1")
     text = '[numbers]\n"1" = ["LS1:14"]\n'
     lock.write_text(text, encoding="utf-8")
     assert unlock(lock, "1") == 1
-    assert "Run `ferrule lock` first" in capsys.readouterr().out
+    run = "uv run ferrule lock" if uv else "ferrule lock"
+    assert f"Run `{run}` first" in capsys.readouterr().out
     assert lock.read_text(encoding="utf-8") == text
 
 
