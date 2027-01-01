@@ -148,6 +148,8 @@ wire_numbers = "line"
 
 The tenth wire on line 209 is 209-10. A number that you write in a row stays as it is. Pages without line numbers, such as those with [vertical circuits](#vertical), still count 1, 2, 3, and an info says so.
 
+ferrule never gives a number of the lock to another wire. But if a number left the lock before your first `ferrule lock` with `"line"`, ferrule doesn't know it any more, and another wire can get it.
+
 ## Where comments print
 
 `comments` says which end of the row the text of a `comment()` stands at.

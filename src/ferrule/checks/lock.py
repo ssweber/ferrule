@@ -23,7 +23,8 @@ def lock_layout(model: Model) -> list[Finding]:
             "lock-layout",
             site(model.lock.where("", "wires"), "can't write the wires here", "wires"),
             hint="write [wires] as a header with one wire on each line under it, and write "
-            "version and highest_used on lines of their own above it",
+            "version and highest_used on lines of their own above it, and a list of retired numbers "
+            "on one line",
         )
     ]
 

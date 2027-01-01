@@ -5,12 +5,13 @@ drawing twice when `Style.wire_numbers` names a form (`ferrule.numberforms`). `s
 out the pages of the first build, and the second build numbers the wires from the places.
 
 The layout makes room for each number. So the first layout has a stand-in for each number
-that is not known yet, as wide as a number on the first page of its sheet. A number on a page
-such as 2.1 is wider, and can move other wires to other lines. So when a wire gets such a
-number, `starts()` lays out the pages once more, with the numbers that it found.
+that is not known yet, as wide as the first number of a line on the first page of its sheet. A
+number on a page such as 2.1 is wider, and so is the tenth number of a line, such as 209-10.
+Such a number can move wires to other lines. So when a number is not as wide as its stand-in,
+`starts()` lays out the pages once more, with the numbers that it found.
 
-A number can still name the wrong line when the numbers of the second layout are wider or
-narrower than those of the first. There is no third layout.
+There is no third layout. So a number can still name the wrong line when the second layout
+moves its wire, because the last layout has the numbers of the second one.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from dataclasses import replace
 from functools import partial
 
 from ferrule.built import BuiltProject
+from ferrule.fonts import text_width
 from ferrule.grid.cells import cells_of
 from ferrule.grid.layers import AtLead
 from ferrule.grid.page import package
@@ -27,7 +29,7 @@ from ferrule.ids import NodeId
 from ferrule.numberforms import Place, form_of
 from ferrule.numbering import first_unused
 from ferrule.style import Style
-from ferrule.xref import line, line_number, line_y, zone
+from ferrule.xref import line, line_number, line_y
 
 
 def starts(built: BuiltProject, style: Style) -> dict[NodeId, Callable[[int], str]] | None:
@@ -51,15 +53,15 @@ def starts(built: BuiltProject, style: Style) -> dict[NodeId, Callable[[int], st
     sheets = {wire.point: wire.sheets[0] for wire in wires if wire.sheets}
 
     def stand_in(point: NodeId) -> str:
-        return form.write(_place(str(sheets.get(point, 1)), 0.0, line_y(10, style), style), 1)
+        return form.write(_place(str(sheets.get(point, 1)), line_y(10, style), style), 1)
 
-    names = {point: stand_in(point) for point in new}
-    places = _places(built, names, style)
-    if any("." in place.page for place in places.values()):
-        used = {point.name for point in built.points if point.id not in new}
-        for point, place in places.items():
-            names[point] = first_unused(partial(form.write, place), used)
-            used.add(names[point])
+    first = {point: stand_in(point) for point in new}
+    places, names = _places(built, first, style), dict(first)
+    used = {point.name for point in built.points if point.id not in new}
+    for point, place in places.items():
+        names[point] = first_unused(partial(form.write, place), used)
+        used.add(names[point])
+    if any(_width(names[point], style) != _width(first[point], style) for point in places):
         places = _places(built, names, style)
     return {point: partial(form.write, place) for point, place in places.items()}
 
@@ -82,12 +84,15 @@ def _places(built: BuiltProject, names: dict[NodeId, str], style: Style) -> dict
                     along = put.flow.along(*put.at(at))
                     printed.append((track, along, port.point))
         for track, along, point in sorted(printed, key=lambda each: each[:2]):
-            x, y = put.xy(along, put.tracks[track].at)
-            found.setdefault(point, _place(put.grid.label, x, y, style))
+            _, y = put.xy(along, put.tracks[track].at)
+            found.setdefault(point, _place(put.grid.label, y, style))
     return found
 
 
-def _place(page: str, x: float, y: float, style: Style) -> Place:
-    """Return the place at (*x*, *y*) of page *page*."""
-    number = line_number(page, line(y, style), replace(style, border="hundreds"))
-    return Place(page, number, zone(x, y, style))
+def _width(number: str, style: Style) -> float:
+    return round(text_width(number, "number", style), 6)
+
+
+def _place(page: str, y: float, style: Style) -> Place:
+    """Return the place at the height *y* of page *page*."""
+    return Place(page, line_number(page, line(y, style), replace(style, border="hundreds")))

@@ -47,8 +47,8 @@ def name_points(
     number that the build derives does not count for `highest_used` until the lock can hold it.
 
     With *starts*, a new number is the first one that its entry makes from 1, 2, 3 and so on,
-    and that was never used. The points are numbered in the order of *starts*. Then each point
-    without an entry gets the lowest plain number that was never used.
+    and that neither the drawing nor the lock has. The points are numbered in the order of
+    *starts*. Then each point without an entry gets the lowest plain number that neither has.
     """
     nodes = model.collected.nodes
     for point in model.points:
@@ -81,8 +81,9 @@ def name_points(
     highest = max(map(counted, used - names), default=0)
     model.highest_used = highest = max(model.lock.highest_used, highest)
     new = [point for point in model.points if point.wired and point.name is None]
+    retired = set(model.lock.retired or ())
     if starts is not None:
-        used |= taken.union(model.lock.retired)
+        used |= taken | retired
         order = {point: n for n, point in enumerate(starts)}
         for point in sorted(new, key=lambda point: order.get(point.id, len(order))):
             point.name = first_unused(starts.get(point.id, str), used)
@@ -91,7 +92,7 @@ def name_points(
         return
     for point in new:
         highest += 1
-        while str(highest) in names:
+        while str(highest) in names | retired:
             highest += 1
         point.name, point.origin = str(highest), "derived"
 

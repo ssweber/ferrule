@@ -2,7 +2,8 @@
 
 `_FORMS` has a form for each name in `ferrule.style.WireNumbers` except "sequential", whose
 numbers name no place. Only this module knows what a form writes. To add one, add its entry
-here and its name there. Two places, or two counts at one place, must never make the same text.
+here and its name there. It must write another text for each place and each count. Otherwise
+`numbering.first_unused()` skips a number, and the count at that place has a gap.
 """
 
 from __future__ import annotations
@@ -17,12 +18,11 @@ class Place(NamedTuple):
     """The place where the pages first print the number of a wire.
 
     `page` is the page as it prints, such as "2.1", and `line` the line with its page, such as
-    "209" (`ferrule.xref.line_number`). `zone` is the row and the column of the border.
+    "209" (`ferrule.xref.line_number`).
     """
 
     page: str
     line: str
-    zone: tuple[str, int]
 
 
 class Form(NamedTuple):

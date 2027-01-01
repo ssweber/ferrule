@@ -175,7 +175,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "tomlkeys": set(),
     "settings": {"colors", "data", "style", "tomlkeys"},
     "numberforms": {"style"},
-    "wirestarts": {"built", "grid", "numberforms", "numbering", "style", "xref"},
+    "wirestarts": {"built", "fonts", "grid", "numberforms", "numbering", "style", "xref"},
     "config": {
         "carets",
         "colors",

@@ -498,6 +498,13 @@ def test_a_number_that_stands_twice(tmp_path: Path) -> None:
             "git left the marks of a conflict here: keep the lines that fit the panel and the "
             "higher highest_used, and delete the marks; ",
         ),
+        ('retired = ["1"]\nretired = ["3"]\n', 2, "join the two lists into one; "),
+        (
+            'version = 2\n<<<<<<< HEAD\nretired = ["1"]\n=======\n',
+            2,
+            "git left the marks of a conflict here: keep the lines that fit the panel, the higher "
+            "highest_used and every number of both retired lists, and delete the marks; ",
+        ),
         ('[wires]\n"A > B" = "1"\n>>>>>>> other\n', 3, "git left the marks of a conflict here"),
         ('version = 2\nhighest_used = "1\n', 2, "correct the line; "),
     ],

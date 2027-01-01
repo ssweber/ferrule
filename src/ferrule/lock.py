@@ -37,9 +37,12 @@ a mistake such as 5000 for 50, a person corrects the row and runs `ferrule lock`
 Then they change `highest_used` to the highest number that was right.
 
 A number that names a place on the pages, such as 2091, doesn't count up (`ferrule.numberforms`).
-So with such numbers the lock also lists each one that it had and that no wire has any more:
+So a lock that had such numbers also lists each number that it had and that no wire has any more:
 
     retired = ["2091", "2112"]
+
+The first `ferrule lock` with such numbers adds this line, also when the list is empty. From then
+on, every change of the lock updates the list, whatever `wire_numbers` says by then.
 
 The lock holds no setting of the project and no place on a page. So when you
 delete the lock, the build derives the numbers and the terminals again, and nothing else changes.
@@ -96,9 +99,9 @@ version = 2
 
 [wires]
 """
-_BY_PLACE_HEADER = _HEADER.replace(
-    "The next new number is above highest_used.", "A number under retired is not used again."
-)
+_COUNTS_UP = "The next new number is above highest_used."
+_NOT_AGAIN = "A number under retired is not used again."
+"""The text that replaces `_COUNTS_UP` in the header of a lock with the line `retired`."""
 _HIGHEST = "highest_used"
 _RETIRED = "retired"
 _BETWEEN = " > "
@@ -120,7 +123,8 @@ class Lock:
     order of the file. The ends stay text, because only the drawing can tell a pin from a
     terminal or a rail. `old` is set in place of it for a lock that ferrule 0.1.0 wrote.
     `highest_used` is the highest number that the file records as used, or 0.
-    `retired` has the numbers that were in the file and that no new wire may have.
+    `retired` has the numbers that were in the file and that no new wire may have. It is None
+    when the file has no such line.
     `at` holds the line of each key, by its table. The keys above the tables, and the
     tables, are under "".
     `ok` is False when the file exists and the build could not read all of
@@ -134,7 +138,7 @@ class Lock:
     wires: dict[str, str] = field(default_factory=dict)
     old: OldLock | None = None
     highest_used: int = 0
-    retired: tuple[str, ...] = ()
+    retired: tuple[str, ...] | None = None
     at: dict[tuple[str, str], int] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
     ok: bool = True
@@ -294,14 +298,14 @@ def read_lock(path: str | Path | None) -> Lock:
         message = _AT_LINE.sub("", str(err))
         row = rows[line - 1] if line else ""
         if message == "Cannot overwrite a value" and (key := next(iter(_parsed(row)), "")):
-            keep = "the higher one" if key == _HIGHEST else "one of the entries"
-            return broken("the table has this entry twice", f"keep {keep}", line, token=key)
+            keep = "keep the higher one" if key == _HIGHEST else "keep one of the entries"
+            hint = "join the two lists into one" if key == _RETIRED else keep
+            return broken("the table has this entry twice", hint, line, token=key)
         hint = "correct the line"
         if row.startswith(_CONFLICT):
-            hint = (
-                "git left the marks of a conflict here: keep the lines that fit the panel and the "
-                f"higher {_HIGHEST}, and delete the marks"
-            )
+            keep = ["the lines that fit the panel", f"the higher {_HIGHEST}"]
+            keep += [f"every number of both {_RETIRED} lists"] if _RETIRED in text else []
+            hint = f"git left the marks of a conflict here: keep {and_list(keep)}, and delete the marks"
         return broken(f"not valid TOML: {message[:1].lower()}{message[1:]}", hint, line, col)
     lock.at = {key: at + 1 for key, at in _layout(rows).items()}
     version = data.pop("version", None)
@@ -421,21 +425,28 @@ def splits(name: str) -> bool:
     return _BETWEEN in f"{name} "
 
 
-def retired(lock: Lock, wires: Mapping[str, str]) -> list[str]:
+def retired(lock: Lock, wires: Mapping[str, str], begin: bool = False) -> list[str] | None:
     """Return the retired numbers of *lock*, with each number of its lines that *wires* lacks.
+
+    Return None when *lock* has no line `retired`, unless *begin* says to add one.
 
     The name of a rail is no number. A number that is on a wire again is not retired.
     """
-    had = [number for wire, number in lock.wires.items() if number not in ends_of(wire)]
+    if lock.retired is None and not begin:
+        return None
+    rails = {number for wire, number in lock.wires.items() if number in ends_of(wire)}
+    had = [number for number in lock.wires.values() if number not in rails]
+    if lock.old is not None:
+        had += filter(number_of, [*lock.old.numbers, *lock.old.removed])
     used = set(wires.values())
-    return [number for number in dict.fromkeys([*lock.retired, *had]) if number not in used]
+    return [n for n in dict.fromkeys([*(lock.retired or ()), *had]) if n not in used]
 
 
-def settle(model: Model, retire: bool) -> None:
+def settle(model: Model, by_place: bool) -> None:
     """List the wires of *model* as the lock has them, and work out the lock that fits them.
 
-    It fills `lock_read`, `lock_wires`, `lock_after` and `highest_used` of *model*. With
-    *retire*, the lock also lists the numbers that no wire has any more.
+    It fills `lock_read`, `lock_wires`, `lock_after` and `highest_used` of *model*. When the
+    new numbers name places, *by_place* is True, and the lock gets its line `retired`.
     """
     lock = model.lock
     left_out = {id(wire) for wires in unlockable(model).values() for wire in wires}
@@ -464,7 +475,7 @@ def settle(model: Model, retire: bool) -> None:
         model.lock_read = read if lock.ok else model.lock_wires
     if lock.ok:
         text = lock.text if lock.old is None else ""
-        left = retired(lock, model.lock_wires) if retire else None
+        left = retired(lock, model.lock_wires, by_place)
         model.lock_after = updated(text, model.lock_wires, model.highest_used, left)
 
 
@@ -499,6 +510,8 @@ def draft_note(built: BuiltProject, command: str | None = None) -> str:
             why.append("the lock has the format of ferrule 0.1" if old else lacks)
         elif built.highest_used > counted(str(read.get(_HIGHEST, ""))):
             why.append(f"the lock does not say yet that number {built.highest_used} is used")
+        else:
+            why.append(f"the line `{_RETIRED}` of the lock is missing or out of date")
     said = [f"{and_list(why)}. Run `{command}` before you print markers."] if why else []
     wires = [wire for wire in built.wires if wire.kind != "bar"]
     if n := sum(line_of(built.lock_wires, str(w.start), str(w.end)) is None for w in wires):
@@ -626,15 +639,16 @@ def updated(
     """
     if not text.strip() and not wires and not highest:
         return text
-    header = _HEADER if left is None else _BY_PLACE_HEADER
-    rows = (text if text.strip() else header).removesuffix("\n").split("\n")
+    rows = (text if text.strip() else _HEADER).removesuffix("\n").split("\n")
     data = tomllib.loads("\n".join(rows))
     had = data.get("wires", {})
     same = {wire for wire, number in had.items() if str(number) == wires.get(wire)}
     fits = {wire: had[wire] if wire in same else number for wire, number in wires.items()}
     expected = {**data, "version": VERSION, "wires": fits}
     stated = {}
-    if left is not None and left != data.get(_RETIRED, []):
+    if left is not None and _RETIRED not in data:
+        rows = [r.replace(_COUNTS_UP, _NOT_AGAIN) if r.startswith("#") else r for r in rows]
+    if left is not None and left != data.get(_RETIRED):
         expected[_RETIRED] = list(left)
         stated[_RETIRED] = f"[{', '.join(map(toml_text, left))}]"
     if highest > counted(str(data.get(_HIGHEST, ""))):
