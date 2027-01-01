@@ -1669,9 +1669,13 @@ class _Placer:
         self._fit_columns(laid)
         self._part(columns=True)
         for column, outer in self.outer.items():
-            near, room = self._near(column, laid), self.after[column - 1] + self.before[column]
+            # A line that hops over the last lane needs the room of its arc there too.
+            last = (cell for (_, at), cell in self.grid.cells.items() if at == column - 1)
+            hop = self.st.hop * any(cell.token == "crossing" for cell in last)
+            near = max(self._near(column, laid), hop)
+            room = self.after[column - 1] + self.before[column]
             self.before[outer] += max(room - near, 0.0)
-            self.after[column - 1], self.before[column] = 0.0, near
+            self.after[column - 1], self.before[column] = hop, near - hop
         self._fit_numbers(laid)
         self._wrap_comments()
         self._stretch()

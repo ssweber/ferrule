@@ -1691,8 +1691,21 @@ def line_faults(placed: Placed) -> list[str]:
     that share a track stand at least `Style.lane` apart. The arc of a hop on each then clears
     the other, and so does a slant. `overlaps()` compares texts with ink, and does not see a
     line on a line.
+
+    The cell of each crossing also reaches `Style.hop` or more to both sides along the row. In a
+    shorter one, a line closes the arc of the hop and ends on the line that it crosses. The
+    check does not look at the slants themselves.
     """
     out: list[str] = []
+    along = placed.flow.along
+    for at, cell in placed.grid.cells.items():
+        if cell.token == "crossing":
+            middle = along(*placed.middle(*at))
+            reach = min(abs(along(*placed.side(*at, side)) - middle) for side in ("W", "E"))
+            if reach < placed.style.hop - EPS:
+                out.append(
+                    f"the hop of cell {at} on page {placed.grid.label} has {reach:.1f} pt beside it"
+                )
     runs: dict[bool, list[tuple[float, float, float, tuple[int, int]]]] = {False: [], True: []}
     for box, _, at in wires(placed):
         a0, a1, c0, c1 = placed.flow.spans(box)
