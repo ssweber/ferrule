@@ -30,6 +30,7 @@ import sys
 from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence, Set
 from operator import and_, eq, ge, gt, le, lt, or_, sub, xor
 from pathlib import Path
+from traceback import walk_stack
 from types import ModuleType
 from typing import Any
 
@@ -46,7 +47,7 @@ from ferrule.movers import trips
 from ferrule.parts import Contact, Input, Load, Source, Transform
 from ferrule.positions import Turn, closes_of, row_name
 from ferrule.project import DeviceRec, RecordedProject, family_of
-from ferrule.record import module_name, record
+from ferrule.record import declaring, module_name, reached, record
 from ferrule.relays import RelayRef
 from ferrule.resolve import resolve
 from ferrule.volts import has_lines, points_of
@@ -64,15 +65,16 @@ __tracebackhide__ = True
 class Panel:
     """A panel at rest, as the drawing shows it, with the supplies on.
 
-    *drawing* is the object of the line `drawing = Project("Line 4")` in the
-    file that `ferrule build` takes. When the drawing has an error, `Panel`
-    raises a ValueError with the findings.
+    *drawing* is the `Project(...)` of the file that `ferrule build` takes. When
+    the drawing has an error, `Panel` raises a ValueError with the findings.
     """
 
     def __init__(self, drawing: Project) -> None:
         if not isinstance(drawing, Project):
             raise TypeError(_not_a_project(drawing))
         file = drawing.where.file
+        if not os.path.isfile(file):
+            raise ValueError(f"Panel() needs a drawing in a file, and {drawing!r} is in {file}")
         project = record(file)
         _check_file(drawing, project)
         errors = [x for x in build(project).findings if x.level == "error"]
@@ -367,41 +369,49 @@ class Panel:
 
 def _not_a_project(given: object) -> str:
     """Return the message for a `Panel()` that gets *given*, such as the module of the drawing."""
-    what, file, source, how = repr(given), "the drawing", "it", ""
+    what, file, source, names = repr(given), "the drawing", "it", list[str]()
     if isinstance(given, ModuleType):
         what, source = f"the module {given.__name__}", given.__name__
-        file = Path(given.__file__ or source).name
-        for name, value in vars(given).items():
-            if isinstance(value, Project):
-                how = f"Write `from {source} import {name}`, and then Panel({name})"
-    how = how or (
+        file = Path(getattr(given, "__file__", None) or source).name
+        names = [x for x, value in vars(given).items() if isinstance(value, Project)]
+    how = (
         f"In {file}, write `drawing = Project(...)`. In the test, import `drawing` from {source}, "
-        "and then write Panel(drawing)"
     )
+    how += "and then write Panel(drawing)"
+    if names:
+        how = f"Write `from {source} import {names[0]}`, and then Panel({names[0]})"
     return f"Panel() takes the Project of a drawing, and not {what}. {how}"
 
 
 def _check_file(drawing: Project, project: RecordedProject) -> None:
-    """Raise a ValueError when *project*, the record of the file of *drawing*, is not all of it.
+    """Raise a ValueError when *project*, the record of the file of *drawing*, is not the drawing.
 
-    The drawing can import its `Project(...)` from another file. The record of that file has no
-    sheet when the file is only a title block. When the file has some of the sheets, a module with
-    others holds the same object.
+    The drawing can import the file with its `Project(...)`. Then the imports of the test lead to a
+    file that imports that one, and also one with devices or rows that the record doesn't have.
+    A file that leads to a second `Project(...)` is a test of several drawings. The imports of
+    other tests don't count, so a test does the same alone and among others.
     """
-    file, ran = Path(drawing.where.file).name, {_real(x.where.file) for x in project.sheets}
-    more = {x.where.file for x in current().sheets if _real(x.where.file) not in ran}
-    loaded = [getattr(x, "__dict__", {}) for x in [*sys.modules.values()]]
-    users = [
-        x for x in loaded if x.get("__file__") in more and any(y is drawing for y in x.values())
-    ]
-    if not ran or project.declared_at is None:
-        why = f"{file} alone makes no sheet for it"
-    elif users:
-        why = f"{Path(users[0]['__file__']).name} uses it and has more sheets"
+    at, every = drawing.where, current()
+    file, own = _real(at.file), Path(at.file).name
+    ran = {*map(_real, project._names)}
+    more = {*map(_real, declaring(every))} - ran
+    second = {_real(x.where.file) for x in every.projects if x.where != at}
+    names = [str(x.f_globals.get("__name__")) for x, _ in walk_stack(sys._getframe())]
+    found = []
+    for path, module in reached(*map(sys.modules.get, names)).items() if more else ():
+        files = {*map(_real, reached(module))}
+        if file in files and not files & second and (rest := sorted(files & more)):
+            found.append((len(files), Path(path).name, Path(rest[0]).name))
+    if found:
+        # The file with the fewest imports is the drawing, and not its test.
+        _, name, rest = min(found)
+        why = f"but {name} imports {own}, and the drawing goes on in {rest}"
+    elif not any((x.name, x.where.line) == (drawing.name, at.line) for x in project.projects):
+        why = f"and {own} alone doesn't make it"
     else:
         return
     raise ValueError(
-        f'Project("{drawing.name}") is in {file}, and {why}. Write `drawing = Project(...)` in the '
+        f'Project("{drawing.name}") is in {own}, {why}. Write `drawing = Project(...)` in the '
         "file that `ferrule build` takes, and import `drawing` from there"
     )
 

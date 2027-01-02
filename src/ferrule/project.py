@@ -57,7 +57,7 @@ from ferrule.quantities import shown
 from ferrule.truth import NoTruth
 
 if TYPE_CHECKING:
-    from ferrule.declare import Cable, Location, Rail
+    from ferrule.declare import Cable, Location, Project, Rail
     from ferrule.device import Device, Ref
     from ferrule.grammar import And, Or
     from ferrule.layouts import Layout
@@ -1741,7 +1741,7 @@ class RecordedProject:
     `file` is the path of the drawing file that `record()` ran, or None.
     `name` comes from the drawing file's `Project(...)` declaration. Without
     one, it is the file's stem. `declared_at` is the line of that
-    declaration, or None.
+    declaration, or None. `projects` lists each such declaration.
     `title_block` holds the title-block data that the declaration states.
     `findings` lists the mistakes found while recording. `covered` lists the
     pins, as (device, pin name), of a part that a row named in a way that a
@@ -1762,6 +1762,7 @@ class RecordedProject:
         self.name = name
         self.file = file
         self.declared_at: Where | None = None
+        self.projects: list[Project] = []
         self.title_block = TitleBlock()
         self.locations: list[Location] = []
         self.rails: list[Rail] = []

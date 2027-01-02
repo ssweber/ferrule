@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import contextlib
 import functools
 import importlib
 import linecache
@@ -14,8 +15,9 @@ import types
 from collections.abc import Mapping
 from contextvars import ContextVar
 from importlib.machinery import ModuleSpec
-from itertools import chain
+from itertools import accumulate, chain
 from pathlib import Path
+from typing import Any
 
 from ferrule.carets import keys_twice, place, reader
 from ferrule.context import _active, current, where
@@ -172,6 +174,46 @@ def module_name(file: Path) -> tuple[str, Path]:
     return ".".join(names), top
 
 
+def declaring(project: RecordedProject) -> set[str]:
+    """Return the files that declare something in *project*, other than its `Project(...)`."""
+    made = (project.locations, project.devices, project.rails, project.strips, project.cables)
+    said = (project.sheets, project.pin_decls, project.spare_decls)
+    return {x.where.file for x in chain(*made, *said)} | {x.at.file for x in project.mounts}
+
+
+def reached(*modules: object) -> dict[str, types.ModuleType]:
+    """Return the loaded files that *modules* import, also through each other, and their own files.
+
+    The key is the path of the file. Files of Python, ferrule and installed packages are left out.
+    """
+    found: dict[str, types.ModuleType] = {}
+    todo: list[Any] = [*modules]
+    while todo:
+        module = todo.pop()
+        known = getattr(module, "__dict__", {})
+        file = known.get("__file__")
+        if not file or file in found or not _own(module):
+            continue
+        found[file] = module
+        for name in _imported("".join(linecache.getlines(file)), known.get("__package__") or ""):
+            # Python imports `plant` too for `plant.line`, and a name of a module can be a module.
+            todo += map(sys.modules.get, accumulate(name.split("."), "{}.{}".format))
+    return found
+
+
+@functools.cache
+def _imported(text: str, package: str) -> set[str]:
+    """Return each name that a file of *package* with the source *text* imports, as `devices.X`."""
+    names = set[str]()
+    # Somebody can save a file with a mistake while the test runs.
+    with contextlib.suppress(SyntaxError):
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Import | ast.ImportFrom):
+                base = [_base(node, package)] if isinstance(node, ast.ImportFrom) else []
+                names |= {".".join([*base, x.name]) for x in node.names}
+    return names
+
+
 def _base(node: ast.ImportFrom, package: str) -> str:
     """Return the full name of the module that *node* imports from, in a file of *package*."""
     # One dot is the package of the file, and each further dot is the package around that one.
@@ -190,10 +232,7 @@ def _drawing_modules(
     returns `__main__`, a debugger, a module of Python, or an installed package
     that only imports others that declare something.
     """
-    made = (project.locations, project.devices, project.rails, project.strips, project.cables)
-    said = (project.sheets, project.pin_decls, project.spare_decls, project.findings)
-    places = [x.where for x in chain(*made, *said)] + [x.at for x in project.mounts]
-    declares = {x.file for x in (project.declared_at, *places) if x}
+    declares = declaring(project) | {x.where.file for x in (*project.projects, *project.findings)}
     tops = set()
     for name, module in modules.items():
         top = name.partition(".")[0]

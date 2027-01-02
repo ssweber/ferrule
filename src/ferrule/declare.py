@@ -117,6 +117,7 @@ class Project:
         self.where = where()
         project = current()
         self.name = project.stated_name(name, self.where, example='Project("Tumbler")')
+        project.projects.append(self)
         if project.declared_at is not None:
             project.report(
                 "project-twice",
