@@ -640,7 +640,7 @@ With [`wire_numbers = "line"`](look.md#the-wire-numbers), a new number comes fro
 
 ## The cover
 
-`Project("Conveyor")` gives the package a cover, as sheet 1. It prints the name of the package and a table with the number and the title of each page. A drawing without `Project(...)` has no cover. A [test](testing.md) imports the name `drawing`.
+`Project("Conveyor")` gives the package a cover, as sheet 1. It prints the name of the package and a table with the number and the title of each page. A drawing without `Project(...)` has no cover. The name `drawing` is for a [test](testing.md), which imports it.
 
 These keywords of `Project(...)` add a line to the cover: `description`, `company`, `customer`, `job`, `drawing`, `drawn_by`, `date` and `checked_by`. Each is text, such as `job="1042"`. The title band of every other page prints them too, except the description and the company.
 

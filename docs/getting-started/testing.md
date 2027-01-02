@@ -92,7 +92,7 @@ A test names the devices as the rows do: `mode.hand`, `pump_starter.aux[2]`, `pl
 
 `drawing` is the `Project(...)` of the drawing, and `Panel(drawing)` is the panel at rest. The supplies are on, the breakers are closed, and nobody touches a button. A selector switch with three positions stands in the middle one. A switch with two stands in the first that has no spring return. Each `Panel` starts there, so one test never changes another. When the drawing has an error, `Panel` prints it as `ferrule check` does, and the test fails.
 
-If two drawings have files with the same name, put each one in a folder of its own with an empty `__init__.py`. Then import it with the name of the folder: `from press.line import drawing`.
+If two drawings have files with the same name, put each one in a folder of its own with an empty `__init__.py`. Then import it with the name of the folder: `from press.line import drawing`. In such a folder, a file imports its neighbor with a dot: `from .devices import *`.
 
 ## Everything that has power
 

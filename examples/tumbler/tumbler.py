@@ -72,7 +72,7 @@ class TumblerTempSwitch(TempSwitch):        # TS1 and TS2, sheet 8
 class TumblerThermocouple(Thermocouple):    # TH1, sheet 5. The PDF draws pins 1 to 4. Its wires land on 1 and 2.
     labels = {"+": "1", "-": "2"}
 
-Project("Tumbler", job="1")   # the PDF prints "Prj nb: 1"
+drawing = Project("Tumbler", job="1")   # the PDF prints "Prj nb: 1"
 
 # ── Locations ──────────────────────────────────────────────────────────
 MAIN = Location("MainPanel")

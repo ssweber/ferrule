@@ -50,7 +50,7 @@ def test_an_overload_stops_the_pump():
         assert not panel.on(pump)
 ```
 
-`drawing` is the line `drawing = Project("Pump")` of `pump.py`. Run `uv add --dev pytest` once, then `uv run pytest` after each change.
+`drawing` is the `Project("Pump")` of `pump.py`. Run `uv add --dev pytest` once, then `uv run pytest` after each change.
 
 Leave the seal-in contact out of the drawing, and `ferrule check` finds no error, because it can't know that you wanted one. The first test catches it. It fails, because the pump stops when someone lets go of the start button.
 
