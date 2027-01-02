@@ -34,6 +34,8 @@ that the page stacks the rows and the branches of each `Or`:
   terminal, with the wire of the first.
 - A header that brings a wire of its own draws the terminal again. So does
   a header that brings the same wire after a part that both rows repeat.
+  A wire from a pin that several outputs share, such as V1 of a PLC card, is
+  the exception. The sheet draws it once, as it does the pin.
 - A load, a sense or a feed that brings a wire draws the terminal where
   the wire lands, unless a header or an earlier end draws that wire. The
   symbol is the end of a line, so it never takes the place of the symbol
@@ -83,6 +85,7 @@ from ferrule.built import (
     OddReturn,
     odd_returns,
     part_refs,
+    shared_pins,
 )
 from ferrule.grid.screws import Body, Screws, StripEnd, pins
 from ferrule.ids import BankId, PinId, WireId
@@ -163,6 +166,7 @@ def claims(built: BuiltProject, sheet: BuiltSheet) -> Claims:
     lines: dict[tuple[int, int], Spot] = {}
     mentions = list(_mentions(sheet.blocks, (), odd_returns(built)))
     homes = screws.homes(sheet.blocks)
+    exits = shared_pins(built)
     for k, each in enumerate(mentions):
         pin = each.line[0].pin if each.line else None
         if pin is None or not isinstance(pin, StripEnd):
@@ -196,7 +200,8 @@ def claims(built: BuiltProject, sheet: BuiltSheet) -> Claims:
         deeper = 0 if each.fork is None else len(spot.place) - len(each.fork)
         # This branch goes on from another terminal, and the branch of `first` from this one.
         shared = rank == 1 and deeper == 3 and first is not None and forks.get(first) == fork
-        own = wire is not None and not shared and not (each.leads and (home, pin, wire) in symbols)
+        again = (home, pin, wire) in symbols
+        own = wire is not None and not (shared or (again and (each.leads or wire.start in exits)))
         full = wire is None and isinstance(pin, BankId)
         draws = lost or (
             not screws.bare(pin) and (first is None or own or full or spot.role == "contact")

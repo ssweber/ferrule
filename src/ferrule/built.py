@@ -11,6 +11,7 @@ as LS1:2, and a rail prints its name, such as 24vdc or L1.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, is_dataclass
 from decimal import Decimal
@@ -1694,6 +1695,13 @@ def drawn_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
         for name, cords in d.cords.items()
         if cords.cored
     }
+
+
+def shared_pins(built: BuiltProject) -> frozenset[NodeId]:
+    """Return each pin that several parts of a block device have, such as V1 of a PLC card."""
+    blocks = [device for device in built.devices if device.drawn_as == "block"]
+    uses = Counter((d.tag, pin) for d in blocks for part in d.parts for pin in {*part.pins})
+    return frozenset(PinId(tag, pin) for (tag, pin), count in uses.items() if count > 1)
 
 
 def chained_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:

@@ -83,9 +83,14 @@ that its own rows pass, whatever else the page draws at them
   outputs of a PLC at V1. Each wire of the build into such a pin is
   drawn once on the sheet, by the topmost row whose header brings it in
   (`BuiltPinAt.wire`). Each lower row that brings in the same wire
-  draws no pin there and no line into it. A lower row that brings in
-  another wire draws its own. The pages
-  that the cut makes play no part in this.
+  draws no pin there and no line into it. A lower row that brings in another
+  wire draws its own. The pages that the cut makes play no part in this.
+- Lines can also leave a block device at one pin, such as the V1 of a card
+  whose outputs switch the plus. The topmost of them on the sheet draws the
+  pin, with its cores and its terminal. Each other line goes on from the
+  last cell of these, or from a name of the pin when that way is not free
+  (`_onto`). A return through such a part goes on only while the sheet
+  still lacks a wire of the pin (`_lacks`).
 - Several items can name one terminal or one core, as
   `wire(TB[2], PB1)` and `wire(TB[2], PB2)` under one `power(P)` do.
   `ferrule.grid.claims` says which of them draws it, and the composer
@@ -213,11 +218,13 @@ from ferrule.built import (
     bonded_outputs,
     chained_cords,
     cutting,
+    drawing_sheets,
     drawn_cords,
     earth_ends,
     odd_returns,
     part_refs,
     row_lines,
+    shared_pins,
     source_pins,
 )
 from ferrule.grid.boxed import with_crossed
@@ -743,6 +750,12 @@ class _Composer:
     heights: dict[int, int] = field(default_factory=dict)
     # The cores of the pre-made cables that stand after the pin of their card (`_onto`).
     after: set[NodeId] = field(default_factory=set)
+    # The last cell of each pin that lines leave a block device at, past its pieces (`_onto`), by the
+    # pin and its point.
+    leaving: dict[tuple[NodeId, NodeId | None], _Where] = field(default_factory=dict)
+    # Each wire that the rows, the loads, the senses and the feeds of the sheet draw, and each wire
+    # that the returns so far have drawn from a pin of `several` (`_lacks`).
+    landed: set[WireId | None] = field(default_factory=set)
     # The devices whose outputs a load of this walk has drawn (`_led`).
     led: set[str] = field(default_factory=set)
     # The line to the next row of a `chain()`, by where the chain starts and the screw that the
@@ -822,6 +835,8 @@ class _Composer:
                 self._note_rows(block, _Touched())
                 for row in _rows(block) if other is self.sheet else ():
                     for place in _joins(header(row.items, self.rails)):
+                        if isinstance(place.item, BuiltBranches):
+                            self.landed.update(*place.item.joins)
                         line = self._leaving(place)
                         for name in line.names:
                             self.touched.setdefault(name, []).append(line)
@@ -863,16 +878,11 @@ class _Composer:
             for pin in self._cell_pins(ref)
             for home in (0, self.homes.get((id(row), self.screws.one(pin)), 0))
         }
-        # The pins of block devices that the headers of several parts take a line in at.
-        takers: dict[NodeId, set[str | None]] = {}
-        for block in self.sheet.blocks:
-            for row in _rows(block):
-                for item in row.items:
-                    for ref in part_refs(item):
-                        for line in ref.pins:
-                            if self._through(ref, line):
-                                takers.setdefault(line[0].pin, set()).add(ref.part)
-        self.several = frozenset(pin for pin, parts in takers.items() if len(parts) > 1)
+        # The pins that several parts of a block device have.
+        self.several = shared_pins(self.built)
+        items = [item for b in self.sheet.blocks for row in _rows(b) for item in row.items]
+        items += [end.item for end in ends]
+        self.landed |= {pin.wire for item in items for pin in pins(item)}
         # The loads, senses, feeds and blocks that draw nothing, by `id()` (`_quiet`).
         self.quiet: set[int] = set()
         for block in self.sheet.blocks:
@@ -1060,7 +1070,6 @@ class _Composer:
             self.sheet,
             self.screws,
             self.symbols,
-            self.heads,
             self.after,
             self.group,
             self.carries,
@@ -1577,7 +1586,8 @@ class _Composer:
 
         When no line runs to the name, it gives the rail too.
         """
-        g = self._symbol_column(column)
+        # Right of the loads, each column holds a symbol.
+        g = column if column > self.pen.end else self._symbol_column(column)
         k, home = len(self.inked), self._home(pin.pin)
         self.inked.append(None)
 
@@ -2407,6 +2417,12 @@ class _Composer:
                 # Other items draw each terminal of the branch. Its lines leave those terminals
                 # and run on to the join.
                 outs = [self._drop(at, track + i) for i, at in enumerate(outs)]
+            for i, at in enumerate(outs):
+                if at is not None and at.tap is not None:
+                    # A line above draws the pin that the branch leaves (`_onto`). When that is a
+                    # branch of this `Or`, its line is the line of this one too.
+                    above = any(out and out.pins == at.pins for each in ends for out in each)
+                    outs[i] = None if above else self._drop(at, track + i)
             if meeting is not None:
                 outs = [outs[onto[k].index(i)] for i in range(n)]
             ends.append(outs)
@@ -2674,19 +2690,30 @@ class _Composer:
     ) -> tuple[list[_At | None], int]:
         """Put the pieces after each of *lines*, which leave a part in *column*, *step* columns apart.
 
-        Return the lines that leave them, and the first free column right
+        When a line above draws the pin of a line, the line has no pieces. It
+        starts at the last cell of that pin, or at a name of the pin (`names`).
+        Return the lines that leave the pieces, and the first free column right
         of them.
         """
-        chains = [self._pieces_out(line) for _, line in lines]
-        deep = max((len(chain) for chain in chains), default=0)
-        for i, ((track, line), chain) in enumerate(zip(lines, chains, strict=True)):
-            at = outs[i] if i < len(outs) else None
+        deep = max((self._after(line) for _, line in lines), default=0)
+        for i, (track, line) in enumerate(lines):
+            if not line:
+                continue
+            chain, key = self._pieces_out(line), (line[-1].pin, line[-1].point)
+            drawn = self.leaving.get(key)
+            if drawn is not None and self.pen.glyphs[track, column].e is None:
+                end = self._wire_end(line[-1])
+                if (id(line), end.pin) in self.names:
+                    outs[i] = self._at_name(end, track, column + deep * step, None)
+                else:
+                    outs[i] = self._tap(end, drawn, track, id(line))
+                continue
             self.after |= {piece.pin for piece in chain if isinstance(piece, BuiltCord)}
             for k, piece in enumerate(chain):
                 g = column + (k + 1) * step
-                at = self._piece(piece, line[-1].point, track, g, at, east=False)
-            if chain and i < len(outs):
-                outs[i] = at
+                outs[i] = self._piece(piece, line[-1].point, track, g, outs[i], east=False)
+                if drawn is not None:
+                    self.leaving[key] = (track, g, "E")
         return outs, column + deep * step + 1
 
     def _piece(
@@ -2756,6 +2783,8 @@ class _Composer:
         cores of pre-made cables (`_into`). The first of them prints the
         number and draws the end of the wire. No line comes into a terminal
         or a core whose wire a load, a sense or a feed draws (`_landed`).
+        A line that leaves a block device at a pin that a line above draws gets
+        no pin there, and `_onto` starts it.
         *outlets* holds the outputs that leave the part, by their lines.
         """
         symbol = self._symbol(ref)
@@ -2780,6 +2809,11 @@ class _Composer:
             if kind == "part" and self._sharing(ref, line) and not self._brings(line, top + i):
                 # A row above draws this wire into the pin, so this cell draws no pin there.
                 first = None
+            token = "part" if last is not None else "screw"
+            if kind == "part" and last is not None and last.pin in self.several:
+                mine = (top + i, column, "E")
+                if self.leaving.setdefault((last.pin, last.point), mine) != mine:
+                    last = None
             fed = at is not None and first is not None and _same(at.point, first.point)
             if fed and at and first and first.wire is None and kind in ("terminal", "core"):
                 fed = not self._landed(first.pin, at)
@@ -2791,7 +2825,6 @@ class _Composer:
             bare = i in outlets and outlets[i].at.point is None
             e = Port(last.pin, last.point) if last and not bare else None
             number = self.screws.number(first.point) if fed and first and not chain else None
-            token = "part" if last is not None else "screw"
             self.pen.put(top + i, column, Cell(token, "", index, i, w, e, number))
             self.home_of[top + i, column] = self._home(first.pin) if first else 0
             if fed and at is not None and first is not None:
@@ -2801,7 +2834,7 @@ class _Composer:
             names.append(
                 (pin_name(first.pin) if first else None, pin_name(last.pin) if last else None)
             )
-            leaves = last if kind == "end" else last or first
+            leaves = last if kind == "end" or token == "part" else first
             if leaves is None or leaves.point is None:
                 outs.append(None)
             else:
@@ -3077,6 +3110,7 @@ class _Composer:
                 pin = self._wire_end(pin)
                 # The wire into the last contact, which its line draws already.
                 drawn: WireId | None = None
+                into: tuple[BuiltPinAt, ...] = ()
                 for contact in contacts:
                     # Every contact gets a glyph. A contact that the build left off the
                     # line gets no line into it and none out of it.
@@ -3089,9 +3123,26 @@ class _Composer:
                         leaves = self.screws.wire_to(pin.pin, at.point, into[0].wire)
                         pin = replace(pin, wire=leaves)
                         drawn = into[0].wire
+                lacks = self._lacks(pin.pin) if into and into[-1].pin in self.several else []
+                # When `at` has no root, another line draws the pin of the last contact (`_onto`).
+                tapped = at is not None and at.root is None
+                if lacks:
+                    pin = replace(pin, wire=lacks[0])
+                elif tapped:
+                    # The sheet has each wire of the pin already, so this line ends at the contact.
+                    continue
+                at, ret = self._drop(at, track) if tapped else at, waiting.ret
                 if at is not None and at.point is not None:
-                    found = self._land(pin, at, waiting.ret, land, drawn)
-                    if found is not None and self.one_return:
+                    if tapped:
+                        # The line runs to a name of its own, so that it meets no right rail.
+                        self._use(at)
+                        self.pen.along(track, at.column, land, at.point, at.pins, at.tap)
+                        at, ret = replace(at, column=land), None
+                    found = self._land(pin, at, ret, land, drawn)
+                    given = found.screws if found is not None else ()
+                    self.landed |= {w for w in lacks if self.screws.far(w, pin.pin) in given}
+                    self.landed.add(pin.wire)
+                    if found is not None and self.one_return and not tapped:
                         apart.append(found)
                     elif found is not None:
                         self._alone(found, land)
@@ -3102,10 +3153,25 @@ class _Composer:
             self._share(apart, reached, land)
         return land, deepest + 1
 
+    def _lacks(self, pin: NodeId) -> list[WireId]:
+        """Return the wires at *pin* that the sheet has to draw and that none of its lines draws yet.
+
+        Those that a row asks for come first, as in `Screws.wire_to`.
+        """
+        sheets, here = drawing_sheets(self.built), self.sheet.number
+        found = [w for w in self.built.wires if here in sheets[w.id] and w.id not in self.landed]
+        found = [w for w in found if pin in self.screws.ends_of(w.id)]
+        return [w.id for w in sorted(found, key=lambda w: (w.sheet is None, w.id))]
+
     def _columns(self, ref: BuiltRef) -> int:
         """Return how many columns *ref*, a contact of an odd return, takes with its pre-made cables."""
-        after = max((len(self._pieces_out(line)) for line in ref.pins), default=0)
+        after = max(map(self._after, ref.pins), default=0)
         return self.depth.get(ref.device, 0) + 1 + after
+
+    def _after(self, line: tuple[BuiltPinAt, ...]) -> int:
+        """Return how many symbols stand after the pin that *line* leaves: its pieces, or a name of the pin (`_onto`)."""
+        named = bool(line) and (id(line), self._wire_end(line[-1]).pin) in self.names
+        return len(self._pieces_out(line)) or int(named)
 
     def _wire_end(self, pin: BuiltPinAt) -> BuiltPinAt:
         """Return *pin* with the place where its wire ends, such as ZL1:Y2 for PLC1:Y2 on a pre-made cable."""
@@ -3754,9 +3820,8 @@ class _Composer:
     def _drawn_above(self, ref: BuiltRef, line: tuple[BuiltPinAt, ...], track: int) -> bool:
         """Say whether a row above draws the wire that *line* of *ref*, on *track*, brings into its first pin.
 
-        Only a pin that the headers of several parts of a block device
-        take a line in at counts (`several`). It asks and claims nothing
-        (`_brings` claims).
+        Only a pin of several parts of a block device counts (`several`).
+        It asks and claims nothing (`_brings` claims).
         """
         if not self._sharing(ref, line):
             return False

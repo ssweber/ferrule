@@ -159,7 +159,8 @@ class Pen:
         *done* is what `finish()` returned. A line that crosses the tap from
         side to side does not meet it. Lines that leave one pin may meet, but
         not in a cell with four open sides, which a reader can take for a
-        crossing.
+        crossing. So a tap can't end at a crossing either, because the
+        crossing joins it to nothing.
         """
 
         def cells(line: _Line) -> list[tuple[int, int]]:
@@ -183,7 +184,8 @@ class Pen:
             full = len(done.cells[at].sides) == 4 and not crossed
             for line in lines:
                 met = (each for each in lines if each.level == line.level or not crossed)
-                if line.tap and (full or any(line.tap[1] not in each.pins for each in met)):
+                lost = full or (crossed and at in (cells(line)[0], cells(line)[-1]))
+                if line.tap and (lost or any(line.tap[1] not in each.pins for each in met)):
                     found.add(line.tap)
         return found
 
