@@ -1121,7 +1121,7 @@ class _Feed:
                 beside = {x for y in net.takers_at.get(at, ()) for x in y.leads} - {*leads, at}
                 if beside or net.sources.get(at, set()) - {self.source}:
                     back |= states
-            found |= both(self._fed[lead], back)
+            found |= both(self._fed[lead], fewest(back))
         return both(found, need) or States(need)
 
     def _way(self, taker: Taker, on: frozenset[Source]) -> Way | None:
@@ -1356,35 +1356,37 @@ def _key(load: LoadVolts) -> tuple[int, str]:
     return id(load.rec), load.part
 
 
-def together(shares: Sequence[Share], feeds: Sequence[_Feed]) -> tuple[list[list[Share]], bool]:
+def together(shares: list[Share], feeds: list[_Feed]) -> tuple[list[list[Share]], list[Share]]:
     """Return what `at_once()` returns for *shares* when *feeds* feed them.
 
-    A load is on in a position when one of *feeds* feeds it there. A load that no pole feeds counts
-    as on, because the build doesn't know why. One that a supply never feeds is off.
+    A load is on in a position when one of *feeds* feeds it there. A load that none of them feeds
+    counts as on, because the build doesn't know why. Only a load of the net that a supply never
+    feeds is off.
     """
-    missing = States() if feeds and not any(x.pole for x in feeds) else States({Throws()})
+    never = {_key(x.load) for feed in feeds if feed.pole is None for x in feed.net.takers}
     states: dict[tuple[int, str], States] = {_key(x.load): States() for x in shares}
-    for feed in feeds if len(shares) > 1 or not missing else ():
+    for feed in feeds if len(shares) > 1 or never else ():
         for taker, ways in feed.takers.items():
             if ways and (key := _key(taker.load)) in states:
                 states[key] |= feed.states(taker)
-    return at_once(shares, [states[_key(x.load)] or missing for x in shares])
+    missing = {key: States() if key in never else States({Throws()}) for key in states}
+    return at_once(shares, [states[key] or missing[key] for key in (_key(x.load) for x in shares)])
 
 
 def most_at_once(
     model: Model, shares: Mapping[LoadVolts, float], poles: Iterable[PoleKey] = (), point: int = -1
-) -> tuple[list[LoadVolts], bool]:
+) -> tuple[list[LoadVolts], list[LoadVolts]]:
     """Return the loads of *shares* with the largest sum in one position of the contacts.
 
-    The *poles* carry the loads, or the source on *point* feeds them. The result is False when
-    the sum is only an upper limit, as `at_once()` says.
+    The *poles* carry the loads, or the source on *point* feeds them. That sum may be only an upper
+    limit. The second list holds loads that are surely on together, as `at_once()` says.
     """
     net = net_in(model)
     links = [net.links.get(pole) for pole in poles]
     feeds = [feed for link in links if link is not None for feed in net.feeds_of(link)[0]]
     feeds += [_Feed(net, x, [*net.points_on[x]], Throws()) for x in net.sources.get(point, ())]
-    (on,), exact = together([Share(load, amps) for load, amps in shares.items()], feeds)
-    return [x.load for x in on], exact
+    (on,), sure = together([Share(load, amps) for load, amps in shares.items()], feeds)
+    return [x.load for x in on], [x.load for x in sure]
 
 
 def pole_current(model: Model, pole: PoleKey) -> Carries:

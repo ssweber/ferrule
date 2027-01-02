@@ -8,9 +8,10 @@ then fall into groups again, as those of thirty relays behind one master relay d
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Hashable, Iterable, Sequence
+from collections.abc import Iterable
 from functools import cache
 from itertools import chain, product
+from operator import le
 
 from ferrule.groups import groups
 from ferrule.phasors import Share, angle, plain, rank
@@ -25,12 +26,13 @@ States = frozenset[Throws]
 """The states that turn a load on. Each one is enough. An empty state means that the load is on."""
 
 POSITIONS = 2**6
-"""How many positions `at_once()` tries, at most, for each load on average. It is also the limit for
-the sums to compare, and for the states that turn on one load.
-"""
+"""The most positions that `at_once()` tries for each load on average, and the most states of a load."""
 
-ROUGH = Throws({(-1, frozenset(range(POSITIONS)))})
-"""The state that stands for more than `POSITIONS` states. It is no position, and a load can be off in it."""
+KEPT = 8
+"""How many states of a load `fewest()` keeps beside `ROUGH`, for `surely_on()`."""
+
+ROUGH = Throws({(-1, frozenset({0}))})
+"""The state that stands for those that `fewest()` left out. A load that needs it may be off."""
 
 
 def closed_by(need: Throws, throw: Throw) -> bool:
@@ -64,22 +66,36 @@ def both(a: Iterable[Throws], b: Iterable[Throws]) -> States:
 
 
 def fewest(states: Iterable[Throws]) -> States:
-    """Return *states* without each one that needs all that another one needs, or `ROUGH`."""
+    """Return *states* without the ones that another state makes unnecessary.
+
+    When more than `POSITIONS` are left, return the first `KEPT` of them and `ROUGH`.
+    """
     kept: list[Throws] = []
-    for state in sorted(states, key=lambda x: (len(x), -sum(len(spots) for _, spots in x))):
-        if not any(all(x in ROUGH or closed_by(state, x) for x in each) for each in kept):
+    for state in sorted(states, key=_order):
+        if len(kept) > POSITIONS + KEPT:
+            break
+        if not any(all(closed_by(state, x) for x in each) for each in kept):
             kept.append(state)
-    return States(kept) if len(kept) <= POSITIONS else States({ROUGH})
+    if len(kept) <= POSITIONS and ROUGH not in kept:
+        return States(kept)
+    return States({ROUGH, *[x for x in kept if x != ROUGH][:KEPT]})
 
 
-def at_once(shares: Sequence[Share], states: Sequence[States]) -> tuple[list[list[Share]], bool]:
+def _order(state: Throws) -> tuple[int, int, list[tuple[int, list[int]]]]:
+    """Return the key that sorts states, with those that need the least first."""
+    wide = sum(len(spots) for _, spots in state)
+    return len(state), -wide, sorted((mover, sorted(spots)) for mover, spots in state)
+
+
+def at_once(shares: list[Share], states: list[States]) -> tuple[list[list[Share]], list[Share]]:
     """Return the *shares* that are on in each position of the contacts that can give the most current.
 
     *states* has the states that turn on each of *shares*. A position is left out when another one
     gives at least as much current in each direction. So one is left when all directions are the same.
 
-    The result is False when there were too many positions to try (`POSITIONS`). Each load that can
-    be on then counts, and the current is an upper limit.
+    The second result holds loads that are surely on together. It is the first position, unless there
+    are too many to try (`POSITIONS`). `surely_on()` then finds those loads, and the current of the
+    first result is only an upper limit.
     """
     kinds = [frozenset((angle(at), supply) for at, supply in x.ways) for x in shares]
     left, exact = POSITIONS * len(shares), ROUGH.isdisjoint(chain(*chain(*states)))
@@ -87,12 +103,11 @@ def at_once(shares: Sequence[Share], states: Sequence[States]) -> tuple[list[lis
     def heaviest(found: list[tuple[int, ...]]) -> list[tuple[int, ...]]:
         if len(found) < 2:
             return found
-        kept: dict[tuple[int, ...], dict[Hashable, float]] = {}
+        kept: dict[tuple[int, ...], list[float]] = {}
         for on in sorted(found, key=lambda on: rank(plain([shares[x] for x in on]))):
-            amps: dict[Hashable, float] = dict.fromkeys(kinds, 0)
-            for x in on:
-                amps[kinds[x]] += shares[x].amps
-            if not any(all(amps[x] <= more[x] + 1e-9 for x in amps) for more in kept.values()):
+            # `plain()` rounds the amps, as the sort does.
+            amps = [plain([shares[x] for x in on if kinds[x] == y]).amps for y in {*kinds}]
+            if not any(all(map(le, amps, more)) for more in kept.values()):
                 kept[on] = amps
         return [*kept]
 
@@ -137,4 +152,23 @@ def at_once(shares: Sequence[Share], states: Sequence[States]) -> tuple[list[lis
             found += split(after)
         return heaviest(found)
 
-    return [[shares[x] for x in sorted(on)] for on in split(enumerate(states))], exact
+    found = [[shares[x] for x in sorted(on)] for on in split(enumerate(states))]
+    return found, found[0] if exact else surely_on(shares, states)
+
+
+def surely_on(shares: list[Share], states: list[States]) -> list[Share]:
+    """Return *shares* that are on together in one position, with a large current.
+
+    A short search finds the position, so another one may give more. *states* is as in `at_once()`.
+    """
+    real = [sorted((x for x in each if -1 not in dict(x)), key=_order) for each in states]
+    heavy = sorted(range(len(shares)), key=lambda x: rank(plain([shares[x]])))
+    best: list[int] = []
+    for first in heavy:
+        on, need = [], Throws()
+        for x in [first, *(x for x in heavy if x != first)]:
+            more = next((y for state in real[x] if (y := narrow(need, *state)) is not None), None)
+            if more is not None:
+                on, need = [*on, x], more
+        best = max(best, on, key=lambda on: sum(shares[x].amps for x in on))
+    return [shares[x] for x in sorted(best)]

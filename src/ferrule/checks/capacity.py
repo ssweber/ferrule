@@ -25,7 +25,9 @@ from ferrule.totals import SupplyTotal, supply_totals
 def capacity(model: Model) -> list[Finding]:
     """Report each output, common or supply that carries more than its rating, or more than 80 % of it.
 
-    Over the rating is an error, and above 80 % of it is a warning. An
+    Over the rating is an error, and above 80 % of it is a warning. A sum
+    that is only an upper limit is a warning too, unless the one that is
+    sure is over the rating. The finding then gives the sure one. An
     output with no rating per point, a common with no rating per common,
     and a supply with no rating are not checked. A load that states no
     current adds nothing. A supply rating that can't be given in the unit
@@ -43,7 +45,9 @@ def capacity(model: Model) -> list[Finding]:
         match group.per_point:
             case BuiltLimit() as per_point:
                 for current in group.currents:
-                    level = load_level(current.amps, per_point.amps, current.exact)
+                    if (sure := current.sure) and load_level(sure.amps, per_point.amps) == "error":
+                        current = sure
+                    level = load_level(current.amps, per_point.amps, current.sure is None)
                     if level is not None:
                         found.append(_point(group, current, per_point, level, rows))
             case Unusable(reason=reason):
@@ -55,7 +59,9 @@ def capacity(model: Model) -> list[Finding]:
         match group.per_common:
             case BuiltLimit() as per_common:
                 if (common := group.common) is not None:
-                    level = load_level(common.amps, per_common.amps, common.exact)
+                    if (sure := common.sure) and load_level(sure.amps, per_common.amps) == "error":
+                        common = sure
+                    level = load_level(common.amps, per_common.amps, common.sure is None)
                     if level is not None:
                         found.append(_common(group, common, per_common, level))
             case Unusable(reason=reason):
@@ -65,18 +71,20 @@ def capacity(model: Model) -> list[Finding]:
             case other:
                 assert_never(other)
     for total in supply_totals(model):
-        if total.rating is None:
+        if (rating := total.rating) is None:
             continue
         match total.limit:
             case int() | float() as limit:
-                level = load_level(total.total, limit, total.exact)
+                if (sure := total.sure) and load_level(sure.total, limit) == "error":
+                    total = sure
+                level = load_level(total.total, limit, total.sure is None)
                 if level is not None:
-                    found.append(_supply(total, total.rating, limit, level))
-            case Unusable() if isinstance(total.rating.quantity, Ambiguous):
+                    found.append(_supply(total, rating, limit, level))
+            case Unusable() if isinstance(rating.quantity, Ambiguous):
                 # The recorder reported the two ratings at the declaration.
                 pass
             case Unusable(reason=reason):
-                found.append(_unchecked(total, total.rating, reason))
+                found.append(_unchecked(total, rating, reason))
             case None:
                 pass
             case other:
@@ -160,7 +168,7 @@ def _supply(total: SupplyTotal, rating: Value, limit: float, level: Level) -> Fi
     written, unit = _written(rating)
     scale = written / limit
     loads = joined([x.text for x in total.counted])
-    supplies = "supplies" if total.exact else "may supply"
+    supplies = "may supply" if total.sure else "supplies"
     carries = f"{tag} {supplies} {amps_text(total.total * scale, unit)} to {loads}"
     of = f"its rating of {amps_text(written, unit)}"
     if level == "error":
@@ -170,7 +178,7 @@ def _supply(total: SupplyTotal, rating: Value, limit: float, level: Level) -> Fi
     hint = f"use a {tag} with a larger rating, or move loads off {tag}"
     if level == "warning":
         hint += " to stay under 80% of the rating"
-    if not total.exact:
+    if total.sure:
         hint += ". The build didn't try every position of the contacts, so the load may be smaller"
     code = f"supply-{'va' if total.unit == 'VA' else 'current'}"
     return finding(code, rating_at(rating, label), hint=hint, level=level)

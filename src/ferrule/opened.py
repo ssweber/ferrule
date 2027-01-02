@@ -164,8 +164,9 @@ def current_of(
 ) -> Current:
     """Return the current through *poles*, for the entry *name*, when the walk reaches *seen*.
 
-    It is the largest of `Carried.sums`. The loads of the other sums are
-    listed as not counted, and so is each returning load that is in none.
+    It is the largest of `Carried.sums`, and `Current.sure` is the largest
+    one that is sure. The loads of the other sums are listed as not counted,
+    and so is each returning load that is in none.
     """
     # currents.py imports the paths from this module.
     from ferrule.currents import most_at_once
@@ -174,19 +175,22 @@ def current_of(
     found = carried_by(model, poles, seen)
     fed = {id(x) for x in found.fed}
     returning = {id(x): x for x in found.off if id(x) not in fed}
+    whole = carried(name, [*found.fed, *returning.values()], [])
+    unseen = [x for x in unseen if id(x.load) not in returning]
+
+    def current(loads: Collection[LoadVolts], on: list[LoadVolts]) -> Current:
+        most = carried(name, on, [])
+        same, counted = {id(x) for x in loads}, {id(x) for x in most.counted}
+        rest = [x for x in whole.counted if id(x) not in counted]
+        left = [left_out(x, "apart" if id(x) in same else "not added") for x in rest]
+        return replace(most, left=(*whole.left, *left, *unseen), returns=loads is not found.fed)
+
     each = []
     for loads in found.sums:
         shares = {x: x.amps if isinstance(x.amps, int | float) else 0.0 for x in loads}
-        on, exact = most_at_once(model, shares, poles)
-        each.append((loads, carried(name, on, []), exact))
-    loads, most, exact = max(each, key=lambda x: x[1].amps)
-    same, counted = {id(x) for x in loads}, {id(x) for x in most.counted}
-    whole = carried(name, [*found.fed, *returning.values()], [])
-    rest = [x for x in whole.counted if id(x) not in counted]
-    left = [left_out(x, "apart" if id(x) in same else "not added") for x in rest]
-    unseen = [x for x in unseen if id(x.load) not in returning]
-    left = (*whole.left, *left, *unseen)
-    return replace(most, left=left, returns=loads is not found.fed, exact=exact)
+        each.append([current(loads, on) for on in most_at_once(model, shares, poles)])
+    most, sure = (max(x, key=lambda x: x.amps) for x in zip(*each, strict=True))
+    return sure if sure.amps >= most.amps else replace(most, sure=sure)
 
 
 def carried_by(model: Model, poles: Collection[PoleKey], seen: set[int] | None = None) -> Carried:

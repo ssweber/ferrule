@@ -10,9 +10,10 @@ import cmath
 import itertools
 import math
 import random
+import re
 import tempfile
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -249,12 +250,12 @@ def test_a_large_panel_counts_what_one_position_turns_on(
     built = build(drawn.text(10))
     assert sums(built) == [relays * share] * 2
     # A sum that is only an upper limit is no error.
-    levels = [level for level, message in about(built) if message.startswith("PS1 supplies")]
-    assert levels == ["error"] * (relays * share > 10)
+    found = [level for level, message in about(built) if message.startswith("PS1 supplies")]
+    assert found == ["error"] * (relays * share > 10)
 
 
-def test_a_sum_past_the_limit_is_a_warning_that_claims_no_more() -> None:
-    # Each load needs three of thirty relays, so the groups never get small.
+def tangled() -> Wired:
+    """Return 60 loads, each behind contacts of three of thirty relays. The groups never get small."""
     pick, contacts, loads = random.Random(1), list[Contact](), list[tuple[str, str, float]]()
     points = (f"TC[{n}]" for n in itertools.count(2))
     for _ in range(60):
@@ -263,10 +264,142 @@ def test_a_sum_past_the_limit_is_a_warning_that_claims_no_more() -> None:
             contacts.append(Contact(f"K{number}", pick.choice(["NO", "NC"]), (at, next(points))))
             at = contacts[-1].ends[1]
         loads.append((at, "M", 1))
-    built = build(Wired("DC", tuple(contacts), tuple(loads)).text(10))
-    (fuse, total), findings = sums(built), about(built)
-    assert 10 < fuse == total <= 60
-    assert sorted(level for level, _ in findings) == ["warning"] * 2
-    assert [message.split(" to H")[0] for _, message in findings if "PS1" in message] == [
-        f"PS1 may supply {total:g} A"
+    return Wired("DC", tuple(contacts), tuple(loads))
+
+
+AMPS = "from ferrule.quantities import Amps"
+
+
+def on_card(text: str, rated: float) -> str:
+    """Return *text* with an output rated *rated* in place of the fuse F1, and its common too."""
+    card = f"""class Card(Device):
+    a = Through("V", "A")
+    outs = Group("a", common="V", per_point=Amps({rated}), per_common=Amps({rated}))
+with Location("Main"):"""
+    lines = [x for x in text.splitlines() if "F1 = Fuse" not in x]
+    text = "\n".join(lines).replace("wire(F1)", "wire(CD1.a)")
+    text = text.replace('with Location("Main"):', f'{card}\n    CD1 = Card("CD1")')
+    return f"from ferrule.device import Device\nfrom ferrule.parts import *\n{AMPS}\n{text}"
+
+
+def ratings(built: BuiltProject) -> dict[str, tuple[str, str]]:
+    """Return the level and the message of each finding about a supply, an output or a common."""
+    codes = ("supply-current", "point-current", "common-current")
+    return {x.code: (x.level, x.message) for x in built.findings if x.code in codes}
+
+
+def together_on(panel: Wired, message: str) -> int:
+    """Return how many loads *message* names, and ask that one position turns them all on."""
+    named = [int(x) for x in re.findall(r"\bH(\d+)", message)]
+    behind = {x.ends[1]: x for x in panel.contacts}
+    sides = set()
+    for at in (panel.loads[n - 1][0] for n in named):
+        while at != "TC[1]":
+            sides.add((behind[at].tag, behind[at].side))
+            at = behind[at].ends[0]
+    assert len({tag for tag, _ in sides}) == len(sides)
+    return len(named)
+
+
+def test_past_the_limit_an_error_names_loads_that_are_surely_on_together() -> None:
+    panel = tangled()
+    found = ratings(build(on_card(panel.text(10), 10)))
+    assert {level for level, _ in found.values()} == {"error"} and len(found) == 3
+    count = together_on(panel, found["supply-current"][1])
+    assert count == together_on(panel, found["point-current"][1]) > 10
+    assert f"PS1 supplies {count} A to H" in found["supply-current"][1]
+    assert f"CD1.a carries {count} A for H" in found["point-current"][1]
+    assert f"CD1's outs carry {count} A together, over " in found["common-current"][1]
+
+
+def test_past_the_limit_a_sum_that_may_be_too_high_is_a_warning_that_says_so() -> None:
+    built = build(on_card(tangled().text(40), 40))
+    total, found = built.supplies[0].total, ratings(built)
+    assert 40 < total <= 60
+    assert {level for level, _ in found.values()} == {"warning"} and len(found) == 3
+    assert f"PS1 may supply {total:g} A to H" in found["supply-current"][1]
+    assert f"CD1.a may carry {total:g} A for H" in found["point-current"][1]
+    assert f"CD1's outs may carry {total:g} A for H" in found["common-current"][1]
+
+
+def test_a_sum_that_may_be_too_high_hides_no_smaller_one_that_is_sure() -> None:
+    # The output switches the neutral. H61 returns 35 A through it. The sum of the other loads, which
+    # it feeds, is an upper limit of more than 35 A, and less than 30 A are sure.
+    panel = tangled()
+    loads = (*((at, "L2", amps) for at, _, amps in panel.loads), ("P", "TC[1]", 35))
+    text = on_card(Wired("AC", panel.contacts, loads).text(1000), 30)
+    text = text.replace("with power(P):\n", "with power(N):\n")
+    for level, message in ratings(build(text)).values():
+        assert level == "error" and " 35 A for H61, over " in message
+
+
+@pytest.mark.parametrize(("fan", "horn"), [(12, 0.02), (0.02, 12)])
+def test_a_load_behind_many_parallel_contacts_hides_no_overload(fan: float, horn: float) -> None:
+    # Seven stages of two contacts give 128 ways to the horn.
+    contacts = [
+        Contact(f"{'KA'[i]}{n}", "NO", (f"TC[{n}]", f"TC[{n + 1}]"))
+        for n in range(1, 8)
+        for i in (0, 1)
     ]
+    panel = Wired("DC", tuple(contacts), (("TC[1]", "M", fan), ("TC[8]", "M", horn)))
+    found = ratings(build(on_card(panel.text(10), 10)))
+    assert [level for level, _ in found.values()] == ["error"] * 3
+    text = "PS1 supplies 12.02 A to H1 and H2, over its rating of 10 A"
+    assert found["supply-current"][1] == text
+
+
+@pytest.mark.parametrize(("ma", "watts"), [(333.3333, 8), (333.33334, 8), (416.66667, 10)])
+@pytest.mark.parametrize("names", [("A1", "B1"), ("B1", "A1")])
+def test_two_sums_that_differ_by_less_than_a_microampere_are_one(
+    ma: float, watts: float, names: tuple[str, str]
+) -> None:
+    horn, valve = names
+    text = f"""from ferrule import *
+from ferrule.hardware.generic import *
+{HEAD["DC"].replace("RATED", "1")}with Location("Main"):
+    K1 = ControlRelay("K1", contacts="SPDT").spare("coil")
+    {horn} = Horn("{horn}", ma={ma})
+    {valve} = SolenoidValve("{valve}", watts={watts})
+with Sheet("S"):
+    with power(P, ret=M):
+        with wire(K1.contact.no): load({horn})
+        with wire(K1.contact.nc): load({valve})
+"""
+    (supply,) = build(text).supplies
+    assert supply.total == pytest.approx(ma / 1000, abs=1e-6)
+
+
+def judged(seed: int) -> None:
+    """Ask for errors when one position is over the ratings, and for none when no position is."""
+    panel = wired(seed)
+    # An output also counts a load that no position turns on. It never adds a load on TC[1] to the
+    # loads past the contacts, because no row says which way those feed. Both kinds are left out.
+    loads = (x for x in panel.loads if x[0] != "TC[1]")
+    loads = tuple(x for x in loads if replace(panel, loads=(x,)).most())
+    panel = replace(panel, loads=loads)
+    if panel.supply == "DC" and (most := panel.most()):
+        for rated, level in ((most * 0.99, "error"), (most, "warning")):
+            text = on_card(panel.text(rated), rated)
+            found = [each for each, _ in ratings(build(text)).values()]
+            assert found == [level] * 3, f"seed {seed}\n{text}"
+
+
+def test_an_overload_in_one_position_is_an_error() -> None:
+    for seed in range(60):
+        judged(seed)
+
+
+@HYPOTHESIS
+@pytest.mark.parametrize("shard", range(SHARDS))
+def test_many_overloads_in_one_position_are_errors(shard: int) -> None:
+    for seed in range(shard, MANY // 2, SHARDS):
+        judged(seed)
+
+
+@pytest.mark.parametrize("limit", [0, 1])
+def test_an_overload_past_the_limit_is_an_error_too(
+    monkeypatch: pytest.MonkeyPatch, limit: int
+) -> None:
+    monkeypatch.setattr(together, "POSITIONS", limit)
+    for seed in range(60):
+        judged(seed)

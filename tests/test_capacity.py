@@ -673,6 +673,9 @@ def test_a_part_with_a_draw_and_no_pin_to_count_it_through_is_listed(
     assert rounded(outputs.currents[0]) == BuiltCurrent("y[1]", 0.05, ("SV1.coil",), (text,))
     assert rounded(outputs.common) == BuiltCurrent(None, 0.05, ("SV1.coil",), (text,))
     assert capacity(built) == []
+    # A part with a pin of its own on 0 V draws from the supply, and no contact turns it off.
+    (supply,) = built.supplies
+    assert (listed in supply.counted) == (".pin(" in devices.split("SW1 = ")[1])
 
 
 SINKS = {
