@@ -94,15 +94,6 @@ class Trial:
             for state in self.states()
         )
 
-    @property
-    def by_device(self) -> bool:
-        """Whether the positions of each device alone say when a load is on."""
-        for way in self.ways:
-            on = [tuple(state.values()) for state in self.states() if self.on(way, state)]
-            if len(on) != len({*itertools.product(*map(set, zip(*on, strict=True)))}):
-                return False
-        return True
-
     def rows(self, site: str) -> str:
         """Return the devices and the rows, with the loads behind *site*."""
         left: dict[Side, Iterator[str]] = {}
@@ -149,15 +140,12 @@ def currents(built: BuiltProject, site: str) -> list[float]:
 
 
 def agrees(trial: Trial, site: str) -> None:
-    """Ask that no sum is too low, and that it is the largest one when `by_device` holds."""
+    """Ask that each sum is the largest one that a position turns on."""
     built = build(trial.rows(site))
     known = ("device-unused", "unconnected-pin")
     assert not [f.message for f in built.findings if f.level == "error" and f.code not in known]
     for amps in currents(built, site):
-        if trial.by_device:
-            assert amps == pytest.approx(trial.most), (site, trial)
-        else:
-            assert trial.most - 1e-6 <= amps <= sum(trial.amps) + 1e-6, (site, trial)
+        assert amps == pytest.approx(trial.most), (site, trial)
 
 
 ALWAYS: Way = ((K1,), (N1,))
@@ -288,7 +276,7 @@ def test_a_position_with_less_amps_gives_the_most_when_its_loads_are_in_phase() 
 
 
 @pytest.mark.parametrize("always", [False, True])
-def test_many_relays_that_switch_loads_out_of_phase_count_all_their_loads(always: bool) -> None:
+def test_many_relays_that_switch_loads_out_of_phase_each_turn_on_one_load(always: bool) -> None:
     rows = """    with power(N), wire(F1) as X: ...
     for n, (a, h, g) in enumerate(zip(A, H, G)):
         with power(L1, ret=X), wire(a.contact[1]): load(h)
@@ -296,8 +284,8 @@ def test_many_relays_that_switch_loads_out_of_phase_count_all_their_loads(always
 """
     rows += "    with power(L2, ret=X): load(HX)\n" if always else ""
     (pole,) = horns(rows, relays=11, off=1100).protections[0].poles
-    # All loads on L1 count. The most is 11.4 A, in the position that turns on H of the first seven.
-    assert pole.amps == pytest.approx(7 * 1 + 4 * 2.1)
+    # The most is in the position that turns on H of the first seven relays, and G of the others.
+    assert pole.amps == pytest.approx(7 * 1 + 4 * 1.1)
     # No contact turns HX off, so no contact is the reason that the sum leaves it out.
     about = [why for why in pole.uncounted if why.startswith("HX")]
     assert len(about) == always and not any("position of the contacts" in why for why in about)
@@ -351,8 +339,8 @@ def test_the_heaviest_position_alone_does_not_decide(name: str) -> None:
     assert pole.amps == pytest.approx(6)
 
 
-def test_a_group_with_too_many_positions_counts_all_its_loads() -> None:
-    # A contact of R stands before both contacts of each relay, so all loads are in one group.
+def test_a_relay_ahead_of_others_turns_on_the_loads_of_one_side() -> None:
+    # A contact of R stands before both contacts of each relay, and R turns on half of the relays.
     rows = """    with power(L1), wire(F1) as X: ...
     with power(X), wire(R.contact[1]) as Y: ...
     with power(X), wire(R.contact[2].nc) as Z: ...
@@ -362,4 +350,4 @@ def test_a_group_with_too_many_positions_counts_all_its_loads() -> None:
             with wire(a.contact[2].nc): load(g)
 """
     (few,), (many,) = (horns(rows, n).protections[0].poles for n in (4, 7))
-    assert (few.amps, many.amps) == (2, 14)
+    assert (few.amps, many.amps) == (2, 4)

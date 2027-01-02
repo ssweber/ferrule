@@ -38,7 +38,7 @@ unrated.py and inrush.py in checks/.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, assert_never
 
 from ferrule.capacity import LeftOut, Why, in_order, left_out, load_text
@@ -85,6 +85,8 @@ class SupplyTotal:
     the counted loads, and `left` the loads that are not counted, each with
     its reason. Both are in the order of their text. `inrush` is None when
     the pair is no transformer's, or when no counted load states an inrush.
+    When `total` is only an upper limit, `sure` has the total of loads that
+    are surely on together (`currents.most_at_once()`).
     """
 
     pair: Pair
@@ -95,6 +97,7 @@ class SupplyTotal:
     counted: tuple[LoadVolts, ...]
     left: tuple[LeftOut, ...]
     inrush: Inrush | None
+    sure: SupplyTotal | None = None
 
 
 def supply_totals(model: Model) -> list[SupplyTotal]:
@@ -191,22 +194,21 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
         shares = dict(sorted(counted[key], key=lambda x: load_text(x[0])))
         node = model.collected.pin(pair.rec, pair.rec.parts[pair.parts[0]].pin_names[0])
         point = model.point_of.get(node, -1)
-        on = most_at_once(model, shares, point=point)
-        loads = [(x, shares[x]) for x in on]
-        listed[key] += [left_out(x, "apart") for x in shares.keys() - {*on}]
-        total = sum((share for _, share in loads), 0.0)
-        totals.append(
+        off = {x: left_out(x, "apart") for x in shares}
+        most, least = (
             SupplyTotal(
                 pair=pair,
                 unit=unit[key],
                 rating=rating,
                 limit=limit,
-                total=total,
-                counted=tuple({load_text(load): load for load, _ in loads}.values()),
-                left=tuple(in_order(listed[key])),
+                total=sum((shares[x] for x in loads), 0.0),
+                counted=tuple({load_text(load): load for load in loads}.values()),
+                left=tuple(in_order([*listed[key], *(off[x] for x in shares.keys() - {*loads})])),
                 inrush=_inrush(pair, sum(shares.values()), [*shares.items()]),
             )
+            for loads in most_at_once(model, shares, point=point)
         )
+        totals.append(least if least.total >= most.total else replace(most, sure=least))
     return totals
 
 
