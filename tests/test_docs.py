@@ -368,6 +368,29 @@ def test_each_link_to_a_file_works(page: Path) -> None:
         assert link.startswith("https://") or (page.parent / link).exists(), link
 
 
+def test_the_rows_and_the_tests_of_the_readme_are_those_of_the_quickstart(tmp_path: Path) -> None:
+    rows, tests = blocks(DOCS.parent / "README.md", "python")
+    drawing = corrected()
+    assert rows in drawing
+    (tmp_path / "test_pump.py").write_text(tests, encoding="utf-8")
+
+    def run(text: str) -> str:
+        (tmp_path / "pump.py").write_text(text, encoding="utf-8")
+        command = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider"]
+        return subprocess.run(command, cwd=tmp_path, capture_output=True, text=True).stdout
+
+    assert "= 2 passed in " in run(drawing)
+    # The README says that only the first test sees a seal-in contact that is left out.
+    without = drawing.replace("Or(start, pump_starter.aux)", "start")
+    assert without != drawing
+    (tmp_path / "pump.py").write_text(without, encoding="utf-8")
+    built = ferrule.build(ferrule.record(tmp_path / "pump.py"))
+    assert [f for f in built.findings if f.level != "info"] == []
+    printed = run(without)
+    assert "= 1 failed, 1 passed in " in printed
+    assert "FAILED test_pump.py::test_the_pump_runs_until_someone_stops_it" in printed
+
+
 def test_the_readme_links_to_pages_and_files_that_exist() -> None:
     """PyPI shows the README of the release, and a relative link goes nowhere there."""
     root = DOCS.parent

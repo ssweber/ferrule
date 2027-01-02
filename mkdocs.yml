@@ -1,5 +1,5 @@
 site_name: ferrule
-site_description: Write a control panel in Python, the way the schematic reads. ferrule draws it, numbers the wires and checks it.
+site_description: Write a control panel in Python, the way the schematic reads. ferrule draws it, and you can test it before you wire it.
 repo_url: https://github.com/ssweber/ferrule
 repo_name: ssweber/ferrule
 site_url: https://pyrung.com/ferrule/

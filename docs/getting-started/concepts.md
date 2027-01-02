@@ -575,6 +575,8 @@ M1  Contactor
 | `conveyor.io.csv` | each PLC point, with its device and wire |
 | `conveyor.bom.csv` | the parts |
 
+With a CLICK PLC, `ferrule build conveyor.py --nicknames conveyor.csv` prints each point's nickname in the I/O list. It also warns about a wired point with no nickname, and about a nickname on a point that no row wires. `conveyor.csv` is the nickname file of the CLICK program.
+
 `ferrule.toml` sets how the pages look, and your [wire colors](#wire-colors). `style` is `"us"` or `"iec"`. `draw_spares = false` leaves the spare wires of cables off the pages of the rows. The drawing of a cable that `show=` lists keeps them. [The look of the pages](look.md) shows each setting.
 
 ## Lock the wire numbers

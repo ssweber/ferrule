@@ -1,6 +1,6 @@
 # ferrule
 
-Write a control panel in Python, the way the schematic reads. ferrule draws it, numbers the wires and checks it.
+Write a control panel in Python, the way the schematic reads. ferrule draws it, and you can test it before you wire it.
 
 ```python
 from ferrule import *
@@ -30,6 +30,8 @@ Read the last line like the drawing: from L, through the fuse and the button, to
 **ferrule works out the rest.** It adds the wire numbers, pin numbers, cross-references, terminals, wire list, I/O list and parts list. You never place anything on a page.
 
 **It never guesses a connection.** ferrule reports a pin that nothing reaches, with its line and the fix.
+
+**Your tests show what runs and what stops.** Press a button or trip an overload in a test, and look at what has power. [Test what a panel does](getting-started/testing.md) shows how.
 
 **Wire numbers stay put.** While you draw, the numbers follow the rows, and each page says DRAFT. Run `ferrule lock`, and a wire keeps its number when you change the rows around it.
 
