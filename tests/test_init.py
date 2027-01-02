@@ -81,9 +81,9 @@ def test_the_files_say_what_the_user_chose_and_no_more(
     assert init(monkeypatch, "", "Filler and capper", "", "J. Smith", "", "") == 0
     drawing = (folder / "bottling_line_2.py").read_text("utf-8")
     assert drawing.split("\n\n")[1] == (
-        'Project("Bottling Line 2",\n'
-        '        description="Filler and capper",\n'
-        '        drawn_by="J. Smith")'
+        'drawing = Project("Bottling Line 2",\n'
+        '                  description="Filler and capper",\n'
+        '                  drawn_by="J. Smith")'
     )
     comment, *lines = (folder / "ferrule.toml").read_text("utf-8").splitlines()
     assert comment.startswith("# ")

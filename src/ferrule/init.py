@@ -49,7 +49,7 @@ _DRAWING = """\
 from ferrule import *
 from ferrule.hardware.generic import ControlRelay, PilotLight, Pushbutton
 
-Project({project})
+drawing = Project({project})
 
 with Location("Panel"):
     L, N  = Rail.supply("L", neutral="N", volts="120vac")
@@ -163,4 +163,4 @@ def _drawing(answers: dict[str, str]) -> str:
     for key in ("description", "company", "drawn_by"):
         if answers[key]:
             texts.append(f"{key}={json.dumps(answers[key], ensure_ascii=False)}")
-    return _DRAWING.format(project=",\n        ".join(texts))
+    return _DRAWING.format(project=",\n                  ".join(texts))
