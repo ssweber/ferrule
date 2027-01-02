@@ -87,7 +87,7 @@ class Project:
 
     The call sets the name and the title block of the project being
     recorded, and the build reads them from there. Without one, the name is
-    the drawing file's stem.
+    the drawing file's stem. A test gives the object to `ferrule.Panel`.
 
     The keywords are the title-block data:
     a description of the panel, the company that made the drawing, the

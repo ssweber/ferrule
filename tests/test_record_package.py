@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -10,6 +12,7 @@ import pytest
 from test_record import DEVICE, SHEET, write
 
 import ferrule
+from ferrule import Panel
 from ferrule.cli import main
 from ferrule.context import _active
 
@@ -179,3 +182,57 @@ def test_a_drawing_that_python_can_not_import_as_a_part_of_a_package_runs_alone(
     project = ferrule.record(tmp_path / folder / f"{name}.py")
     assert [x.title for x in project.sheets] == ["One"]
     assert [x.tag for x in project.devices] == ["PL1", "PB1"]
+
+
+def test_a_message_of_a_panel_has_the_full_name_of_the_drawing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(tmp_path, {f"{x}/plant/{y}": z for x in "ab" for y, z in FILES.items()})
+    monkeypatch.syspath_prepend(tmp_path)
+    try:
+        line, other = (importlib.import_module(f"{x}.plant.line") for x in "ab")
+        with pytest.raises(
+            ValueError, match=r"is not in line\.py\. Import the device from plant\.line$"
+        ):
+            Panel(line.drawing).flip(other.button)
+    finally:
+        for name in [x for x in sys.modules if x.partition(".")[0] in ("a", "b")]:
+            del sys.modules[name]
+
+
+TEST = """\
+from ferrule import Panel
+from plant.{0}.line import button, drawing, lamp
+def test_{0}():
+    assert drawing.name == "{0}"
+    for _ in range(2):
+        with Panel(drawing) as panel:
+            assert not panel.on(lamp)
+            panel.flip(button)
+            assert panel.on(lamp)
+            assert [x.tag for x in panel.loads()] == ["{0}"]
+"""
+
+
+@pytest.mark.parametrize("mode", ["prepend", "importlib"])
+def test_two_drawings_with_one_file_name_in_one_pytest_run(tmp_path: Path, mode: str) -> None:
+    files = {"plant/__init__": ""}
+    for x in "ab":
+        files |= {
+            f"plant/{x}/__init__": "",
+            f"plant/{x}/devices": DEVICES.replace("PL1", x),
+            f"plant/{x}/line": LINE.replace('"Line"', f'"{x}"'),
+            f"plant/{x}/test_line": TEST.format(x),
+        }
+    write(tmp_path, files)
+    for x in "ab":
+        project = ferrule.record(tmp_path / f"plant/{x}/line.py")
+        assert (project.name, project.devices[0].tag) == (x, x)
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", f"--import-mode={mode}"],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(tmp_path)} if mode == "importlib" else None,
+        capture_output=True,
+        text=True,
+    )
+    assert "= 2 passed in " in run.stdout, run.stdout

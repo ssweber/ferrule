@@ -60,11 +60,17 @@ Load = Callable[..., ModuleType]
 
 @pytest.fixture
 def drawing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Load]:
-    """Return a function that writes a drawing and imports it, as a file of tests does."""
+    """Return a function that writes a drawing and imports it, as a file of tests does.
+
+    `drawing` is the name of its `Project(...)`. A drawing with none gets one at its end.
+    """
     before = set(sys.modules)
     monkeypatch.syspath_prepend(tmp_path)
 
     def made(text: str, name: str = "line", **others: str) -> ModuleType:
+        if not any("Project(" in x for x in (text, *others.values())):
+            text += '\ndrawing = Project("Line")\n'
+        text = re.sub(r"^Project\(", "drawing = Project(", text, flags=re.M)
         for file, each in {name: text, **others}.items():
             text = HEAD + each if "from ferrule" not in each else each
             path = tmp_path / f"{file.replace('.', '/')}.py"
@@ -100,7 +106,7 @@ def said(act: Callable[[], object], error: type[Exception] = ValueError) -> str:
 
 def test_the_estop_stops_the_pump(drawing: Load) -> None:
     line = drawing(LINE)
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.set(line.mode.hand)
         panel.press(line.start)
         assert panel.on(line.pump)
@@ -112,7 +118,7 @@ def test_the_estop_stops_the_pump(drawing: Load) -> None:
 
 def test_auto_follows_the_float(drawing: Load) -> None:
     line = drawing(LINE)
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.set(line.mode.auto)
         assert not panel.on(line.pump)
         panel.flip(line.tank_high)
@@ -124,7 +130,7 @@ def test_auto_follows_the_float(drawing: Load) -> None:
 
 def test_an_overload_trips_and_its_poles_stay_closed(drawing: Load) -> None:
     line = drawing(LINE)
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.set(line.mode.auto)
         panel.flip(line.tank_high, line.overload)
         assert not panel.on(line.pump)
@@ -152,7 +158,7 @@ STAR_DELTA = rows(
 
 def test_a_star_delta_starter_changes_over_when_the_test_waits(drawing: Load) -> None:
     line = drawing(STAR_DELTA)
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.press(line.start)
         assert (panel.on(line.star), panel.on(line.delta)) == (True, False)
         panel.wait()
@@ -166,10 +172,10 @@ def test_a_star_delta_starter_changes_over_when_the_test_waits(drawing: Load) ->
 
 def test_each_panel_starts_at_rest(drawing: Load) -> None:
     line = drawing(LINE)
-    first = Panel(line)
+    first = Panel(line.drawing)
     first.set(line.mode.hand)
     first.press(line.start)
-    second = Panel(line)
+    second = Panel(line.drawing)
     assert first.on(line.pump)
     assert not second.on(line.pump)
 
@@ -179,10 +185,10 @@ def test_two_drawings_in_one_run_share_nothing(drawing: Load) -> None:
     row = "with power(X, ret=N), wire(button{}): load(lamp)"
     one = drawing(rows(lamp.format("NO"), row.format("")), "one")
     two = drawing(rows(lamp.format("NC"), row.format(".nc")), "two")
-    assert (Panel(one).on(one.lamp), Panel(two).on(two.lamp)) == (False, True)
+    assert (Panel(one.drawing).on(one.lamp), Panel(two.drawing).on(two.lamp)) == (False, True)
     assert re.fullmatch(
         r'PilotLight\("PL1"\) of .*two\.py is not in one\.py\. Import the device from one',
-        said(lambda: Panel(one).on(two.lamp)),
+        said(lambda: Panel(one.drawing).on(two.lamp)),
     )
 
 
@@ -197,7 +203,7 @@ def test_a_drawing_with_its_sheets_in_other_files(drawing: Load) -> None:
     )
     loaded = {name: sys.modules[name] for name in ("line", "devices", "control")}
     for _ in range(2):
-        with Panel(line) as panel:
+        with Panel(line.drawing) as panel:
             panel.flip(loaded["devices"].button)
             assert panel.on(line.lamp)
     # A later test imports the same modules, so its devices are the same objects.
@@ -211,7 +217,7 @@ def test_devices_in_a_file_outside_the_folder_of_the_drawing(drawing: Load) -> N
         "panels.line",
         shared='with Location("Panel"):\n    lamp, button = PilotLight("PL1"), Pushbutton("PB1", contacts="NO")\n',
     )
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.flip(line.button)
         assert panel.on(line.lamp)
 
@@ -322,7 +328,7 @@ def test_a_panel_reads_each_file_of_the_drawing(drawing: Load, name: str) -> Non
         {x: {**vars(sys.modules[x])} for x in ("pkg",) if x in files},
     )
     for _ in range(2):
-        with Panel(line) as panel:
+        with Panel(line.drawing) as panel:
             assert not panel.on(where(line).lamp)
             panel.flip(where(line).button)
             assert panel.on(where(line).lamp)
@@ -339,7 +345,7 @@ def test_a_file_that_only_pins_is_not_left_out(drawing: Load) -> None:
         'with Sheet("One"), power(X, ret=N), wire(high.no): load(lamp)\n',
         bypass=STAR + 'import devices as d\nd.high.pin("21", d.X).pin("22", d.high["14"])\n',
     )
-    assert Panel(line).on(line.devices.lamp)
+    assert Panel(line.drawing).on(line.devices.lamp)
 
 
 def test_the_devices_of_an_installed_package_run_again(
@@ -352,7 +358,7 @@ def test_the_devices_of_an_installed_package_run_again(
     (installed / "shop/devices.py").write_text(HEAD + LAMP, encoding="utf-8")
     monkeypatch.syspath_prepend(installed)
     line = drawing(STAR + "from shop import devices as d\n" + ROW.format("d.", "d."))
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.flip(line.d.button)
         assert panel.on(line.d.lamp)
 
@@ -391,7 +397,7 @@ def test_a_debugger_stays_loaded(
     line = drawing(
         HEAD + 'import sys\nassert "_pydevd_bundle" in sys.modules\n' + LAMP + ROW.format("", "")
     )
-    assert not Panel(line).on(line.lamp)
+    assert not Panel(line.drawing).on(line.lamp)
 
 
 def test_only_the_files_of_the_drawing_run_again(drawing: Load) -> None:
@@ -401,7 +407,7 @@ def test_only_the_files_of_the_drawing_run_again(drawing: Load) -> None:
     )
     helper = importlib.import_module("helper")
     helper.runs.append(1)
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.flip(line.breaker)
     assert sys.modules["helper"] is helper
     assert helper.runs == [1]
@@ -415,7 +421,7 @@ def test_the_files_beside_the_drawing_come_before_those_of_another_one(
     other.mkdir()
     (other / "devices.py").write_text("raise SystemExit\n", encoding="utf-8")
     monkeypatch.syspath_prepend(other)
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.flip(line.button)
         assert panel.on(line.lamp)
     assert sys.path[0] == str(other)
@@ -438,7 +444,7 @@ def test_a_block_and_its_contactor_have_one_tag(drawing: Load) -> None:
             "    with wire(relay.timed): load(late)",
         )
     )
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         assert panel.on(line.second)
         panel.flip(line.button)
         assert [panel.on(x) for x in (line.relay, line.block, line.lamp, line.late)] == [
@@ -468,7 +474,7 @@ def test_two_equal_blocks_on_one_line_are_told_apart_or_refused(drawing: Load) -
         )
     )
     lamps = (line.first, line.second, line.third, line.fourth)
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.flip(line.b)
         assert [panel.on(x) for x in lamps] == [False, True, False, False]
         # One button moves both of its blocks.
@@ -486,7 +492,7 @@ def test_a_drawing_with_an_error_prints_it(
 ) -> None:
     line = drawing(LINE.replace(".pin(Earth, PE)", ""))
     monkeypatch.chdir(tmp_path)
-    head, finding = said(lambda: Panel(line)).split("\n\n")
+    head, finding = said(lambda: Panel(line.drawing)).split("\n\n")
     assert head == "line.py has 1 error:"
     assert "[unconnected-pin] error" in finding
     assert "= hint: connect it with pump.pin(Earth, PE)" in finding
@@ -510,7 +516,7 @@ def test_both_outputs_of_an_antivalent_sensor_move(drawing: Load) -> None:
         )
     )
     for named in (line.sensor, line.sensor.contact[1], line.sensor.contact[2].nc):
-        panel = Panel(line)
+        panel = Panel(line.drawing)
         assert (panel.on(line.seen), panel.on(line.clear)) == (False, True)
         panel.flip(named)
         assert (panel.on(line.seen), panel.on(line.clear)) == (True, False)
@@ -530,7 +536,7 @@ def test_a_part_moves_alone_when_nothing_joins_it_to_the_others(drawing: Load) -
             "    with wire(level.low): load(some)",
         )
     )
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.flip(line.level.low)
         assert (panel.on(line.full), panel.on(line.some)) == (False, True)
         panel.flip(line.level.high)
@@ -562,7 +568,7 @@ def test_the_aux_contact_of_a_breaker_moves_with_its_handle(
     )
     loads = (line.motor, line.closed, line.opened)
     for named in (line.switch, line.switch.aux, line.switch.poles):
-        panel = Panel(line)
+        panel = Panel(line.drawing)
         assert [panel.on(x) for x in loads] == [True, True, False]
         panel.flip(named)
         assert [panel.on(x) for x in loads] == [False, False, True]
@@ -586,7 +592,7 @@ CONTROLLER = rows(
 
 def test_each_output_of_a_plc_moves_by_itself(drawing: Load) -> None:
     line = drawing(CONTROLLER)
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.flip(line.switch)
         assert panel.on(line.plc.x[1])
         panel.flip(line.plc.y[1])
@@ -630,7 +636,7 @@ def test_a_drive_runs_only_when_the_test_flips_its_output(drawing: Load) -> None
             "with power(P, ret=M), wire(drive.running): load(lamp)",
         )
     )
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.flip(line.start)
         assert panel.on(line.drive.run)
         assert not panel.on(line.motor)
@@ -663,7 +669,7 @@ THREE_LINES = (
 
 def test_a_transformer_with_three_phases_gives_power_at_rest(drawing: Load) -> None:
     line = drawing(THREE_LINES)
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         assert panel.on(line.motor)
         assert said(lambda: panel.flip(line.box.output)) == (
             "box.output is on while box has power, so it can't move. "
@@ -675,7 +681,7 @@ def test_a_transformer_with_three_phases_gives_power_at_rest(drawing: Load) -> N
 
 def test_a_class_says_that_it_is_a_drive(drawing: Load) -> None:
     line = drawing(THREE_LINES.replace("(Device):\n", "(Device):\n    drive = True\n"))
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         assert not panel.on(line.motor)
         panel.flip(line.box.output)
         assert panel.on(line.motor)
@@ -695,7 +701,7 @@ def test_a_relay_of_a_module_has_its_own_name(drawing: Load) -> None:
             "    with wire(r5): load(lamp)",
         )
     )
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.flip(line.button)
         assert panel.on(line.r5)
         assert panel.on(line.lamp)
@@ -727,7 +733,7 @@ def test_what_stays_where_a_person_puts_it_can_not_be_pressed(drawing: Load) -> 
         )
     )
     stays = "stays where you put it, so press() can't let it go"
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         for name in ("estop", "run", "stacked", "palm", "breaker", "fuse", "overload"):
             message = f"{name} {stays}. Write panel.flip({name})"
             assert said(functools.partial(panel.press, getattr(line, name))) == message
@@ -803,7 +809,7 @@ WRONG: list[tuple[Callable[[Panel, Any], object], str]] = [
 def test_a_wrong_use_says_what_to_write(drawing: Load, n: int) -> None:
     line = drawing(LINE)
     act, message = WRONG[n]
-    assert said(lambda: act(Panel(line), line)) == message
+    assert said(lambda: act(Panel(line.drawing), line)) == message
 
 
 @pytest.mark.parametrize(
@@ -819,18 +825,100 @@ def test_what_is_no_device_is_an_error(
     drawing: Load, named: Callable[[Any], Any], text: str
 ) -> None:
     line = drawing(LINE)
-    assert said(lambda: Panel(line).flip(named(line)), TypeError) == (
+    assert said(lambda: Panel(line.drawing).flip(named(line)), TypeError) == (
         f"{text} is no device and no part of one. Write what a row of line.py names, without quotes"
     )
 
 
-def test_a_panel_takes_the_module_of_the_drawing(drawing: Load) -> None:
+def test_a_panel_takes_the_project_of_the_drawing(drawing: Load) -> None:
     line: Any = drawing(LINE)
-    assert said(lambda: Panel(line.pump), TypeError) == (
-        'Panel() takes the module of a drawing, and not Motor("MTR1"). For line.py, write '
-        "`import line`, and then Panel(line). If the drawing has a device with the name of its "
-        "file, write `import line as drawing`"
+    takes = "Panel() takes the Project of a drawing, and not "
+    assert said(lambda: Panel(line), TypeError) == (
+        f"{takes}the module line. Write `from line import drawing`, and then Panel(drawing)"
     )
+    assert said(lambda: Panel(line.pump), TypeError) == (
+        f'{takes}Motor("MTR1"). In the drawing, write `drawing = Project(...)`. In the test, '
+        "import `drawing` from it, and then write Panel(drawing)"
+    )
+    named: Any = drawing(HEAD + 'pump = Project("Pump")\n', "plant.pump")
+    assert said(lambda: Panel(named), TypeError) == (
+        f"{takes}the module plant.pump. Write `from plant.pump import pump`, and then Panel(pump)"
+    )
+    bare: Any = drawing(HEAD + 'print(Project("Pump"))\n', "plant.bare")
+    assert said(lambda: Panel(bare), TypeError) == (
+        f"{takes}the module plant.bare. In bare.py, write `drawing = Project(...)`. In the test, "
+        "import `drawing` from plant.bare, and then write Panel(drawing)"
+    )
+
+
+TITLE = 'from ferrule import Project\ndrawing = Project("Line 4")\n'
+MADE = "from ferrule import Project\ndef made(name):\n    return Project(name)\n"
+MORE = "from devices import *\n" + ROW.format("", "")
+# The files of a drawing with its `Project(...)` in the wrong file, and what the error says of it.
+ELSEWHERE: dict[str, tuple[dict[str, str], str]] = {
+    "a title block": (
+        {"line": HEAD + "from title import drawing\n" + LINE, "title": TITLE},
+        "title.py, and title.py alone makes no sheet for it",
+    ),
+    "a title block, and the sheets are functions": (
+        {
+            "line": "from title import drawing\nfrom sheets import sheet\nsheet()\n",
+            "title": TITLE,
+            "devices": LAMP,
+            "sheets": STAR + "from devices import *\ndef sheet():\n    " + ROW.format("", ""),
+        },
+        "title.py, and title.py alone makes no sheet for it",
+    ),
+    "a function": (
+        {"line": HEAD + 'from title import made\ndrawing = made("Line 4")\n' + LINE, "title": MADE},
+        "title.py, and title.py alone makes no sheet for it",
+    ),
+    "a function beside a sheet": (
+        {
+            "line": STAR + 'from power import *\ndrawing = made("Line 4")\n',
+            "devices": LAMP,
+            "power": MADE + STAR + MORE,
+        },
+        "power.py, and power.py alone makes no sheet for it",
+    ),
+    "one of the sheets": (
+        {
+            "line": STAR
+            + "from power import *\nlate = PilotLight('PL2')\n"
+            + PLAIN
+            + 'with Sheet("Two"), power(X, ret=N), wire(button): load(lamp)\n',
+            "devices": LAMP,
+            "power": TITLE + STAR + MORE,
+        },
+        "power.py, and line.py uses it and has more sheets",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", ELSEWHERE)
+def test_a_project_in_another_file_is_an_error(drawing: Load, name: str) -> None:
+    files, why = ELSEWHERE[name]
+    line: Any = drawing(**{"text" if x == "line" else x: y for x, y in files.items()})
+    assert said(lambda: Panel(line.drawing)) == (
+        f'Project("Line 4") is in {why}. Write `drawing = Project(...)` in the file that '
+        "`ferrule build` takes, and import `drawing` from there"
+    )
+
+
+def test_two_drawings_can_share_their_sheets(drawing: Load) -> None:
+    """Each one has its own `Project(...)`, and the sheets of the other one are no mistake."""
+    shared = {"devices": LAMP, "power": STAR + MORE}
+    other = (
+        'with Location("Door"):\n    late = PilotLight("PL2")\n'
+        'with Sheet("Two"), power(X, ret=N): load(late)\n'
+    )
+    text = PLAIN + 'drawing = Project("{}")\nfrom power import *\n'
+    one: Any = drawing(text.format("One"), "one", **shared)
+    two: Any = drawing(text.format("Two") + other, "two")
+    for line in (one, two):
+        with Panel(line.drawing) as panel:
+            panel.flip(line.button)
+            assert panel.on(line.lamp)
 
 
 def test_relays_that_never_rest_are_an_error_with_their_names(drawing: Load) -> None:
@@ -846,7 +934,7 @@ def test_relays_that_never_rest_are_an_error_with_their_names(drawing: Load) -> 
             "    with wire(forward.aux.nc): load(reverse)",
         )
     )
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         assert said(lambda: panel.flip(line.button)) == (
             "after flip(button), these devices never rest: K1, K2. The drawing can't tell which one wins, or they never stop. "
             "Move one device at a time, or change the rows that feed them"
@@ -1035,7 +1123,7 @@ def message(panel: Panel, drawing: ModuleType, code: str) -> str:
 def test_a_message_names_a_part_only_when_its_flip_works(drawing: Load, name: str) -> None:
     text, asked = NAMED[name]
     line = drawing(text)
-    panel = Panel(line)
+    panel = Panel(line.drawing)
     for code, such in asked.items():
         verb, item = code[:-1].split("(")
         item = item.removesuffix(".no").removesuffix(".nc")
@@ -1047,7 +1135,7 @@ def test_a_message_names_a_part_only_when_its_flip_works(drawing: Load, name: st
 
 def test_a_message_follows_what_the_test_has_moved(drawing: Load) -> None:
     line = drawing(DIRECT)
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.flip(line.plc.y[2])
         assert message(panel, line, "flip(late)").endswith("such as panel.flip(stop)")
         panel.flip(line.guard)
@@ -1056,7 +1144,7 @@ def test_a_message_follows_what_the_test_has_moved(drawing: Load) -> None:
 
 def count_named(line: ModuleType) -> int:
     """Ask about each part of *line*, write what each message names, and return how many did."""
-    panel, named = Panel(line), 0
+    panel, named = Panel(line.drawing), 0
     rest = panel._at
 
     def says(code: str) -> str:
@@ -1111,7 +1199,7 @@ def test_what_a_message_names_does_what_it_says(drawing: Load, name: str) -> Non
 def test_powered_lists_each_load_that_on_says_has_power(drawing: Load, name: str) -> None:
     """It holds at rest, and after a flip of each part that a flip can move."""
     line = drawn(drawing, name)
-    panel = Panel(line)
+    panel = Panel(line.drawing)
     loads, rest, seen = [*panel.loads()], panel._at, set[int]()
     # Each name that the drawing has for a load, such as `R5` and `R5.coil`, or `plc.logic`.
     codes = {
@@ -1144,7 +1232,7 @@ def test_powered_lists_each_load_that_on_says_has_power(drawing: Load, name: str
                 agree()
     # The pump of LINE needs the switch in HAND, and a flip can't turn it.
     assert len(seen) > 1 or name in ("a relay that buzzes", "LINE")
-    assert repr(Panel(line).loads()) == repr(panel.loads())
+    assert repr(Panel(line.drawing).loads()) == repr(panel.loads())
 
 
 TWO_COILS = (
@@ -1171,7 +1259,7 @@ PAGES = {x: y.source for x, y in entries().items() if y.rows and x != "MechInter
 @pytest.mark.parametrize("name", [*DRAWINGS, "TWO_COILS", "SECOND_SCREW", *PAGES])
 def test_loads_leaves_out_no_load_that_can_be_on(drawing: Load, name: str) -> None:
     """It starts from the devices, at rest and after each move, and not from `panel.loads()`."""
-    panel = Panel(drawing(PAGES[name]) if name in PAGES else drawn(drawing, name))
+    panel = Panel((drawing(PAGES[name]) if name in PAGES else drawn(drawing, name)).drawing)
     spots = [
         (rec, part)
         for rec in panel._devices
@@ -1231,7 +1319,7 @@ SEVERAL = (
 
 def test_the_sets_have_loads_and_no_input_spare_coil_or_suppressor(drawing: Load) -> None:
     line = drawing(SEVERAL)
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         # The order is that of the declarations.
         assert repr(panel.loads()) == (
             "{r5, starter, relay, beacon.red, beacon.green, lit.lamp, plc.logic}"
@@ -1257,7 +1345,7 @@ def test_the_sets_have_loads_and_no_input_spare_coil_or_suppressor(drawing: Load
 
 def test_each_name_of_a_load_works_in_each_operator(drawing: Load) -> None:
     line: Any = drawing(SEVERAL)
-    panel = Panel(line)
+    panel = Panel(line.drawing)
     red, lit, plc = line.beacon.red, line.lit, line.plc
     powered = panel.powered()
     # Two names of one load are one load, and `len()` of a plain set counts both.
@@ -1279,7 +1367,7 @@ def test_each_name_of_a_load_works_in_each_operator(drawing: Load) -> None:
         assert repr(powered | {r5}) == "{r5, beacon.red, lit.lamp, plc.logic}"
     assert panel.loads() & powered == powered and not panel.powered() - panel.loads()
     # Another panel of the drawing has the same loads.
-    assert panel.loads() == Panel(line).loads()
+    assert panel.loads() == Panel(line.drawing).loads()
 
 
 NO_LOAD = (
@@ -1307,7 +1395,7 @@ REFUSED: dict[str, str] = {
 @pytest.mark.parametrize("use", ["powered {} {}", "{1} {0} powered", "[*{1}][0] in powered"])
 def test_a_name_that_is_no_load_is_an_error(drawing: Load, written: str, use: str) -> None:
     line = drawing(SEVERAL)
-    powered = Panel(line).powered()
+    powered = Panel(line.drawing).powered()
     for operator in ("==", "!=", "<=", ">=", "<", ">", "-", "&", "|", "^"):
         code = use.format(operator, written)
         with pytest.raises((ValueError, TypeError)) as error:
@@ -1318,7 +1406,7 @@ def test_a_name_that_is_no_load_is_an_error(drawing: Load, written: str, use: st
 @pytest.mark.parametrize("other", ["[line.plc]", "(line.plc,)", "[]", "None", "line.plc", "'plc'"])
 def test_a_set_of_loads_works_only_with_a_set(drawing: Load, other: str) -> None:
     line = drawing(SEVERAL)
-    powered, kind = Panel(line).powered(), type(eval(other, {"line": line})).__name__
+    powered, kind = Panel(line.drawing).powered(), type(eval(other, {"line": line})).__name__
     for operator in ("==", "!=", "<=", "-", "&", "|", "^"):
         for code in (f"powered {operator} {other}", f"{other} {operator} powered"):
             act = functools.partial(eval, code, {"powered": powered, "line": line})
@@ -1326,7 +1414,7 @@ def test_a_set_of_loads_works_only_with_a_set(drawing: Load, other: str) -> None
 
 
 def test_an_empty_dict_says_how_to_look_for_no_load(drawing: Load) -> None:
-    powered = Panel(drawing(SEVERAL)).powered()
+    powered = Panel(drawing(SEVERAL).drawing).powered()
     for act in (lambda: powered == {}, lambda: {} == powered):
         assert said(act, TypeError) == (
             "{} is a dict, and not an empty set. Write `assert not panel.powered()`"
@@ -1350,7 +1438,7 @@ def test_a_suppressor_is_in_neither_set_wherever_it_is(drawing: Load) -> None:
             "    load(valve)",
         )
     )
-    panel = Panel(line)
+    panel = Panel(line.drawing)
     assert panel.on(line.across) and panel.on(line.valve.suppressor)
     assert repr(panel.loads()) == repr(panel.powered()) == "{relay, valve}"
 
@@ -1361,7 +1449,7 @@ def test_a_valve_with_the_name_suppressor_is_a_load(drawing: Load) -> None:
         '    suppressor = Load("1", Return("2"), symbol="valve")\n'
         + rows('fire = Fire("F1")', "with power(P, ret=M):", "    load(fire)")
     )
-    panel = Panel(line)
+    panel = Panel(line.drawing)
     assert panel.on(line.fire) and panel.powered() == panel.loads() == {line.fire}
 
 
@@ -1380,7 +1468,7 @@ def test_a_load_ahead_of_the_estop_fails_the_test_of_it(drawing: Load, header: s
             f"    {header}: load(valve)",
         )
     )
-    with Panel(line) as panel:
+    with Panel(line.drawing) as panel:
         panel.flip(line.estop)
         right = panel.powered() == {line.supply, line.estop_lamp}
         assert right == (header != "if True")
@@ -1389,7 +1477,7 @@ def test_a_load_ahead_of_the_estop_fails_the_test_of_it(drawing: Load, header: s
 
 def test_the_sets_have_the_devices_that_the_test_imported(drawing: Load) -> None:
     line = drawing(STAR + "import devices as d\n" + ROW.format("d.", "d."), devices=LAMP)
-    (lamp,) = Panel(line).loads()
+    (lamp,) = Panel(line.drawing).loads()
     assert lamp is line.d.lamp
 
 
@@ -1403,19 +1491,18 @@ def test_a_failed_assert_says_what_moved_and_what_is_on(drawing: Load, tmp_path:
             """\
             from ferrule import Panel
 
-            import line
-            from line import estop, mode, pump, start
+            from line import drawing, estop, mode, pump, start
 
 
             def test_fails():
-                with Panel(line) as panel:
+                with Panel(drawing) as panel:
                     panel.set(mode.hand)
                     panel.press(start)
                     assert not panel.on(pump)
 
 
             def test_wrong():
-                with Panel(line) as panel:
+                with Panel(drawing) as panel:
                     panel.flip(mode)
 
 
@@ -1436,7 +1523,7 @@ def test_a_failed_assert_says_what_moved_and_what_is_on(drawing: Load, tmp_path:
     assert lines == [
         "assert not True",
         "+  where True = on(pump)",
-        "+    where on = Panel(line).on",
+        '+    where on = Panel(Project("Line")).on',
         "moves: set(mode.hand), press(start)",
         "on: starter, pump",
     ]
