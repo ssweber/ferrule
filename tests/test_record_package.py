@@ -1,0 +1,181 @@
+"""A drawing in a package: a folder with an `__init__.py`, as Python and pytest see it."""
+
+from __future__ import annotations
+
+import importlib
+import sys
+from pathlib import Path
+
+import pytest
+from test_record import DEVICE, SHEET, write
+
+import ferrule
+from ferrule.cli import main
+from ferrule.context import _active
+
+DEVICES = """\
+from ferrule import *
+from ferrule.hardware.generic import PilotLight, Pushbutton
+with Location("Panel"):
+    X, N = Rail.supply("X", neutral="N", volts="120vac")
+    lamp, button = PilotLight("PL1"), Pushbutton("PB1", contacts="NO")
+"""
+ROWS = 'with Sheet("One"), power(X, ret=N), wire(button): load(lamp)\n'
+LINE = 'from ferrule import *\nfrom .devices import *\ndrawing = Project("Line")\n' + ROWS
+
+FILES = {"__init__": "", "devices": DEVICES, "line": LINE}
+# The files of each drawing. The name of a file is its path in the folder of the test.
+PACKAGES = {
+    "a relative import": {"plant/devices": DEVICES, "plant/line": LINE},
+    "an absolute import": {
+        "plant/devices": DEVICES,
+        "plant/line": LINE.replace(".devices", "plant.devices"),
+    },
+    "a package in a package": {
+        "plant/x/__init__": "",
+        "plant/devices": DEVICES,
+        "plant/x/line": LINE.replace(".devices", "..devices"),
+    },
+    "both kinds of import run a file once": {
+        "plant/devices": DEVICES,
+        "plant/rows": "from ferrule import *\nfrom plant.devices import *\n" + ROWS,
+        "plant/line": "from ferrule import *\nfrom .devices import *\nfrom . import rows\n",
+    },
+    "the package declares the devices": {
+        "plant/__init__": DEVICES,
+        "plant/line": LINE.replace("from .devices", "from ."),
+    },
+    "the package imports the drawing": {
+        "plant/__init__": "from .line import drawing\n",
+        "plant/devices": DEVICES,
+        "plant/line": LINE,
+    },
+    "the package imports the drawing too early, and goes on": {
+        "plant/__init__": "try:\n    from .line import drawing\nexcept ImportError: ...\nLATE = 1\n",
+        "plant/devices": DEVICES,
+        "plant/line": "from plant import LATE\n" + LINE,
+    },
+    "the drawing is the package": {"plant/__init__": LINE, "plant/devices": DEVICES},
+    "a package in a folder with no __init__.py": {
+        "src/plant/devices": DEVICES,
+        "src/plant/__init__": "",
+        "src/plant/line": LINE,
+    },
+}
+
+
+def package(folder: Path, name: str) -> Path:
+    """Write the files of `PACKAGES[name]` in *folder*, and return the path of the drawing."""
+    files = {"plant/__init__": "", **PACKAGES[name]}
+    write(folder, files)
+    return folder / f"{[*PACKAGES[name]][-1 if name != 'the drawing is the package' else 0]}.py"
+
+
+@pytest.mark.parametrize("command", ["check", "build", "lock"])
+@pytest.mark.parametrize("name", PACKAGES)
+def test_a_drawing_in_a_package_builds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, command: str
+) -> None:
+    file = package(tmp_path, name)
+    before, path, finders = dict(sys.modules), list(sys.path), list(sys.meta_path)
+    for _ in range(2):
+        assert main([command, "--strict", str(file)]) == 0, capsys.readouterr().out
+        assert not [x for x in sys.modules if x.partition(".")[0] in ("plant", "line")]
+        assert {x: sys.modules.get(x) for x in before} == before
+        assert (sys.path, sys.meta_path) == (path, finders)
+    project = ferrule.record(file)
+    assert [x.tag for x in project.devices] == ["PL1", "PB1"]
+    assert [x.title for x in project.sheets] == ["One"]
+
+
+def test_a_source_replaces_the_text_of_a_drawing_that_its_package_imports(tmp_path: Path) -> None:
+    file = package(tmp_path, "the package imports the drawing")
+    project = ferrule.record(file, source=LINE.replace('"One"', '"Two"'))
+    assert [x.title for x in project.sheets] == ["Two"]
+
+
+@pytest.mark.parametrize("folder", ["src", "site-packages"])
+def test_two_packages_with_one_name_are_two_drawings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str
+) -> None:
+    names = ("pump", "valve")
+    files = {
+        f"{x}/{folder}/plant/{y}": z.replace("PL1", x) for x in names for y, z in FILES.items()
+    }
+    write(tmp_path, files)
+    monkeypatch.syspath_prepend(tmp_path / "pump" / folder)
+    token = _active.set(ferrule.RecordedProject("outside"))
+    try:
+        plant = importlib.import_module("plant")
+        importlib.import_module("plant.line")
+        loaded, inside = dict(sys.modules), dict(vars(plant))
+        for x in names * 2:
+            project = ferrule.record(tmp_path / x / folder / "plant/line.py")
+            assert [d.tag for d in project.devices] == [x, "PB1"]
+            assert sys.modules == loaded
+            assert vars(plant) == inside
+    finally:
+        _active.reset(token)
+        for name in ("plant.line", "plant.devices", "plant"):
+            sys.modules.pop(name, None)
+
+
+def test_a_hint_has_the_names_of_a_relative_star_import(tmp_path: Path) -> None:
+    for start, name in ((".", "a relative import"), ("..", "a package in a package")):
+        file = package(tmp_path / name, name)
+        source = f"from ferrule import *\nfrom {start}devices import *\n"
+        names = ferrule.record(file, source=source).names(str(file))
+        assert {"lamp", "button"} <= {*names.bound.values()}
+
+
+@pytest.mark.parametrize("broken", ["plant/__init__", "plant/devices", "plant/line"])
+def test_an_error_in_a_package_leaves_the_modules_and_the_path_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    file = package(tmp_path, "a relative import")
+    monkeypatch.syspath_prepend(tmp_path)
+    token = _active.set(ferrule.RecordedProject("outside"))
+    try:
+        loaded = importlib.import_module("plant.line")
+        (tmp_path / f"{broken}.py").write_text('raise RuntimeError("broken")\n', encoding="utf-8")
+        before, path, finders = dict(sys.modules), list(sys.path), list(sys.meta_path)
+        plant = dict(vars(before["plant"]))
+        with pytest.raises(RuntimeError, match="broken"):
+            ferrule.record(file)
+        assert sys.modules == before
+        assert vars(before["plant"]) == plant
+        assert before["plant.line"] is loaded
+        assert (sys.path, sys.meta_path) == (path, finders)
+    finally:
+        _active.reset(token)
+        for name in ("plant.line", "plant.devices", "plant"):
+            sys.modules.pop(name, None)
+
+
+def test_a_file_of_the_package_has_to_be_imported_by_its_full_name(tmp_path: Path) -> None:
+    """Python doesn't look in the folder of a package for `import devices`."""
+    file = package(tmp_path, "a relative import")
+    text = LINE.replace(".devices", "devices")
+    with pytest.raises(ModuleNotFoundError) as error:
+        ferrule.record(file, source=text)
+    assert error.value.__notes__ == [
+        "The folder plant has an __init__.py, so it is a package. Import plant.devices, for "
+        "example with `from .devices import *`"
+    ]
+    with pytest.raises(ModuleNotFoundError) as error:
+        ferrule.record(file, source="import no_such_file\n")
+    assert not hasattr(error.value, "__notes__")
+
+
+@pytest.mark.parametrize("folder", ["my-plant", "plant"])
+def test_a_drawing_that_python_can_not_import_as_a_part_of_a_package_runs_alone(
+    tmp_path: Path, folder: str
+) -> None:
+    """Python can't import a folder called my-plant, or a file called line.v2.py."""
+    flat = LINE.replace(".devices", "devices")
+    name = "line" if folder == "my-plant" else "line.v2"
+    files = {"__init__": SHEET, "devices": DEVICES, "line": DEVICE + SHEET, name: flat}
+    write(tmp_path / folder, files)
+    project = ferrule.record(tmp_path / folder / f"{name}.py")
+    assert [x.title for x in project.sheets] == ["One"]
+    assert [x.tag for x in project.devices] == ["PL1", "PB1"]
