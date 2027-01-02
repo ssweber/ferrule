@@ -112,7 +112,7 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
                     module.__path__ = [str(file.parent)]
             exec(compile(text, str(file), "exec"), module.__dict__)
         elif source is not None:
-            raise ValueError(f"The __init__.py of {package} imports {file.name}, so drop source=")
+            raise ValueError(f"An __init__.py around {file.name} imports it, so drop source=")
         finish(project)
         _read(project, module, str(file), text)
         for name in sorted(sys.modules.keys() - stay - {full}):

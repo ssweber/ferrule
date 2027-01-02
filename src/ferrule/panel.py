@@ -336,7 +336,8 @@ class Panel:
         if not same:
             raise ValueError(
                 f"{owner!r} of {shown(owner._rec.where.file)} is not in {self._file}. "
-                f"Import the device from {self._module}"
+                f"Import the device from {self._module}, or move the `Project(...)` to the file "
+                "that `ferrule build` takes"
             )
         rec, *more = same
         if more:

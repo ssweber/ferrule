@@ -16,6 +16,7 @@ from __future__ import annotations
 import ast
 import copy
 import json
+import os
 import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import replace
@@ -62,6 +63,7 @@ from ferrule.findings import (
     Where,
     site,
 )
+from ferrule.findings import shown as path
 from ferrule.hints import Code, Hint, New, Words, code_list, spread
 from ferrule.layouts import HasPicture, Layout, has_picture, is_from, read_layout
 from ferrule.markings import TerminalRef
@@ -1026,9 +1028,30 @@ def comment(text: str) -> None:
     project._comment = _Comment(text, at, parent)
 
 
+def _report_elsewhere(project: RecordedProject) -> None:
+    """Warn about a `Project(...)` in another file of the drawing that has devices or sheets too.
+
+    `Panel(drawing)` in a test reads the file with the `Project(...)`, and such a file looks like a
+    whole drawing there. `Panel` itself refuses a file with the title block alone.
+    """
+    at, file = project.declared_at, project.file
+    if at is None or file is None or os.path.realpath(at.file) == os.path.realpath(file):
+        return
+    if any(at.file == x.where.file for x in (*project.devices, *project.sheets)):
+        project.report(
+            "project-elsewhere",
+            at,
+            problem=f"The project is declared in {path(at.file)}, and the drawing is {path(file)}.",
+            hint=f"move the `Project(...)` to {path(file)}, and write `drawing = Project(...)` there. "
+            "In a test, Panel(drawing) sees only the file with the `Project(...)` and what it imports",
+            level="warning",
+        )
+
+
 def finish(project: RecordedProject) -> None:
     """Report what can only be decided once the whole file has run."""
     project.report_parts()
+    _report_elsewhere(project)
     if project._comment is not None:
         _report_dangling(project, project._comment)
         project._comment = None

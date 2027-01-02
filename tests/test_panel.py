@@ -190,7 +190,7 @@ def test_two_drawings_in_one_run_share_nothing(drawing: Load) -> None:
     two = drawing(rows(lamp.format("NC"), row.format(".nc")), "two")
     assert (Panel(one.drawing).on(one.lamp), Panel(two.drawing).on(two.lamp)) == (False, True)
     assert re.fullmatch(
-        r'PilotLight\("PL1"\) of .*two\.py is not in one\.py\. Import the device from one',
+        r'PilotLight\("PL1"\) of .*two\.py is not in one\.py\. Import the device from one, or move .*',
         said(lambda: Panel(one.drawing).on(two.lamp)),
     )
 
@@ -896,7 +896,7 @@ ELSEWHERE: dict[str, tuple[dict[str, str], str]] = {
 
 @pytest.mark.parametrize("name", ELSEWHERE)
 def test_a_project_in_another_file_is_an_error(drawing: Load, name: str) -> None:
-    """The build warns about each of these too (`test_a_project_in_another_file_is_a_warning`)."""
+    """The build warns when the other file has devices or sheets (`project-elsewhere`)."""
     files, why = ELSEWHERE[name]
     line: Any = drawing(**files)
     assert said(lambda: Panel(line.drawing)) == (

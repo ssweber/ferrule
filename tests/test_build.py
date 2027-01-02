@@ -1120,8 +1120,7 @@ def test_a_second_project_declaration_is_an_error(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "files",
     [
-        {"line": "from title import *\n{rows}", "title": "{project}"},
-        {"line": "from title import made\nmade()\n{rows}", "title": "def made():\n    {project}"},
+        {"line": "from power import *\nmade()\n", "power": "def made():\n    {project}{rows}"},
         {"line": "from power import *\n", "power": "{project}{rows}"},
         {"line": "import plant.power\n", "plant/__init__": "", "plant/power": "{project}{rows}"},
     ],
@@ -1139,12 +1138,22 @@ def test_a_project_in_another_file_is_a_warning(tmp_path: Path, files: dict[str,
         x for x in ferrule.record(tmp_path / "line.py").findings if x.code == "project-elsewhere"
     ]
     assert found.level == "warning"
-    assert found.message == f"The project is declared in {other}.py, and the drawing is line.py."
+    there, line = (str(tmp_path / f"{x}.py") for x in ([*files][-1], "line"))
+    assert found.message == f"The project is declared in {there}, and the drawing is {line}."
     assert Path(found.where.file).name == f"{other}.py"
-    assert found.hint.startswith("write `drawing = Project(...)` in line.py.")
+    assert found.hint.startswith(f"move the `Project(...)` to {line}, and write")
     # The file with the `Project(...)` is a drawing of its own too.
     alone = ferrule.record(tmp_path / f"{[*files][-1]}.py").findings
     assert "project-elsewhere" not in [x.code for x in alone]
+
+
+@pytest.mark.parametrize("title", ["{project}", "def made():\n    {project}made()\n"])
+def test_a_title_block_can_be_in_a_file_of_its_own(tmp_path: Path, title: str) -> None:
+    project = 'from ferrule import Project; drawing = Project("Line 4")\n'
+    (tmp_path / "title.py").write_text(title.replace("{project}", project), encoding="utf-8")
+    (tmp_path / "line.py").write_text("from title import *\n" + rows(1), encoding="utf-8")
+    codes = [x.code for x in ferrule.record(tmp_path / "line.py").findings]
+    assert "project-elsewhere" not in codes
 
 
 def test_an_unknown_lock_key_is_a_warning_and_the_numbers_still_read(tmp_path: Path) -> None:

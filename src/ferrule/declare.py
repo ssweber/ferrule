@@ -7,10 +7,8 @@ project records. Strips have a module of their own, `ferrule.strips`.
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import (
     Any,
     ClassVar,
@@ -130,17 +128,6 @@ class Project:
             return
         project.declared_at = self.where
         project.name = self.name
-        taken, here = project.file, self.where.file
-        if taken is not None and os.path.realpath(taken) != os.path.realpath(here):
-            file, other = Path(taken).name, Path(here).name
-            project.report(
-                "project-elsewhere",
-                self.where,
-                problem=f"The project is declared in {other}, and the drawing is {file}.",
-                hint=f"write `drawing = Project(...)` in {file}. In a test, Panel(drawing) sees only "
-                "the file with the `Project(...)` and what it imports",
-                level="warning",
-            )
         given = {
             "description": description,
             "company": company,

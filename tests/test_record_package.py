@@ -98,7 +98,7 @@ def test_a_source_replaces_the_text_of_a_drawing_in_a_package(tmp_path: Path) ->
         assert [x.title for x in project.sheets] == ["Two"]
     # Python reads the file itself when the package imports it.
     file = package(tmp_path / "b", "the package imports the drawing")
-    with pytest.raises(ValueError, match=r"^The __init__\.py of plant imports line\.py, so drop"):
+    with pytest.raises(ValueError, match=r"^An __init__\.py around line\.py imports it, so drop"):
         ferrule.record(file, source=source)
 
 
@@ -231,7 +231,7 @@ def test_a_message_of_a_panel_has_the_full_name_of_the_drawing(
     try:
         line, other = (importlib.import_module(f"{x}.plant.line") for x in "ab")
         with pytest.raises(
-            ValueError, match=r"is not in line\.py\. Import the device from plant\.line$"
+            ValueError, match=r"is not in line\.py\. Import the device from plant\.line, or move"
         ):
             Panel(line.drawing).flip(other.button)
     finally:
