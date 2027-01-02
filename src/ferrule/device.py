@@ -2096,6 +2096,7 @@ class Device(NoTruth):
                 if name in self.__dict__["_given"] or len(cls._narrowed.get(name, ())) == 1
             },
             call=call,
+            device=self,
         )
         if cls.labels:
             owner = _labels_owner(cls)

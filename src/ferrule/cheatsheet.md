@@ -308,6 +308,7 @@ A test moves a device and then looks at what has power. Write it for pytest in a
 | `panel.set(mode.auto)` | the selector switch turns to AUTO |
 | `panel.wait()` | every timer finishes |
 | `assert panel.on(mixer)` | the test fails when the mixer has no power |
+| `panel.powered()`, `panel.loads()` | the set of every load that has power, and the set of every load. `assert panel.powered() == {mixer, starter}` fails when any other load has power |
 
 ## Commands
 

@@ -100,6 +100,36 @@ Some names need care:
 - If a device has the same name as the file, as `pump` in `pump.py`, write `import pump as drawing` and `Panel(drawing)`.
 - pytest takes a name that starts with `test_` for a test. So don't import a lamp test button by its name. Write `transfer.test_button`.
 
+## Everything that has power
+
+`panel.on(pump)` asks about one load. `panel.powered()` is the set of every load that has power, so a test can also catch a load that you didn't think of. Add these two to `test_transfer.py`:
+
+```python
+from transfer import pump_breaker
+
+
+def test_the_estop_turns_everything_off():
+    with Panel(transfer) as panel:
+        panel.set(mode.hand)
+        panel.press(start)
+        panel.wait()
+        panel.flip(estop)
+        assert not panel.powered()
+
+
+def test_the_pump_breaker_turns_off_only_the_pump():
+    with Panel(transfer) as panel:
+        panel.set(mode.hand)
+        panel.press(start)
+        before = panel.powered()
+        panel.flip(pump_breaker)
+        assert before - panel.powered() == {pump}
+```
+
+If somebody later wires a valve ahead of the emergency stop, the first test fails. When a lamp and a supply may stay on, write `assert panel.powered() == {lamp, supply}`.
+
+`panel.loads()` is the set of every load, with power or without. To see what is off, print `panel.loads() - panel.powered()`. A PLC and a power supply are loads. An input, a spare coil or a coil suppressor is in neither set, and it is an error to look for one there. Ask `panel.on(plc.x[1])` instead.
+
 ## Run them
 
 Add pytest to the project once, and run the tests:
@@ -128,6 +158,8 @@ on: pump_starter, valve_timer, pump
 | `panel.set(mode.auto)` | the selector switch turns to this position and stays there, also when it has a spring return. Set it back yourself |
 | `panel.wait()` | every timer finishes |
 | `panel.on(pump)` | True when the device has power: a motor, a coil, a lamp, a power supply or an input |
+| `panel.powered()` | the set of every load that has power |
+| `panel.loads()` | the set of every load of the drawing, with power or without |
 
 `flip` moves all contacts of a device, and those of the blocks on it. It turns a breaker off with its auxiliary contacts, and it trips an overload. `panel.flip(tank_high, estop)` moves both at the same moment.
 

@@ -21,17 +21,21 @@ says what moves together when a test names a device:
 
 from __future__ import annotations
 
+import functools
 import os
-from collections.abc import Callable, Hashable, Sequence, Set
+from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence, Set
+from operator import eq, ge, gt, le, lt
 from types import ModuleType
 from typing import Any
 
 from ferrule.build import build
 from ferrule.circuit import At
 from ferrule.connect import collect
+from ferrule.context import current
 from ferrule.device import ContactRef, Device, Ref, RefList, ScrewRef, default_part, family_members
 from ferrule.engine import OFF, ON, Ask, Engine, Unsettled, has_handle, mover_of
 from ferrule.findings import count, shown
+from ferrule.ids import NodeId
 from ferrule.lock import lock_path, read_lock
 from ferrule.movers import trips
 from ferrule.parts import Contact, Input, Load, Source, Transform
@@ -41,6 +45,12 @@ from ferrule.record import record
 from ferrule.relays import RelayRef
 from ferrule.resolve import resolve
 from ferrule.volts import has_lines, points_of
+
+# The device on which a row names a load or an input, and its name there.
+Spot = tuple[DeviceRec, str]
+
+# A set of loads reads many names, and each one asks for the path of each device.
+_real = functools.cache(os.path.realpath)
 
 # pytest leaves the code of this module out of a traceback, so an error points at the test.
 __tracebackhide__ = True
@@ -80,8 +90,10 @@ class Panel:
     def __exit__(self, kind: object, error: BaseException | None, trace: object) -> None:
         """Add to a failed `assert` what the test moved, and what has power."""
         if isinstance(error, AssertionError):
+            # The inputs are in this line too, because a PLC or a drive acts on them.
             each = [(rec, x) for rec in self._devices if rec.named_on is None for x in _loads(rec)]
-            on = [self._code(rec, x) for rec, x in each if self._has(rec, x)]
+            each = [x for x in each if x in self._listed or isinstance(x[0].part_at(x[1]), Input)]
+            on = [self._code(*x) for x in each if self._has(*x)]
             error.add_note(f"moves: {', '.join(self._moves) or 'none'}")
             error.add_note(f"on: {', '.join(on) or 'nothing'}")
 
@@ -128,6 +140,21 @@ class Panel:
 
     def on(self, device: Device | Ref) -> bool:
         """Say whether *device* has power: a coil, a motor, a lamp, a supply or an input."""
+        return self._has(*self._asked(device))
+
+    def powered(self) -> Loads:
+        """Return each of `loads()` that has power now. The next move doesn't change the result."""
+        return Loads(self, [x for x in self._listed if self._has(*x)])
+
+    def loads(self) -> Loads:
+        """Return each motor, coil, lamp, valve, supply and other load, in the order of the drawing.
+
+        A PLC is a load. An input, a spare load and a suppressor across a coil are not in it.
+        """
+        return Loads(self, self._listed)
+
+    def _asked(self, device: Any) -> Spot:
+        """Return the load or the input that *device* names, for `on()` and for `Loads`."""
         rec, parts, code = self._find(device)
         found = [x for x in _loads(rec) if not parts or x in parts]
         if not parts:
@@ -143,7 +170,26 @@ class Panel:
         if len(found) > 1:
             such = self._code(rec, found[0])
             raise ValueError(f"{code} has several loads or inputs. Name one, such as {such}")
-        return self._has(rec, found[0])
+        return rec, found[0]
+
+    @functools.cached_property
+    def _listed(self) -> dict[Spot, Device | Ref]:
+        """Each of `loads()`, with the object that the test imported, or a part of it."""
+        imported = {_key(rec): rec.device for rec in current().devices}
+        coils = [_ends(rec, x) for rec in self._devices for x in rec.coils]
+        spares, found = set(self._engine.model.spares), dict[Spot, Any]()
+        for rec in self._devices:
+            for name in _loads(rec) if rec.named_on is None else ():
+                ends = _ends(rec, name)
+                # Another load on the screws of a coil is its suppressor. A motor can have spare leads.
+                across = name not in rec.coils and ends in coils
+                spare = len(ends - spares) < min(len(ends), 2)
+                if across or spare or isinstance(rec.part_at(name), Input):
+                    continue
+                device: Any = imported.get(_key(rec), rec.device)
+                item = device if name == default_part(rec, "load") else Ref(device, name)
+                found[rec, name] = device.relays[x.place] if (x := rec.relay_at(name)) else item
+        return found
 
     def _fed(self, rec: DeviceRec, parts: Sequence[str], side: str | None) -> str:
         """Return the end of a message that names a load beside *parts* that a flip of them switches.
@@ -308,8 +354,64 @@ class Panel:
 
     def _code(self, rec: DeviceRec, name: str | None = None) -> str:
         """Return the code of part *name* of *rec*, or of *rec* alone when its name means that part."""
+        if name and (relay := rec.relay_at(name)) and name == relay.coil:
+            return relay.code.text(self._names)
         bare = name is None or name == default_part(rec, "load")
         return (rec.code if bare else rec.part_code(name)).text(self._names)
+
+
+def _compares(holds: Callable[[Any, Any], bool]) -> Callable[[Loads, object], bool]:
+    """Return the method of `Loads` that says whether *holds* is true for its loads and another set's."""
+
+    def method(self: Loads, other: object) -> bool:
+        if not isinstance(other, Set):
+            how = "Compare powered() and loads() with names in braces, such as {pump, valve}"
+            raise TypeError(f"{how}, and not with a {type(other).__name__}")
+        return holds(self._spots.keys(), self._from_iterable(other)._spots.keys())
+
+    return method
+
+
+class Loads(Set[Any]):
+    """Loads of a panel, in the order of the drawing: what `powered()` and `loads()` return.
+
+    It works as a set does, also with a set of names that the test writes. Each name of a load
+    means what it means in `on()`, so `plc` and `plc.logic` are one. A name that `loads()` never
+    has, such as a breaker or an input, is an error.
+    """
+
+    def __init__(self, panel: Panel, spots: Iterable[Spot]) -> None:
+        self._panel, among = panel, {*spots}
+        self._spots = {x: item for x, item in panel._listed.items() if x in among}
+
+    def _from_iterable(self, it: Iterable[Any]) -> Loads:
+        return Loads(self._panel, map(self._spot, it))  # The operators of a `Set` call this.
+
+    def _spot(self, name: Any) -> Spot:
+        if (spot := self._panel._asked(name)) not in self._panel._listed:
+            code = self._panel._code(*spot)
+            raise ValueError(
+                f"{code} is an input, a spare load or a suppressor, and powered() and loads() "
+                f"have none of these. Write panel.on({code})"
+            )
+        return spot
+
+    def __contains__(self, name: object) -> bool:
+        return self._spot(name) in self._spots
+
+    def __iter__(self) -> Iterator[Any]:
+        return iter(self._spots.values())
+
+    def __len__(self) -> int:
+        return len(self._spots)
+
+    def __repr__(self) -> str:
+        return f"{{{', '.join(self._panel._code(*x) for x in self._spots)}}}"
+
+    def __sub__(self, other: Iterable[Any]) -> Loads:
+        return Loads(self._panel, self._spots.keys() - self._from_iterable(other)._spots.keys())
+
+    __eq__, __ge__, __gt__, __le__, __lt__ = map(_compares, (eq, ge, gt, le, lt))
 
 
 def _apart(rec: DeviceRec) -> bool:
@@ -327,9 +429,15 @@ def _loads(rec: DeviceRec) -> list[str]:
     return [x for x in _spots(rec) if isinstance(rec.part_at(x), Load | Transform | Input)]
 
 
+def _ends(rec: DeviceRec, name: str) -> Set[NodeId]:
+    """Return the pins of part *name* of *rec*, or the screws under them when it is in a socket."""
+    owner, key = _spots(rec)[name]
+    return {at.pin_id(pin) for at, pin in map(owner.screw, owner.parts[key].pin_names)}
+
+
 def _key(rec: DeviceRec) -> tuple[object, ...]:
     """Return what tells *rec* from the other devices, the same in each recording of the file."""
-    return rec.tag, rec.type, rec.where.line, os.path.realpath(rec.where.file)
+    return rec.tag, rec.type, rec.where.line, _real(rec.where.file)
 
 
 def _lever(rec: DeviceRec) -> tuple[str, Turn | None]:

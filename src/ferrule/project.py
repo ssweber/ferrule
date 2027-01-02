@@ -58,7 +58,7 @@ from ferrule.truth import NoTruth
 
 if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail
-    from ferrule.device import Ref
+    from ferrule.device import Device, Ref
     from ferrule.grammar import And, Or
     from ferrule.layouts import Layout
     from ferrule.mount import Pair, Request
@@ -699,7 +699,8 @@ class DeviceRec:
     `call` is the declaration as the file writes it, such as
     `AuxBlock(aux="NO")`, or None when the source can't be read.
     `places` is the strip or the cable that this is the record of. It knows
-    how a row writes each terminal or core.
+    how a row writes each terminal or core. `device` is the object that the
+    file declared, or None for a strip or a cable.
     `relays` holds the relays that a module names with `relays=`, in the
     order of the module. It is empty on a module that names none, and
     `unnamed` is then the finding about names that can't be read, or None.
@@ -783,6 +784,7 @@ class DeviceRec:
     labels_missing: tuple[tuple[str, Finding], ...] = ()
     call: str | None = None
     places: Strip | Cable | None = None
+    device: Device | None = None
     conductors: dict[str, Color | None] = field(default_factory=dict)
     gauge: Gauge | None = None
     relays: tuple[Relay, ...] = ()
