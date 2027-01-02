@@ -159,7 +159,9 @@ def at_once(shares: list[Share], states: list[States]) -> tuple[list[list[Share]
 def surely_on(shares: list[Share], states: list[States]) -> list[Share]:
     """Return *shares* that are on together in one position, with a large current.
 
-    A short search finds the position, so another one may give more. *states* is as in `at_once()`.
+    A short search finds the position, so another one may give more. Of a load with many states it
+    knows only the `KEPT` ones. It checks that the contacts agree, and not that the position is free
+    of a short. *states* is as in `at_once()`.
     """
     real = [sorted((x for x in each if -1 not in dict(x)), key=_order) for each in states]
     heavy = sorted(range(len(shares)), key=lambda x: rank(plain([shares[x]])))
