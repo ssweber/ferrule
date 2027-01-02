@@ -128,7 +128,13 @@ def test_the_pump_breaker_turns_off_only_the_pump():
 
 If somebody later wires a valve ahead of the emergency stop, the first test fails. When a lamp and a supply may stay on, write `assert panel.powered() == {lamp, supply}`.
 
-`panel.loads()` is the set of every load, with power or without. To see what is off, print `panel.loads() - panel.powered()`. A PLC and a power supply are loads. An input, a spare coil or a coil suppressor is in neither set, and it is an error to look for one there. Ask `panel.on(plc.x[1])` instead.
+Compare the set with `==`, `-`, `&` and `in`. Don't turn it into a `list` or a `set` first, because Python then doesn't find a part such as `beacon.red` in it.
+
+`panel.loads()` is the set of every load, with power or without. To see what is off, print `panel.loads() - panel.powered()`. A PLC and a power supply are loads. Neither set has these three, and it is an error to look for one there:
+
+- an input. Ask `panel.on(plc.x[1])` instead.
+- a load that nothing in the drawing feeds, such as a spare coil.
+- a suppressor. That is a `Suppressor`, or a part with the name `suppressor` in a device type, such as `module.suppressor[1]` of an `RS4N_DE`.
 
 ## Run them
 

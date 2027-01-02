@@ -14,9 +14,13 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from test_gen_devices import entries
 
 from ferrule import Panel
 from ferrule.cli import main
+from ferrule.engine import mover_of
+from ferrule.parts import Contact, Transform
+from ferrule.parts import Load as LoadPart
 from ferrule.record import record
 
 HEAD = """\
@@ -24,7 +28,7 @@ from ferrule import *
 from ferrule.device import Device
 from ferrule.hardware.automationdirect import *
 from ferrule.hardware.generic import *
-from ferrule.parts import Contact, Input, Load, Source, Transform
+from ferrule.parts import Attach, Contact, Input, Joins, Load, Pin, Source, Transform
 
 X, N = Rail.supply("X", neutral="N", volts="120vac")
 P, M = Rail.supply("P", "M", volts="24vdc")
@@ -1143,6 +1147,58 @@ def test_powered_lists_each_load_that_on_says_has_power(drawing: Load, name: str
     assert repr(Panel(line).loads()) == repr(panel.loads())
 
 
+TWO_COILS = (
+    "class TwoCoils(Device):\n"
+    "    first = Load('A1', Return('A2'))\n"
+    "    second = Load('B1', Return('B2'))\n"
+    "    commons = Joins('A2', 'B2')\n"
+    + rows(
+        "k, b = TwoCoils('K1').pin('A2', M), Pushbutton('PB1', contacts='NO')",
+        "with power(P): load(k.first)",
+        "with power(P), wire(b): load(k.second)",
+    )
+)
+SECOND_SCREW = (
+    "class SecondScrew(Device):\n"
+    "    coil = Load('A1', Return('A2'))\n"
+    "    screw, commons = Pin('A2b'), Joins('A2', 'A2b')\n"
+    + rows("k = SecondScrew('K1').pin('A2b', M)", "with power(P): load(k)")
+)
+# The contactors of the page of MechInterlock never come to rest.
+PAGES = {x: y.source for x, y in entries().items() if y.rows and x != "MechInterlock"}
+
+
+@pytest.mark.parametrize("name", [*DRAWINGS, "TWO_COILS", "SECOND_SCREW", *PAGES])
+def test_loads_leaves_out_no_load_that_can_be_on(drawing: Load, name: str) -> None:
+    """It starts from the devices, at rest and after each move, and not from `panel.loads()`."""
+    panel = Panel(drawing(PAGES[name]) if name in PAGES else drawn(drawing, name))
+    spots = [
+        (rec, part)
+        for rec in panel._devices
+        if rec.named_on is None
+        for part in rec.names or rec.parts
+        if isinstance(rec.part_at(part), LoadPart | Transform)
+    ]
+    out = [x for x in spots if x not in panel._listed]
+    rest, found = panel._at, set[str]()
+    turned = [
+        panel._engine.settle({**rest, mover_of(rec, x): frozenset({i})})
+        for rec in panel._devices
+        for x, part in rec.parts.items()
+        if isinstance(part, Contact) and part.turn
+        for i in range(len(part.turn.positions))
+    ]
+    for start in (rest, *turned):
+        panel._at = start
+        flips = [panel._tried(rec, [x]) for rec in panel._devices for x in panel._movable(rec)]
+        for at in (start, *filter(None, flips)):
+            for then in (at, panel._engine.wait(at)):
+                panel._at = then
+                found |= {panel._code(*x) for x in out if panel._has(*x)}
+    # The only load that is left out while it is on is a suppressor.
+    assert not {x for x in found if "suppressor" not in x}
+
+
 SEVERAL = (
     "class Beacon(Device):\n"
     '    red, green = Load("1", Return("C")), Load("2", Return("C"))\n'
@@ -1226,7 +1282,8 @@ def test_each_name_of_a_load_works_in_each_operator(drawing: Load) -> None:
 
 
 NO_LOAD = (
-    "is an input, a spare load or a suppressor, and powered() and loads() have none of these. "
+    "is an input, a suppressor or a load that nothing feeds, "
+    "and powered() and loads() have none of these. "
 )
 NO_SET = (
     "Compare powered() and loads() with names in braces, such as {{pump, valve}}, and not with a {}"
@@ -1250,7 +1307,7 @@ REFUSED: dict[str, str] = {
 def test_a_name_that_is_no_load_is_an_error(drawing: Load, written: str, use: str) -> None:
     line = drawing(SEVERAL)
     powered = Panel(line).powered()
-    for operator in ("==", "!=", "<=", ">=", "<", ">", "-", "|", "^"):
+    for operator in ("==", "!=", "<=", ">=", "<", ">", "-", "&", "|", "^"):
         code = use.format(operator, written)
         with pytest.raises((ValueError, TypeError)) as error:
             eval(code, {"powered": powered, "line": line})
@@ -1258,13 +1315,43 @@ def test_a_name_that_is_no_load_is_an_error(drawing: Load, written: str, use: st
 
 
 @pytest.mark.parametrize("other", ["[line.plc]", "(line.plc,)", "[]", "None", "line.plc", "'plc'"])
-def test_a_set_of_loads_compares_only_with_a_set(drawing: Load, other: str) -> None:
+def test_a_set_of_loads_works_only_with_a_set(drawing: Load, other: str) -> None:
     line = drawing(SEVERAL)
     powered, kind = Panel(line).powered(), type(eval(other, {"line": line})).__name__
-    for operator in ("==", "!="):
+    for operator in ("==", "!=", "<=", "-", "&", "|", "^"):
         for code in (f"powered {operator} {other}", f"{other} {operator} powered"):
             act = functools.partial(eval, code, {"powered": powered, "line": line})
             assert said(act, TypeError) == NO_SET.format(kind), code
+
+
+def test_an_empty_dict_says_how_to_look_for_no_load(drawing: Load) -> None:
+    powered = Panel(drawing(SEVERAL)).powered()
+    for act in (lambda: powered == {}, lambda: {} == powered):
+        assert said(act, TypeError) == (
+            "{} is a dict, and not an empty set. Write `assert not panel.powered()`"
+        )
+
+
+def test_a_suppressor_is_in_neither_set_wherever_it_is(drawing: Load) -> None:
+    """One has a row of its own, and one is on a valve, which moves no contacts."""
+    line = drawing(
+        "class Valve(Device):\n"
+        '    coil = Load("A1", Return("A2"))\n'
+        '    socket = Attach("A1", "A2", kind="coil")\n'
+        + rows(
+            """
+            across, relay = Suppressor("RV1"), ControlRelay("CR1").spare("contact")
+            valve = Valve("SV1").mount(Suppressor())
+            """,
+            "with power(P, ret=M):",
+            "    load(across)",
+            "    load(relay)",
+            "    load(valve)",
+        )
+    )
+    panel = Panel(line)
+    assert panel.on(line.across) and panel.on(line.valve.suppressor)
+    assert repr(panel.loads()) == repr(panel.powered()) == "{relay, valve}"
 
 
 @pytest.mark.parametrize("header", ["with wire(estop.contact[2].nc)", "if True"])

@@ -24,7 +24,7 @@ from __future__ import annotations
 import functools
 import os
 from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence, Set
-from operator import eq, ge, gt, le, lt
+from operator import and_, eq, ge, gt, le, lt, or_, sub, xor
 from types import ModuleType
 from typing import Any
 
@@ -35,7 +35,6 @@ from ferrule.context import current
 from ferrule.device import ContactRef, Device, Ref, RefList, ScrewRef, default_part, family_members
 from ferrule.engine import OFF, ON, Ask, Engine, Unsettled, has_handle, mover_of
 from ferrule.findings import count, shown
-from ferrule.ids import NodeId
 from ferrule.lock import lock_path, read_lock
 from ferrule.movers import trips
 from ferrule.parts import Contact, Input, Load, Source, Transform
@@ -149,7 +148,8 @@ class Panel:
     def loads(self) -> Loads:
         """Return each motor, coil, lamp, valve, supply and other load, in the order of the drawing.
 
-        A PLC is a load. An input, a spare load and a suppressor across a coil are not in it.
+        A PLC is a load. An input is none. The result also leaves out a load that nothing in the
+        drawing feeds, such as a spare coil, and a part that its device type names `suppressor`.
         """
         return Loads(self, self._listed)
 
@@ -176,15 +176,13 @@ class Panel:
     def _listed(self) -> dict[Spot, Device | Ref]:
         """Each of `loads()`, with the object that the test imported, or a part of it."""
         imported = {_key(rec): rec.device for rec in current().devices}
-        coils = [_ends(rec, x) for rec in self._devices for x in rec.coils]
-        spares, found = set(self._engine.model.spares), dict[Spot, Any]()
+        found = dict[Spot, Any]()
         for rec in self._devices:
             for name in _loads(rec) if rec.named_on is None else ():
-                ends = _ends(rec, name)
-                # Another load on the screws of a coil is its suppressor. A motor can have spare leads.
-                across = name not in rec.coils and ends in coils
-                spare = len(ends - spares) < min(len(ends), 2)
-                if across or spare or isinstance(rec.part_at(name), Input):
+                ask = _spots(rec)[name]
+                # The part of a device type that is a suppressor has this name, mounted or not.
+                out = isinstance(rec.part_at(name), Input) or family_of(ask[1]) == "suppressor"
+                if out or not self._engine.is_fed(ask):
                     continue
                 device: Any = imported.get(_key(rec), rec.device)
                 item = device if name == default_part(rec, "load") else Ref(device, name)
@@ -360,14 +358,19 @@ class Panel:
         return (rec.code if bare else rec.part_code(name)).text(self._names)
 
 
-def _compares(holds: Callable[[Any, Any], bool]) -> Callable[[Loads, object], bool]:
-    """Return the method of `Loads` that says whether *holds* is true for its loads and another set's."""
+def _by_load(act: Callable[[Any, Any], Any]) -> Callable[[Loads, object], Any]:
+    """Return the method of `Loads` that does *act* with its loads and those that another set names."""
 
-    def method(self: Loads, other: object) -> bool:
+    def method(self: Loads, other: object) -> Any:
         if not isinstance(other, Set):
+            if other == {}:
+                raise TypeError(
+                    "{} is a dict, and not an empty set. Write `assert not panel.powered()`"
+                )
             how = "Compare powered() and loads() with names in braces, such as {pump, valve}"
             raise TypeError(f"{how}, and not with a {type(other).__name__}")
-        return holds(self._spots.keys(), self._from_iterable(other)._spots.keys())
+        found = act(self._spots.keys(), {*map(self._spot, other)})
+        return found if isinstance(found, bool) else Loads(self._panel, found)
 
     return method
 
@@ -384,15 +387,12 @@ class Loads(Set[Any]):
         self._panel, among = panel, {*spots}
         self._spots = {x: item for x, item in panel._listed.items() if x in among}
 
-    def _from_iterable(self, it: Iterable[Any]) -> Loads:
-        return Loads(self._panel, map(self._spot, it))  # The operators of a `Set` call this.
-
     def _spot(self, name: Any) -> Spot:
         if (spot := self._panel._asked(name)) not in self._panel._listed:
             code = self._panel._code(*spot)
             raise ValueError(
-                f"{code} is an input, a spare load or a suppressor, and powered() and loads() "
-                f"have none of these. Write panel.on({code})"
+                f"{code} is an input, a suppressor or a load that nothing feeds, and powered() "
+                f"and loads() have none of these. Write panel.on({code})"
             )
         return spot
 
@@ -408,10 +408,10 @@ class Loads(Set[Any]):
     def __repr__(self) -> str:
         return f"{{{', '.join(self._panel._code(*x) for x in self._spots)}}}"
 
-    def __sub__(self, other: Iterable[Any]) -> Loads:
-        return Loads(self._panel, self._spots.keys() - self._from_iterable(other)._spots.keys())
-
-    __eq__, __ge__, __gt__, __le__, __lt__ = map(_compares, (eq, ge, gt, le, lt))
+    __eq__, __ge__, __gt__, __le__, __lt__ = map(_by_load, (eq, ge, gt, le, lt))
+    __and__, __or__, __xor__, __sub__ = map(_by_load, (and_, or_, xor, sub))
+    __rand__, __ror__, __rxor__ = __and__, __or__, __xor__
+    __rsub__ = _by_load(lambda own, others: others - own)
 
 
 def _apart(rec: DeviceRec) -> bool:
@@ -427,12 +427,6 @@ def _spots(rec: DeviceRec) -> dict[str, tuple[DeviceRec, str]]:
 def _loads(rec: DeviceRec) -> list[str]:
     """Return the name of each load and each input that rows name on *rec*."""
     return [x for x in _spots(rec) if isinstance(rec.part_at(x), Load | Transform | Input)]
-
-
-def _ends(rec: DeviceRec, name: str) -> Set[NodeId]:
-    """Return the pins of part *name* of *rec*, or the screws under them when it is in a socket."""
-    owner, key = _spots(rec)[name]
-    return {at.pin_id(pin) for at, pin in map(owner.screw, owner.parts[key].pin_names)}
 
 
 def _key(rec: DeviceRec) -> tuple[object, ...]:
