@@ -43,7 +43,7 @@ def capacity(model: Model) -> list[Finding]:
         match group.per_point:
             case BuiltLimit() as per_point:
                 for current in group.currents:
-                    level = load_level(current.amps, per_point.amps)
+                    level = load_level(current.amps, per_point.amps, current.exact)
                     if level is not None:
                         found.append(_point(group, current, per_point, level, rows))
             case Unusable(reason=reason):
@@ -54,10 +54,10 @@ def capacity(model: Model) -> list[Finding]:
                 assert_never(other)
         match group.per_common:
             case BuiltLimit() as per_common:
-                if group.common is not None:
-                    level = load_level(group.common.amps, per_common.amps)
+                if (common := group.common) is not None:
+                    level = load_level(common.amps, per_common.amps, common.exact)
                     if level is not None:
-                        found.append(_common(group, group.common, per_common, level))
+                        found.append(_common(group, common, per_common, level))
             case Unusable(reason=reason):
                 found.append(_unusable_limit(group, "common", reason))
             case None:
@@ -69,7 +69,7 @@ def capacity(model: Model) -> list[Finding]:
             continue
         match total.limit:
             case int() | float() as limit:
-                level = load_level(total.total, limit)
+                level = load_level(total.total, limit, total.exact)
                 if level is not None:
                     found.append(_supply(total, total.rating, limit, level))
             case Unusable() if isinstance(total.rating.quantity, Ambiguous):
@@ -160,7 +160,8 @@ def _supply(total: SupplyTotal, rating: Value, limit: float, level: Level) -> Fi
     written, unit = _written(rating)
     scale = written / limit
     loads = joined([x.text for x in total.counted])
-    carries = f"{tag} supplies {amps_text(total.total * scale, unit)} to {loads}"
+    supplies = "supplies" if total.exact else "may supply"
+    carries = f"{tag} {supplies} {amps_text(total.total * scale, unit)} to {loads}"
     of = f"its rating of {amps_text(written, unit)}"
     if level == "error":
         label = f"{carries}, over {of}"
@@ -169,6 +170,8 @@ def _supply(total: SupplyTotal, rating: Value, limit: float, level: Level) -> Fi
     hint = f"use a {tag} with a larger rating, or move loads off {tag}"
     if level == "warning":
         hint += " to stay under 80% of the rating"
+    if not total.exact:
+        hint += ". The build didn't try every position of the contacts, so the load may be smaller"
     code = f"supply-{'va' if total.unit == 'VA' else 'current'}"
     return finding(code, rating_at(rating, label), hint=hint, level=level)
 

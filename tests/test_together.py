@@ -1,0 +1,272 @@
+"""The most current that one position of the contacts gives, in random panels and in large ones.
+
+`Wired.most()` closes the contacts in every position of the relays and of the selector switch, and
+it reads no code of ferrule. Every rating and draw in these drawings is made up.
+"""
+
+from __future__ import annotations
+
+import cmath
+import itertools
+import math
+import random
+import tempfile
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from crossed import HYPOTHESIS
+
+import ferrule
+from ferrule import together
+from ferrule.built import BuiltProject
+
+THIRD = cmath.rect(1, math.radians(120))
+# The rails that a load can return to, with their potentials. The line that feeds the panel has 1.
+RETURNS = {"DC": {"M": 0}, "AC": {"N": 0, "L2": THIRD.conjugate(), "L3": THIRD}}
+HEAD = {
+    "DC": """PE = Rail.earth("PE")
+with Location("Panel"):
+    PS1 = PowerSupply("PS1", volts_out="24vdc", amps=RATED).pin(Earth, PE).spare("L", "N")
+P, M = PS1.pos("P"), PS1.neg("M")
+""",
+    "AC": 'P, L2, L3, N = Rail.supply("P", "L2", "L3", neutral="N", volts="208Y/120vac")\n',
+}
+SWITCH = ("HAND", "OFF", "AUTO", "HAND_AUTO", "OFF_AUTO")
+SPOTS = ("HAND", "OFF", "AUTO")
+
+
+@dataclass(frozen=True)
+class Contact:
+    """A contact between two points. `side` is "NO" or "NC", or the positions of the switch."""
+
+    tag: str
+    side: str
+    ends: tuple[str, str]
+
+    def closed(self, at: dict[str, str]) -> bool:
+        return at[self.tag] in self.side.split("_")
+
+
+@dataclass(frozen=True)
+class Wired:
+    """Contacts behind the fuse F1, whose load side is TC[1], and loads of some amps between two points."""
+
+    supply: str
+    contacts: tuple[Contact, ...]
+    loads: tuple[tuple[str, str, float], ...]
+
+    def text(self, rated: float = 1000) -> str:
+        devices = ['TC = Strip("TC", T=Terminals(200))', f'F1 = Fuse("F1", amps={rated})']
+        rows = ["with power(P):", "    with wire(F1): feed(TC[1])"]
+        for tag in sorted({x.tag for x in self.contacts}):
+            own = [x for x in self.contacts if x.tag == tag]
+            sides = " ".join(x.side for x in own)
+            pins = {}
+            for i, x in enumerate(own, 1):
+                digits = "12" if x.side == "NC" else "34"
+                pins |= {f"{i}{digit}": end for digit, end in zip(digits, x.ends, strict=True)}
+            if tag == "SS":
+                spots = " ".join(SPOTS)
+                devices.append(f'SS = Selector("SS", positions="{spots}", contacts="{sides}")')
+            else:
+                spare = '.spare("coil")'
+                devices.append(f'{tag} = ControlRelay("{tag}", contacts="{sides}"){spare}')
+            rows.append(f"{tag}.pin({{{', '.join(f'{k!r}: {v}' for k, v in pins.items())}}})")
+        for i, (a, b, amps) in enumerate(self.loads, 1):
+            devices.append(f'H{i} = Horn("H{i}", ma={amps * 1000:g})')
+            rows.append(f"with power({a}, ret={b}): load(H{i})")
+        head = f"from ferrule import *\nfrom ferrule.hardware.generic import *\n{HEAD[self.supply]}"
+        lines = [*(f"    {x}" for x in devices), 'with Sheet("S"):', *(f"    {x}" for x in rows)]
+        return head.replace("RATED", str(rated)) + "\n".join(['with Location("Main"):', *lines, ""])
+
+    def positions(self) -> Iterator[dict[str, str]]:
+        tags = sorted({x.tag for x in self.contacts})
+        for spots in itertools.product(*(SPOTS if x == "SS" else ("NO", "NC") for x in tags)):
+            yield dict(zip(tags, spots, strict=True))
+
+    def most(self) -> float:
+        """Return the most current of F1 in one position. Any of the loads may be off there."""
+        found = 0.0
+        for at in self.positions():
+            closed = [x.ends for x in self.contacts if x.closed(at)]
+            each = []
+            for a, b, amps in self.loads:
+                back = [x for x in RETURNS[self.supply] if b in reached(x, closed)]
+                if back and a in reached("TC[1]", closed):
+                    away = 1 - RETURNS[self.supply][back[0]]
+                    each.append(amps * away / abs(away))
+            # Loads on one supply pair are in phase, so the most is the sum of them all.
+            ways = [*itertools.product((0, 1), repeat=len(each))] if self.supply == "AC" else []
+            for some in [*ways, (1,) * len(each)]:
+                found = max(found, abs(sum(itertools.compress(each, some))))
+        return found
+
+
+def reached(start: str, closed: list[tuple[str, str]]) -> set[str]:
+    """Return the points that the contacts *closed* join to *start*."""
+    found = {start}
+    while more := {x for ends in closed if found & {*ends} for x in ends} - found:
+        found |= more
+    return found
+
+
+def wired(seed: int, switched: bool = False) -> Wired:
+    """Return random panel *seed*, with up to 10 contacts.
+
+    A contact leads to a new point, which can have more contacts behind it, or to a point that
+    another contact feeds too. In a *switched* panel, some loads share one more contact on their way
+    back to a rail.
+    """
+    pick = random.Random(seed)
+    supply = pick.choice(["DC", "DC", "AC"])
+    tags = [f"K{i}" for i in range(1, pick.randint(2, 5))] + ["SS"] * (pick.random() < 0.3)
+    points, contacts = ["TC[1]"], list[Contact]()
+    for _ in range(pick.randint(2, 10)):
+        tag, start = pick.choice(tags), pick.choice(points)
+        side = pick.choice(SWITCH if tag == "SS" else ("NO", "NC"))
+        others = [x for x in points[1:] if x != start]
+        end = pick.choice(others) if others and pick.random() < 0.35 else f"TC[{len(points) + 1}]"
+        points = list(dict.fromkeys([*points, end]))
+        contacts.append(Contact(tag, side, (start, end)))
+    returns = [*RETURNS[supply]]
+    if switched:
+        returns.append(f"TC[{len(points) + 1}]")
+        contacts.append(Contact("K1", pick.choice(("NO", "NC")), (returns[0], returns[-1])))
+    loads = [
+        (pick.choice(points), pick.choice(returns), pick.choice([0.5, 1, 1, 1.3, 2, 3]))
+        for _ in range(pick.randint(2, 6))
+    ]
+    return Wired(supply, tuple(contacts), tuple(loads))
+
+
+def build(text: str) -> BuiltProject:
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "panel.py"
+        path.write_text(text, encoding="utf-8")
+        return ferrule.build(ferrule.record(path))
+
+
+def sums(built: BuiltProject) -> list[float]:
+    """Return the current of the fuse F1, and the total of the supply when there is one."""
+    (fuse,) = built.protections
+    return [fuse.poles[0].amps, *(x.total for x in built.supplies)]
+
+
+def about(built: BuiltProject) -> list[tuple[str, str]]:
+    """Return the level and the message of each finding about a current."""
+    codes = ("supply-current", "protection-current")
+    return [(x.level, x.message) for x in built.findings if x.code in codes]
+
+
+def agrees(seed: int) -> None:
+    panel = wired(seed)
+    found, most = sums(build(panel.text())), panel.most()
+    assert found == [pytest.approx(most, abs=1e-5)] * len(found), f"seed {seed}\n{panel.text()}"
+
+
+def enough(panel: Wired) -> bool:
+    """Ask that no sum is too low, or over that of all loads. Return whether one is too high."""
+    found, most = sums(build(panel.text())), panel.most()
+    assert min(found) >= most - 1e-5, panel.text()
+    assert max(found) <= sum(amps for *_, amps in panel.loads) + 1e-5, panel.text()
+    return max(found) > most + 1e-5
+
+
+MANY, SHARDS = 3000, 12
+
+
+def test_a_fixed_set_of_panels_agrees_with_a_trial_of_each_position() -> None:
+    for seed in range(60):
+        agrees(seed)
+
+
+def test_a_contact_on_the_way_back_never_lowers_a_sum() -> None:
+    for seed in range(60):
+        enough(wired(seed, switched=True))
+
+
+@HYPOTHESIS
+@pytest.mark.parametrize("shard", range(SHARDS))
+def test_many_panels_agree_with_a_trial_of_each_position(shard: int) -> None:
+    for seed in range(shard, MANY, SHARDS):
+        agrees(seed)
+        enough(wired(seed, switched=True))
+
+
+@pytest.mark.parametrize("limit", [0, 1])
+def test_a_limit_never_lowers_a_sum(monkeypatch: pytest.MonkeyPatch, limit: int) -> None:
+    monkeypatch.setattr(together, "POSITIONS", limit)
+    over = sum(enough(wired(seed)) for seed in range(40))
+    assert over
+
+
+def behind(number: int, side: str = "NO", start: str = "TC[1]") -> tuple[Contact, str]:
+    """Return a contact of relay K*number* from *start* to a point of its own, and that point."""
+    end = f"TC[{2 * number + (side == 'NC')}]"
+    return Contact(f"K{number}", side, (start, end)), end
+
+
+def masters(relays: int) -> Wired:
+    """Return the panel of issue #762: a stopped lamp, and *relays* relays behind one master relay."""
+    (on, run), (off, stopped) = behind(1), behind(1, "NC")
+    each = [behind(n, side, run) for n in range(2, relays + 2) for side in ("NO", "NC")]
+    ends = (stopped, *(end for _, end in each))
+    return Wired("DC", (on, off, *(x for x, _ in each)), tuple((x, "M", 1) for x in ends))
+
+
+def chain(relays: int) -> Wired:
+    """Return *relays* relays, each behind the NO contact of the one before it, with a load on each side."""
+    at, contacts, loads = "TC[1]", list[Contact](), list[tuple[str, str, float]]()
+    for n in range(1, relays + 1):
+        (off, stopped), (on, run) = behind(n, "NC", at), behind(n, "NO", at)
+        contacts += [on, off]
+        loads += [(stopped, "M", 1), (run, "M", 1)]
+        at = run
+    return Wired("DC", tuple(contacts), tuple(loads))
+
+
+def ring(relays: int) -> Wired:
+    """Return a load for each two relays in a ring, on while the first is on and the second is off."""
+    contacts, loads = list[Contact](), list[tuple[str, str, float]]()
+    for n in range(1, relays + 1):
+        on, at = behind(n)
+        off = Contact(f"K{n % relays + 1}", "NC", (at, f"TC[{2 * n + 1}]"))
+        contacts += [on, off]
+        loads.append((off.ends[1], "M", 1))
+    return Wired("DC", tuple(contacts), tuple(loads))
+
+
+@pytest.mark.parametrize("relays", [6, 30])
+@pytest.mark.parametrize(("panel", "share"), [(masters, 1), (chain, 1), (ring, 0.5)])
+def test_a_large_panel_counts_what_one_position_turns_on(
+    panel: Callable[[int], Wired], share: float, relays: int
+) -> None:
+    drawn = panel(relays)
+    if relays == 6:
+        assert drawn.most() == relays * share
+    built = build(drawn.text(10))
+    assert sums(built) == [relays * share] * 2
+    # A sum that is only an upper limit is no error.
+    levels = [level for level, message in about(built) if message.startswith("PS1 supplies")]
+    assert levels == ["error"] * (relays * share > 10)
+
+
+def test_a_sum_past_the_limit_is_a_warning_that_claims_no_more() -> None:
+    # Each load needs three of thirty relays, so the groups never get small.
+    pick, contacts, loads = random.Random(1), list[Contact](), list[tuple[str, str, float]]()
+    points = (f"TC[{n}]" for n in itertools.count(2))
+    for _ in range(60):
+        at = "TC[1]"
+        for number in pick.sample(range(1, 31), 3):
+            contacts.append(Contact(f"K{number}", pick.choice(["NO", "NC"]), (at, next(points))))
+            at = contacts[-1].ends[1]
+        loads.append((at, "M", 1))
+    built = build(Wired("DC", tuple(contacts), tuple(loads)).text(10))
+    (fuse, total), findings = sums(built), about(built)
+    assert 10 < fuse == total <= 60
+    assert sorted(level for level, _ in findings) == ["warning"] * 2
+    assert [message.split(" to H")[0] for _, message in findings if "PS1" in message] == [
+        f"PS1 may supply {total:g} A"
+    ]

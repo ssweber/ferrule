@@ -40,20 +40,14 @@ lower for four reasons only:
 - Loads that are not in phase add up as phasors (phasors.py). A load that
   contacts can put on several lines takes the way that gives the most.
 - Loads that need two positions of one mover never add up. The sum is the
-  largest that one position gives (`positions()`).
+  largest that one position gives (`together()`).
 
-Some sums are still too high, and their finding is a warning. Two loads both
-count when only the contacts of two devices together keep them apart, such as
-a lamp behind K1 or K2 and a lamp behind the NC contacts of both. The build
-puts loads in one group when a mover can keep them apart, and adds up each
-group by itself (`positions()`). When the movers of a group have more than
-`POSITIONS` positions, all loads of the group count. In a group whose loads are
-all in phase, only the position with the most amps counts. When the other groups
-together have more than `POSITIONS` positions, all loads count. Seven relays
-that each switch between two loads out of phase with each other are enough, and
-so are four selectors with three positions.
-A motor that two contactors can put on one line may count as in phase with a
-load on two lines. The sum of the two is then up to 3.6% too high.
+together.py tries the positions of the contacts that keep loads apart. When
+there are too many, each load that is left counts, and the sum is only an upper
+limit. Loads behind contacts of their own that share a contact on the way back
+count as on while that contact is open. A motor that two contactors can put on
+one line may count as in phase with a load on two lines. The sum of the two is
+then up to 3.6% too high.
 
 The draw of a motor is the current of a line. In delta, two windings share
 each line, so a winding carries 1/√3 of it. A pole that feeds one winding
@@ -142,7 +136,7 @@ from collections.abc import (
 )
 from copy import copy
 from dataclasses import dataclass, field, replace
-from functools import cached_property, reduce
+from functools import cache, cached_property, reduce
 from itertools import chain, combinations, permutations, product
 from operator import and_, or_
 from typing import Literal
@@ -155,6 +149,7 @@ from ferrule.parts import Load
 from ferrule.parts import Source as Output
 from ferrule.phasors import Share, Sum, Way, angle, direction, largest, most, plain, rank
 from ferrule.project import DeviceRec, name_order
+from ferrule.together import States, Throw, Throws, at_once, both, closed_by, either, fewest, narrow
 from ferrule.volts import LoadVolts, pins_of, voltages
 
 Doubt = Literal[
@@ -172,12 +167,6 @@ Doubt = Literal[
 - "contacts": a motor may be in delta, and the block around it has more than
   `STATES` states, so the build counts the whole motor.
 """
-
-Throw = tuple[int, frozenset[int]]
-"""The number of a mover, and the positions of it that close a pole (`movers.throw_of()`)."""
-
-Throws = frozenset[Throw]
-"""A state of some movers: each has one of the positions in its set. No mover is in it twice."""
 
 WINDING = 1 / math.sqrt(3)
 """The current of a winding in delta, as a share of the current of a line.
@@ -206,13 +195,6 @@ STATES = 2**14
 That is 14 contactors, or 8 relays that each have an NO and an NC contact in
 the block. The time doubles with each contactor more. A star-delta starter
 counts two of them, the star and the delta contactor.
-"""
-
-POSITIONS = 2**6
-"""The most positions of the contacts that the build tries, for one group of loads and for all groups together.
-
-The time doubles with each relay of a group (`positions()`), and with each relay that switches
-between two loads out of phase (`_Feed.most()`).
 """
 
 OPEN = -1
@@ -266,10 +248,11 @@ class Carries:
     def apart(self, load: LoadVolts) -> bool:
         """Say whether *load* is never on together with all the loads of `most`, by the contacts."""
         feeds = [] if self.top is None else [self.top]
-        groups = positions([load, *self.most.loads], feeds)
-        # Only the contacts of its own group can keep *load* apart. In `groups`, *load* has index 0.
-        own = next(x for x in groups if 0 in chain(*x))
-        return not any(len(on) == len({*chain(*own)}) for on in own)
+
+        def one(loads: Sequence[LoadVolts]) -> bool:
+            return len(together([Share(x, 1) for x in loads], feeds)[0][0]) == len(loads)
+
+        return one(self.most.loads) and not one([load, *self.most.loads])
 
     @cached_property
     def alone(self) -> tuple[LoadVolts, ...]:
@@ -315,30 +298,6 @@ class Taker:
     amps: float | None
     leads: tuple[int, ...]
     whole: Taker | None = None
-
-
-def _closed_by(need: Throws, throw: Throw) -> bool:
-    """Say whether the poles of *throw* are closed in every position that *need* leaves."""
-    mover, spots = throw
-    return any(x == mover and left <= spots for x, left in need)
-
-
-def narrow(need: Throws, throw: Throw) -> Throws | None:
-    """Return *need* with the poles of *throw* closed too, or None when no position closes both."""
-    mover, spots = throw
-    for each in need:
-        if each[0] == mover:
-            left = each[1] & spots
-            return need - {each} | {(mover, left)} if left else None
-    return need | {throw}
-
-
-def either(a: Throws, b: Throws) -> Throws:
-    """Return what surely holds when *a* or *b* does."""
-    if a == b:
-        return a
-    of = dict(a)
-    return Throws((mover, spots | of[mover]) for mover, spots in b if mover in of)
 
 
 def _known(a: Source, b: Source) -> bool:
@@ -627,6 +586,8 @@ class Net:
                     self.windings[taker] = tuple(_winding(taker, two, WINDING) for two in ends)
         self._found_feeds: dict[Link, tuple[list[_Feed], list[_Feed]]] = {}
         self._stars: dict[Throws, dict[Taker, Taker]] = {}
+        # Each way back from a point to a source. The loads of many feeds ask for the same ones.
+        self.away = cache(lambda point: self.routes([point], self.sources.__contains__))
 
     def in_delta(self, windings: Sequence[tuple[int, int]]) -> set[frozenset[Source]] | None:
         """Return each set of three lines on which some state of the contacts puts *windings* in delta.
@@ -875,11 +836,36 @@ class Net:
                     continue
                 if goals is not None and self.out.get(other) == at and other not in goals:
                     continue
-                near = link.closed or _closed_by(need, link.throw)
+                near = link.closed or closed_by(need, link.throw)
                 after = need if near else narrow(need, link.throw)
                 if after is not None:
                     way = None if path is None else narrow(path, link.throw)
                     (queue.appendleft if near else queue.append)((other, at, way, after))
+
+    def routes(
+        self, starts: Iterable[int], ends: Callable[[int], bool], cut: Link | None = None
+    ) -> dict[int, States]:
+        """Return the points of a `walk()`, each with every state in which a path reaches it. It is slower."""
+        begin = frozenset(starts)
+        found = dict.fromkeys(begin, States({Throws()}))
+        queue = deque(found)
+        while queue:
+            if ends(at := queue.popleft()):
+                continue
+            for other, link in self.next.get(at, ()):
+                before, path = found.get(other, States()), (begin, other, cut)
+                more = {
+                    after
+                    for need in found[at]
+                    if (after := need if link.closed else narrow(need, link.throw)) is not None
+                    and after not in before
+                    and not self.places(after).short
+                    and self.can(after, [path], at)
+                }
+                if link is not cut and more and (each := fewest(before | more)) != before:
+                    found[other] = each
+                    queue.append(other)
+        return found
 
 
 def _winding(taker: Taker, leads: tuple[int, ...], share: float) -> Taker:
@@ -941,6 +927,17 @@ class _Feed:
         return _needs(
             net.walk(self.starts, throws, self.source, self.pole, self._ends, ties=self._ties)
         )
+
+    @cached_property
+    def _fed(self) -> dict[int, States]:
+        """The points behind the pole, each with the states in which the source reaches it."""
+        found = self.net.routes(self.starts, self._ends, self.pole)
+        if self.near is None or not self._ties:
+            return found
+        front = self.net.routes([self.near], self.net.sources.__contains__, self.pole).items()
+        ahead = (each for x, each in front if self.source in self.net.sources.get(x, ()))
+        every = States().union(*ahead)
+        return {x: both(every, states) for x, states in found.items()}
 
     @cached_property
     def _ties(self) -> tuple[Path, ...]:
@@ -1113,6 +1110,20 @@ class _Feed:
             self.needs[_key(taker.load)] = reduce(either, needs)
         return found
 
+    def states(self, taker: Taker) -> States:
+        """Return the states that turn on *taker*, one of `takers`. `needs` has what holds in all of them."""
+        net, need, found = self.net, [self.needs[_key(taker.load)]], States()
+        leads = {*(taker.whole or taker).leads}
+        for lead in leads & self._fed.keys():
+            back = States() if len(leads) > 1 else States({Throws()})
+            for at, states in chain(*(net.away(x).items() for x in leads - {lead})):
+                # The current can also return through a load that leads on to another place.
+                beside = {x for y in net.takers_at.get(at, ()) for x in y.leads} - {*leads, at}
+                if beside or net.sources.get(at, set()) - {self.source}:
+                    back |= states
+            found |= both(self._fed[lead], back)
+        return both(found, need) or States(need)
+
     def _way(self, taker: Taker, on: frozenset[Source]) -> Way | None:
         """Return the direction of the current of *taker* with its other leads on *on*, or None.
 
@@ -1131,17 +1142,7 @@ class _Feed:
                 ways = {self._way(taker, on) for on in each if on}
                 known = frozenset(x for x in ways if x and None not in ways)
                 shares.append(Share(taker.load, taker.amps, known))
-        groups = positions([x.load for x in shares], [self])
-        # A sum reads only the amps and these ways of a share. So when all loads of a group have the
-        # same ways, its position with the most amps gives the most, whatever the other groups do.
-        ways = [frozenset((angle(at), supply) for at, supply in x.ways) for x in shares]
-        groups = [
-            each if len({ways[x] for x in chain(*each)}) > 1 else [heaviest(shares, each)]
-            for each in groups
-        ]
-        if math.prod(map(len, groups)) > POSITIONS:
-            return most(shares)
-        return largest(most([shares[x] for x in chain(*on)]) for on in product(*groups))
+        return largest(map(most, together(shares, [self])[0]))
 
     def _phase(self, taker: Taker, on: frozenset[Source]) -> Hashable:
         """Return a key that is equal for loads whose currents are in phase."""
@@ -1282,9 +1283,9 @@ class _Feed:
         if net.places(needs).short or net.places(needs).join(trips).bars(start, self.source):
             return False
         closed = [x for x in net.links.values() if x is not self.pole]
-        closed = [x for x in closed if x.closed or _closed_by(needs, x.throw)]
+        closed = [x for x in closed if x.closed or closed_by(needs, x.throw)]
         rest = net.start.join(closed)
-        few = net.start.join(x for x in closed if not x.trips or _closed_by(needs, x.throw))
+        few = net.start.join(x for x in closed if not x.trips or closed_by(needs, x.throw))
         far = rest.at(start)
         if self.near is not None and (
             self.source not in rest.on(self.near) or rest.on(far) or rest.at(self.near) == far
@@ -1355,65 +1356,35 @@ def _key(load: LoadVolts) -> tuple[int, str]:
     return id(load.rec), load.part
 
 
-def positions(loads: Sequence[LoadVolts], feeds: Iterable[_Feed]) -> list[list[list[int]]]:
-    """Return which of *loads* are on in each position of the contacts when *feeds* feed them.
+def together(shares: Sequence[Share], feeds: Sequence[_Feed]) -> tuple[list[list[Share]], bool]:
+    """Return what `at_once()` returns for *shares* when *feeds* feed them.
 
-    The result names each load by its index in *loads*. The loads come in groups, and no mover
-    keeps a load apart from a load of another group. So the time grows with the number of groups
-    and does not double with each relay.
-
-    A load is off in a position only when each way to turn it on needs
-    another position of one mover. So the result never leaves out a load that
-    is on. A group with more than `POSITIONS` positions has one, with all its loads on.
+    A load is on in a position when one of *feeds* feeds it there. A load that no pole feeds counts
+    as on, because the build doesn't know why. One that a supply never feeds is off.
     """
-    needs: dict[tuple[int, str], Throws] = {}
-    for feed in feeds if len(loads) > 1 else ():
-        for key in (_key(x.load) for x, ways in feed.takers.items() if ways):
-            needs[key] = either(needs.get(key, feed.needs[key]), feed.needs[key])
-    each = [needs.get(_key(x), Throws()) for x in loads]
-    spots: dict[int, list[frozenset[int]]] = {}
-    for mover, left in chain(*each):
-        spots.setdefault(mover, []).append(left)
-    apart = {x: {*chain(*spots[x])} for x in spots if not frozenset.intersection(*spots[x])}
-    groups: list[tuple[set[int], list[int]]] = []
-    for load, need in enumerate(each):
-        movers, here = {x for x, _ in need if x in apart}, [load]
-        for group in [x for x in groups if movers & x[0]]:
-            groups.remove(group)
-            movers, here = movers | group[0], [*group[1], *here]
-        groups.append((movers, here))
-    found = []
-    for movers, here in groups:
-        each_of = [sorted(apart[x]) for x in sorted(movers)]
-        if math.prod(map(len, each_of)) > POSITIONS:
-            found.append([here])
-            continue
-        states = [dict(zip(sorted(movers), x, strict=True)) for x in product(*each_of)]
-        found.append(
-            [[x for x in here if all(at.get(m, min(y)) in y for m, y in each[x])] for at in states]
-        )
-    return found
-
-
-def heaviest(shares: Sequence[Share], group: Iterable[list[int]]) -> list[int]:
-    """Return the position of *group* whose *shares* add up to the most amps, as a plain sum."""
-    return min(group, key=lambda on: rank(plain([shares[x] for x in on])))
+    missing = States() if feeds and not any(x.pole for x in feeds) else States({Throws()})
+    states: dict[tuple[int, str], States] = {_key(x.load): States() for x in shares}
+    for feed in feeds if len(shares) > 1 or not missing else ():
+        for taker, ways in feed.takers.items():
+            if ways and (key := _key(taker.load)) in states:
+                states[key] |= feed.states(taker)
+    return at_once(shares, [states[_key(x.load)] or missing for x in shares])
 
 
 def most_at_once(
     model: Model, shares: Mapping[LoadVolts, float], poles: Iterable[PoleKey] = (), point: int = -1
-) -> list[LoadVolts]:
+) -> tuple[list[LoadVolts], bool]:
     """Return the loads of *shares* with the largest sum in one position of the contacts.
 
-    The *poles* carry the loads, or the source on *point* feeds them.
+    The *poles* carry the loads, or the source on *point* feeds them. The result is False when
+    the sum is only an upper limit, as `at_once()` says.
     """
     net = net_in(model)
     links = [net.links.get(pole) for pole in poles]
     feeds = [feed for link in links if link is not None for feed in net.feeds_of(link)[0]]
     feeds += [_Feed(net, x, [*net.points_on[x]], Throws()) for x in net.sources.get(point, ())]
-    each = [Share(load, amps) for load, amps in shares.items()]
-    on = {x for group in positions([*shares], feeds) for x in heaviest(each, group)}
-    return [x.load for n, x in enumerate(each) if n in on]
+    (on,), exact = together([Share(load, amps) for load, amps in shares.items()], feeds)
+    return [x.load for x in on], exact
 
 
 def pole_current(model: Model, pole: PoleKey) -> Carries:

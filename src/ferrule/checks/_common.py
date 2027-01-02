@@ -150,9 +150,8 @@ def carried_text(current: Current) -> str:
     It is "may carry" when the sum is `doubtful`.
     """
     amps, loads = amps_text(current.amps), joined([load.text for load in current.counted])
-    if not current.returns:
-        return f"carries {amps} to {loads}"
-    return f"{'may carry' if current.doubtful else 'carries'} {amps} for {loads}"
+    carries = "may carry" if current.doubtful else "carries"
+    return f"{carries} {amps} {'for' if current.returns else 'to'} {loads}"
 
 
 def joined(texts: list[str]) -> str:
@@ -233,13 +232,14 @@ between 50 % and 80 %, and that is on purpose.
 """
 
 
-def load_level(amps: float, rating: float) -> Level | None:
+def load_level(amps: float, rating: float, exact: bool = True) -> Level | None:
     """Return "error" over *rating*, "warning" above 80 % of it, and None otherwise.
 
+    An *amps* that is only an upper limit, and so not *exact*, is no error.
     A sum such as 6 × 0.1 A may differ from 0.6 A in its last bit, so a
     current that is close to a bound counts as on it.
     """
-    if amps > rating and not math.isclose(amps, rating):
+    if exact and amps > rating and not math.isclose(amps, rating):
         return "error"
     if amps > MARGIN * rating and not math.isclose(amps, MARGIN * rating):
         return "warning"

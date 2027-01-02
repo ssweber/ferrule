@@ -85,6 +85,7 @@ class SupplyTotal:
     the counted loads, and `left` the loads that are not counted, each with
     its reason. Both are in the order of their text. `inrush` is None when
     the pair is no transformer's, or when no counted load states an inrush.
+    `exact` is False when `total` is only an upper limit (`currents.most_at_once()`).
     """
 
     pair: Pair
@@ -95,6 +96,7 @@ class SupplyTotal:
     counted: tuple[LoadVolts, ...]
     left: tuple[LeftOut, ...]
     inrush: Inrush | None
+    exact: bool
 
 
 def supply_totals(model: Model) -> list[SupplyTotal]:
@@ -191,7 +193,7 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
         shares = dict(sorted(counted[key], key=lambda x: load_text(x[0])))
         node = model.collected.pin(pair.rec, pair.rec.parts[pair.parts[0]].pin_names[0])
         point = model.point_of.get(node, -1)
-        on = most_at_once(model, shares, point=point)
+        on, exact = most_at_once(model, shares, point=point)
         loads = [(x, shares[x]) for x in on]
         listed[key] += [left_out(x, "apart") for x in shares.keys() - {*on}]
         total = sum((share for _, share in loads), 0.0)
@@ -205,6 +207,7 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
                 counted=tuple({load_text(load): load for load, _ in loads}.values()),
                 left=tuple(in_order(listed[key])),
                 inrush=_inrush(pair, sum(shares.values()), [*shares.items()]),
+                exact=exact,
             )
         )
     return totals

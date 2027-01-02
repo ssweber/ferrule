@@ -111,7 +111,8 @@ class Current:
 
     `part` is as in `BuiltCurrent`. `counted` holds the loads whose current
     is in `amps`, and `left` what `amps` leaves out. `returns` is True when
-    the counted loads are returning loads (opened.py).
+    the counted loads are returning loads (opened.py). `exact` is False when
+    `amps` is only an upper limit (`currents.most_at_once()`).
     """
 
     part: str | None
@@ -119,14 +120,15 @@ class Current:
     counted: tuple[LoadVolts, ...]
     left: tuple[LeftOut, ...]
     returns: bool = False
+    exact: bool = True
 
     @property
     def doubtful(self) -> bool:
-        """Whether the counted loads return here and another load's current passes here too.
+        """Whether `amps` is an upper limit, or counts returning loads while another current passes here.
 
         The two currents may add up or cancel.
         """
-        return self.returns and any(x.why == "not added" for x in self.left)
+        return not self.exact or self.returns and any(x.why == "not added" for x in self.left)
 
     @property
     def built(self) -> BuiltCurrent:

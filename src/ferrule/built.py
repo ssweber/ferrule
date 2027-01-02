@@ -1374,8 +1374,8 @@ class BuiltSupply:
 
     `device` is the supply's tag, and `parts` the two parts of the pair,
     such as ("pos", "neg") or ("x1", "x2"). `volts` is the voltage between
-    them. `unit` is "A" on DC and "VA" on AC. Loads that need two
-    positions of one relay or switch never add up.
+    them. `unit` is "A" on DC and "VA" on AC. Loads that are never on
+    together don't add up, unless there are too many contacts to tell.
 
     `total` is in `unit`. It counts each load whose voltage comes from this
     pair alone. On DC, a load adds its current, and watts give W ÷ V. On

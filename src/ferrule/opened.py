@@ -54,7 +54,7 @@ Two loads on the two throws of one changeover contact never add up
 from __future__ import annotations
 
 from collections.abc import Collection, Hashable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from ferrule.capacity import Current, Reach, carried, current_pins, left_out, reach
@@ -177,15 +177,16 @@ def current_of(
     each = []
     for loads in found.sums:
         shares = {x: x.amps if isinstance(x.amps, int | float) else 0.0 for x in loads}
-        each.append((loads, carried(name, most_at_once(model, shares, poles), [])))
-    loads, most = max(each, key=lambda x: x[1].amps)
+        on, exact = most_at_once(model, shares, poles)
+        each.append((loads, carried(name, on, []), exact))
+    loads, most, exact = max(each, key=lambda x: x[1].amps)
     same, counted = {id(x) for x in loads}, {id(x) for x in most.counted}
     whole = carried(name, [*found.fed, *returning.values()], [])
     rest = [x for x in whole.counted if id(x) not in counted]
     left = [left_out(x, "apart" if id(x) in same else "not added") for x in rest]
     unseen = [x for x in unseen if id(x.load) not in returning]
     left = (*whole.left, *left, *unseen)
-    return Current(name, most.amps, most.counted, left, returns=loads is not found.fed)
+    return replace(most, left=left, returns=loads is not found.fed, exact=exact)
 
 
 def carried_by(model: Model, poles: Collection[PoleKey], seen: set[int] | None = None) -> Carried:
