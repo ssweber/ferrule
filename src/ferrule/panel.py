@@ -179,10 +179,11 @@ class Panel:
         found = dict[Spot, Any]()
         for rec in self._devices:
             for name in _loads(rec) if rec.named_on is None else ():
-                ask = _spots(rec)[name]
-                # The part of a device type that is a suppressor has this name, mounted or not.
-                out = isinstance(rec.part_at(name), Input) or family_of(ask[1]) == "suppressor"
-                if out or not self._engine.is_fed(ask):
+                ask = owner, key = _spots(rec)[name]
+                # A suppressor has this name and draws a plain box, mounted or not. A valve that
+                # puts out a fire can have the name too, and it draws a symbol of its own.
+                across = family_of(key) == "suppressor" and owner.symbol_of(key) == "box"
+                if across or isinstance(rec.part_at(name), Input) or not self._engine.is_fed(ask):
                     continue
                 device: Any = imported.get(_key(rec), rec.device)
                 item = device if name == default_part(rec, "load") else Ref(device, name)

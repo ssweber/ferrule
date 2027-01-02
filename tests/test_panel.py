@@ -1355,6 +1355,16 @@ def test_a_suppressor_is_in_neither_set_wherever_it_is(drawing: Load) -> None:
     assert repr(panel.loads()) == repr(panel.powered()) == "{relay, valve}"
 
 
+def test_a_valve_with_the_name_suppressor_is_a_load(drawing: Load) -> None:
+    line = drawing(
+        "class Fire(Device):\n"
+        '    suppressor = Load("1", Return("2"), symbol="valve")\n'
+        + rows('fire = Fire("F1")', "with power(P, ret=M):", "    load(fire)")
+    )
+    panel = Panel(line)
+    assert panel.on(line.fire) and panel.powered() == panel.loads() == {line.fire}
+
+
 @pytest.mark.parametrize("header", ["with wire(estop.contact[2].nc)", "if True"])
 def test_a_load_ahead_of_the_estop_fails_the_test_of_it(drawing: Load, header: str) -> None:
     line = drawing(

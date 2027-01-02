@@ -134,7 +134,7 @@ Compare the set with `==`, `-`, `&` and `in`. Don't turn it into a `list` or a `
 
 - an input. Ask `panel.on(plc.x[1])` instead.
 - a load that nothing in the drawing feeds, such as a spare coil.
-- a suppressor. That is a `Suppressor`, or a part with the name `suppressor` in a device type, such as `module.suppressor[1]` of an `RS4N_DE`.
+- a suppressor. That is a `Suppressor`, or a part with the name `suppressor` in a device type that draws it as a plain box, such as `module.suppressor[1]` of an `RS4N_DE`.
 
 ## Run them
 
