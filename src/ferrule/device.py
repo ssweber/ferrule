@@ -3643,10 +3643,11 @@ def _reserved() -> set[str]:
 def _use_identity(cls: type) -> None:
     # `@dataclass` gives a subclass field-by-field equality and no hash. A device
     # is one physical thing, so two declarations with equal options are still
-    # two devices. Restore identity once per type.
-    if cls.__dict__.get("__hash__", 0) is None:
-        cls.__eq__ = object.__eq__
-        cls.__hash__ = object.__hash__
+    # two devices. Restore identity once per type, also in the types that it inherits from.
+    for each in cls.__mro__:
+        if issubclass(each, Device) and vars(each).get("__hash__", 0) is None:
+            each.__eq__ = object.__eq__
+            each.__hash__ = object.__hash__
 
 
 def _kept(cls: type[Device], name: str, make: Callable[[type[Device]], V]) -> V:
