@@ -91,10 +91,38 @@ def test_a_drawing_in_a_package_builds(
     assert [x.title for x in project.sheets] == ["One"]
 
 
-def test_a_source_replaces_the_text_of_a_drawing_that_its_package_imports(tmp_path: Path) -> None:
-    file = package(tmp_path, "the package imports the drawing")
-    project = ferrule.record(file, source=LINE.replace('"One"', '"Two"'))
-    assert [x.title for x in project.sheets] == ["Two"]
+def test_a_source_replaces_the_text_of_a_drawing_in_a_package(tmp_path: Path) -> None:
+    source = LINE.replace('"One"', '"Two"')
+    for name in ("a relative import", "the drawing is the package"):
+        project = ferrule.record(package(tmp_path / name, name), source=source)
+        assert [x.title for x in project.sheets] == ["Two"]
+    # Python reads the file itself when the package imports it.
+    file = package(tmp_path / "b", "the package imports the drawing")
+    with pytest.raises(ValueError, match=r"^The __init__\.py of plant imports line\.py, so drop"):
+        ferrule.record(file, source=source)
+
+
+@pytest.mark.parametrize("folder", ["", "plant/"])
+def test_a_drawing_can_record_one_that_imports_a_file_with_its_own_name(
+    tmp_path: Path, folder: str
+) -> None:
+    dot = "." if folder else ""
+    write(tmp_path / "b", {f"{folder}line": DEVICES.replace("PL1", "B")})
+    other = (
+        write(
+            tmp_path / "b",
+            {f"{folder}other": f"from ferrule import *\nfrom {dot}line import *\n" + ROWS},
+        ).parent
+        / f"{folder}other.py"
+    )
+    text = f"import ferrule\ninner = ferrule.record({str(other)!r})\n" + DEVICES + ROWS
+    text += "for x in inner.devices:\n    with Sheet(x.tag): ...\n"
+    write(tmp_path / "a", {f"{folder}line": text})
+    if folder:
+        for x in "ab":
+            write(tmp_path / x, {"plant/__init__": ""})
+    project = ferrule.record(tmp_path / "a" / f"{folder}line.py")
+    assert [x.title for x in project.sheets] == ["One", "B", "PB1"]
 
 
 @pytest.mark.parametrize("folder", ["src", "site-packages"])
@@ -153,6 +181,17 @@ def test_an_error_in_a_package_leaves_the_modules_and_the_path_alone(
         _active.reset(token)
         for name in ("plant.line", "plant.devices", "plant"):
             sys.modules.pop(name, None)
+
+
+def test_an_early_error_leaves_no_installed_package(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = package(tmp_path / "site-packages", "a relative import")
+    (file.parent / "devices.py").write_text('raise RuntimeError("broken")\n', encoding="utf-8")
+    before = dict(sys.modules)
+    with pytest.raises(RuntimeError, match="broken"):
+        ferrule.record(file)
+    assert sys.modules == before
 
 
 def test_a_file_of_the_package_has_to_be_imported_by_its_full_name(tmp_path: Path) -> None:

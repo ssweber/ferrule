@@ -5,8 +5,6 @@ from __future__ import annotations
 import ast
 import functools
 import importlib
-import importlib.abc
-import importlib.util
 import linecache
 import os
 import site
@@ -61,9 +59,9 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
     that each file binds once it has run, so that a hint names a device as the
     file does.
 
-    A drawing in a package runs under its full name, as Python imports it
-    (`module_name`). So the `__init__.py` of each package around it runs first,
-    and can declare things.
+    A drawing in a package runs under its full name (`module_name`), after the
+    `__init__.py` of each package around it. When one of these imports the
+    drawing, Python reads the file itself, so *source* is a ValueError there.
 
     Python runs an imported file only once. So `record()` first takes each
     module that can be a file of a drawing out of `sys.modules`
@@ -89,22 +87,32 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
     project = RecordedProject(file.stem, str(file))
     project._sources[str(file)] = text
     full, top = module_name(file)
-    drawing, folder = _Drawing(full, file, text), str(top)
-    package = "" if top == file.parent else full.rpartition(".")[0]
+    folder, inside = str(top), top != file.parent
+    package = full.rpartition(".")[0] if inside else ""
     loaded = dict(sys.modules)
     aside = _drawing_modules(loaded, current())
     stay = loaded.keys() - aside
     token, outer = _active.set(project), _running.set((*_running.get(), str(file)))
     # The folder comes first, also when a test run has the folders of other drawings on the path.
     sys.path.insert(0, folder)
-    sys.meta_path.insert(0, drawing)
     try:
         for name in aside:
             del sys.modules[name]
         if package:
             importlib.import_module(package)
         # The `__init__.py` of a package can import the drawing, and it runs only once.
-        module = drawing.module or drawing.load()
+        module = None if full in stay else sys.modules.get(full)
+        if module is None:
+            module = sys.modules[full] = types.ModuleType(full)
+            module.__file__ = str(file)
+            if inside:
+                module.__spec__ = ModuleSpec(full, None, is_package=file.stem == "__init__")
+                module.__package__ = module.__spec__.parent
+                if module.__package__ == full:
+                    module.__path__ = [str(file.parent)]
+            exec(compile(text, str(file), "exec"), module.__dict__)
+        elif source is not None:
+            raise ValueError(f"The __init__.py of {package} imports {file.name}, so drop source=")
         finish(project)
         _read(project, module, str(file), text)
         for name in sorted(sys.modules.keys() - stay - {full}):
@@ -131,7 +139,9 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
         _running.reset(outer)
         try:
             new = {name: sys.modules[name] for name in sys.modules.keys() - stay}
-            for name in {full, *_drawing_modules(new, project)}:
+            # An installed package that declared nothing goes too when it has the drawing.
+            around = {x for x in new if package and f"{package}.".startswith(f"{x}.")}
+            for name in {full, *around, *_drawing_modules(new, project)}:
                 gone = sys.modules.pop(name, None)
                 parent, _, child = name.rpartition(".")
                 # A package that stays has its new module as an attribute, and would import that.
@@ -141,7 +151,6 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
         finally:
             sys.modules.update(loaded)
             sys.path.remove(folder)
-            sys.meta_path.remove(drawing)
     project.findings = place(project.findings, reader(project._sources), project.names)
     return project
 
@@ -153,45 +162,21 @@ def module_name(file: Path) -> tuple[str, Path]:
     in pytest, the top package is the last folder upward that has one and whose
     name Python can import.
     """
-    names, folder = [file.stem], file.parent
+    names, top = [file.stem], file.parent
     # No import can name a file such as line.v2.py, so it runs alone, outside the package.
-    while (
-        "." not in file.stem and folder.name.isidentifier() and (folder / "__init__.py").is_file()
-    ):
-        names.insert(0, folder.name)
-        folder = folder.parent
+    while "." not in names[-1] and top.name.isidentifier() and (top / "__init__.py").is_file():
+        names.insert(0, top.name)
+        top = top.parent
     if len(names) > 1 and names[-1] == "__init__":
         names.pop()
-    return ".".join(names), folder
+    return ".".join(names), top
 
 
-class _Drawing(importlib.abc.Loader):
-    """Runs the drawing file when Python imports it, with the text that `record()` has.
-
-    `module` is the module once the file has run, or None.
-    """
-
-    def __init__(self, name: str, file: Path, text: str) -> None:
-        inside = [str(file.parent)] if file.stem == "__init__" != name else None
-        spec = importlib.util.spec_from_file_location(
-            name, file, loader=self, submodule_search_locations=inside
-        )
-        assert spec is not None  # Python returns None only when it has to find the loader itself.
-        self.spec, self.code = spec, (text, str(file))
-        self.module: types.ModuleType | None = None
-
-    def find_spec(self, name: str, path: object, target: object = None) -> ModuleSpec | None:
-        return self.spec if name == self.spec.name else None
-
-    def load(self) -> types.ModuleType:
-        """Run the drawing as Python does for an import, and return its module."""
-        module = sys.modules[self.spec.name] = importlib.util.module_from_spec(self.spec)
-        self.exec_module(module)
-        return module
-
-    def exec_module(self, module: types.ModuleType) -> None:
-        exec(compile(*self.code, "exec"), module.__dict__)
-        self.module = module
+def _base(node: ast.ImportFrom, package: str) -> str:
+    """Return the full name of the module that *node* imports from, in a file of *package*."""
+    # One dot is the package of the file, and each further dot is the package around that one.
+    above = package.split(".") if node.level else []
+    return ".".join([*above[: len(above) + 1 - node.level], *filter(None, [node.module])])
 
 
 def _drawing_modules(
@@ -256,10 +241,7 @@ def _names(namespace: Mapping[str, object], tree: ast.Module) -> Names:
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom) or node.names[0].name != "*":
             continue
-        # One dot is the package of the file, and each further dot is the package around that one.
-        above = str(namespace.get("__package__")).split(".") if node.level else []
-        parts = [*above[: len(above) + 1 - node.level], *filter(None, [node.module])]
-        sheet = sys.modules.get(".".join(parts))
+        sheet = sys.modules.get(_base(node, str(namespace.get("__package__"))))
         if sheet is None:
             # The import can bind each name of the file, so none is sure.
             return Names({}, frozenset(namespace) | own)
