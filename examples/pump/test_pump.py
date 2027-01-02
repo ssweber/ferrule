@@ -6,9 +6,9 @@ program would turn it on, and looks at the inputs that the program reads.
 
 from ferrule import Panel
 
-import pump as drawing
 from pump import (
-    door_switch, plc, power_supply, pump, pump_breaker, pump_overload, pump_starter, supply_breaker, tank_float,
+    door_switch, drawing, plc, power_supply, pump, pump_breaker, pump_overload, pump_starter, supply_breaker,
+    tank_float,
 )
 
 

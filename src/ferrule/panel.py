@@ -1,11 +1,14 @@
 """Move the devices of a drawing in a test, and look at what has power.
 
-    with Panel(line) as panel:
-        panel.press(line.start)
-        assert panel.on(line.pump)
+    from line import drawing, pump, start
 
-A `Panel` records the file of the module again, so it shares nothing with another `Panel`. It
-finds a device that the test imported in its own recording by the tag, the type and the line.
+    with Panel(drawing) as panel:
+        panel.press(start)
+        assert panel.on(pump)
+
+`drawing` is the `Project(...)` of line.py. A `Panel` records that file again, so it shares nothing
+with another `Panel`. It finds a device that the test imported in its own recording by the tag, the
+type and the line.
 
 `ferrule.engine` works out what has power, and its docstring lists what it can't tell. This module
 says what moves together when a test names a device:
@@ -25,6 +28,7 @@ import functools
 import os
 from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence, Set
 from operator import and_, eq, ge, gt, le, lt, or_, sub, xor
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
@@ -32,6 +36,7 @@ from ferrule.build import build
 from ferrule.circuit import At
 from ferrule.connect import collect
 from ferrule.context import current
+from ferrule.declare import Project
 from ferrule.device import ContactRef, Device, Ref, RefList, ScrewRef, default_part, family_members
 from ferrule.engine import OFF, ON, Ask, Engine, Unsettled, has_handle, mover_of
 from ferrule.findings import count, shown
@@ -39,8 +44,8 @@ from ferrule.lock import lock_path, read_lock
 from ferrule.movers import trips
 from ferrule.parts import Contact, Input, Load, Source, Transform
 from ferrule.positions import Turn, closes_of, row_name
-from ferrule.project import DeviceRec, family_of
-from ferrule.record import record
+from ferrule.project import DeviceRec, RecordedProject, family_of
+from ferrule.record import module_name, record
 from ferrule.relays import RelayRef
 from ferrule.resolve import resolve
 from ferrule.volts import has_lines, points_of
@@ -58,24 +63,24 @@ __tracebackhide__ = True
 class Panel:
     """A panel at rest, as the drawing shows it, with the supplies on.
 
-    *drawing* is the module that `import line` imports. When the drawing has an
-    error, `Panel` raises a ValueError with the findings.
+    *drawing* is the `Project(...)` of the file that `ferrule build` takes. When
+    the drawing has an error, `Panel` raises a ValueError with the findings.
     """
 
-    def __init__(self, drawing: ModuleType) -> None:
-        file = getattr(drawing, "__file__", None)
-        if not isinstance(drawing, ModuleType) or file is None:
-            raise TypeError(
-                f"Panel() takes the module of a drawing, and not {drawing!r}. "
-                "For line.py, write `import line`, and then Panel(line). If the drawing has a "
-                "device with the name of its file, write `import line as drawing`"
-            )
+    def __init__(self, drawing: Project) -> None:
+        if not isinstance(drawing, Project):
+            raise TypeError(_not_a_project(drawing))
+        file = drawing.where.file
+        if not os.path.isfile(file):
+            raise ValueError(f"Panel() needs a drawing in a file, and {drawing!r} is in {file}")
         project = record(file)
         errors = [x for x in build(project).findings if x.level == "error"]
         if errors:
             each = "\n\n".join(x.render(shown) for x in errors)
             raise ValueError(f"{shown(file)} has {count(len(errors), 'error')}:\n\n{each}")
-        self._name = drawing.__name__
+        _check_file(drawing, project)
+        self._title, self._file = drawing.name, Path(file).name
+        self._module = module_name(Path(_real(file)))[0]
         self._devices, self._names = project.devices, project.names(file)
         self._engine = Engine(resolve(project, collect(project), read_lock(lock_path(file))))
         self._driven = {x.mover for x in self._engine.driven}
@@ -97,7 +102,8 @@ class Panel:
             error.add_note(f"on: {', '.join(on) or 'nothing'}")
 
     def __repr__(self) -> str:
-        return f"Panel({self._name})"
+        # pytest writes "AssertionError:" ahead of a failed assert with a single quote in it.
+        return f'Panel(Project("{self._title}"))'
 
     def flip(self, device: Device | Ref, *others: Device | Ref) -> None:
         """Move *device* and each of *others* to the other position, all at the same moment.
@@ -323,14 +329,15 @@ class Panel:
         if not isinstance(owner, Device) or isinstance(item, ScrewRef):
             raise TypeError(
                 f"{item!r} is no device and no part of one. "
-                f"Write what a row of {self._name}.py names, without quotes"
+                f"Write what a row of {self._file} names, without quotes"
             )
         # A finding that leaves a device out is an error, so each device has a record.
         same = [x for x in self._devices if _key(x) == _key(owner._rec)]
         if not same:
             raise ValueError(
-                f"{owner!r} of {shown(owner._rec.where.file)} is not in {self._name}.py. "
-                f"Import the device from {self._name}"
+                f"{owner!r} of {shown(owner._rec.where.file)} is not in {self._file}. "
+                f"Import the device from {self._module}, or move the `Project(...)` to the file "
+                "that `ferrule build` takes"
             )
         rec, *more = same
         if more:
@@ -357,6 +364,41 @@ class Panel:
             return relay.code.text(self._names)
         bare = name is None or name == default_part(rec, "load")
         return (rec.code if bare else rec.part_code(name)).text(self._names)
+
+
+def _not_a_project(given: object) -> str:
+    """Return the message for a `Panel()` that gets *given*, such as the module of the drawing."""
+    what, file, source, names = repr(given), "the drawing", "it", list[str]()
+    if isinstance(given, ModuleType):
+        what, source = f"the module {given.__name__}", given.__name__
+        file = Path(getattr(given, "__file__", None) or source).name
+        names = [x for x, value in vars(given).items() if isinstance(value, Project)]
+    how = (
+        f"In {file}, write `drawing = Project(...)`. In the test, import `drawing` from {source}, "
+    )
+    how += "and then write Panel(drawing)"
+    if names:
+        how = f"Write `from {source} import {names[0]}`, and then Panel({names[0]})"
+    return f"Panel() takes the Project of a drawing, and not {what}. {how}"
+
+
+def _check_file(drawing: Project, project: RecordedProject) -> None:
+    """Raise a ValueError when *project*, the record of the file of *drawing*, can't be the drawing.
+
+    A file with the `Project(...)` and some of the sheets looks like a whole drawing. So the
+    build warns about a `Project(...)` in a file that it doesn't take (`project-elsewhere`).
+    """
+    own, at = Path(drawing.where.file).name, project.declared_at
+    if at is None or (project.name, at.line) != (drawing.name, drawing.where.line):
+        why = f"{own} alone doesn't make it"
+    elif not project.devices:
+        why = f"{own} declares no device"
+    else:
+        return
+    raise ValueError(
+        f'Project("{drawing.name}") is in {own}, and {why}. Write `drawing = Project(...)` in the '
+        "file that `ferrule build` takes, and import `drawing` from there"
+    )
 
 
 def _by_load(act: Callable[[Any, Any], Any]) -> Callable[[Loads, object], Any]:

@@ -13,6 +13,7 @@ import sysconfig
 import types
 from collections.abc import Mapping
 from contextvars import ContextVar
+from importlib.machinery import ModuleSpec
 from itertools import chain
 from pathlib import Path
 
@@ -58,6 +59,10 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
     that each file binds once it has run, so that a hint names a device as the
     file does.
 
+    A drawing in a package runs under its full name (`module_name`), after the
+    `__init__.py` of each package around it. When one of these imports the
+    drawing, Python reads the file itself, so *source* is a ValueError there.
+
     Python runs an imported file only once. So `record()` first takes each
     module that can be a file of a drawing out of `sys.modules`
     (`_drawing_modules`). Then the files that the drawing imports run again. A
@@ -81,9 +86,9 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
     text = file.read_text(encoding="utf-8-sig") if source is None else source.lstrip("﻿")
     project = RecordedProject(file.stem, str(file))
     project._sources[str(file)] = text
-    folder = str(file.parent)
-    module = types.ModuleType(file.stem)
-    module.__file__ = str(file)
+    full, top = module_name(file)
+    folder, inside = str(top), top != file.parent
+    package = full.rpartition(".")[0] if inside else ""
     loaded = dict(sys.modules)
     aside = _drawing_modules(loaded, current())
     stay = loaded.keys() - aside
@@ -93,11 +98,24 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
     try:
         for name in aside:
             del sys.modules[name]
-        sys.modules[file.stem] = module
-        exec(compile(text, str(file), "exec"), module.__dict__)
+        if package:
+            importlib.import_module(package)
+        # The `__init__.py` of a package can import the drawing, and it runs only once.
+        module = None if full in stay else sys.modules.get(full)
+        if module is None:
+            module = sys.modules[full] = types.ModuleType(full)
+            module.__file__ = str(file)
+            if inside:
+                module.__spec__ = ModuleSpec(full, None, is_package=file.stem == "__init__")
+                module.__package__ = module.__spec__.parent
+                if module.__package__ == full:
+                    module.__path__ = [str(file.parent)]
+            exec(compile(text, str(file), "exec"), module.__dict__)
+        elif source is not None:
+            raise ValueError(f"An __init__.py around {file.name} imports it, so drop source=")
         finish(project)
         _read(project, module, str(file), text)
-        for name in sorted(sys.modules.keys() - stay - {file.stem}):
+        for name in sorted(sys.modules.keys() - stay - {full}):
             sheet = sys.modules[name]
             at = getattr(sheet, "__file__", None) or ""
             # A finding can point at a file that the drawing shares with others, outside its folder.
@@ -109,12 +127,21 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
         if line is not None:
             err.add_note(f"Add this line at the top of the file: {line}")
         raise
+    except ModuleNotFoundError as err:
+        if package and (file.parent / f"{err.name}.py").is_file():
+            err.add_note(
+                f"The folder {file.parent.name} has an __init__.py, so it is a package. "
+                f"Import {package}.{err.name}, for example with `from .{err.name} import *`"
+            )
+        raise
     finally:
         _active.reset(token)
         _running.reset(outer)
         try:
             new = {name: sys.modules[name] for name in sys.modules.keys() - stay}
-            for name in {file.stem, *_drawing_modules(new, project)}:
+            # An installed package that declared nothing goes too when it has the drawing.
+            around = {x for x in new if package and f"{package}.".startswith(f"{x}.")}
+            for name in {full, *around, *_drawing_modules(new, project)}:
                 gone = sys.modules.pop(name, None)
                 parent, _, child = name.rpartition(".")
                 # A package that stays has its new module as an attribute, and would import that.
@@ -126,6 +153,30 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
             sys.path.remove(folder)
     project.findings = place(project.findings, reader(project._sources), project.names)
     return project
+
+
+def module_name(file: Path) -> tuple[str, Path]:
+    """Return the name that Python imports *file* by, and the folder that it looks in for that name.
+
+    It is `plant.line` for `plant/line.py` when `plant` has an `__init__.py`. As
+    in pytest, the top package is the last folder upward that has one and whose
+    name Python can import.
+    """
+    names, top = [file.stem], file.parent
+    # No import can name a file such as line.v2.py, so it runs alone, outside the package.
+    while "." not in names[-1] and top.name.isidentifier() and (top / "__init__.py").is_file():
+        names.insert(0, top.name)
+        top = top.parent
+    if len(names) > 1 and names[-1] == "__init__":
+        names.pop()
+    return ".".join(names), top
+
+
+def _base(node: ast.ImportFrom, package: str) -> str:
+    """Return the full name of the module that *node* imports from, in a file of *package*."""
+    # One dot is the package of the file, and each further dot is the package around that one.
+    above = package.split(".") if node.level else []
+    return ".".join([*above[: len(above) + 1 - node.level], *filter(None, [node.module])])
 
 
 def _drawing_modules(
@@ -190,8 +241,8 @@ def _names(namespace: Mapping[str, object], tree: ast.Module) -> Names:
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom) or node.names[0].name != "*":
             continue
-        sheet = sys.modules.get(node.module or "")
-        if node.level or sheet is None:
+        sheet = sys.modules.get(_base(node, str(namespace.get("__package__"))))
+        if sheet is None:
             # The import can bind each name of the file, so none is sure.
             return Names({}, frozenset(namespace) | own)
         for name in getattr(sheet, "__all__", vars(sheet)):

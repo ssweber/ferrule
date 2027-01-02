@@ -11,7 +11,7 @@ from ferrule import *
 from ferrule.hardware.generic import Breaker, Contactor, Motor, Overload
 from ferrule.hardware.generic import PilotLight, PowerSupply, Pushbutton
 
-Project("Mixer", customer="Acme Foods", job="1042")
+drawing = Project("Mixer", customer="Acme Foods", job="1042")
 
 panel   = Location("Panel")
 machine = Location("Machine")
@@ -298,7 +298,7 @@ The [API reference](https://pyrung.com/ferrule/reference/) has the rest.
 
 ## Tests
 
-A test moves a device and then looks at what has power. Write it for pytest in a file beside the drawing. Start the file with `from ferrule import Panel` and `import panel as drawing`, and import the devices from `panel` by name. [Test what a panel does](https://pyrung.com/ferrule/getting-started/testing/) has an example.
+A test moves a device and then looks at what has power. Write it for pytest in a file beside the drawing. Start the file with `from ferrule import Panel` and `from panel import drawing`, and import the devices from `panel` in the same way. `drawing` is the `Project(...)` of the drawing. [Test what a panel does](https://pyrung.com/ferrule/getting-started/testing/) has an example.
 
 | Write | What happens |
 |---|---|
