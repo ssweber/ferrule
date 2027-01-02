@@ -14,6 +14,7 @@ import argparse
 import importlib
 import inspect
 import re
+import subprocess
 import sys
 import tomllib
 from functools import cache
@@ -320,7 +321,8 @@ def options(command: str) -> set[str]:
 def test_the_commands_and_their_options_exist() -> None:
     text = section("Commands")
     commands = [row[0].strip("`").split() for row in table(text)]
-    assert [name for _, name, *_ in commands] == ["init", "check", "build", "lock", "unlock"]
+    names = "init cheatsheet check build lock unlock"
+    assert [name for _, name, *_ in commands] == names.split()
     for _, *arguments in commands:
         _parser().parse_args(arguments)
     named = {code for code in codes(text) if code.startswith("--")}
@@ -328,6 +330,25 @@ def test_the_commands_and_their_options_exist() -> None:
     assert named - {"--help"} == options("build") - {"--json", "--nicknames"}
     assert options("build") - options("check") == {"--out"}
     assert options("lock") == options("build")
+
+
+def test_the_command_prints_the_sheet(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["cheatsheet"]) == 0
+    assert capsys.readouterr().out == TEXT
+    # A file or a pipe on Windows is written in the code page of the computer, and every code
+    # page has the ASCII characters.
+    assert TEXT.isascii()
+
+
+def test_the_command_ends_well_when_its_pipe_closes_early() -> None:
+    """`ferrule cheatsheet | head -1` reads one line."""
+    command = [sys.executable, "-m", "ferrule", "cheatsheet"]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as ran:
+        assert ran.stdout is not None and ran.stderr is not None
+        assert ran.stdout.readline().strip() == b"# ferrule cheat sheet"
+        ran.stdout.close()
+        assert ran.stderr.read() == b""
+    assert ran.returncode == 0
 
 
 def test_the_table_of_ferrule_toml_has_each_key_for_users() -> None:

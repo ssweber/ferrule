@@ -176,7 +176,7 @@ def test_the_steps_of_the_quickstart_work_in_order(
     assert "Type `Pump` as the name of the package, and press Enter at each other question." in page
     monkeypatch.setattr("sys.stdin", io.StringIO("Pump\n" + 5 * "\n"))
     assert main(first) == 0
-    assert capsys.readouterr().out.endswith(f"\n    {run}{' '.join(second)}\n")
+    assert f"\n    {run}{' '.join(second)}\n" in capsys.readouterr().out
     comment, *lines = (tmp_path / "ferrule.toml").read_text("utf-8").splitlines(keepends=True)
     assert ["".join(lines)] == blocks(QUICKSTART, "toml")
     # The comment links to a page of the docs site.

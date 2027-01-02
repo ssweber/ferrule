@@ -100,7 +100,9 @@ def test_the_command_at_the_end_runs_as_it_is_printed(
         monkeypatch.setenv("UV_RUN_RECURSION_DEPTH", "1")
     assert init(monkeypatch, *6 * [""]) == 0
     run = "uv run ferrule" if uv else "ferrule"
-    assert capsys.readouterr().out.endswith(f"\n    {run} build bottling_line_2.py\n")
+    printed = capsys.readouterr().out
+    assert f"\n    {run} build bottling_line_2.py\n" in printed
+    assert printed.endswith(f"\n    {run} cheatsheet\n")
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
