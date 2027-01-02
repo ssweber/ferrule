@@ -38,6 +38,7 @@ class Under:
     """The rating, the delay, the positions, the relay's name, the address or the color that each part of a built project prints."""
 
     def __init__(self, built: BuiltProject, style: Style) -> None:
+        self.built = built
         self.style = style
         self.devices = {d.tag: d for d in built.devices}
         self.turns = {

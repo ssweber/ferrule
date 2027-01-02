@@ -80,6 +80,7 @@ def name_mounted(project: RecordedProject, devices: Sequence[Device]) -> Mountin
         rec.names, rec.named_on, rec.named_as, rec.shown_on = {}, None, {}, None
         rec.positions = {}
         rec.seats, rec.mates, rec.lender, rec.printed = {}, [], None, {}
+        rec.on_screws = frozenset()
     for device in devices:
         rec = device._rec
         if not rec.tagged:
@@ -95,6 +96,7 @@ def name_mounted(project: RecordedProject, devices: Sequence[Device]) -> Mountin
         found.plug.faces[found.plug_face] = found
         for socket_pin, plug_pin in found.pins():
             found.plug.seats[plug_pin] = (found.socket, socket_pin)
+        found.plug.on_screws |= found.on_screws()
     for device in every:
         rec = device._rec
         for face, point in rec.attach.items():
@@ -164,7 +166,7 @@ def _pin_clashes(
         hits: dict[int, tuple[DeviceRec, dict[str, DeviceRec]]] = {}
         for owner in [rec, *(block for _, block in blocks)]:
             for name in owner.pins:
-                key, screw = owner.pin_text(name), owner.screw(name)
+                key, screw = str(owner.pin_id(name)), owner.screw(name)
                 first, under = seen.setdefault(key, (owner, screw))
                 same_screw = under[0] is screw[0] and under[1] == screw[1]
                 # A block with a tag of its own stands apart under that tag when the host or

@@ -81,7 +81,7 @@ class Outlets:
     """
 
     def __init__(self, built: BuiltProject, uses: Uses) -> None:
-        names = {point.id: point.name or str(point.id) for point in built.points}
+        names = {point.id: point.name or str(built.screw(point.id)) for point in built.points}
         wired = {wire.point for wire in built.wires}
         blocks = {device.tag for device in built.devices if device.drawn_as == "block"}
         # The wires of each pin, by the pin and the point of the wire.

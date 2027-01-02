@@ -42,7 +42,7 @@ only for the wires of its arrows, and `undrawn_ends()` asks for each arrow.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from itertools import permutations
 from typing import Any
@@ -121,7 +121,7 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
     # What each pin goes to: the point of each wire, with the far pin, or None for a rail.
     goes: dict[NodeId, list[tuple[NodeId, NodeId | None]]] = {}
     printed: dict[WireId, bool] = {}
-    names = {point.id: point.name or str(point.id) for point in built.points}
+    names = {point.id: point.name or str(built.screw(point.id)) for point in built.points}
     rails = {point.id for point in built.points if point.rails}
     earths = {rail.name for rail in built.rails if rail.earth}
     grounds = {p.id for p in built.points if any(rail.name in earths for rail in p.rails)}
@@ -159,7 +159,7 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
             goes.setdefault(far, []).append((point, pin))
         if tag is None or near is None or by_figure:
             continue
-        name = PinArrow(dashed(pin), (point,), -len(printed), pin=pin)
+        name = PinArrow(dashed(built.screw(pin)), (point,), -len(printed), pin=pin)
         block = _arrow(name, (BuiltPinAt(far, point),), wire)
         arrows.setdefault(_beside(near[1], far), []).append(block)
 
@@ -181,10 +181,14 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
         number = max((sheet.number for sheet in built.sheets), default=1) + 1
         show = tuple(sorted(left, key=name_order))
         new.sheets.append(BuiltSheet(number, "derived", "Devices", show, (), built.file or "", 0))
-    return new, {end: _goes_to(wires, names) for end, wires in goes.items()}, printed
+    return new, {end: _goes_to(wires, names, built.screw) for end, wires in goes.items()}, printed
 
 
-def _goes_to(wires: Sequence[tuple[NodeId, NodeId | None]], names: Mapping[NodeId, str]) -> str:
+def _goes_to(
+    wires: Sequence[tuple[NodeId, NodeId | None]],
+    names: Mapping[NodeId, str],
+    screw: Callable[[NodeId], NodeId],
+) -> str:
     """Return the text at the stub of a pin with *wires*: the point of each, and its far pin or None for a rail.
 
     The number of a wire follows the far pins that it lands on, as in
@@ -198,7 +202,7 @@ def _goes_to(wires: Sequence[tuple[NodeId, NodeId | None]], names: Mapping[NodeI
         if far is None:
             said.append(names[point])
         else:
-            by_point.setdefault(point, []).append(far)
+            by_point.setdefault(point, []).append(screw(far))
     said += [
         f"{', '.join(dashed(far) for far in fars)} / {names[point]}"
         for point, fars in by_point.items()
@@ -244,7 +248,7 @@ def _with_arrows(built: BuiltProject) -> BuiltProject:
     The arrow is a row with an `as` name, as a user can write it. Its name is the number of
     the point.
     """
-    names = {point.id: point.name or str(point.id) for point in built.points}
+    names = {point.id: point.name or str(built.screw(point.id)) for point in built.points}
     arrows: dict[tuple[int, bool], list[BuiltPower]] = {}
     for k, (row, ats) in enumerate(Uses(built).bare):
         points = tuple(at.point for at in ats if at.point is not None)

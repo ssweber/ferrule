@@ -197,11 +197,14 @@ def _kept(model: Model, lines: Sequence[tuple[str, str]]) -> dict[tuple[ModelWir
 
     def near(node: int, own: bool) -> list[str]:
         if node not in banks:
-            return [model.text(node)]
+            return [str(model.id(node))]
         at, strip = model.point_of[node], nodes[node].device
         same = [n for n in banks if model.point_of.get(n) == at and nodes[n].device is strip]
         # A wire that found no room has the bank as its end in the lock.
-        return [*(mark for n in ([node] if own else same) for mark in banks[n]), model.text(node)]
+        return [
+            *(mark for n in ([node] if own else same) for mark in banks[n]),
+            str(model.id(node)),
+        ]
 
     for own in (True, False):
         for wire in list(todo):
@@ -360,7 +363,7 @@ def _banks(
             fielded.add(place)
         wire, bank = end
         far = next(n for n in (wire.connection.b, wire.connection.a) if n != bank)
-        key = f"{model.text(bank)} {model.text(far)}"
+        key = f"{model.id(bank)} {model.id(far)}"
         picks.banks[end] = Pick(rec, marks[place], key, origin)
 
     for end, text in kept.items():

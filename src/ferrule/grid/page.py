@@ -1211,7 +1211,7 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
                 continue
             if any(PinId(device.tag, pin) in drawn for pin in entry.pins):
                 continue
-            pins = ", ".join(str(PinId(device.tag, pin)) for pin in entry.pins)
+            pins = ", ".join(str(built.screw(PinId(device.tag, pin))) for pin in entry.pins)
             # A second minus screw is no Source pin, and it is on the point that the bond grounds.
             supply = next(
                 (

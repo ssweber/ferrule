@@ -1504,6 +1504,10 @@ class BuiltProject:
     tag, is left out. So a ZIPLink gives the pairs ZL1:12 and ZL1:P1-2, and
     ZL1:P1-2 and PLC1:X1.
 
+    `on_screws` maps each plug pin to the screw under it, in a socket whose
+    screws have other numbers and a tag of their own, such as R1:A1 to
+    R1-4:5 for a relay R1 in a module R1-4. The pages print the screw (`screw`).
+
     `interlocks` holds each mechanical interlock that is mounted on two devices
     or more.
 
@@ -1567,6 +1571,7 @@ class BuiltProject:
     strips: list[BuiltStrip] = field(default_factory=list)
     nicknames: dict[str, str] = field(default_factory=dict)
     ties: list[tuple[NodeId, NodeId]] = field(default_factory=list)
+    on_screws: dict[PinId, PinId] = field(default_factory=dict)
     free_pins: list[BuiltFreePins] = field(default_factory=list)
     spare_cores: list[BuiltSpareCores] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
@@ -1603,6 +1608,10 @@ class BuiltProject:
     def draft(self) -> bool:
         """Whether an edit can still change a number or a terminal that the build picked."""
         return bool(self.draft_note)
+
+    def screw(self, end: NodeId) -> NodeId:
+        """Return the id that the pages print for the pin *end*: the screw that `on_screws` has for it, or *end*."""
+        return self.on_screws.get(end, end) if isinstance(end, PinId) else end
 
     def point(self, name: str) -> BuiltPoint:
         """Return the point called *name*."""

@@ -117,10 +117,10 @@ def old_wires(model: Model, old: OldLock) -> list[tuple[str, str]]:
         ends = []
         for node, far in ((a, b), (b, a)):
             bank = model.id(node)
-            picked = old.terminals.get(f"{bank} {model.text(far)}")
+            picked = old.terminals.get(f"{bank} {model.id(far)}")
             on = isinstance(bank, BankId) and picked is not None
             ends.append(f"{bank.tag}:{picked}" if on else str(bank))
-        if ends != [model.text(a), model.text(b)]:
+        if ends != [str(model.id(a)), str(model.id(b))]:
             found.append((ends[0], ends[1]))
     return found
 
@@ -130,7 +130,7 @@ def read_chains(model: Model, old: OldLock) -> None:
 
     A chain with a screw that is not on its point any more does not count. 0.1.0 did the same.
     """
-    point = {model.text(node): index for node, index in model.point_of.items()}
+    point = {str(model.id(node)): index for node, index in model.point_of.items()}
     for chain in [(hub, *path) for hub, path in old.chains.items()]:
         at = {point.get(end) for end in chain}
         if len(at) != 1 or (index := at.pop()) is None:
@@ -151,6 +151,6 @@ def old_number(model: Model, old: OldLock, wire: ModelWire) -> str | None:
     *old* does not list the wires. So a wire whose ends are not both in one entry has None too.
     """
     nodes = (wire.connection.a, wire.connection.b)
-    ends = {model.text(model.collected.bar(node)) for node in nodes}
+    ends = {str(model.id(model.collected.bar(node))) for node in nodes}
     numbers = [number for number, listed in old.numbers.items() if ends <= {*listed}]
     return None if not numbers or model.points[wire.point].name in numbers else numbers[0]

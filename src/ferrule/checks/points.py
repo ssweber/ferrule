@@ -199,7 +199,7 @@ def earth_on_supply(model: Model) -> list[Finding]:
                 found.append(
                     finding(
                         "no-earth-rail",
-                        site(where, f"no earth rail for earth pin {item.text}"),
+                        site(where, f"no earth rail for earth pin {item.shown}"),
                         hint=Hint(
                             "declare one, such as ", DECLARE_EARTH, ", and pin earth pins to it"
                         ),
@@ -209,7 +209,7 @@ def earth_on_supply(model: Model) -> list[Finding]:
             on = (point.as_names or (point.name or str(point.id),))[0]
             # A .pin() that names the pin by its function says which pin it is.
             by_function = first.decl is not None and first.decl.what == "Earth"
-            label = f"earth pin on {on}" if by_function else f"earth pin {item.text} on {on}"
+            label = f"earth pin on {on}" if by_function else f"earth pin {item.shown} on {on}"
             found.append(
                 finding(
                     "earth-on-supply",
@@ -239,7 +239,7 @@ def on_earth_rail(model: Model) -> list[Finding]:
         for node in point.nodes:
             if nodes[node].kind != "pin" or _function(model, node) in ("Earth", "Shield"):
                 continue
-            pin = nodes[node].text
+            pin = nodes[node].shown
             first = _first_connection(model, node)
             fed = first.kind in ("row", "or") and first.a in earth
             label = f"{pin} {'fed from' if fed else 'on'} the earth rail {rail}"

@@ -71,7 +71,9 @@ class Node:
     name of a labeled supply output, such as 24vdc on PWS1:+, and `"terminal"`
     for a terminal or a bank of a strip, such as TB4:9 or TB2:P, and for a
     core of a cable, such as CBL3:BN. `id` says what the node is, and `text`
-    is how the wire list writes it. `source` is True for a rail and for
+    is how the wire list writes it. `shown` is how a finding writes it. The two
+    differ for a plug pin in a socket whose screws have other numbers
+    (`DeviceRec.screw_id`). `source` is True for a rail and for
     a pin of a Source part. `minus` is True for a pin of a Source part
     declared with `minus=True`. A supply node is not a source itself, because the
     pin it names is one. `supply_of` is that pin's node. `where` is the
@@ -105,6 +107,13 @@ class Node:
     @cached_property
     def text(self) -> str:
         return str(self.id)
+
+    @property
+    def shown(self) -> str:
+        """The text that a finding prints. `text` is the id, which can be a relay's pin over a screw."""
+        if self.device is None or self.pin is None:
+            return self.text
+        return self.device.pin_text(self.pin)
 
     @property
     def key(self) -> tuple[int, int, str]:

@@ -83,4 +83,4 @@ def point_at(
 
 def name_at(at: Node | Point) -> str:
     """Return how findings write *at*, a node or a point with a name."""
-    return at.text if isinstance(at, Node) else at.name or ""
+    return at.shown if isinstance(at, Node) else at.name or ""

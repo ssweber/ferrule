@@ -691,7 +691,9 @@ class DeviceRec:
     `seats` maps each pin of a plug of this device that `.mount()` pairs
     with a socket pin to that socket pin and its device. The pin carries no
     wire of its own. The build prints it as the socket pin under it
-    (`pin_id`). `included_with` is the device whose part class mounted this
+    (`pin_id`). `on_screws` holds the plug pins that print the number of
+    the screw under them, under a tag of the socket's own too (`screw_id`).
+    `included_with` is the device whose part class mounted this
     one in its own `__post_init__`, such as the RS4N-DE that ships with
     four relays. The BOM lists this device as included with that one.
     `call` is the declaration as the file writes it, such as
@@ -774,6 +776,7 @@ class DeviceRec:
     lender: DeviceRec | None = None
     mates: list[DeviceRec] = field(default_factory=list)
     seats: dict[str, tuple[DeviceRec, str]] = field(default_factory=dict)
+    on_screws: frozenset[str] = frozenset()
     included_with: DeviceRec | None = None
     labels_by: str = ""
     labels_findings: tuple[Finding, ...] = ()
@@ -974,15 +977,38 @@ class DeviceRec:
         own name too. A pin of a positioned block prints
         with its position in front, such as PB1:23.
         """
+        return self._printed_id(name, lambda rec, pin: False)
+
+    def screw_id(self, name: str) -> PinId:
+        """Return the id that the pages and the findings print for pin *name*.
+
+        It is `pin_id`, except for a plug pin in a socket whose screws have
+        other numbers (`Pair.on_screws`). Such a pin has the id of the screw,
+        as in the wire list. So the coil pin A1 of a relay R1 in a module
+        R1-4 is R1-4:5, because nobody can find a screw A1 on the module.
+        """
+        return self._printed_id(name, lambda rec, pin: pin in rec.on_screws)
+
+    def _printed_id(self, name: str, crosses: Callable[[DeviceRec, str], bool]) -> PinId:
+        """Return the id of the lowest pin under pin *name* that it prints as.
+
+        The walk goes down into a socket under the same tag, and into any
+        socket where *crosses* holds for the device and its plug pin.
+        """
         rec, seen = self, {id(self)}
-        tag = (rec.shown_on or rec).tag
         while (seat := rec.seats.get(name)) is not None and id(seat[0]) not in seen:
             # A strip's terminal is a node of another kind, and the pin keeps its own name.
-            if (seat[0].shown_on or seat[0]).tag != tag or seat[0].type == "Strip":
+            same = seat[0].printed_tag == rec.printed_tag and seat[0].type != "Strip"
+            if not same and not crosses(rec, name):
                 break
             rec, name = seat
             seen.add(id(rec))
-        return PinId(tag, rec.printed.get(name, name))
+        return PinId(rec.printed_tag, rec.printed.get(name, name))
+
+    @property
+    def printed_tag(self) -> str:
+        """The tag that the build prints the pins of this device under."""
+        return (self.shown_on or self).tag
 
     def screw(self, name: str) -> tuple[DeviceRec, str]:
         """Return the device and the pin at the bottom of the sockets under pin *name*.
@@ -997,8 +1023,8 @@ class DeviceRec:
         return rec, name
 
     def pin_text(self, name: str) -> str:
-        """Return how the wire list and findings show pin *name*: `M1:53` for a block on M1."""
-        return str(self.pin_id(name))
+        """Return how findings show pin *name*: `M1:53` for a block on M1."""
+        return str(self.screw_id(name))
 
     @property
     def called(self) -> str:
@@ -1212,8 +1238,16 @@ class DeviceRec:
         return found + [(halves[0], halves[1]) for halves in turned.values() if len(halves) == 2]
 
     def number(self, pin: Pin) -> str:
-        """Return the number that *pin* prints: its label, or the socket's screw under it."""
+        """Return the number by which a row names *pin*: its label, or the screw under it on its host.
+
+        A relay with a tag of its own keeps its numbers here, in any socket.
+        """
         shown = self.pin_id(pin.name).pin
+        return pin.text if shown == pin.name else shown
+
+    def screw_number(self, pin: Pin) -> str:
+        """Return the number that the pages and the findings print for *pin* (`screw_id`)."""
+        shown = self.screw_id(pin.name).pin
         return pin.text if shown == pin.name else shown
 
 

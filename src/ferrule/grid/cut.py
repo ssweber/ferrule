@@ -1028,7 +1028,10 @@ def _through(
     names: dict[NodeId, str] = {}
     ends: dict[WireId, tuple[NodeId, ...]] = {}
     if built is not None:
-        names = {p.id: (p.rails[0].name if p.rails else p.name) or str(p.id) for p in built.points}
+        names = {
+            p.id: (p.rails[0].name if p.rails else p.name) or str(built.screw(p.id))
+            for p in built.points
+        }
         ends = {w.id: (w.start, w.end) for w in built.wires}
     found: list[_Through] = []
     for (track, column), cell in sorted(grid.cells.items()):

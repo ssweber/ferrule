@@ -542,7 +542,7 @@ class Spans:
         """
         screws = self.screws.lands((p.core if p.terminal is None else p.terminal,), None)
         rails = self.screws.rail_ids.get(p.point, ()) if p.point is not None else ()
-        name = self.screws.number(p.point) or (str(p.point) if p.point is not None else "?")
+        name = self.screws.point_text(p.point)
         text = ", ".join(self.screws.text(s) or str(s) for s in screws)
         port = Port(None, p.point, (*rails, *screws), wires=p.alone)
         return f"{text} / {name}" if text else name, port

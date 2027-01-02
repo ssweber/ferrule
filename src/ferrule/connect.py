@@ -1972,7 +1972,7 @@ class _Collector:
         if itself and isinstance(target, _Screw):
             self._report(
                 "pin-target",
-                site(decl.target_at or decl.where, f"pins {out.nodes[target].text} to itself"),
+                site(decl.target_at or decl.where, f"pins {out.nodes[target].shown} to itself"),
                 hint="name another point for this pin, or leave it out of the pins in this .pin()",
             )
             out.unresolved.update(out.pin(rec, name) for name in names)

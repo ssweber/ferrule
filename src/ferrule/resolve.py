@@ -500,7 +500,7 @@ class _Resolver:
         return point_at(self.col, uf, fars, [n for n in fars if n != pin] or fars)
 
     def text(self, node: int) -> str:
-        return self.nodes[node].text
+        return self.nodes[node].shown
 
     def _standing(self) -> list[Connection]:
         """Return the connections without the lost claims."""

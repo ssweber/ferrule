@@ -48,7 +48,9 @@ class Moved:
     `part` is the name of the part on the device, such as "poles" or
     "aux[5]". `pole` holds the pin on each side. `symbol` is the symbol of
     the part, and `nc` says whether this side of the contact is closed at
-    rest. `free` says whether one of the pins is spare.
+    rest. `free` says whether one of the pins is spare. `pins` holds the
+    text of the pin on each side, as the rows print it beside a symbol of the
+    device (`BuiltProject.on_screws`).
     """
 
     device: str
@@ -57,12 +59,7 @@ class Moved:
     symbol: str
     nc: bool
     free: bool
-
-    @property
-    def pins(self) -> tuple[str, str]:
-        """The pin on each side, as the rows print it beside a symbol of the device."""
-        first, last = (pin.pin if pin.tag == self.device else str(pin) for pin in self.pole)
-        return first, last
+    pins: tuple[str, str]
 
 
 class Coils:
@@ -80,7 +77,7 @@ class Coils:
                     continue
                 held: list[Moved] = []
                 for name in names:
-                    contacts = _contacts(device.tag, parts[name], spares)
+                    contacts = _contacts(built, device.tag, parts[name], spares)
                     held += contacts
                     key = parts[name].shown_as or (device.tag, name)
                     shown.setdefault(key, []).extend(contacts)
@@ -116,14 +113,20 @@ class Coils:
         return [each for each in held if each.pole == pole]
 
 
-def _contacts(device: str, part: BuiltPart, spares: frozenset[NodeId]) -> list[Moved]:
+def _contacts(
+    built: BuiltProject, device: str, part: BuiltPart, spares: frozenset[NodeId]
+) -> list[Moved]:
     """Return each contact of *part*, with the closed side of a changeover contact after its open side.
 
     *spares* holds every spare pin of the build.
     """
 
+    screws = built.on_screws
+
     def one(pole: PinPair, nc: bool) -> Moved:
-        return Moved(device, part.name, pole, part.symbol, nc, not spares.isdisjoint(pole))
+        first, last = (screws.get(p, p).pin if p.tag == device else str(p) for p in pole)
+        free = not spares.isdisjoint(pole)
+        return Moved(device, part.name, pole, part.symbol, nc, free, (first, last))
 
     left = list(part.nc)
     found: list[Moved] = []

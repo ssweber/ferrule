@@ -183,7 +183,9 @@ def _backward(screws: Sequence[UnfedScrew]) -> Finding:
     order = list(rec.pins)
     pairs = [screw.backward for screw in screws if screw.backward is not None]
     pairs.sort(key=lambda pole: order.index(pole[0].name))
-    line, load = (joined([rec.number(pin) for pin in side]) for side in zip(*pairs, strict=True))
+    line, load = (
+        joined([rec.screw_number(pin) for pin in side]) for side in zip(*pairs, strict=True)
+    )
     pin, the_wire = ("pin", "the wire") if len(pairs) == 1 else ("pins", "the wires")
     at = sorted(dict.fromkeys(screw.element.where for screw in screws), key=_spot)
     label = f"the supply of {rec.called} is on {pin} {load}, its load side"
