@@ -1,8 +1,10 @@
-"""The `ferrule` command: `ferrule init`, `check FILE`, `build FILE`, `lock FILE` and `unlock FILE NAME`.
+"""The `ferrule` command: `ferrule init`, `cheatsheet`, `check FILE`, `build FILE`, `lock FILE` and `unlock FILE NAME`.
 
 `init` asks a few questions and writes `ferrule.toml` and a first drawing in
 the current folder (`ferrule.init`). Its exit code is 0 when it wrote its
 files, and 1 otherwise.
+
+`cheatsheet` prints the cheat sheet that ships with this version, as markdown.
 
 `unlock` deletes lines of the drawing's lock (`ferrule.unlock`), and writes no
 other file. Its exit code is 0 when it deleted a line, 1 when it changed
@@ -132,6 +134,9 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(errors="backslashreplace")
     if args.command == "init":
         return start()
+    if args.command == "cheatsheet":
+        print(Path(__file__).with_name("cheatsheet.md").read_text(encoding="utf-8"), end="")
+        return 0
     file: Path = args.file
     if not file.is_file():
         print(f"ferrule: {file} is not a file.", file=sys.stderr)
@@ -280,7 +285,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ferrule",
         description="Start a project, check or build a control panel described in a ferrule "
-        "drawing file, lock its wires, or free some of them.",
+        "drawing file, lock its wires, or free some of them. `ferrule cheatsheet` prints the "
+        "whole language on one page.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     text = (
@@ -288,6 +294,8 @@ def _parser() -> argparse.ArgumentParser:
         "first drawing that builds. Never writes over a file."
     )
     commands.add_parser("init", help=text, description=text)
+    text = "Print the language on one page, with examples and how to work. Writes no file."
+    commands.add_parser("cheatsheet", help=text, description=text)
     for name, text in (
         ("check", "Run the build and report the findings. Writes no file."),
         (

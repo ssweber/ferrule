@@ -32,7 +32,7 @@ Type `Pump` as the name of the package, and press Enter at each other question. 
 style = "us"
 ```
 
-`pump.py` is a first drawing. Draw its pages with the command that `ferrule init` prints:
+`pump.py` is a first drawing. Draw its pages with the first command that `ferrule init` prints:
 
 ```bash
 uv run ferrule build pump.py

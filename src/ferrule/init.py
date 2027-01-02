@@ -110,6 +110,7 @@ def start() -> int:
             return 1
         print(f"Wrote {name}.")
     print(f"\nNext, draw the pages:\n\n    {uv_run()}ferrule build {drawing}")
+    print(f"\nTo see the whole language on one page:\n\n    {uv_run()}ferrule cheatsheet")
     return 0
 
 
