@@ -1117,6 +1117,36 @@ def test_a_second_project_declaration_is_an_error(tmp_path: Path) -> None:
     assert project.name == "Panel"
 
 
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"line": "from title import *\n{rows}", "title": "{project}"},
+        {"line": "from title import made\nmade()\n{rows}", "title": "def made():\n    {project}"},
+        {"line": "from power import *\n", "power": "{project}{rows}"},
+        {"line": "import plant.power\n", "plant/__init__": "", "plant/power": "{project}{rows}"},
+    ],
+)
+def test_a_project_in_another_file_is_a_warning(tmp_path: Path, files: dict[str, str]) -> None:
+    """A test with `Panel(drawing)` would read that file alone, and not the whole drawing."""
+    project = 'from ferrule import Project; drawing = Project("Line 4")\n'
+    for name, text in files.items():
+        path = tmp_path / f"{name}.py"
+        path.parent.mkdir(exist_ok=True)
+        text = text.replace("{project}", project).replace("{rows}", rows(1))
+        path.write_text(text, encoding="utf-8")
+    other = Path([*files][-1]).name
+    (found,) = [
+        x for x in ferrule.record(tmp_path / "line.py").findings if x.code == "project-elsewhere"
+    ]
+    assert found.level == "warning"
+    assert found.message == f"The project is declared in {other}.py, and the drawing is line.py."
+    assert Path(found.where.file).name == f"{other}.py"
+    assert found.hint.startswith("write `drawing = Project(...)` in line.py.")
+    # The file with the `Project(...)` is a drawing of its own too.
+    alone = ferrule.record(tmp_path / f"{[*files][-1]}.py").findings
+    assert "project-elsewhere" not in [x.code for x in alone]
+
+
 def test_an_unknown_lock_key_is_a_warning_and_the_numbers_still_read(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     lock = tmp_path / "panel.ferrule.lock"

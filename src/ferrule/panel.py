@@ -26,11 +26,9 @@ from __future__ import annotations
 
 import functools
 import os
-import sys
 from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence, Set
 from operator import and_, eq, ge, gt, le, lt, or_, sub, xor
 from pathlib import Path
-from traceback import walk_stack
 from types import ModuleType
 from typing import Any
 
@@ -47,7 +45,7 @@ from ferrule.movers import trips
 from ferrule.parts import Contact, Input, Load, Source, Transform
 from ferrule.positions import Turn, closes_of, row_name
 from ferrule.project import DeviceRec, RecordedProject, family_of
-from ferrule.record import declaring, module_name, reached, record
+from ferrule.record import module_name, record
 from ferrule.relays import RelayRef
 from ferrule.resolve import resolve
 from ferrule.volts import has_lines, points_of
@@ -76,11 +74,11 @@ class Panel:
         if not os.path.isfile(file):
             raise ValueError(f"Panel() needs a drawing in a file, and {drawing!r} is in {file}")
         project = record(file)
-        _check_file(drawing, project)
         errors = [x for x in build(project).findings if x.level == "error"]
         if errors:
             each = "\n\n".join(x.render(shown) for x in errors)
             raise ValueError(f"{shown(file)} has {count(len(errors), 'error')}:\n\n{each}")
+        _check_file(drawing, project)
         self._title, self._file = drawing.name, Path(file).name
         self._module = module_name(Path(_real(file)))[0]
         self._devices, self._names = project.devices, project.names(file)
@@ -384,34 +382,20 @@ def _not_a_project(given: object) -> str:
 
 
 def _check_file(drawing: Project, project: RecordedProject) -> None:
-    """Raise a ValueError when *project*, the record of the file of *drawing*, is not the drawing.
+    """Raise a ValueError when *project*, the record of the file of *drawing*, can't be the drawing.
 
-    The drawing can import the file with its `Project(...)`. Then the imports of the test lead to a
-    file that imports that one, and also one with devices or rows that the record doesn't have.
-    A file that leads to a second `Project(...)` is a test of several drawings. The imports of
-    other tests don't count, so a test does the same alone and among others.
+    A file with the `Project(...)` and some of the sheets looks like a whole drawing. So the
+    build warns about a `Project(...)` in a file that it doesn't take (`project-elsewhere`).
     """
-    at, every = drawing.where, current()
-    file, own = _real(at.file), Path(at.file).name
-    ran = {*map(_real, project._names)}
-    more = {*map(_real, declaring(every))} - ran
-    second = {_real(x.where.file) for x in every.projects if x.where != at}
-    names = [str(x.f_globals.get("__name__")) for x, _ in walk_stack(sys._getframe())]
-    found = []
-    for path, module in reached(*map(sys.modules.get, names)).items() if more else ():
-        files = {*map(_real, reached(module))}
-        if file in files and not files & second and (rest := sorted(files & more)):
-            found.append((len(files), Path(path).name, Path(rest[0]).name))
-    if found:
-        # The file with the fewest imports is the drawing, and not its test.
-        _, name, rest = min(found)
-        why = f"but {name} imports {own}, and the drawing goes on in {rest}"
-    elif not any((x.name, x.where.line) == (drawing.name, at.line) for x in project.projects):
-        why = f"and {own} alone doesn't make it"
+    own, at = Path(drawing.where.file).name, project.declared_at
+    if at is None or (project.name, at.line) != (drawing.name, drawing.where.line):
+        why = f"{own} alone doesn't make it"
+    elif not project.devices:
+        why = f"{own} declares no device"
     else:
         return
     raise ValueError(
-        f'Project("{drawing.name}") is in {own}, {why}. Write `drawing = Project(...)` in the '
+        f'Project("{drawing.name}") is in {own}, and {why}. Write `drawing = Project(...)` in the '
         "file that `ferrule build` takes, and import `drawing` from there"
     )
 

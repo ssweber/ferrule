@@ -864,153 +864,45 @@ def test_a_panel_takes_the_project_of_the_drawing(drawing: Load) -> None:
 TITLE = 'from ferrule import Project\ndrawing = Project("Line 4")\n'
 MADE = "from ferrule import Project\ndef made(name):\n    return Project(name)\n"
 MORE = "from devices import *\n" + ROW.format("", "")
-TWO = LAMP + '    late, stop = PilotLight("PL2"), Pushbutton("PB2", contacts="NC")\n'
-CONTROL = (
-    STAR + 'from devices import *\nwith Sheet("Two"), power(X, ret=N), wire(stop.nc): load(late)\n'
-)
-LATE = 'with Location("Door"):\n    late = PilotLight("PL3").pin({"X1": X, "X2": N})\n'
-BOTH = {"devices": TWO, "power": TITLE + STAR + MORE, "control": CONTROL}
-OWN = {
-    "devices": "",
-    "power": TITLE + HEAD + LAMP + ROW.format("", ""),
-    "control": HEAD.replace('"X"', '"Y"').replace('"N"', '"M"').replace('"P", "M"', '"Q", "R"')
-    + 'with Location("Door"):\n    late = PilotLight("PL2")\nwith Sheet("Two"), power(X, ret=N): load(late)\n',
-}
-# The files of a drawing with its `Project(...)` in the wrong file, how a test gets the object, and
-# what the error says. `line` is the file that `ferrule build` takes.
-ELSEWHERE: dict[str, tuple[dict[str, str], str, str]] = {
+# The files of a drawing with its `Project(...)` in another file, which Python's `import` runs, and
+# what the error of `Panel` says of that file.
+ELSEWHERE: dict[str, tuple[dict[str, str], str]] = {
     "a title block": (
-        {"line": HEAD + "from title import drawing\n" + LINE, "title": TITLE},
-        "from line import drawing",
-        "title.py, but line.py imports title.py, and the drawing goes on in line.py",
-    ),
-    "a title block, and the sheets are functions": (
-        {
-            "line": "from title import drawing\nfrom sheets import sheet\nsheet()\n",
-            "title": TITLE,
-            "devices": LAMP,
-            "sheets": STAR + "from devices import *\ndef sheet():\n    " + ROW.format("", ""),
-        },
-        "from line import drawing",
-        "title.py, but line.py imports title.py, and the drawing goes on in devices.py",
+        {"text": HEAD + "from title import drawing\n" + LINE, "title": TITLE},
+        "title.py, and title.py declares no device",
     ),
     "a function": (
-        {"line": HEAD + 'from title import made\ndrawing = made("Line 4")\n' + LINE, "title": MADE},
-        "from line import drawing",
-        "title.py, but line.py imports title.py, and the drawing goes on in line.py",
+        {"text": HEAD + 'from title import made\ndrawing = made("Line 4")\n' + LINE, "title": MADE},
+        "title.py, and title.py alone doesn't make it",
     ),
     "a function beside a sheet": (
         {
-            "line": STAR + 'from power import *\ndrawing = made("Line 4")\n',
+            "text": STAR + 'from power import *\ndrawing = made("Line 4")\n',
             "devices": LAMP,
             "power": MADE + STAR + MORE,
         },
-        "from line import drawing",
         "power.py, and power.py alone doesn't make it",
     ),
     "a function beside a drawing": (
         {
-            "line": STAR + 'from power import *\ndrawing = made("Line 4")\n',
+            "text": STAR + 'from power import *\ndrawing = made("Line 4")\n',
             "devices": LAMP,
             "power": MADE + 'demo = made("Demo")\n' + STAR + MORE,
         },
-        "from line import drawing",
         "power.py, and power.py alone doesn't make it",
     ),
-    "one of the sheets, by a star": (
-        {"line": "from power import *\nfrom control import *\n", **BOTH},
-        "from line import drawing",
-        "power.py, but line.py imports power.py, and the drawing goes on in control.py",
-    ),
-    "one of the sheets, by modules": (
-        {"line": "import power\nimport control\n", **BOTH},
-        "import line; drawing = line.power.drawing",
-        "power.py, but line.py imports power.py, and the drawing goes on in control.py",
-    ),
-    "one of the sheets, and each has its own devices": (
-        {"line": "from power import *\nfrom control import *\n", **OWN},
-        "from line import drawing",
-        "power.py, but line.py imports power.py, and the drawing goes on in control.py",
-    ),
-    "one of the sheets, and the test imports each": (
-        {"line": "from power import *\nfrom control import *\n", **BOTH},
-        "from power import drawing; from control import late",
-        "power.py, but test_it.py imports power.py, and the drawing goes on in control.py",
-    ),
-    "the sheet, and the drawing adds only pins": (
-        {"line": PLAIN + "from power import *\n" + LATE, "devices": LAMP, "power": BOTH["power"]},
-        "from line import drawing",
-        "power.py, but line.py imports power.py, and the drawing goes on in line.py",
-    ),
-    "in a package": (
-        {
-            "line": "from plant.main import *\n",
-            "plant.__init__": "",
-            "plant.main": "from .power import *\nfrom . import control\n",
-            "plant.power": BOTH["power"].replace("devices", ".devices"),
-            "plant.devices": TWO,
-            "plant.control": CONTROL.replace("devices", ".devices"),
-        },
-        "from line import drawing",
-        "power.py, but main.py imports power.py, and the drawing goes on in control.py",
-    ),
 }
-CALLS = "from ferrule import Panel\n{}\ndef panel():\n    return Panel(drawing)\n"
 
 
 @pytest.mark.parametrize("name", ELSEWHERE)
 def test_a_project_in_another_file_is_an_error(drawing: Load, name: str) -> None:
-    files, how, why = ELSEWHERE[name]
-    test: Any = drawing(CALLS.format(how), "test_it", **files)
-    assert said(test.panel) == (
+    """The build warns about each of these too (`test_a_project_in_another_file_is_a_warning`)."""
+    files, why = ELSEWHERE[name]
+    line: Any = drawing(**files)
+    assert said(lambda: Panel(line.drawing)) == (
         f'Project("Line 4") is in {why}. Write `drawing = Project(...)` in the file that '
         "`ferrule build` takes, and import `drawing` from there"
     )
-
-
-def test_a_test_of_one_drawing_does_not_see_the_imports_of_other_tests(drawing: Load) -> None:
-    """two.py adds a sheet to the drawing of one.py, and each test works as it does alone."""
-    files = {**BOTH, "one": BOTH["power"] + "stop.spare()\nlate.spare()\n"}
-    files |= {"two": "import one\nfrom one import drawing as first\n" + LATE_IN_TWO}
-    first: Any = drawing(CALLS.format("from one import drawing"), "test_one", **files)
-    assert len(first.panel().loads()) == 1
-    second: Any = drawing(CALLS.format("from two import first as drawing"), "test_two", **files)
-    assert "one.py, but two.py imports one.py, and the drawing goes on in two.py" in said(
-        second.panel
-    )
-    assert len(first.panel().loads()) == 1
-
-
-LATE_IN_TWO = PLAIN + "from devices import X, N\n" + LATE
-
-
-@pytest.mark.parametrize(
-    "more",
-    [
-        "from helper import begin",
-        "import line, helper",
-        "from other import drawing as second",
-        "import dataclasses; import line",
-        "from functions import never_called",
-    ],
-)
-def test_the_imports_of_a_test_are_no_part_of_the_drawing(drawing: Load, more: str) -> None:
-    files = {
-        "line": STAR + 'drawing = Project("Line")\nfrom devices import *\n' + ROW.format("", ""),
-        "devices": LAMP,
-        "helper": "import line\nfrom line import drawing\ndef begin(panel): panel.flip(line.button)\n",
-        "other": HEAD + 'drawing = Project("Other")\n' + LAMP + ROW.format("", ""),
-        "functions": STAR + "def never_called():\n    Location('A')\n",
-    }
-    test: Any = drawing(
-        CALLS.format(f"from line import drawing, button, lamp\n{more}"), "test_it", **files
-    )
-    # A name with a mistake is a finding in the file of the test, and no part of a drawing.
-    with pytest.raises(ValueError, match="has no part 'lump'"):
-        test.panel().on(test.lamp.lump)
-    with test.panel() as panel:
-        panel.flip(test.button)
-        assert panel.on(test.lamp)
 
 
 def test_a_drawing_with_no_sheet_yet(drawing: Load) -> None:
