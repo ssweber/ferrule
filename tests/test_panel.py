@@ -1267,6 +1267,7 @@ def test_each_name_of_a_load_works_in_each_operator(drawing: Load) -> None:
     assert powered <= twice and twice <= powered and powered >= twice and twice >= powered
     for two in ({plc, plc.logic}, {plc}, {plc.logic}):
         assert two < powered and powered > two and powered != two and two != powered
+        assert repr(powered - powered) == "set()"
         assert repr(powered - two) == "{beacon.red, lit.lamp}"
         assert repr(powered & two) == repr(two & powered) == "{plc.logic}"
         assert repr(powered | two) == repr(two | powered) == repr(powered)

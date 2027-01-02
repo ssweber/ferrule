@@ -406,7 +406,8 @@ class Loads(Set[Any]):
         return len(self._spots)
 
     def __repr__(self) -> str:
-        return f"{{{', '.join(self._panel._code(*x) for x in self._spots)}}}"
+        names = ", ".join(self._panel._code(*x) for x in self._spots)
+        return f"{{{names}}}" if names else "set()"
 
     __eq__, __ge__, __gt__, __le__, __lt__ = map(_by_load, (eq, ge, gt, le, lt))
     __and__, __or__, __xor__, __sub__ = map(_by_load, (and_, or_, xor, sub))
