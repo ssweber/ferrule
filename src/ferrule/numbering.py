@@ -111,6 +111,6 @@ def _points_at(model: Model) -> dict[str, ModelPoint]:
     banks = bank_terminals(model)
     for node, index in model.point_of.items():
         if model.points[index].wired:
-            for text in (model.text(node), *banks.get(node, ())):
+            for text in (str(model.id(node)), *banks.get(node, ())):
                 found.setdefault(text, set()).add(index)
     return {text: model.points[min(on)] for text, on in found.items() if len(on) == 1}

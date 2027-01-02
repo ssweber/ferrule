@@ -260,10 +260,12 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
             into = ["W" in cell.sides for cell in cells]
             alone = len(cells) == 1 and (NAME_MARKS[glyph.kind].numbered or not into[0])
             number = cells[0].number if alone else None
-            text = " ".join(t for t in (glyph.text, number) if t)
+            screw = _socket_screw(glyph, built)
+            name = glyph.text if screw is None else str(screw)
+            text = " ".join(t for t in (name, number) if t)
             if glyph.joins is not None:
                 # The line runs up to the earth pin of a symbol, and the name of the pin stands there.
-                pin, _ = glyph.pins[0]
+                pin = glyph.pins[0][0] if screw is None else screw.pin
                 found.append(Entry("stubs", AtPort(glyph.joins, "earth"), to=AtLead(index)))
                 found.append(Entry("pins", AtSlot(glyph.joins, "pin", "earth"), pin or ""))
             elif glyph.kind != "ground" or earths > 1:
@@ -413,6 +415,13 @@ def _screw(glyph: Glyph) -> str:
     )
 
 
+def _socket_screw(glyph: Glyph, built: BuiltProject) -> PinId | None:
+    """Return the socket's screw that *glyph* prints for its one pin, or None when it prints the pin itself."""
+    if glyph.device is None or len(glyph.pins) != 1:
+        return None
+    return built.on_screws.get(PinId(glyph.device, glyph.pins[0][0] or ""))
+
+
 def _tagged(entry: Entry, tag: bool) -> Entry | None:
     """Return *entry* of a terminal of `_run_tags`, or None when it is a name that does not print.
 
@@ -459,8 +468,11 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
         if _whole_bank(glyph, screws):
             found.append(Entry("pins", AtSlot(index, "strip"), glyph.text))
         else:
-            found.append(Entry("pins", AtSlot(index, "strip"), glyph.device or glyph.text))
-            found.append(Entry("pins", AtSlot(index, "screw"), _screw(glyph)))
+            strip, marking = glyph.device or glyph.text, _screw(glyph)
+            if (screw := _socket_screw(glyph, under.built)) is not None:
+                strip, marking = screw.tag, screw.pin
+            found.append(Entry("pins", AtSlot(index, "strip"), strip))
+            found.append(Entry("pins", AtSlot(index, "screw"), marking))
         return _held(sym, found)
     middle = any(slot.name == "pin" and slot.pin is None for slot in sym.slots)
     pins = _leads(glyph, under, style)
@@ -556,17 +568,24 @@ def _leads(glyph: Glyph, under: Under, style: Style) -> tuple[tuple[str | None, 
     """
     device = None if glyph.device is None else under.devices.get(glyph.device)
     return tuple(
-        (_lead(first, device, style), _lead(last, device, style)) for first, last in glyph.pins
+        (_lead(first, device, under.built, style), _lead(last, device, under.built, style))
+        for first, last in glyph.pins
     )
 
 
-def _lead(name: str | None, device: BuiltDevice | None, style: Style) -> str | None:
+def _lead(
+    name: str | None, device: BuiltDevice | None, built: BuiltProject, style: Style
+) -> str | None:
     """Return how pin *name* of *device* prints, as `Style.labels.leads` says for a pin on a connector.
 
     A pin on a cordset prints as the lead that it sits on (`BuiltCords.lead`).
     The name of a lead at the end of an extension is its number, and
-    "both" prints it once.
+    "both" prints it once. A pin in a socket whose screws have other
+    numbers prints the number of the screw (`BuiltProject.screw`).
     """
+    if name is not None and device is not None:
+        pin = PinId(device.tag, name)
+        name = built.on_screws.get(pin, pin).pin
     setting = style.labels.leads
     number = None if name is None or device is None else device.numbers.get(name)
     if device is not None and name in device.cords:
@@ -604,7 +623,7 @@ def _stubs(grid: Grid, built: BuiltProject, screws: Screws, style: Style) -> lis
     for index, stub in enumerate(grid.stubs):
         found.append(Entry("stubs", AtPort(stub.glyph, stub.name), stub=index))
         pins = ", ".join(
-            _lead(p.pin.pin, devices.get(p.pin.tag), style) or p.pin.pin
+            _lead(p.pin.pin, devices.get(p.pin.tag), built, style) or p.pin.pin
             for p in stub.pins
             if isinstance(p.pin, PinId)
         )
@@ -615,7 +634,7 @@ def _stubs(grid: Grid, built: BuiltProject, screws: Screws, style: Style) -> lis
         else:
             lands = ", ".join(screws.text(s) or str(s) for s in stub.to.names)
             point = stub.to.point
-            name = "" if point is None else points.get(point) or str(point)
+            name = "" if point is None else points.get(point) or str(built.screw(point))
             text = f"{lands} / {name}" if lands and name else lands or name
         if text:
             found.append(Entry("stubs", AtSlot(stub.glyph, "rail"), text))

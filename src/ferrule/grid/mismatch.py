@@ -383,16 +383,17 @@ class _Words:
     def __init__(self, built: BuiltProject) -> None:
         self.wires = {wire.id: wire for wire in built.wires}
         self.points = {point.id: point for point in built.points}
+        self.screw = built.screw
         self.lone = {device.tag for device in built.devices if len(device.parts) == 1}
 
     def name(self, end: NodeId) -> str:
         """Return the rail or the `as` name of the point *end*, or the text of any other id."""
         point = self.points.get(end)
         if point is None:
-            return str(end)
+            return str(self.screw(end))
         if point.origin == "rail" and point.name:
             return point.name
-        return point.as_names[0] if point.as_names else str(end)
+        return point.as_names[0] if point.as_names else str(self.screw(end))
 
     def say(self, fault: Fault) -> str:
         """Return *fault* as a clause, such as "R1:A1 is not drawn"."""
@@ -404,7 +405,7 @@ class _Words:
             case "undrawn" if fault.part is not None and ", drawn " in fault.text:
                 return f"{self._undrawn(fault)} is not drawn in every place where a row names it"
             case "undrawn" if ends and fault.text.startswith(f"{ends[0]}, the end of "):
-                return f"{ends[0]} is not drawn"
+                return f"{self.name(ends[0])} is not drawn"
             case "undrawn":
                 return f"{self._undrawn(fault)} is not drawn"
             case "short":
@@ -426,11 +427,11 @@ class _Words:
             case "strayed" if fault.wire is not None:
                 return f"{_wire(self.wires[fault.wire])} is drawn at another terminal of the same jumper bar"
             case "twice" if fault.wire is not None:
-                return f"{ends[0]} is drawn more than once for {_wire(self.wires[fault.wire])}"
+                return f"{self.name(ends[0])} is drawn more than once for {_wire(self.wires[fault.wire])}"
             case "twice" if not ends:
                 return f"{fault.text} is drawn more than once"
             case "misjoined":
-                return f"the line to {ends[0]} does not run to that pin alone"
+                return f"the line to {self.name(ends[0])} does not run to that pin alone"
             case "misplaced" if fault.wire is not None:
                 return f"{_wire(self.wires[fault.wire])} is drawn {fault.text}"
             case "join":
@@ -441,7 +442,7 @@ class _Words:
             case "collision":
                 return "two lines or symbols stand in one place"
             case "loose" if fault.text.endswith(", which ends in the air"):
-                return f"no line leads on from {ends[0]}"
+                return f"no line leads on from {self.name(ends[0])}"
             case "loose" if fault.text.startswith("the line to the name "):
                 return (
                     f"no line leads to the name {fault.text.removeprefix('the line to the name ')}"
@@ -457,12 +458,12 @@ class _Words:
         if fault.part is not None:
             return fault.text.partition(", drawn ")[0]
         if fault.text.startswith("the name that ") and len(ends) == 2:
-            return f"the line from {ends[0]} to {self.name(ends[1])}"
+            return f"the line from {self.name(ends[0])} to {self.name(ends[1])}"
         if ends and fault.text == f"the arrow of {ends[0]}":
             names = next((p.as_names for p in self.points.values() if ends[0] in p.pins), ())
             # The arrow is of an `as` name, and the point can be on a rail too.
             return f"the arrow of {names[0] if len(names) == 1 else self.name(ends[0])}"
-        return fault.text
+        return self.name(ends[0]) if _is_pin(fault) else fault.text
 
 
 def _some(names: Iterable[str]) -> str:

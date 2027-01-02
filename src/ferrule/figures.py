@@ -361,7 +361,7 @@ def _figure(
         point = device.points[pin]
         if point is None or (is_earth(pin) and len(earths) < 2):
             return None
-        return goes.get(PinId(device.tag, pin)) or points[point].name or str(point)
+        return goes.get(PinId(device.tag, pin)) or points[point].name or str(built.screw(point))
 
     def is_earth(pin: str) -> bool:
         point = device.points[pin]
@@ -372,8 +372,13 @@ def _figure(
     def is_named(pin: str) -> bool:
         return PinId(device.tag, pin) in named
 
+    def label(pin: str) -> str:
+        """Return the number that the figure prints at *pin*: the socket's screw under it, or the pin."""
+        end = PinId(device.tag, pin)
+        return built.on_screws.get(end, end).pin
+
     def label_w(listed: Sequence[str]) -> float:
-        return max((fonts.text_width(pin, "pin", st) for pin in listed), default=0.0)
+        return max((fonts.text_width(label(pin), "pin", st) for pin in listed), default=0.0)
 
     def beyond(pin: str) -> float:
         """Return how far the name of *pin* stands past the end of its stub, for the earth mark there."""
@@ -475,7 +480,9 @@ def _figure(
         if dx:
             anchor: Anchor = "end" if dx < 0 else "start"
             inside: Anchor = "start" if dx < 0 else "end"
-            texts.append(TextPlace(pin, "pin", fx - dx * st.figure_label, y + pin_drop, inside))
+            texts.append(
+                TextPlace(label(pin), "pin", fx - dx * st.figure_label, y + pin_drop, inside)
+            )
             outside = [(fx, y - st.figure_pitch / 2), (fx, y + st.figure_pitch / 2)]
             if point is None:
                 if PinId(device.tag, pin) in spares:
@@ -505,7 +512,7 @@ def _figure(
             # The name of the terminal stands inside the body, past the circle.
             inner_y = y - dy * (st.sizes.terminal_radius + st.pin_gap)
             base = inner_y + (_ascent("pin", st) if dy < 0 else 0.0)
-            texts.append(TextPlace(pin, "pin", x, base, "middle"))
+            texts.append(TextPlace(label(pin), "pin", x, base, "middle"))
             half = name_room / 2
             outside = [(x - half, fy), (x + half, fy)]
             number, ref = st.types["number"].size, size

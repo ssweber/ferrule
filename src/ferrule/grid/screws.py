@@ -296,6 +296,12 @@ class Screws:
         found = self.points.get(point) if point is not None else None
         return found.name if found is not None else None
 
+    def point_text(self, point: NodeId | None) -> str:
+        """Return the name of *point*. A point with no name has the text of its id, and no point has "?"."""
+        if point is None:
+            return "?"
+        return self.number(point) or str(self.built.screw(point))
+
     def text(self, pin: NodeId) -> str | None:
         """Return how a sheet writes *pin*, such as "TB-8" or "PS1 -2", or None when it is no screw.
 
@@ -311,6 +317,8 @@ class Screws:
             case TerminalId(tag, name) | BankId(tag, name) | CoreId(tag, name):
                 return f"{tag}-{name}"
             case PinId(tag, name):
+                if (screw := self.built.screw(pin)) != pin:
+                    return self.text(screw)
                 return self.leads.get(pin, f"{tag} {name}")
             case RailId() | SupplyId():
                 return None

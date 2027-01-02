@@ -476,6 +476,12 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             for c in model.connections
             if c.kind == "mount" and (a := model.id(c.a)) != (b := model.id(c.b))
         ],
+        on_screws={
+            pin: screw
+            for rec in project.devices
+            for name in rec.pins
+            if (pin := rec.pin_id(name)) != (screw := rec.screw_id(name))
+        },
     )
     built = replace(built, wires=[*built.wires, *_bars(built)])
     return replace(built, free_pins=_free_pins(built), spare_cores=_spare_cores(built))

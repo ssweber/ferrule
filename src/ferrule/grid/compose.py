@@ -3298,7 +3298,7 @@ class _Composer:
         ways = [w for w in self.built.wires if pin.pin in self.screws.ends_of(w.id)]
         bars = all(w.kind == "bar" or w.id == drawn for w in ways)
         screws = self.screws.lands((pin.pin,), pin.wire, skip=drawn, bars=bars)
-        name = self.screws.number(point) or (str(point) if point is not None else "?")
+        name = self.screws.point_text(point)
         text = ", ".join(self.screws.text(s) or str(s) for s in screws)
         said = f"{text} / {name}" if text else name
         return _Return(track, at.column, point, said, tuple(screws))

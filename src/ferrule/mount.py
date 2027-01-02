@@ -58,7 +58,7 @@ from itertools import groupby
 
 from ferrule.findings import Finding, Frame, Where, finding, site
 from ferrule.hints import Code, Hint, Words, code_list, spread
-from ferrule.parts import Attach, Contact, Load
+from ferrule.parts import Attach, Contact, Load, Through
 from ferrule.project import DeviceRec, name_order
 
 # A face: the device, and the name of the face in its type.
@@ -175,6 +175,36 @@ class Pair:
             by_mark = zip(socket.pins, screws, strict=True)
             return [(pin, plugged[mark]) for pin, mark in by_mark if mark in plugged]
         return list(zip(socket.pins, plug.pins, strict=True))
+
+    def on_screws(self) -> frozenset[str]:
+        """Return the pins of the plug that print the number of the socket's screw under them.
+
+        The wire of such a pin lands on the screw, and the plug has no
+        screw of its own there. There are none when every screw has the
+        label of its pin.
+
+        A pin keeps its own number when a pole of the socket leads on from
+        the screw under it, off the face. A contactor's poles lead on from
+        the pins that an overload plugs into. The symbol of the contactor
+        prints those, and the overload prints its own. A lamp or a resistor
+        across the coil doesn't count, because both its pins are on the face.
+
+        A plug with numbers of its own is a connector, and so is a plug in a
+        pre-made cable. They print their own pins too, because the page draws
+        the cable's core on the line.
+        """
+        socket = self.socket.attach[self.socket_face]
+        plug = self.plug.attach[self.plug_face]
+        if socket.kind == "connector" or plug.numbers is not None or self.socket.type == "Strip":
+            return frozenset()
+        pins = self.pins()
+        if all(self.socket.pins[a].text == self.plug.pins[b].text for a, b in pins):
+            return frozenset()
+        face = {a for a, _ in pins}
+        through = (part for part in self.socket.parts.values() if isinstance(part, Through))
+        poles = ({pin.name for pin in pole} for part in through for pole in (*part.poles, *part.nc))
+        held = {name for pole in poles if not pole <= face for name in pole}
+        return frozenset(b for a, b in pins if a not in held)
 
     @property
     def by_label(self) -> bool:

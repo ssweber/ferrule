@@ -395,7 +395,7 @@ class _Judge:
         pins = [way.to for way in ways if joined.find(way.to) == wire]
         name = name_at(point_at(self.col, joined, [wire], pins))
         nodes = [self.nodes[n] for n in pins or [wire]]
-        begin = min(nodes, key=lambda n: (n.text != name, n.kind != "rail", n.key)).index
+        begin = min(nodes, key=lambda n: (n.shown != name, n.kind != "rail", n.key)).index
         return PathsMeet(tuple(rows), name, begin, frozenset(paths), more, outputs)
 
     def _or_at_terminal(self, c: Connection) -> bool:

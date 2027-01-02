@@ -94,7 +94,7 @@ def source_text(model: Model, node: int) -> str:
     if item.kind != "pin":
         return item.text
     label = next((n.text for n in nodes if n.supply_of == node), None)
-    return f"{label} ({item.text})" if label else item.text
+    return f"{label} ({item.shown})" if label else item.shown
 
 
 def contacts_like(host: DeviceRec, sides: Set[tuple[DeviceRec, str, bool]]) -> list[ContactSide]:
@@ -141,7 +141,7 @@ def bond_text(model: Model, node: int) -> str:
     item = nodes[node]
     if item.kind != "pin":
         return item.text
-    return next((n.text for n in nodes if n.supply_of == node), item.text)
+    return next((n.text for n in nodes if n.supply_of == node), item.shown)
 
 
 def carried_text(current: Current) -> str:

@@ -425,7 +425,7 @@ class Model:
 
     def text(self, node: int) -> str:
         """Return how findings write *node*."""
-        return str(self.id(node))
+        return self.collected.nodes[node].shown
 
     def end_ids(self, wire: ModelWire) -> tuple[NodeId, NodeId]:
         """Return the ids of the start and the end of *wire*.
