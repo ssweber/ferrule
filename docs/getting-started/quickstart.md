@@ -48,7 +48,7 @@ Replace the text of `pump.py` with this panel:
 from ferrule import *
 from ferrule.hardware.generic import Breaker, Contactor, Motor, Overload, PowerSupply, Pushbutton
 
-Project("Pump")
+drawing = Project("Pump")
 
 panel = Location("Panel")
 field = Location("Field")

@@ -296,10 +296,9 @@ def test_the_tests_of_the_testing_page_pass_and_one_fails_as_it_shows(tmp_path: 
     # The page describes this test in a sentence, and shows what pytest prints for it.
     fails = """
 from ferrule import Panel
-import transfer
-from transfer import mode, pump, start
+from transfer import drawing, mode, pump, start
 def test_fails():
-    with Panel(transfer) as panel:
+    with Panel(drawing) as panel:
         panel.set(mode.hand)
         panel.press(start)
         assert not panel.on(pump)

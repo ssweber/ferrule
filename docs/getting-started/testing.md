@@ -12,7 +12,7 @@ from ferrule.hardware.generic import (
     Breaker, Contactor, EStop, LimitSwitch, Motor, Overload, Pushbutton, Selector, SolenoidValve, TimerRelay,
 )
 
-Project("Transfer pump")
+drawing = Project("Transfer pump")
 
 panel = Location("Panel")
 field = Location("Field")
@@ -58,19 +58,18 @@ Write the tests in `test_transfer.py`, in the same folder:
 ```python
 from ferrule import Panel
 
-import transfer
-from transfer import estop, mode, pump, pump_overload, start, tank_high, valve
+from transfer import drawing, estop, mode, pump, pump_overload, start, tank_high, valve
 
 
 def test_the_start_button_seals_in():
-    with Panel(transfer) as panel:
+    with Panel(drawing) as panel:
         panel.set(mode.hand)
         panel.press(start)
         assert panel.on(pump)
 
 
 def test_the_estop_stops_the_pump():
-    with Panel(transfer) as panel:
+    with Panel(drawing) as panel:
         panel.set(mode.hand)
         panel.press(start)
         panel.flip(estop)
@@ -80,7 +79,7 @@ def test_the_estop_stops_the_pump():
 
 
 def test_the_float_runs_the_pump_in_auto():
-    with Panel(transfer) as panel:
+    with Panel(drawing) as panel:
         panel.set(mode.auto)
         assert not panel.on(pump)
         panel.flip(tank_high)
@@ -91,14 +90,9 @@ def test_the_float_runs_the_pump_in_auto():
 
 A test names the devices as the rows do: `mode.hand`, `pump_starter.aux[2]`, `plc.y[1]`. Import them from the drawing.
 
-`Panel(transfer)` is the panel at rest. The supplies are on, the breakers are closed, and nobody touches a button. A selector switch with three positions stands in the middle one. A switch with two stands in the first that has no spring return. Each `Panel` starts there, so one test never changes another. When the drawing has an error, `Panel` prints it as `ferrule check` does, and the test fails.
+`drawing` is the `Project(...)` of the drawing, and `Panel(drawing)` is the panel at rest. The supplies are on, the breakers are closed, and nobody touches a button. A selector switch with three positions stands in the middle one. A switch with two stands in the first that has no spring return. Each `Panel` starts there, so one test never changes another. When the drawing has an error, `Panel` prints it as `ferrule check` does, and the test fails.
 
-Some names need care:
-
-- When the drawing has several files, `Panel` takes the one that you give to `ferrule check`. The files import each other by their full names, `from devices import *` and not `from .devices import *`.
-- Give each drawing of a project a file name of its own. With two files called `line.py` in two folders, Python gives both tests the first one.
-- If a device has the same name as the file, as `pump` in `pump.py`, write `import pump as drawing` and `Panel(drawing)`.
-- pytest takes a name that starts with `test_` for a test. So don't import a lamp test button by its name. Write `transfer.test_button`.
+If two drawings have files with the same name, put each one in a folder of its own with an empty `__init__.py`. Then import it with the name of the folder: `from press.line import drawing`.
 
 ## Everything that has power
 
@@ -109,7 +103,7 @@ from transfer import pump_breaker
 
 
 def test_the_estop_turns_everything_off():
-    with Panel(transfer) as panel:
+    with Panel(drawing) as panel:
         panel.set(mode.hand)
         panel.press(start)
         panel.wait()
@@ -118,7 +112,7 @@ def test_the_estop_turns_everything_off():
 
 
 def test_the_pump_breaker_turns_off_only_the_pump():
-    with Panel(transfer) as panel:
+    with Panel(drawing) as panel:
         panel.set(mode.hand)
         panel.press(start)
         before = panel.powered()
@@ -150,7 +144,7 @@ When an `assert` fails inside the `with Panel(...)` block, pytest also prints wh
 ```text
 assert not True
  +  where True = on(pump)
- +    where on = Panel(transfer).on
+ +    where on = Panel(Project("Transfer pump")).on
 moves: set(mode.hand), press(start)
 on: pump_starter, valve_timer, pump
 ```
@@ -181,7 +175,7 @@ No time passes in a test until you write `panel.wait()`. Then every timer that i
 
 ```python
 def test_the_valve_opens_after_the_pump_starts():
-    with Panel(transfer) as panel:
+    with Panel(drawing) as panel:
         panel.set(mode.hand)
         panel.press(start)
         assert not panel.on(valve)
