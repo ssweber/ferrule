@@ -1,40 +1,68 @@
 # ferrule
 
-Control panel wiring as code, the companion to [pyrung](https://pyrung.com).
+Write a control panel in Python, the way the schematic reads. ferrule draws it, and you can test it before you wire it.
 
-Write the panel the way the schematic reads. ferrule numbers the wires, places the terminals, checks the circuits, and draws the pages.
+## Write it
 
 ```python
 with Sheet("Power"):
     with power(L1, L2, L3):
-        with wire(pump_breaker, pump_starter, pump_overload):
-            load(pump)
-        with wire(supply_breaker):
-            load(power_supply)
+        with wire(pump_breaker, pump_starter, pump_overload):  load(pump)
+        with wire(supply_breaker):                             load(power_supply)
 
 with Sheet("Control"):
     with power(DC_24V, ret=DC_0V):
-        with wire(stop.nc, Or(start, pump_starter.aux), pump_overload.trip.nc):
-            load(pump_starter)
+        with wire(stop.nc, Or(start, pump_starter.aux), pump_overload.trip.nc):  load(pump_starter)
 ```
 
-Each row reads left to right, like the schematic. In the last one, 24 V goes through the stop button, then the start button or the seal-in contact, then the overload's trip contact, to the starter's coil. `.nc` picks a normally closed contact, and `ret=` names where the other side of the coil goes. The [Quickstart](https://pyrung.com/ferrule/getting-started/quickstart/) has the whole file, where each device is declared once with its tag.
+Each row reads left to right. In the last one, 24 V goes through the stop button, then the start button or the seal-in contact, then the overload's trip contact, to the starter's coil. `.nc` picks a normally closed contact, and `ret=` names where the other side of the coil goes. The [Quickstart](https://pyrung.com/ferrule/getting-started/quickstart/) has the whole file, where each device is declared once with its tag.
+
+## See it
 
 `ferrule build pump.py` draws the Control sheet like this:
 
 ![The Control sheet, with the seal-in contact under the start button](https://raw.githubusercontent.com/ssweber/ferrule/main/docs/images/quickstart-control.svg)
 
-**Start with the [Quickstart](https://pyrung.com/ferrule/getting-started/quickstart/).** You draw this panel, fix one mistake and open the drawing. [Core concepts](https://pyrung.com/ferrule/getting-started/concepts/) covers PLC inputs and outputs, terminals, and devices of your own. The [device pages](https://pyrung.com/ferrule/devices/) show each device type with its US and IEC symbols. The [cheat sheet](https://pyrung.com/ferrule/cheatsheet/) has the words, the contacts, the terminals, the cables and the settings on one page.
+ferrule numbers the wires and finds the cross-references. You never place anything on a page. If you forget a connection that a device needs, such as the ground of a motor, ferrule names the line and the fix. It never guesses a connection.
 
-## What it does
+## Test it
 
-- **Numbers** the wires. Each page says DRAFT until you run `ferrule lock`. After that, the numbers don't change when you add or delete a row.
-- **Checks** for unconnected pins, open circuits, contacts used twice, PLC point and common limits, and loads on the wrong voltage. A check never guesses a connection: it names the line and the fix.
-- **Draws** the sheets as one PDF and as SVG pages, in ANSI or IEC symbols, with the pin numbers, wire numbers and cross-references.
-- **Lists** the wires, the terminals, the field wiring, the I/O and the parts, as CSV files.
-- **Names** each I/O point from the CLICK nickname file of the PLC program, which pyrung writes too.
+Your tests show what runs and what stops. This is `test_pump.py`, beside `pump.py`:
 
-The examples show how ferrule reads. They are not designs to build from.
+```python
+from ferrule import Panel
+
+import pump as drawing
+from pump import pump, pump_overload, start, stop
+
+
+def test_the_pump_runs_until_someone_stops_it():
+    with Panel(drawing) as panel:
+        panel.press(start)
+        assert panel.on(pump)  # the seal-in contact holds it
+        panel.press(stop)
+        assert not panel.on(pump)
+
+
+def test_an_overload_stops_the_pump():
+    with Panel(drawing) as panel:
+        panel.press(start)
+        panel.flip(pump_overload)
+        assert not panel.on(pump)
+```
+
+Run `uv add --dev pytest` once, then `uv run pytest` after each change.
+
+Leave the seal-in contact out of the drawing, and `ferrule check` finds no error, because it can't know that you wanted one. The first test catches it. It fails, because the pump stops when someone lets go of the start button.
+
+A test follows the wiring. It doesn't run the program of a PLC, so you turn each output on in the test, with `panel.flip(plc.y[1])`. [Test what a panel does](https://pyrung.com/ferrule/getting-started/testing/) shows selectors, timers and limit switches too.
+
+## What you get
+
+- **Drawings:** one PDF, and each page as SVG, in US (ANSI) or IEC symbols, with pin numbers, wire numbers and cross-references.
+- **Lists:** the wires, the terminals, the field wiring, the I/O and the parts, as CSV files.
+- **Checks:** unconnected pins, contacts used twice, overloaded PLC outputs, loads on the wrong voltage. Each message names the line and the fix.
+- **Wire numbers that stay:** each page says DRAFT until you run `ferrule lock`. After that, a wire keeps its number when you add or delete a row.
 
 ## Install
 
@@ -47,16 +75,16 @@ uv add ferrule
 uv run ferrule init
 ```
 
-`ferrule init` writes a first drawing and prints the command that draws its pages. The [quickstart](https://pyrung.com/ferrule/getting-started/quickstart/) goes on from there. To use pip, you need Python 3.11 or later. Run `pip install ferrule`, then run `ferrule init` in an empty folder.
+`ferrule init` writes a first drawing and prints the command that draws its pages. To use pip, you need Python 3.11 or later. Run `pip install ferrule`, then run `ferrule init` in an empty folder.
 
-## Layout
+## Where to go next
 
-```
-docs/index.md           the first page of the docs site
-docs/decisions.md       the rulings that the code can't explain
-docs/data-to-enter.md   standards tables read and cited, not yet used by a check
-examples/pump/          a pump panel run by a CLICK PLC
-examples/tumbler/       a real 9-sheet package and its transcription, the answer key
-src/ferrule/            the library
-tests/                  tests
-```
+- **Start with the [Quickstart](https://pyrung.com/ferrule/getting-started/quickstart/).** You draw this panel, fix one mistake and open the drawing.
+- [Core concepts](https://pyrung.com/ferrule/getting-started/concepts/): PLC inputs and outputs, terminals, cables, and devices of your own.
+- [Devices](https://pyrung.com/ferrule/devices/): each device type with its US and IEC symbols.
+- [Cheat sheet](https://pyrung.com/ferrule/cheatsheet/): the whole language on one page.
+- [A real package of nine sheets](https://github.com/ssweber/ferrule/blob/main/examples/tumbler/tumbler.py), written in ferrule.
+
+The examples show how ferrule reads. They are not designs to build from.
+
+ferrule works with any PLC, or with none. Its companion [pyrung](https://pyrung.com) writes and tests ladder logic in Python.

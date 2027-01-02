@@ -7,7 +7,7 @@ Repository = "https://github.com/ssweber/ferrule"
 
 [project]
 name = "ferrule"
-description = "Electrical schematics as code. Control panel drawings, wire lists and terminal plans from Python, in US (ANSI) or IEC style."
+description = "Electrical schematics as code. Draw and test a control panel in Python, with wire lists and terminal plans, in US (ANSI) or IEC style."
 authors = [
     { name="ssweber", email="57631333+ssweber@users.noreply.github.com" },
 ]
