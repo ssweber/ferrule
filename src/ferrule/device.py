@@ -2096,6 +2096,7 @@ class Device(NoTruth):
                 if name in self.__dict__["_given"] or len(cls._narrowed.get(name, ())) == 1
             },
             call=call,
+            device=self,
         )
         if cls.labels:
             owner = _labels_owner(cls)
@@ -3643,8 +3644,8 @@ def _reserved() -> set[str]:
 def _use_identity(cls: type) -> None:
     # `@dataclass` gives a subclass field-by-field equality and no hash. A device
     # is one physical thing, so two declarations with equal options are still
-    # two devices. Restore identity once per type.
-    if cls.__dict__.get("__hash__", 0) is None:
+    # two devices. Restore identity once per type, also when it inherits the equality.
+    if cls.__hash__ is None:
         cls.__eq__ = object.__eq__
         cls.__hash__ = object.__hash__
 

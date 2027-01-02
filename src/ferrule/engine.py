@@ -164,12 +164,12 @@ class Engine:
         A part that nothing in the drawing feeds doesn't count. With only such parts, a supply is
         live for good, and the contacts of a coil stand where the caller puts them.
         """
-        needs, resets, supply = ([x for x in each if self._is_fed(x)] for each in asks)
+        needs, resets, supply = ([x for x in each if self.is_fed(x)] for each in asks)
         if needs:
             self.start.setdefault(mover, OFF)
             self.driven.append(Driven(tag, mover, needs, resets, supply, steps))
 
-    def _is_fed(self, ask: Ask) -> bool:
+    def is_fed(self, ask: Ask) -> bool:
         """Say whether the drawing feeds *ask*: a source can reach it, and not only at its return."""
         rec, name = ask
         leads = tuple(pin.name for pin in rec.parts[name].pins if pin.function != "Return")

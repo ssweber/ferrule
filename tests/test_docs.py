@@ -311,7 +311,7 @@ def test_fails():
         capture_output=True,
         text=True,
     )
-    assert "= 1 failed, 4 passed in " in run.stdout, run.stdout
+    assert "= 1 failed, 6 passed in " in run.stdout, run.stdout
     # The page leaves out the E in front of each line, and the margin.
     printed = [line[1:].strip() for line in run.stdout.splitlines() if line.startswith("E ")]
     (shown,) = blocks(TESTING, "text")

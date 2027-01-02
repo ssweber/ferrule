@@ -14,9 +14,13 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from test_gen_devices import entries
 
 from ferrule import Panel
 from ferrule.cli import main
+from ferrule.engine import mover_of
+from ferrule.parts import Contact, Transform
+from ferrule.parts import Load as LoadPart
 from ferrule.record import record
 
 HEAD = """\
@@ -24,7 +28,7 @@ from ferrule import *
 from ferrule.device import Device
 from ferrule.hardware.automationdirect import *
 from ferrule.hardware.generic import *
-from ferrule.parts import Contact, Input, Source, Transform
+from ferrule.parts import Attach, Contact, Input, Joins, Load, Pin, Source, Transform
 
 X, N = Rail.supply("X", neutral="N", volts="120vac")
 P, M = Rail.supply("P", "M", volts="24vdc")
@@ -1082,27 +1086,311 @@ def count_named(line: ModuleType) -> int:
     return named
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        *(x for x in NAMED if x != "a relay that buzzes"),
-        "LINE",
-        "CONTROLLER",
-        "THREE_LINES",
-        "STAR_DELTA",
-        "pump",
-        "tumbler",
-    ],
-)
-def test_what_a_message_names_does_what_it_says(drawing: Load, name: str) -> None:
+DRAWINGS = [*NAMED, "LINE", "CONTROLLER", "THREE_LINES", "STAR_DELTA", "pump", "tumbler"]
+
+
+def drawn(drawing: Load, name: str) -> ModuleType:
+    """Return the module of the drawing *name* of this file, or of the examples."""
     if name in NAMED:
-        line = drawing(NAMED[name][0])
-    elif name in ("pump", "tumbler"):
+        return drawing(NAMED[name][0])
+    if name in ("pump", "tumbler"):
         root = Path(__file__).resolve().parent.parent
-        line = drawing((root / f"examples/{name}/{name}.py").read_text(encoding="utf-8"), name)
-    else:
-        line = drawing(globals()[name])
-    assert count_named(line) or name in ("LINE", "STAR_DELTA")
+        return drawing((root / f"examples/{name}/{name}.py").read_text(encoding="utf-8"), name)
+    return drawing(globals()[name])
+
+
+@pytest.mark.parametrize("name", [x for x in DRAWINGS if x != "a relay that buzzes"])
+def test_what_a_message_names_does_what_it_says(drawing: Load, name: str) -> None:
+    assert count_named(drawn(drawing, name)) or name in ("LINE", "STAR_DELTA")
+
+
+# ── every load, and every load with power ───────────────────────────────
+
+
+@pytest.mark.parametrize("name", DRAWINGS)
+def test_powered_lists_each_load_that_on_says_has_power(drawing: Load, name: str) -> None:
+    """It holds at rest, and after a flip of each part that a flip can move."""
+    line = drawn(drawing, name)
+    panel = Panel(line)
+    loads, rest, seen = [*panel.loads()], panel._at, set[int]()
+    # Each name that the drawing has for a load, such as `R5` and `R5.coil`, or `plc.logic`.
+    codes = {
+        code: item
+        for spot, item in panel._listed.items()
+        for code in (panel._code(*spot), spot[0].part_code(spot[1]).text(panel._names))
+        # `primary` is an option of the transformer, so its part has no name.
+        if code != "T1.primary"
+    }
+    names = {code: eval(code, {**vars(line)}) for code in codes}
+    assert loads and len(codes) >= len(loads)
+
+    def agree() -> None:
+        powered = panel.powered()
+        assert [x for x in loads if x in powered] == [*powered]
+        assert [x in powered for x in loads] == [panel.on(x) for x in loads]
+        for code, named in names.items():
+            assert (named in powered) == panel.on(named) == panel.on(codes[code]), code
+        # The set that a test writes, on either side.
+        on = {x for x in names.values() if panel.on(x)}
+        assert powered == on and on == powered and not powered != on
+        seen.add(len(powered))
+
+    agree()
+    for rec in panel._devices:
+        for part in panel._movable(rec) if rec.named_on is None else ():
+            panel._at = rest
+            code = rec.part_code(part).text(panel._names)
+            if "(" not in code and not message(panel, line, f"flip({code})"):
+                agree()
+    # The pump of LINE needs the switch in HAND, and a flip can't turn it.
+    assert len(seen) > 1 or name in ("a relay that buzzes", "LINE")
+    assert repr(Panel(line).loads()) == repr(panel.loads())
+
+
+TWO_COILS = (
+    "class TwoCoils(Device):\n"
+    "    first = Load('A1', Return('A2'))\n"
+    "    second = Load('B1', Return('B2'))\n"
+    "    commons = Joins('A2', 'B2')\n"
+    + rows(
+        "k, b = TwoCoils('K1').pin('A2', M), Pushbutton('PB1', contacts='NO')",
+        "with power(P): load(k.first)",
+        "with power(P), wire(b): load(k.second)",
+    )
+)
+SECOND_SCREW = (
+    "class SecondScrew(Device):\n"
+    "    coil = Load('A1', Return('A2'))\n"
+    "    screw, commons = Pin('A2b'), Joins('A2', 'A2b')\n"
+    + rows("k = SecondScrew('K1').pin('A2b', M)", "with power(P): load(k)")
+)
+# The contactors of the page of MechInterlock never come to rest.
+PAGES = {x: y.source for x, y in entries().items() if y.rows and x != "MechInterlock"}
+
+
+@pytest.mark.parametrize("name", [*DRAWINGS, "TWO_COILS", "SECOND_SCREW", *PAGES])
+def test_loads_leaves_out_no_load_that_can_be_on(drawing: Load, name: str) -> None:
+    """It starts from the devices, at rest and after each move, and not from `panel.loads()`."""
+    panel = Panel(drawing(PAGES[name]) if name in PAGES else drawn(drawing, name))
+    spots = [
+        (rec, part)
+        for rec in panel._devices
+        if rec.named_on is None
+        for part in rec.names or rec.parts
+        if isinstance(rec.part_at(part), LoadPart | Transform)
+    ]
+    out = [x for x in spots if x not in panel._listed]
+    rest, found = panel._at, set[str]()
+    turned = [
+        panel._engine.settle({**rest, mover_of(rec, x): frozenset({i})})
+        for rec in panel._devices
+        for x, part in rec.parts.items()
+        if isinstance(part, Contact) and part.turn
+        for i in range(len(part.turn.positions))
+    ]
+    for start in (rest, *turned):
+        panel._at = start
+        flips = [panel._tried(rec, [x]) for rec in panel._devices for x in panel._movable(rec)]
+        for at in (start, *filter(None, flips)):
+            for then in (at, panel._engine.wait(at)):
+                panel._at = then
+                found |= {panel._code(*x) for x in out if panel._has(*x)}
+    # The only load that is left out while it is on is a suppressor.
+    assert not {x for x in found if "suppressor" not in x}
+
+
+SEVERAL = (
+    "class Beacon(Device):\n"
+    '    red, green = Load("1", Return("C")), Load("2", Return("C"))\n'
+    + rows(
+        """
+        module = RS4N_DE("R5-8", relays="R5..R8").spare("coil[2..4]", "ch[1..4]")
+        r5, r6, r7, r8 = module.relays
+        suppressor, tagged = Suppressor(), Suppressor("RV1")
+        starter = Contactor("M1").mount(tagged).spare("poles")
+        unused = ControlRelay("CR2").mount(RelaySocket()).spare("coil", "contact")
+        relay = ControlRelay("CR1").mount(RelaySocket(), suppressor).spare("contact")
+        beacon = Beacon("BN1")
+        button, lit = Pushbutton("PB1", contacts="NO NO NO"), Pushbutton("PB2", contacts="NO", lamp=True)
+        plc = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): M, ("V1", "V2"): P, Earth: PE})
+        plc.spare("X2..X8", "Y1..Y6", "ETH")
+        """,
+        "with power(P): load(plc.logic)",
+        "with power(P), wire(button.contact[1]): sense(plc.x[1])",
+        "with power(P, ret=M):",
+        "    load(beacon.red)",
+        "    with wire(button.contact[2]): load(beacon.green)",
+        "    with wire(button.contact[3]): load(r5)",
+        "    with wire(lit):",
+        "        load(relay)",
+        "        load(starter)",
+        "    load(lit.lamp)",
+    )
+)
+
+
+def test_the_sets_have_loads_and_no_input_spare_coil_or_suppressor(drawing: Load) -> None:
+    line = drawing(SEVERAL)
+    with Panel(line) as panel:
+        # The order is that of the declarations.
+        assert repr(panel.loads()) == (
+            "{r5, starter, relay, beacon.red, beacon.green, lit.lamp, plc.logic}"
+        )
+        before = panel.powered()
+        assert before == {line.beacon.red, line.lit, line.plc}
+        panel.flip(line.button)
+        assert panel.powered() - before == {line.r5, line.beacon.green}
+        assert before - panel.powered() == set()
+        # The next move doesn't change a set that a test keeps.
+        assert repr(before) == "{beacon.red, lit.lamp, plc.logic}"
+        # `on()` still answers about what the sets leave out.
+        asked = (line.plc.x[1], line.module.suppressor[1], line.suppressor, line.tagged, line.r6)
+        assert [panel.on(x) for x in asked] == [True, True, False, False, False]
+        # The inputs are in the line that a failed assert prints.
+        error = AssertionError()
+        panel.__exit__(None, error, None)
+        assert error.__notes__ == [
+            "moves: flip(button)",
+            "on: r5, beacon.red, beacon.green, lit.lamp, plc.x[1], plc.logic",
+        ]
+
+
+def test_each_name_of_a_load_works_in_each_operator(drawing: Load) -> None:
+    line: Any = drawing(SEVERAL)
+    panel = Panel(line)
+    red, lit, plc = line.beacon.red, line.lit, line.plc
+    powered = panel.powered()
+    # Two names of one load are one load, and `len()` of a plain set counts both.
+    twice = {red, lit, lit.lamp, plc, plc.logic}
+    assert powered == twice and twice == powered
+    assert not powered < twice and not powered > twice and not twice < powered
+    assert powered <= twice and twice <= powered and powered >= twice and twice >= powered
+    for two in ({plc, plc.logic}, {plc}, {plc.logic}):
+        assert two < powered and powered > two and powered != two and two != powered
+        assert repr(powered - powered) == "set()"
+        assert repr(powered - two) == "{beacon.red, lit.lamp}"
+        assert repr(powered & two) == repr(two & powered) == "{plc.logic}"
+        assert repr(powered | two) == repr(two | powered) == repr(powered)
+        assert repr(powered ^ two) == repr(two ^ powered) == "{beacon.red, lit.lamp}"
+        assert not two - powered and not powered.isdisjoint(two)
+    assert repr({plc, line.r5} - powered) == "{r5}"
+    for r5 in (line.r5, line.r5.coil, line.module.relays[0], line.module.coil[1]):
+        assert r5 in panel.loads() and r5 not in powered
+        assert repr(powered | {r5}) == "{r5, beacon.red, lit.lamp, plc.logic}"
+    assert panel.loads() & powered == powered and not panel.powered() - panel.loads()
+    # Another panel of the drawing has the same loads.
+    assert panel.loads() == Panel(line).loads()
+
+
+NO_LOAD = (
+    "is an input, a suppressor or a load that nothing feeds, "
+    "and powered() and loads() have none of these. "
+)
+NO_SET = (
+    "Compare powered() and loads() with names in braces, such as {{pump, valve}}, and not with a {}"
+)
+# What a test writes beside `powered`, and the message.
+REFUSED: dict[str, str] = {
+    "{line.plc.x[1]}": f"plc.x[1] {NO_LOAD}Write panel.on(plc.x[1])",
+    "{line.r6}": f"r6 {NO_LOAD}Write panel.on(r6)",
+    "{line.module.suppressor[1]}": f"module.suppressor[1] {NO_LOAD}"
+    "Write panel.on(module.suppressor[1])",
+    "{line.button}": "button is no load and no input, so on() can't say whether it has power. "
+    "Ask for a load or an input that it feeds, such as panel.on(r5)",
+    "{line.beacon}": "beacon has several loads or inputs. Name one, such as beacon.red",
+    "{'lit'}": "'lit' is no device and no part of one. "
+    "Write what a row of line.py names, without quotes",
+}
+
+
+@pytest.mark.parametrize("written", REFUSED)
+@pytest.mark.parametrize("use", ["powered {} {}", "{1} {0} powered", "[*{1}][0] in powered"])
+def test_a_name_that_is_no_load_is_an_error(drawing: Load, written: str, use: str) -> None:
+    line = drawing(SEVERAL)
+    powered = Panel(line).powered()
+    for operator in ("==", "!=", "<=", ">=", "<", ">", "-", "&", "|", "^"):
+        code = use.format(operator, written)
+        with pytest.raises((ValueError, TypeError)) as error:
+            eval(code, {"powered": powered, "line": line})
+        assert str(error.value) == REFUSED[written], code
+
+
+@pytest.mark.parametrize("other", ["[line.plc]", "(line.plc,)", "[]", "None", "line.plc", "'plc'"])
+def test_a_set_of_loads_works_only_with_a_set(drawing: Load, other: str) -> None:
+    line = drawing(SEVERAL)
+    powered, kind = Panel(line).powered(), type(eval(other, {"line": line})).__name__
+    for operator in ("==", "!=", "<=", "-", "&", "|", "^"):
+        for code in (f"powered {operator} {other}", f"{other} {operator} powered"):
+            act = functools.partial(eval, code, {"powered": powered, "line": line})
+            assert said(act, TypeError) == NO_SET.format(kind), code
+
+
+def test_an_empty_dict_says_how_to_look_for_no_load(drawing: Load) -> None:
+    powered = Panel(drawing(SEVERAL)).powered()
+    for act in (lambda: powered == {}, lambda: {} == powered):
+        assert said(act, TypeError) == (
+            "{} is a dict, and not an empty set. Write `assert not panel.powered()`"
+        )
+
+
+def test_a_suppressor_is_in_neither_set_wherever_it_is(drawing: Load) -> None:
+    """One has a row of its own, and one is on a valve, which moves no contacts."""
+    line = drawing(
+        "class Valve(Device):\n"
+        '    coil = Load("A1", Return("A2"))\n'
+        '    socket = Attach("A1", "A2", kind="coil")\n'
+        + rows(
+            """
+            across, relay = Suppressor("RV1"), ControlRelay("CR1").spare("contact")
+            valve = Valve("SV1").mount(Suppressor())
+            """,
+            "with power(P, ret=M):",
+            "    load(across)",
+            "    load(relay)",
+            "    load(valve)",
+        )
+    )
+    panel = Panel(line)
+    assert panel.on(line.across) and panel.on(line.valve.suppressor)
+    assert repr(panel.loads()) == repr(panel.powered()) == "{relay, valve}"
+
+
+def test_a_valve_with_the_name_suppressor_is_a_load(drawing: Load) -> None:
+    line = drawing(
+        "class Fire(Device):\n"
+        '    suppressor = Load("1", Return("2"), symbol="valve")\n'
+        + rows('fire = Fire("F1")', "with power(P, ret=M):", "    load(fire)")
+    )
+    panel = Panel(line)
+    assert panel.on(line.fire) and panel.powered() == panel.loads() == {line.fire}
+
+
+@pytest.mark.parametrize("header", ["with wire(estop.contact[2].nc)", "if True"])
+def test_a_load_ahead_of_the_estop_fails_the_test_of_it(drawing: Load, header: str) -> None:
+    line = drawing(
+        rows(
+            """
+            estop = EStop("ES1", contacts="NO NC")
+            supply = PowerSupply("PS1").pin(Earth, PE).spare("+", "-")
+            estop_lamp, valve = PilotLight("PL1"), SolenoidValve("SV1")
+            """,
+            "with power(X, ret=N):",
+            "    load(supply)",
+            "    with wire(estop.contact[1]): load(estop_lamp)",
+            f"    {header}: load(valve)",
+        )
+    )
+    with Panel(line) as panel:
+        panel.flip(line.estop)
+        right = panel.powered() == {line.supply, line.estop_lamp}
+        assert right == (header != "if True")
+        assert panel.on(line.valve) != right
+
+
+def test_the_sets_have_the_devices_that_the_test_imported(drawing: Load) -> None:
+    line = drawing(STAR + "import devices as d\n" + ROW.format("d.", "d."), devices=LAMP)
+    (lamp,) = Panel(line).loads()
+    assert lamp is line.d.lamp
 
 
 # ── what pytest prints ──────────────────────────────────────────────────

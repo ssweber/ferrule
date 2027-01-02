@@ -28,6 +28,7 @@ import ferrule
 from ferrule.device import Device
 from ferrule.findings import PartError
 from ferrule.parts import Contact, Load
+from ferrule.record import record
 
 HEAD = """\
 from dataclasses import dataclass
@@ -844,3 +845,28 @@ def test_outside_a_recording_a_mistake_in_a_part_class_raises() -> None:
         class Bad(Device):
             coil = Load("A1", "A2")
             part = 5  # ty: ignore[invalid-assignment]
+
+
+@pytest.mark.parametrize("made", ["ECX1040()", 'Mine("K1")', 'Mixed("K1")'])
+def test_two_devices_with_equal_options_are_not_equal(tmp_path: Path, made: str) -> None:
+    """Each type inherits `==` from a dataclass, and that of `Mixed` is no device type."""
+    path = tmp_path / "line.py"
+    path.write_text(
+        "from dataclasses import dataclass\n"
+        "from ferrule import *\n"
+        "from ferrule.device import Device\n"
+        "from ferrule.hardware.automationdirect import ECX1040\n"
+        "@dataclass(kw_only=True)\n"
+        "class Parent(Device): ...\n"
+        "class Mine(Parent): ...\n"
+        "@dataclass\n"
+        "class Mixin:\n"
+        "    note: str = ''\n"
+        "class Mixed(Device, Mixin): ...\n"
+        'with Location("Panel"):\n'
+        f"    a, b = {made}, {made}\n"
+        # A failed assert in the file stops the run.
+        "assert a != b and a == a and len({a, b}) == 2\n",
+        encoding="utf-8",
+    )
+    assert len(record(path).devices) == 2
