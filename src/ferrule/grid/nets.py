@@ -88,8 +88,9 @@ arrow that the sheet draws as one page. Each fault is one of these:
   One line comes to its earth pin, and a stub there is a line too.
 - "misplaced": a wire that passes through the window of a sensor and runs
   outside its loops, or a wire inside a loop that does not pass there.
-- "twice": a second symbol for one terminal on the sheet, or a second line
-  for one spare core or one free pin of a cable. A block that
+- "twice": a second symbol for one terminal on the sheet, a second cell
+  where lines leave a block device at one pin, such as V1 of a PLC card, or
+  a second line for one spare core or one free pin of a cable. A block that
   starts at a bank can have a symbol of its own for the terminal. The rules
   for terminal symbols follow the rules for a page cut.
 
@@ -189,8 +190,11 @@ sheet asks its pages for each of these:
     pin's point. It holds both ends of each wire that a declaration lands
     on that pin. The page has such a net at one cell of that pin for
     each odd return that ends on it, right of the column where the rows
-    end. A drawing can name the same contact a second time, which the
-    build reports, and those other cells of the pin need no such net.
+    end. For a pin that several parts of a block device have, the sheet
+    needs one such cell, because it draws the pin once. A cell of the pin
+    in a row is enough too. The check asks for each wire of the pin by
+    itself, as it does for every wire. A drawing can name the same contact
+    again, which the build reports, and those cells need no such net.
 - The first cell that brings in a wire (`Port.wire`) has it in `Port.wires`
   too, and no other cell brings it in. The net of a port holds both ends of
   each wire in `Port.wires`. A port of a stub counts too.
@@ -428,6 +432,7 @@ from ferrule.built import (
     drawn_cords,
     earth_ends,
     row_refs,
+    shared_pins,
     windows_of,
 )
 from ferrule.grid.asked import Asked, Users, asks, users
@@ -936,14 +941,24 @@ def check_pages(
     landed: dict[NodeId, int] = {}
     open_cells: dict[NodeId, list[Fault]] = {}
     led = {pin: each.at.point for pin, each in asked.led.items() if each.at.point is not None}
+    # The pins where a cell so far draws a line that leaves a block device, with their points.
+    exits: set[tuple[NodeId, NodeId | None]] = set()
+    shared = shared_pins(built)
     for k, (track, column), cell in every:
         label = pages[k].label
         # The line leaves a part on its E side. A terminal that ends an odd return is one net.
         leaves = cell.e if cell.token == "part" else cell.w if cell.token == "screw" else None
         # A load draws its Return pins and its outputs. A block that starts from an output draws the
         # output again, with no name after it.
-        at_load = cell.glyph is not None and pages[k].glyphs[cell.glyph].kind == "end"
+        kind = pages[k].glyphs[cell.glyph].kind if cell.glyph is not None else None
+        at_load = kind == "end"
+        if kind == "part" and leaves and leaves.pin and leaves.pin in shared:
+            if (out := (leaves.pin, leaves.point)) in exits:
+                text = f"{leaves.pin} drawn again"
+                found.append(Fault("twice", text, (track, column), label, ends=(leaves.pin,)))
+            exits.add(out)
         points = asked.returns | led if at_load else asked.returns
+        in_row = column <= pages[k].end
         if leaves is not None and leaves.pin is not None and leaves.pin in points:
             net = of.get((k, (track, column, "E" if cell.token == "part" else cell.sides)))
             point = points[leaves.pin]
@@ -953,8 +968,8 @@ def check_pages(
             if leaves.pin not in asked.switched:
                 if not lands:
                     found.append(fault)
-            elif column > pages[k].end:
-                if lands:
+            elif not in_row or leaves.pin in shared:
+                if lands or in_row:
                     landed[leaves.pin] = landed.get(leaves.pin, 0) + 1
                 else:
                     open_cells.setdefault(leaves.pin, []).append(fault)
@@ -983,9 +998,10 @@ def check_pages(
                 found += _ends(port, net, by_id, here, screws, None, page.label)
     # A drawing can name a contact of an odd return a second time, which the build reports:
     # in a header, or among the contacts of another odd return. So the page must land as
-    # many cells of the pin, right of the loads, as odd returns end on it.
+    # many cells of the pin, right of the loads, as odd returns end on it. When several
+    # parts of a block device share a pin, the sheet draws it once.
     for name, count in sorted(asked.switched.items()):
-        if landed.get(name, 0) < count:
+        if landed.get(name, 0) < (1 if name in shared else count):
             text = f"the name that {name} returns to"
             ends = (name, asked.returns[name])
             found += open_cells.get(name) or [Fault("undrawn", text, ends=ends)]

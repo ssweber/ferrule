@@ -10,7 +10,8 @@ the pages of a sheet draw every wire of the sheet, and a wire into such
 a pin must reach the port that brings it in. The parts of a block device
 on rows that follow each other are one box, a span.
 `unspanned()` works out where the spans of a sheet must be from the rows
-of the build and the tracks that the composer gave them, and `pieces()`
+of the build and the tracks that the composer gave them. Only for a part
+that no row starts from or ends at does it read the track from the page. `pieces()`
 asks that a page cut split a span only where a page ends. The
 tests of the grid, of the cut and of the drawings that Hypothesis
 composes all read these checks, so they live in a module of their own
@@ -390,15 +391,16 @@ def unspanned(
     *found* is the grid of *sheet* that the composer made, with its
     `Grid.ranges`. The ranges say which track each row and each end of
     the sheet starts on. The rows say which part a row starts from, and
-    the ends which part a row ends at. Nothing else here comes from the
-    composer.
+    the ends which part a row ends at. Every other part, such as one behind
+    a switch or in an odd return, stands on the track where its glyph has
+    it. Nothing else here comes from the composer.
 
     A part can join a run when it is a part of a block device, alone on its
     lines and on tracks that each reach the device once,
     with a symbol that can stand as one box over the rows (*spreads* says
     which symbols can), printing only the reference to the figure, and
-    hanging no stub. Each part of a run is a head, which its row starts
-    from, or each is an end, where its row ends. The parts of a run stand
+    hanging no stub. A row ends at each part of a run, or a line runs
+    through each part of it. The parts of a run stand
     on tracks that follow each other, in one column. A run ends where a
     part would appear in it a second time, and the next run starts there.
     No part moves to line up with another, so two such parts in two
@@ -420,21 +422,30 @@ def unspanned(
                 lines[glyph.track + line, glyph.device, part] = (index, glyph)
     # Each part that can join a run, by its device, its kind and its column.
     can: defaultdict[tuple[str, str, int], list[tuple[int, int, str]]] = defaultdict(list)
-    for track, kind, ref in _starts_and_ends(found, sheet):
-        if ref.device not in blocks or ref.part is None or (ref.device, ref.part) in moving:
-            continue
-        held = lines.get((track, ref.device, ref.part))
-        if held is None:
+    places = [
+        (track, kind, ref.device, ref.part)
+        for track, kind, ref in _starts_and_ends(found, sheet)
+        if ref.part is not None
+    ]
+    named = {(device, part) for *_, device, part in places}
+    places += [
+        (track, "part", device, part)
+        for (track, device, part), (_, glyph) in lines.items()
+        if glyph.kind == "part" and (device, part) not in named
+    ]
+    for track, kind, device, part in places:
+        held = lines.get((track, device, part))
+        if device not in blocks or (device, part) in moving or held is None:
             continue
         index, glyph = held
         length = _length(glyph, track - glyph.track)
         if (
-            glyph.kind == ("end" if kind == "end" else "part")
+            glyph.kind == kind
             and index not in hung
             and spreads(glyph.symbol or "box")
-            and all(reach[track + line, ref.device] == 1 for line in range(length))
+            and all(reach[track + line, device] == 1 for line in range(length))
         ):
-            can[ref.device, kind, glyph.column].append((track, length, ref.part))
+            can[device, kind, glyph.column].append((track, length, part))
     runs: set[Span] = set()
     for (device, _, column), parts in can.items():
         found_runs: list[list[tuple[int, int, str]]] = []
@@ -1220,7 +1231,7 @@ def pieces(pages: Sequence[Grid], whole: Grid) -> list[str]:
 def _starts_and_ends(found: Grid, sheet: BuiltSheet) -> list[tuple[int, str, BuiltRef]]:
     """Return each part of *sheet* that a row starts from or ends at, with its track in *found*.
 
-    Each value holds the track, "head" or "end", and the part. The track
+    Each value holds the track, "part" or "end", and the part. The track
     of each row and each end is that of its range (`Grid.ranges`). Rows
     and ends on one line of the file take its ranges from the top down,
     in the order of the file.
@@ -1237,7 +1248,7 @@ def _starts_and_ends(found: Grid, sheet: BuiltSheet) -> list[tuple[int, str, Bui
                     track = queue.popleft() if queue else None
                     ref = _head(item.items[0]) if item.items else None
                     if track is not None and ref is not None:
-                        out.append((track, "head", ref))
+                        out.append((track, "part", ref))
                 case BuiltEnd():
                     queue = tracks["end", item.file, item.line]
                     track = queue.popleft() if queue else None

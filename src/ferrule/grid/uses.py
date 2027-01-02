@@ -48,6 +48,7 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
     OddReturn,
+    drawn_cords,
     odd_returns,
     part_refs,
     point_refs,
@@ -125,6 +126,8 @@ class Uses:
         # that draw a part of each device.
         named: set[tuple[NodeId, int]] = set()
         returning: set[tuple[NodeId, int]] = set()
+        # A wire to a pin of a card on a terminal module ends at the terminal.
+        lands = {pin: cords.lands for pin, cords in drawn_cords(built).items()}
         parts: dict[str, set[int]] = {}
         for number, item, row, ends in (
             (sheet.number, *each) for sheet in built.sheets for each in _items(sheet.blocks)
@@ -158,7 +161,10 @@ class Uses:
                     # The line of an odd return goes on from its contacts, and not from the pin.
                     contacts = odd[at.pin].contacts if at.pin in odd else ()
                     pins = [each.pin for c in contacts for line in c.pins for each in line]
-                    returning |= {(pin, number) for pin in pins or [at.pin]}
+                    pins = pins or [at.pin]
+                    returning |= {
+                        (end, number) for pin in pins for end in (pin, lands.get(pin, pin))
+                    }
                     refs += contacts
             for ref in refs:
                 for line in ref.pins if isinstance(ref, BuiltPartRef) else ():
