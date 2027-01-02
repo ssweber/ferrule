@@ -371,7 +371,7 @@ def test_each_link_to_a_file_works(page: Path) -> None:
 def test_the_rows_and_the_tests_of_the_readme_are_those_of_the_quickstart(tmp_path: Path) -> None:
     rows, tests = blocks(DOCS.parent / "README.md", "python")
     drawing = corrected()
-    assert rows in drawing
+    assert rows == drawing[drawing.index('with Sheet("Power")') :]
     (tmp_path / "test_pump.py").write_text(tests, encoding="utf-8")
 
     def run(text: str) -> str:

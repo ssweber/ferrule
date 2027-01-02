@@ -1,6 +1,6 @@
 # Test what a panel does
 
-`ferrule check` tells you that every pin is connected. A test tells you that the pump stops when someone pushes the emergency stop. You write it in Python beside the drawing: push a button, then look at what has power.
+`ferrule check` tells you when you forgot a connection. A test tells you that the pump stops when someone pushes the emergency stop. You write it in Python beside the drawing: push a button, then look at what has power.
 
 ## The drawing
 

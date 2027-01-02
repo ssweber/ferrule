@@ -23,11 +23,11 @@ Each row reads left to right. In the last one, 24 V goes through the stop button
 
 ![The Control sheet, with the seal-in contact under the start button](https://raw.githubusercontent.com/ssweber/ferrule/main/docs/images/quickstart-control.svg)
 
-ferrule numbers the wires and finds the cross-references. You never place anything on a page. If a pin is left open, ferrule names the line and the fix, and it never guesses a connection.
+ferrule numbers the wires and finds the cross-references. You never place anything on a page. If you forget a connection that a device needs, such as the ground of a motor, ferrule names the line and the fix. It never guesses a connection.
 
 ## Test it
 
-Your tests show what runs and what stops:
+Your tests show what runs and what stops. This is `test_pump.py`, beside `pump.py`:
 
 ```python
 from ferrule import Panel
@@ -51,18 +51,18 @@ def test_an_overload_stops_the_pump():
         assert not panel.on(pump)
 ```
 
-Leave the seal-in contact out of the drawing, and `ferrule check` finds no error, because it can't know that you wanted one. The first test does. It fails, because the pump stops when someone lets go of the start button.
+Run `uv add --dev pytest` once, then `uv run pytest` after each change.
 
-A test follows the wiring. It doesn't run the program of a PLC, so it turns the outputs on and off itself. [Test what a panel does](https://pyrung.com/ferrule/getting-started/testing/) shows selectors, timers and limit switches too.
+Leave the seal-in contact out of the drawing, and `ferrule check` finds no error, because it can't know that you wanted one. The first test catches it. It fails, because the pump stops when someone lets go of the start button.
+
+A test follows the wiring. It doesn't run the program of a PLC, so you turn each output on in the test, with `panel.flip(plc.y[1])`. [Test what a panel does](https://pyrung.com/ferrule/getting-started/testing/) shows selectors, timers and limit switches too.
 
 ## What you get
 
-- **Drawings:** one PDF and a page each as SVG, in US (ANSI) or IEC symbols, with pin numbers, wire numbers and cross-references.
+- **Drawings:** one PDF, and each page as SVG, in US (ANSI) or IEC symbols, with pin numbers, wire numbers and cross-references.
 - **Lists:** the wires, the terminals, the field wiring, the I/O and the parts, as CSV files.
 - **Checks:** unconnected pins, contacts used twice, overloaded PLC outputs, loads on the wrong voltage. Each message names the line and the fix.
 - **Wire numbers that stay:** each page says DRAFT until you run `ferrule lock`. After that, a wire keeps its number when you add or delete a row.
-
-The examples show how ferrule reads. They are not designs to build from.
 
 ## Install
 
@@ -83,5 +83,8 @@ uv run ferrule init
 - [Core concepts](https://pyrung.com/ferrule/getting-started/concepts/): PLC inputs and outputs, terminals, cables, and devices of your own.
 - [Devices](https://pyrung.com/ferrule/devices/): each device type with its US and IEC symbols.
 - [Cheat sheet](https://pyrung.com/ferrule/cheatsheet/): the whole language on one page.
+- [A real package of nine sheets](https://github.com/ssweber/ferrule/blob/main/examples/tumbler/tumbler.py), written in ferrule.
+
+The examples show how ferrule reads. They are not designs to build from.
 
 ferrule works with any PLC, or with none. Its companion [pyrung](https://pyrung.com) writes and tests ladder logic in Python.

@@ -29,7 +29,7 @@ Read the last line like the drawing: from L, through the fuse and the button, to
 
 **ferrule works out the rest.** It adds the wire numbers, pin numbers, cross-references, terminals, wire list, I/O list and parts list. You never place anything on a page.
 
-**It never guesses a connection.** ferrule reports a pin that nothing reaches, with its line and the fix.
+**It never guesses a connection.** If you forget a connection that a device needs, ferrule names the line and the fix. A contact that no row uses stays spare.
 
 **Your tests show what runs and what stops.** Press a button or trip an overload in a test, and look at what has power. [Test what a panel does](getting-started/testing.md) shows how.
 
