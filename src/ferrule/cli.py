@@ -80,6 +80,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import re
 import sys
 from collections.abc import Sequence
@@ -135,8 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "init":
         return start()
     if args.command == "cheatsheet":
-        print(Path(__file__).with_name("cheatsheet.md").read_text(encoding="utf-8"), end="")
-        return 0
+        return _cheatsheet()
     file: Path = args.file
     if not file.is_file():
         print(f"ferrule: {file} is not a file.", file=sys.stderr)
@@ -181,6 +181,18 @@ def main(argv: list[str] | None = None) -> int:
     errors = any(f.level == "error" for f in findings)
     warnings = any(f.level == "warning" for f in findings)
     return 1 if errors or (args.strict and warnings) or not written else 0
+
+
+def _cheatsheet() -> int:
+    """Print the cheat sheet, and return the exit code."""
+    try:
+        print(Path(__file__).with_name("cheatsheet.md").read_text(encoding="utf-8"), end="")
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # `ferrule cheatsheet | head` closes the pipe early. Python writes what is left when it
+        # exits, so that goes nowhere.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    return 0
 
 
 def _dash_last(argv: list[str]) -> list[str]:

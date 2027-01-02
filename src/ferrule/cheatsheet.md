@@ -8,8 +8,8 @@ The Python blocks of this page, put together in order, are one file that builds.
 
 1. Run `ferrule check panel.py` after each change, and the tests if there are any.
 2. Never guess a connection, a motor current or a part number. Read the nameplate or the spec sheet, or ask.
-3. After a change to a safety circuit, flip the e-stop in a test (see Tests), and compare `panel.powered()` with the loads that may stay on.
-4. Don't edit the lock by hand. Run `ferrule lock panel.py` only when the person who owns the drawing asks for it, because it keeps each wire number from then on.
+3. After a change to a safety circuit, write a test that starts the machine and then flips the e-stop (see Tests). Compare `panel.powered()` with the loads that may stay on.
+4. Don't edit the lock by hand unless a finding tells you to. Run `ferrule lock panel.py` only when the person who owns the drawing asks for it. After that, a wire keeps its number when the drawing changes around it.
 
 ## A complete drawing
 

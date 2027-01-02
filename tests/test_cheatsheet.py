@@ -14,6 +14,7 @@ import argparse
 import importlib
 import inspect
 import re
+import subprocess
 import sys
 import tomllib
 from functools import cache
@@ -334,8 +335,20 @@ def test_the_commands_and_their_options_exist() -> None:
 def test_the_command_prints_the_sheet(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["cheatsheet"]) == 0
     assert capsys.readouterr().out == TEXT
-    # A file or a pipe on Windows has the code page of the computer, and each one has these.
+    # A file or a pipe on Windows is written in the code page of the computer, and every code
+    # page has the ASCII characters.
     assert TEXT.isascii()
+
+
+def test_the_command_ends_well_when_its_pipe_closes_early() -> None:
+    """`ferrule cheatsheet | head -1` reads one line."""
+    command = [sys.executable, "-m", "ferrule", "cheatsheet"]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as ran:
+        assert ran.stdout is not None and ran.stderr is not None
+        assert ran.stdout.readline().strip() == b"# ferrule cheat sheet"
+        ran.stdout.close()
+        assert ran.stderr.read() == b""
+    assert ran.returncode == 0
 
 
 def test_the_table_of_ferrule_toml_has_each_key_for_users() -> None:
